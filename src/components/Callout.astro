@@ -1,0 +1,39 @@
+---
+// Six callout types. Usage: <Callout type="gotcha">…</Callout>
+import { t } from '../i18n/ui';
+import { localeOf } from './context';
+
+interface Props {
+	type: 'gotcha' | 'pitfall' | 'legacy' | 'history' | 'verify' | 'tip';
+	title?: string;
+}
+const { type, title } = Astro.props;
+const locale = localeOf(Astro);
+const icons: Record<Props['type'], string> = { gotcha: '⚑', pitfall: '✕', legacy: '⌛', history: '⟲', verify: '⚠', tip: '★' };
+---
+
+<aside class={`na-callout na-callout--${type}`} aria-label={t(locale, `callout.${type}`)}>
+	<p class="na-callout-title"><span aria-hidden="true">{icons[type]}</span> {title ?? t(locale, `callout.${type}`)}</p>
+	<div class="na-callout-body"><slot /></div>
+</aside>
+
+<style>
+	.na-callout {
+		--c: var(--sl-color-accent);
+		margin-block: 1.25rem;
+		padding-block: 0.75rem;
+		padding-inline: 1rem;
+		border-inline-start: 4px solid var(--c);
+		border-radius: 0.5rem;
+		background: color-mix(in srgb, var(--c) 9%, transparent);
+	}
+	.na-callout--gotcha { --c: var(--na-flutter); }
+	.na-callout--pitfall { --c: var(--na-bad); }
+	.na-callout--legacy { --c: var(--sl-color-gray-3); }
+	.na-callout--history { --c: var(--na-ios); }
+	.na-callout--verify { --c: var(--na-warn); }
+	.na-callout--tip { --c: var(--na-android); }
+	.na-callout-title { margin: 0 0 0.35rem; font-weight: 700; color: var(--c); }
+	.na-callout-body :global(> :first-child) { margin-block-start: 0; }
+	.na-callout-body :global(> :last-child) { margin-block-end: 0; }
+</style>

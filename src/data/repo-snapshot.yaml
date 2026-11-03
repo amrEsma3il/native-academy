@@ -1,0 +1,33 @@
+# Repo snapshot of lnastaqim, read-only scan. Lessons never hard-code these values:
+# they render them through <RepoSnapshot keys={[...]} /> with the scan date.
+# Re-scan with the commands in PROGRESS.md ("Repo re-scan") after any upgrade.
+scanned_on: 2026-11-03
+commit: 418f026
+branch: improve/calendar-rework
+facts:
+  flutter: { value: "3.44.9", source: "flutter --version" }
+  dart: { value: "3.12.2", source: "flutter --version" }
+  dart_sdk_constraint: { value: "^3.7.2 (flutter >=3.44.0)", source: "pubspec.yaml environment" }
+  agp: { value: "8.13.2", source: "android/settings.gradle.kts" }
+  gradle: { value: "8.14.6", source: "android/gradle/wrapper/gradle-wrapper.properties" }
+  kgp: { value: "2.3.20", source: "android/settings.gradle.kts" }
+  compile_sdk: { value: "36", source: "android/app/build.gradle.kts" }
+  min_sdk: { value: "24", source: "android/app/build.gradle.kts" }
+  target_sdk: { value: "36 (flutter.targetSdkVersion)", source: "FlutterExtension.kt in the Flutter 3.44.9 SDK" }
+  ndk: { value: "28.2.13676358 (flutter.ndkVersion)", source: "FlutterExtension.kt in the Flutter 3.44.9 SDK" }
+  jvm_target: { value: "17", source: "android/app/build.gradle.kts (kotlin.compilerOptions)" }
+  application_id: { value: "com.islam.lnastaqim (dev: com.islam.lnastaqim.dev)", source: "android/app/build.gradle.kts" }
+  namespace: { value: "com.example.lnastaqim", source: "android/app/build.gradle.kts" }
+  main_activity: { value: "MainActivity : AudioServiceActivity", source: "android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt" }
+  android_launch_theme: { value: "LaunchTheme → NormalTheme (meta-data)", source: "android/app/src/main/AndroidManifest.xml" }
+  ios_deployment_target: { value: "15.0", source: "ios/Runner.xcodeproj/project.pbxproj, ios/Podfile" }
+  ios_swift_version: { value: "5.0 (language mode)", source: "ios/Runner.xcodeproj/project.pbxproj" }
+  ios_bundle_id: { value: "com.islam.lnastaqim (dev: com.islam.lnastaqim.dev)", source: "ios/Runner.xcodeproj/project.pbxproj" }
+  ios_lifecycle: { value: "AppDelegate only (no UIApplicationSceneManifest)", source: "ios/Runner/Info.plist, ios/Runner/AppDelegate.swift" }
+  ios_dependency_managers: { value: "Swift Package Manager + CocoaPods", source: "ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved, ios/Podfile" }
+  ios_launch_screen: { value: "LaunchScreen storyboard (UILaunchStoryboardName)", source: "ios/Runner/Info.plist" }
+  ios_background_modes: { value: "audio, fetch", source: "ios/Runner/Info.plist" }
+  xcode_dev_machine: { value: "26.3", source: "flutter doctor -v" }
+  startup_awaits_before_runapp: { value: "DI, audio_service, date formats, Firebase, SharedPreferences + app config, Hive + Workmanager, location, notifications", source: "lib/core/bootstrap/app_initializer.dart" }
+  state_management: { value: "Cubit only (51 files)", source: "grep 'extends Cubit<' lib" }
+  navigation: { value: "Navigator + onGenerateRoute (go_router declared, unused)", source: "lib/config/routing" }

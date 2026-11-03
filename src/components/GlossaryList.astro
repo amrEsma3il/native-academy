@@ -1,0 +1,37 @@
+---
+// AR/EN glossary: the English term, the definition in the page language, and
+// the other language underneath, so you learn both forms.
+import { getCollection } from 'astro:content';
+import { localeOf, pageUrl, isPublished, lessonTitle } from './context';
+import { t } from '../i18n/ui';
+
+const locale = localeOf(Astro);
+const other = locale === 'ar' ? 'en' : 'ar';
+const terms = (await getCollection('glossary')).map((e) => e.data).sort((a, b) => a.term.localeCompare(b.term, 'en'));
+---
+
+<dl class="na-glossary">
+	{terms.map((g) => (
+		<div class="na-card" id={g.term.toLowerCase().replace(/[^a-z0-9]+/g, '-')}>
+			<dt><bdi dir="ltr">{g.term}</bdi></dt>
+			<dd>
+				<p>{g[locale]}</p>
+				<p class="other" lang={other} dir={other === 'ar' ? 'rtl' : 'ltr'}>{g[other]}</p>
+				<p class="lesson">
+					{t(locale, 'concept.taughtIn')}:{' '}
+					{isPublished(g.lessonSlug) ? <a href={pageUrl(locale, g.lessonSlug)}>{lessonTitle(g.lessonSlug, locale)}</a> : <span>{lessonTitle(g.lessonSlug, locale)} ({t(locale, 'lesson.planned')})</span>}
+				</p>
+			</dd>
+		</div>
+	))}
+</dl>
+
+<style>
+	.na-glossary { display: grid; gap: 0.75rem; }
+	.na-glossary > div { margin: 0 !important; }
+	dt { font-weight: 700; font-size: 1.05rem; color: var(--sl-color-accent-high); }
+	dd { margin: 0.25rem 0 0; }
+	dd p { margin: 0.2rem 0 0; }
+	.other { color: var(--sl-color-gray-3); font-size: 0.9rem; text-align: start; }
+	.lesson { font-size: 0.8125rem; color: var(--sl-color-gray-3); }
+</style>

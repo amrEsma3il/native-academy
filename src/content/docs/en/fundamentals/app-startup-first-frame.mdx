@@ -1,0 +1,453 @@
+---
+title: "How Android, iOS and Flutter apps start and show the first screen"
+description: "What happens from the tap on the icon to the first frame on Android, on iOS, and in a Flutter app, and why your startup code decides how long the splash stays."
+kind: lesson
+goal: "Explain, step by step, what runs between the tap on the icon and the first frame on Android, iOS and Flutter, and find the code in lnastaqim that makes that time longer."
+level: beginner
+timeMinutes: 30
+prerequisites: []
+status: stable
+appliesTo:
+  flutter: "3.29+"
+  android: "API 23+"
+  ios: "13+ (sample: 17+)"
+verified_on: 2026-11-03
+concepts: [app-entry-point, splash-screen, app-lifecycle-events, main-thread, state-restoration]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import StartupStacks from '../../../../components/figures/StartupStacks.astro';
+import LifecycleStepper from '../../../../components/widgets/LifecycleStepper.astro';
+import MainThreadTimeline from '../../../../components/widgets/MainThreadTimeline.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Starting an app is like opening a shop in the morning: the building (the process) must exist, the manager (Application or AppDelegate) arrives first, then the first counter (the first screen) is set up. Customers see a closed shutter (the splash screen) until the first counter is ready.
+
+## Why it exists, and a short history
+
+A phone cannot keep every app running: memory and battery are limited. So the system starts your app **on demand** when the user taps the icon, and may kill it again later. Both platforms therefore define a strict startup sequence. They call your code at fixed points so the system stays in charge.
+
+- **Android** (first SDK in 2008) starts apps from a process called **Zygote**, which already holds common framework code. Android 12 (API 31) added a system **splash screen** that every app shows on cold and warm starts.
+- **iOS** started with one entry point, `main()`, which calls `UIApplicationMain`. Later came **scenes** (one window of your app = one scene). Apple's TN3187 says that in the next major release after iOS 26, apps built with the latest SDK must adopt the scene life cycle or they will not launch.
+- **Flutter** does not replace any of this. It runs **inside** a normal native app: the native side starts first, then it starts the Flutter engine, which runs your Dart `main()`.
+
+## Step by step: from the tap to the first frame
+
+Before you start, here are four terms:
+- **Process**: a running program with its own memory. The system creates one for your app.
+- **Main thread**: the one thread that handles touches and draws the screen.
+- **Frame**: one picture on the screen. At 60 Hz there are 60 frames per second.
+- **First frame**: the first picture your app draws. Until then, the user sees the splash or launch screen.
+
+### 1. The tap and the process
+
+The user taps your icon. The launcher (Android) or the home screen (iOS) asks the system to start your app. If your app has no process yet, this is a **cold start**: the system must create the process, load your code, and create your first screen.
+
+### 2. Android: Zygote, Application, Activity
+
+1. The system **forks** a new process from Zygote, so common framework code is already in memory.
+2. Your **ContentProviders** are created, if any. Libraries often use one to start themselves; the Jetpack App Startup library uses a single `InitializationProvider`.
+3. `Application.onCreate()` runs. It is your first app-wide code, and it runs before any Activity.
+4. The launcher **Activity** is created: `onCreate()` → `onStart()` → `onResume()`. In `onCreate()` you call `setContent { }` to build the Compose UI.
+5. The first frame is drawn. Android reports this time as **TTID** (time to initial display) in logcat, in a line that starts with `Displayed`. If your real content appears later (for example after a network call), you call `reportFullyDrawn()` to report **TTFD** (time to full display).
+
+### 3. iOS: main, UIApplicationMain, delegate and scene
+
+1. The system creates the process and loads your executable and its libraries (the dynamic loader, **dyld**, does this before your code runs).
+2. `main()` runs. In Swift you rarely write it: an `@main` type generates it. It calls `UIApplicationMain`, which creates the `UIApplication` object and your app delegate.
+3. `application(_:willFinishLaunchingWithOptions:)`, then state restoration, then `application(_:didFinishLaunchingWithOptions:)`. Apple describes this point as "the launch process is almost done".
+4. With scenes, `scene(_:willConnectTo:options:)` runs next. That is where you create or restore your UI. With SwiftUI, your `App` struct's `body` (a `WindowGroup`) plays this role.
+5. The first frame replaces the **launch screen**, a static screen from your storyboard or the `UILaunchScreen` key. Apple's guidelines say the launch screen is not a splash screen and not a branding opportunity.
+
+### 4. Flutter: the native host starts the engine, the engine runs main()
+
+A Flutter app is a native app with a Flutter engine inside:
+
+1. On Android, everything in step 2 happens first. Your `MainActivity` extends `FlutterActivity`, which creates a `FlutterEngine` (or uses a cached one).
+2. The engine loads your compiled Dart code and starts the Dart VM.
+3. The engine calls your Dart entry point, `main()` by default. Whatever you `await` before `runApp()` runs **while the splash is still showing**.
+4. `runApp()` mounts your widget tree: `createState()` → `initState()` → `didChangeDependencies()` → `build()`.
+5. Flutter draws its first frame, and the native side removes the launch theme.
+
+As of Flutter 3.29 the UI thread and the platform thread are **merged** on Android and iOS (by 3.32 this was the default, with a flag to opt out): your Dart UI code runs on the native main thread. A long synchronous loop in `main()` therefore blocks the same thread the system watches for freezes.
+
+### 5. The splash screen and the launch screen
+
+Neither is drawn by your UI code. The system draws them from **static resources** until your first frame:
+- **Android 12+**: the system splash (icon and background) shows on every cold and warm start, never on a hot start. The `androidx.core:core-splashscreen` library brings the same behaviour to API 23+, through `installSplashScreen()` and `setKeepOnScreenCondition { }`.
+- **iOS**: the launch screen from the storyboard or the `UILaunchScreen` Info.plist key.
+- **Flutter**: `flutter_native_splash` only generates those native resources. On Android the `LaunchTheme` shows until the first Flutter frame, then the activity switches to the theme named in the `io.flutter.embedding.android.NormalTheme` meta-data.
+
+### 6. Cold, warm and hot starts
+
+| Start | Process exists? | What runs again | Splash on Android 12+ |
+|---|---|---|---|
+| Cold | No | Everything: process, Application, Activity, first frame | Yes |
+| Warm | Yes, but the Activity must be recreated, or the process was killed and is rebuilt from saved state | Activity `onCreate()` and later | Yes |
+| Hot | Yes, and the Activity is in memory | Only `onStart()` / `onResume()` | No |
+
+## See it
+
+<StartupStacks />
+
+<Mermaid
+	caption="Cold start of a Flutter app on Android, as a sequence. Your Dart main() is the last step before the first frame."
+	chart={`sequenceDiagram
+    participant L as Launcher
+    participant S as System (system_server)
+    participant Z as Zygote
+    participant P as App process
+    participant E as FlutterEngine
+    participant D as Dart main()
+    L->>S: start com.islam.lnastaqim
+    S->>Z: fork a new process
+    Z-->>P: process ready
+    P->>P: ContentProvider.onCreate()
+    P->>P: Application.onCreate()
+    P->>P: MainActivity.onCreate() (LaunchTheme shows)
+    P->>E: create FlutterEngine, load Dart code
+    E->>D: call main()
+    D->>D: await AppInitializer.initialize()
+    D->>E: runApp(Lnastaqim())
+    E-->>P: first Flutter frame
+    P-->>S: Displayed (TTID)`}
+/>
+
+Step through the same moments on every platform. Pick **Cold start**, then try **Rotate the device** to see what Android does differently:
+
+<LifecycleStepper id="startup-stepper" scenario="cold-start" />
+
+The startup work runs on the main thread, so the first frame waits for it. Drag the slider to see what one blocking task does to the frames, and what Android and iOS tools would report:
+
+<MainThreadTimeline id="startup-main-thread" />
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-entry-point', 'splash-screen', 'app-lifecycle-events', 'main-thread', 'state-restoration']} />
+
+The smallest program that logs each startup step on each platform:
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart" {7}
+import 'package:flutter/material.dart';
+
+Future<void> main() async {
+  debugPrint('main() start');
+  WidgetsFlutterBinding.ensureInitialized();
+  // Pretend startup work. Everything awaited here keeps the splash on screen.
+  await Future<void>.delayed(const Duration(seconds: 2));
+  runApp(const LabApp());
+  debugPrint('runApp() returned');
+}
+
+class LabApp extends StatefulWidget {
+  const LabApp({super.key});
+
+  @override
+  State<LabApp> createState() => _LabAppState();
+}
+
+class _LabAppState extends State<LabApp> {
+  @override
+  void initState() {
+    super.initState();
+    debugPrint('initState');
+    WidgetsBinding.instance.addPostFrameCallback((_) => debugPrint('first frame'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      home: Scaffold(body: Center(child: Text('Hello'))),
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="App.kt"
+import android.app.Application
+import android.util.Log
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Log.d("Startup", "Application.onCreate")
+    }
+}
+```
+
+```kotlin title="MainActivity.kt (add to the Empty Activity template)" {3,9,14}
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    Log.d("Startup", "Activity.onCreate restored=${savedInstanceState != null}")
+    // The template's enableEdgeToEdge() and setContent { … } stay as they are.
+}
+
+override fun onStart() {
+    super.onStart()
+    Log.d("Startup", "Activity.onStart")
+}
+
+override fun onResume() {
+    super.onResume()
+    Log.d("Startup", "Activity.onResume")
+}
+```
+
+```xml title="AndroidManifest.xml"
+<application
+    android:name=".App"
+    ... >
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="StartupLabApp.swift" {8,14,17}
+import SwiftUI
+
+@main
+struct StartupLabApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        print("App.init")
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .onAppear { print("ContentView.onAppear") }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            print("scenePhase:", phase)
+        }
+    }
+}
+
+struct ContentView: View {
+    var body: some View {
+        Text("Hello")
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Everything you await before runApp() is splash time">
+In Flutter, `main()` feels like "my app has started". To the user, it has not: they still see the splash. Startup work that the first screen does not need should run after `runApp()`, or behind a loading state inside your UI. lnastaqim awaits all of this before `runApp()`:
+
+<RepoSnapshot keys={['startup_awaits_before_runapp']} />
+
+The location step can wait for a GPS fix, which may take seconds outdoors and much longer indoors.
+</Callout>
+
+<Callout type="gotcha" title="Since Flutter 3.29, Dart runs on the main thread">
+Before the thread merge, a busy Dart UI thread made frames late, but the platform thread still answered the system. Now they are one thread. A long synchronous loop in Dart blocks input handling, and on Android, input not handled within 5 seconds is an ANR. Move heavy work to `Isolate.run`.
+</Callout>
+
+<Callout type="pitfall" title="Heavy Application.onCreate()">
+`Application.onCreate()` runs before your first Activity, on the main thread. Every library you initialize there, and every library that starts itself through a ContentProvider, adds to cold start time. Initialize lazily, or on a background thread when the library allows it.
+</Callout>
+
+<Callout type="pitfall" title="A splash screen is not a loading screen">
+On Android 12+ you cannot remove the system splash; you can only keep it a bit longer with `setKeepOnScreenCondition { }`, and that condition is checked before each frame, so it must be fast. On iOS the launch screen must stay simple, with no branding. For real loading work, show a screen of your own.
+</Callout>
+
+<Callout type="legacy" title="AppDelegate-only apps on iOS">
+TN3187 says that in the next major release after iOS 26, apps built with the latest SDK must use the scene life cycle, or they will not launch. Flutter 3.41 made UIScene the default for iOS apps and migrates eligible apps automatically, but it skips apps whose `AppDelegate` was customized. lnastaqim's is customized:
+
+<RepoSnapshot keys={['ios_lifecycle', 'ios_launch_screen']} />
+</Callout>
+
+<Callout type="tip" title="Measure, do not guess">
+On Android, filter logcat for `Displayed` to read TTID for any app, including your Flutter app, with no code. In Flutter, `addPostFrameCallback` in your first `initState` tells you when the first Flutter frame is done.
+</Callout>
+
+## Run it yourself
+
+**Android**, in Android Studio:
+1. **New Project → Empty Activity** (Kotlin, Compose). Name it `StartupLab`.
+2. Add `App.kt` from the Android tab above, and `android:name=".App"` to `<application>` in `AndroidManifest.xml`.
+3. Add the three logging overrides to `MainActivity`. Keep the template's `setContent { }`.
+4. Run it on an emulator. In **Logcat**, filter by `Startup`: you should see `Application.onCreate`, then `Activity.onCreate restored=false`, `onStart`, `onResume`.
+5. Clear the filter and search for `Displayed`: that line is your TTID.
+6. Rotate the emulator and watch the callbacks run again with `restored=true`.
+
+**iOS**, in Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). Name it `StartupLab`, with a deployment target of iOS 17 or later (the two-parameter `onChange` needs it).
+2. Replace the generated `StartupLabApp.swift` with the iOS tab above.
+3. Run it on a simulator. The console shows `App.init`, `ContentView.onAppear` and `scenePhase: active`.
+4. Press **⇧⌘H** (Home) and come back: `inactive`, `background`, then `inactive`, `active`.
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create startup_lab && cd startup_lab`
+2. Replace `lib/main.dart` with the Flutter tab above. Delete `test/widget_test.dart`, which refers to the template's `MyApp`.
+3. `flutter run` on the Android emulator. Watch the splash stay for 2 seconds, then the logs: `main() start`, `initState`, `runApp() returned`, `first frame`.
+4. Remove the `await Future.delayed` line, run again, and compare the `Displayed` times in logcat.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Find the native start of lnastaqim">
+Open these files in your repo (read them only) and write down, in order, what runs before Dart `main()` on each platform:
+`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` and `ios/Runner/AppDelegate.swift`.
+
+<Criteria>
+- One ordered list for Android and one for iOS.
+- Each list names the class it extends (`MainActivity`) or its superclass (`AppDelegate`).
+- You can say which lines run once per process and which run per engine.
+</Criteria>
+<Hint>On Android, look at the superclass of `MainActivity` and at `configureFlutterEngine`. On iOS, look at what `application(_:didFinishLaunchingWithOptions:)` calls before `super`.</Hint>
+<Solution>
+Android: the process starts, and the manifest's `android:name="${applicationName}"` (a placeholder filled in by the Flutter Gradle plugin; the repo has no `Application` subclass) creates the `Application`. Then `MainActivity` is created. It extends `AudioServiceActivity`, a `FlutterActivity` from audio_service. `configureFlutterEngine` registers the `qr.lnastaqim/channel` MethodChannel and the `qr.lnastaqim/events` EventChannel. `onCreate` reads the launch intent's URL for deep links. Then the engine runs Dart `main()`.
+
+iOS: `AppDelegate` extends `FlutterAppDelegate`. In `didFinishLaunching`, in this order, it calls `GeneratedPluginRegistrant.register(with:)` and `registerAppChannels` (the `IosAdhanBridge`), then `FirebaseApp.configure()`. Next it sets the plugin registrant callbacks for background engines (flutter_local_notifications and Workmanager) and registers the periodic Adhan top-up task. Last, it installs the Adhan notification delegate and calls `super`. The Dart side starts from there.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Measure the Android callback order and TTID">
+Build the Android `StartupLab` from **Run it yourself**. Record the order of the logs on a cold start, after Home + return, and after a rotation.
+
+<Criteria>
+- Three log excerpts: cold start, return from Home, rotation.
+- The cold start excerpt includes the `Displayed` line with its time.
+- You can explain why `Application.onCreate` appears only in the first excerpt.
+</Criteria>
+<Hint>To force a cold start, swipe the app away from Recents, or run `adb shell am force-stop <your.package>`, then tap the icon.</Hint>
+<Solution>
+Cold start: `Application.onCreate` → `Activity.onCreate restored=false` → `onStart` → `onResume`, then `Displayed …: +XXXms`.
+Return from Home (a hot start): only `onStart` → `onResume`, because the process and the Activity are still alive.
+Rotation: a new Activity instance runs `onCreate restored=true` → `onStart` → `onResume`. `Application.onCreate` runs once per process, and rotation does not create a new process.
+</Solution>
+</Task>
+
+<Task id="core-2" tier="core" title="Compare with iOS and Flutter">
+Build the iOS and Flutter labs. Make a table with one row per moment: process start, first screen created, first frame, back from Home. Fill in what logged on each platform.
+
+<Criteria>
+- One table with three platform columns and four rows.
+- An empty cell where the platform logs nothing at that moment, with a one-line reason.
+</Criteria>
+<Hint>SwiftUI has no single "first frame" callback in this sample; `onAppear` runs when the view appears. In Flutter, the post-frame callback is your first-frame marker.</Hint>
+<Solution>
+| Moment | Android | iOS (SwiftUI) | Flutter |
+|---|---|---|---|
+| Process start | `Application.onCreate` | `App.init` | (native side, then) `main() start` |
+| First screen created | `Activity.onCreate` | `ContentView` built (no log in this sample) | `initState` |
+| First frame | `Displayed` in logcat | `ContentView.onAppear` (close to it) | `first frame` |
+| Back from Home | `onStart`, `onResume` | `scenePhase: inactive`, `active` | (no log: add an `AppLifecycleListener` to see `resumed`) |
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A faster first frame for lnastaqim, on paper">
+Read `lib/core/bootstrap/app_initializer.dart` (do not edit it). For each awaited step, decide: must it finish before the first frame? Write a short plan that moves the others after `runApp()`, and say how the first screen behaves while they finish.
+
+<Criteria>
+- Every awaited step is classified as "before first frame" or "after", with a reason.
+- The plan says what the home screen shows while late work is still running (for example, prayer times waiting for a location).
+- The plan names the risk of each move (for example, a Cubit reading a Hive box that is not open yet).
+</Criteria>
+<Hint>Ask, for each step, what the first screen reads. The theme and settings it draws with must be ready. A location fix and a network prefetch are not needed to draw the first frame.</Hint>
+<Hint>Remember the merged thread. Moving work later does not help if it then blocks the main thread synchronously. Keep it asynchronous.</Hint>
+<Solution>
+One reasonable plan:
+- **Before:** `ensureInitialized`, SharedPreferences and the app config (the theme mode and colours of the first frame), and the Hive boxes the home screen reads.
+- **After:** the location lookup (the home screen shows "locating…" and fills in the prayer times when it arrives), Workmanager registration, and notification plugin setup. The API prefetch is already fire-and-forget, and the notification permission request is already non-blocking.
+- **Risks:** Cubits that read a Hive box in their constructor need the box opened first, so keep those boxes before `runApp()` or open them lazily in the repository. Firebase is needed before any Firebase call. If the theme is loaded late, the first frame flashes the wrong theme.
+- **How to check:** compare the `Displayed` time in logcat before and after the change, on a cold start, in profile mode.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In a new Android process, what is created first?"
+	options={['`Activity.onCreate()`', '`Application.onCreate()`', 'A `ContentProvider` declared in the manifest', 'The first frame']}
+	answer={2}
+	explain="Content providers are created before `Application.onCreate()`. That is why libraries can start themselves through a provider, and why that work adds to cold start time."
+/>
+<Question
+	id="q2"
+	prompt="Your Flutter `main()` awaits a 3-second location lookup before `runApp()`. What does the user see?"
+	options={['A blank white screen', 'The splash or launch screen, about 3 seconds longer', 'The first screen, with the location filled in later', 'An ANR dialog']}
+	answer={1}
+	explain="Nothing of yours is drawn before `runApp()`, so the system keeps showing the splash or launch screen."
+/>
+<Question
+	id="q3"
+	prompt="On Android 12+, when does the system splash screen appear?"
+	options={['Only on the very first launch after install', 'On every cold and warm start, never on a hot start', 'Only if you call `installSplashScreen()`', 'On every start, including hot starts']}
+	answer={1}
+	explain="The system splash is shown on cold and warm starts. On a hot start the Activity is already in memory, so there is no splash."
+/>
+<Question
+	id="q4"
+	prompt="Which of these is a warm start?"
+	options={['The process does not exist yet', 'The process exists, but the Activity has to be created again', 'The Activity is in memory and just comes to the front', 'The app is reinstalled']}
+	answer={1}
+	explain="A warm start reuses the process but recreates the Activity. It also covers a process killed in the background and rebuilt from saved state."
+/>
+<Question
+	id="q5"
+	prompt="What marks TTFD (time to full display) on Android?"
+	options={['The `Displayed` line in logcat', 'A call to `reportFullyDrawn()`', 'The end of `Application.onCreate()`', '`onResume()`']}
+	answer={1}
+	explain="TTID is reported automatically (the `Displayed` line). TTFD is reported only when you call `reportFullyDrawn()`, because only you know when your real content is ready."
+/>
+<Question
+	id="q6"
+	prompt="Since Flutter 3.29, where does your Dart UI code run on Android and iOS?"
+	options={['On a separate Flutter UI thread', 'On the native platform (main) thread', 'In a background isolate', 'On the raster thread']}
+	answer={1}
+	explain="The UI and platform threads were merged, so long synchronous Dart work now blocks the native main thread directly."
+/>
+<Question
+	id="q7"
+	prompt="What does Apple's documentation say about the watchdog and launch time?"
+	options={['Apps get exactly 20 seconds to launch', 'The watchdog terminates unresponsive apps, and its termination code is `0x8badf00d`', 'The watchdog only runs in debug builds', 'There is no watchdog on iOS']}
+	answer={1}
+	explain="Apple documents that the watchdog monitors launch times and responsiveness and terminates unresponsive apps, with code `0x8badf00d`. It does not document a fixed number of seconds."
+/>
+</Quiz>
+
+## Further reading
+
+- [App startup time (Android)](https://developer.android.com/topic/performance/vitals/launch-time)
+- [The activity lifecycle (Android)](https://developer.android.com/guide/components/activities/activity-lifecycle)
+- [Splash screens (Android)](https://developer.android.com/develop/ui/views/launch/splash-screen)
+- [About the app launch sequence (Apple)](https://developer.apple.com/documentation/uikit/about-the-app-launch-sequence)
+- [TN3187: Migrating to the UIKit scene-based life cycle (Apple)](https://developer.apple.com/documentation/technotes/tn3187-migrating-to-the-uikit-scene-based-life-cycle)
+- [Addressing watchdog terminations (Apple)](https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations)
+- [Adding a splash screen to your Android app (Flutter)](https://docs.flutter.dev/platform-integration/android/splash-screen)
+- [Flutter architectural overview: threads](https://docs.flutter.dev/resources/architectural-overview)
+- [UISceneDelegate adoption (Flutter breaking change)](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you build the native skeleton: the native splash, a theme ready before the first frame, and nothing slow before it. In **M11** you measure TTID on both platforms and compare them with the Flutter app.
+</FeedsInto>

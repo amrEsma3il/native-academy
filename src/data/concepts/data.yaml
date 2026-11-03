@@ -1,0 +1,118 @@
+# Concepts: local data and networking.
+- id: key-value-store
+  area: data
+  flutter: "shared_preferences"
+  android: "DataStore (Preferences)"
+  ios: "UserDefaults / @AppStorage"
+  notes_en: "Small settings such as the theme mode. Jetpack DataStore is asynchronous (Flow-based); UserDefaults reads are synchronous."
+  notes_ar: "إعدادات صغيرة مثل وضع الثيم. DataStore في Jetpack غير متزامن ويعتمد على Flow، أما القراءة من UserDefaults فمتزامنة."
+  since: { ios: "@AppStorage: iOS 14" }
+  status: stable
+  lessonSlug: android/datastore-and-files
+  repo: "lib/config/theme/business_logic/theme_cubit.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/shared_preferences
+    - https://developer.android.com/topic/libraries/architecture/datastore
+    - https://developer.apple.com/documentation/foundation/userdefaults
+    - https://developer.apple.com/documentation/swiftui/appstorage
+
+- id: local-database
+  area: data
+  flutter: "Hive boxes"
+  android: "Room"
+  ios: "SwiftData (Core Data)"
+  notes_en: "Structured records such as bookmarks and notes. Hive stores objects in boxes without a schema; Room is SQL with compile-time checked queries; SwiftData persists `@Model` classes."
+  notes_ar: "سجلات منظّمة مثل العلامات والملاحظات. Hive يحفظ كائنات في boxes بلا مخطط، وRoom قاعدة SQL تُفحص استعلاماتها وقت الترجمة، وSwiftData يحفظ أصناف `@Model`."
+  since: { ios: "SwiftData: iOS 17" }
+  status: stable
+  lessonSlug: android/room
+  repo: "lib/core/bootstrap/app_initializer.dart (_initHive)"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/hive
+    - https://developer.android.com/training/data-storage/room
+    - https://developer.apple.com/documentation/swiftdata
+
+- id: app-files
+  area: data
+  flutter: "path_provider + dart:io File"
+  android: "Context.filesDir / File"
+  ios: "FileManager / URL.documentsDirectory"
+  notes_en: "Files private to the app, such as the downloaded Mushaf page fonts and tafseer JSON."
+  notes_ar: "ملفات خاصة بالتطبيق، مثل خطوط صفحات المصحف المحمّلة وملفات التفسير بصيغة JSON."
+  since: { ios: "URL.documentsDirectory: iOS 16" }
+  status: stable
+  lessonSlug: android/datastore-and-files
+  repo: "lib/features/quran/data/repository/font_download_repository.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/path_provider
+    - https://developer.android.com/training/data-storage/app-specific
+    - https://developer.apple.com/documentation/foundation/filemanager
+    - https://developer.apple.com/documentation/foundation/url/documentsdirectory
+
+- id: secure-storage
+  area: data
+  flutter: "flutter_secure_storage (not used in lnastaqim)"
+  android: "Android Keystore"
+  ios: "Keychain"
+  notes_en: Secrets and tokens. Android Keystore keys can be bound to secure hardware; the iOS Keychain is an encrypted database. The androidx security-crypto APIs (EncryptedSharedPreferences) are deprecated in favour of the Keystore. Never put secrets in plain preferences.
+  notes_ar: الأسرار والـ tokens. مفاتيح Android Keystore يمكن ربطها بعتاد آمن، وKeychain في iOS قاعدة بيانات مشفّرة. وواجهات security-crypto في androidx (ومنها EncryptedSharedPreferences) صارت deprecated لصالح الـ Keystore مباشرة. ولا تضع سرًّا في الإعدادات العادية أبدًا.
+  status: stable
+  lessonSlug: fundamentals/security-basics
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/privacy-and-security/keystore
+    - https://developer.android.com/jetpack/androidx/releases/security
+    - https://developer.apple.com/documentation/security/keychain-services
+
+- id: http-client
+  area: networking
+  flutter: "Dio"
+  android: "Retrofit + OkHttp / Ktor client"
+  ios: "URLSession"
+  notes_en: Send requests and read responses. lnastaqim has one configured Dio client in `lib/core/network/`; retrofit is in pubspec but unused. Retrofit and OkHttp were started by Square; their sites now live at lysine.dev.
+  notes_ar: إرسال الطلبات وقراءة الردود. lnastaqim لديه عميل Dio واحد مُعدّ في `lib/core/network/`، وretrofit موجود في pubspec لكنه غير مستخدم. بدأت Square مكتبتي Retrofit وOkHttp، وموقعاهما الآن على lysine.dev.
+  status: stable
+  lessonSlug: android/networking-retrofit-okhttp
+  repo: "lib/core/network/dio_client.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/dio
+    - https://lysine.dev/retrofit/
+    - https://lysine.dev/okhttp/
+    - https://ktor.io/docs/client-create-new-application.html
+    - https://developer.apple.com/documentation/foundation/urlsession
+
+- id: json-mapping
+  area: networking
+  flutter: "fromJson / toJson"
+  android: "kotlinx.serialization (@Serializable)"
+  ios: "Codable + JSONDecoder"
+  notes_en: "Turn JSON into typed models. Kotlin and Swift generate the mapping with the compiler, so there is no build_runner step."
+  notes_ar: "تحويل JSON إلى نماذج لها أنواع. Kotlin وSwift يولّدان التحويل بالمترجم، فلا توجد خطوة build_runner."
+  status: stable
+  lessonSlug: android/networking-ktor-serialization
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/data-and-backend/serialization/json
+    - https://kotlinlang.org/docs/serialization.html
+    - https://developer.apple.com/documentation/foundation/jsondecoder
+    - https://developer.apple.com/documentation/swift/codable
+
+- id: remote-images
+  area: networking
+  flutter: "cached_network_image"
+  android: "Coil (AsyncImage)"
+  ios: "AsyncImage / URLCache"
+  notes_en: Load and cache images from the network, such as reciter photos. Before iOS 27, `AsyncImage` has no image cache of its own and relies on URLSession and URLCache. From iOS 27 it caches downloaded data, configured through `init(request:…)` and `.asyncImageURLSession(_:)`.
+  notes_ar: تحميل الصور من الشبكة وتخزينها مؤقتًا، مثل صور القرّاء. قبل iOS 27 لا تملك `AsyncImage` تخزينًا مؤقتًا خاصًا بها، وتعتمد على URLSession وURLCache. ومنذ iOS 27 تخزّن البيانات التي تنزّلها، وتضبط ذلك عبر `init(request:…)` و`.asyncImageURLSession(_:)`.
+  since: { ios: "AsyncImage: iOS 15" }
+  status: stable
+  lessonSlug: android/networking-retrofit-okhttp
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/cached_network_image
+    - https://coil-kt.github.io/coil/compose/
+    - https://developer.apple.com/documentation/swiftui/asyncimage

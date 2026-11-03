@@ -1,0 +1,50 @@
+---
+// Repo-specific values, read from src/data/repo-snapshot.yaml with the scan date.
+// Lessons reference facts by key and never hard-code the versions.
+// Usage: <RepoSnapshot keys={['flutter', 'min_sdk']} />
+import { t } from '../i18n/ui';
+import { readRepoSnapshot } from '../data/load';
+import { localeOf } from './context';
+
+interface Props {
+	keys: string[];
+}
+const locale = localeOf(Astro);
+const snapshot = readRepoSnapshot();
+const facts = Astro.props.keys.map((key) => {
+	const fact = snapshot.facts[key];
+	if (!fact) throw new Error(`RepoSnapshot: unknown fact "${key}"`);
+	return { key, ...fact };
+});
+const [before, after] = t(locale, 'repo.scanned', { date: '\u0000', commit: '\u0001' }).split('\u0000');
+const [middle, end] = after.split('\u0001');
+---
+
+<aside class="na-repo na-card" aria-label={t(locale, 'repo.title')}>
+	<p class="head">
+		<strong>{t(locale, 'repo.title')}</strong>
+		<span>{before}<bdi dir="ltr">{snapshot.scanned_on}</bdi>{middle}<code dir="ltr">{snapshot.commit}</code>{end}</span>
+	</p>
+	<dl>
+		{facts.map((f) => (
+			<div>
+				<dt><code dir="ltr">{f.key}</code></dt>
+				<dd><code dir="ltr">{f.value}</code> <small dir="ltr">{f.source}</small></dd>
+			</div>
+		))}
+	</dl>
+	<p class="note">{t(locale, 'repo.note')}</p>
+</aside>
+
+<style>
+	.na-repo { margin-block: 1.25rem; font-size: 0.9375rem; }
+	.head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0 0 0.5rem; }
+	.head span { color: var(--sl-color-gray-3); }
+	dl { margin: 0; display: grid; gap: 0.35rem; }
+	dl div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: 0.75rem; }
+	dt, dd { margin: 0; }
+	dt, dd { min-inline-size: 0; overflow-wrap: anywhere; }
+	small { display: block; color: var(--sl-color-gray-3); overflow-wrap: anywhere; text-align: start; }
+	.note { margin: 0.75rem 0 0; font-size: 0.8125rem; color: var(--sl-color-gray-3); }
+	@media (max-width: 30rem) { dl div { grid-template-columns: 1fr; gap: 0; } }
+</style>

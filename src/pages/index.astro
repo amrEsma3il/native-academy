@@ -1,0 +1,33 @@
+---
+// Root: open the saved language, else the browser language, else Arabic.
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<!doctype html>
+<html lang="ar" dir="rtl">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Native Academy · أكاديمية Native</title>
+		<meta http-equiv="refresh" content={`2; url=${base}/ar/`} />
+		<script is:inline define:vars={{ base }}>
+			let lang = null;
+			try {
+				lang = JSON.parse(localStorage.getItem('na:v1:lang'));
+			} catch (e) {
+				lang = null;
+			}
+			if (lang !== 'ar' && lang !== 'en') {
+				lang = (navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'ar';
+			}
+			location.replace(`${base}/${lang}/`);
+		</script>
+		<style>
+			body { font-family: system-ui, sans-serif; background: #10141f; color: #f7f8fa; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+			a { color: #f1d58a; margin: 0 0.75rem; }
+		</style>
+	</head>
+	<body>
+		<p><a href={`${base}/ar/`} lang="ar">العربية</a> <a href={`${base}/en/`} lang="en" dir="ltr">English</a></p>
+	</body>
+</html>

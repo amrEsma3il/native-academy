@@ -1,0 +1,95 @@
+---
+// Quiz with 5–8 <Question>s. The best score is saved per lesson.
+import { t } from '../i18n/ui';
+import { localeOf, lessonIdOf } from './context';
+
+const locale = localeOf(Astro);
+const lesson = lessonIdOf(Astro);
+const strings = {
+	score: t(locale, 'quiz.score'),
+	best: t(locale, 'quiz.best'),
+	correct: t(locale, 'quiz.correct'),
+	wrong: t(locale, 'quiz.wrong'),
+	unanswered: t(locale, 'quiz.unanswered'),
+};
+---
+
+<na-quiz class="na-quiz" data-lesson={lesson} data-strings={JSON.stringify(strings)}>
+	<ol class="questions"><slot /></ol>
+	<div class="actions">
+		<button type="button" class="na-button" data-variant="solid" data-check>{t(locale, 'quiz.check')}</button>
+		<button type="button" class="na-button" data-retry hidden>{t(locale, 'quiz.retry')}</button>
+		<p class="result" role="status" aria-live="polite"></p>
+		<p class="best"></p>
+	</div>
+</na-quiz>
+
+<script>
+	import { keys, readJson, writeJson } from '../scripts/storage';
+
+	interface Saved { best: number; total: number; last: number }
+
+	class QuizElement extends HTMLElement {
+		connectedCallback() {
+			const s = JSON.parse(this.dataset.strings!) as Record<string, string>;
+			const fill = (text: string, vars: Record<string, number>) => text.replace(/\{(\w+)\}/g, (_, k) => String(vars[k]));
+			const questions = [...this.querySelectorAll<HTMLElement>('.na-question')];
+			const total = questions.length;
+			const key = keys.quiz(this.dataset.lesson!);
+			const result = this.querySelector<HTMLElement>('.result')!;
+			const best = this.querySelector<HTMLElement>('.best')!;
+			const check = this.querySelector<HTMLButtonElement>('[data-check]')!;
+			const retry = this.querySelector<HTMLButtonElement>('[data-retry]')!;
+			const showBest = () => {
+				const saved = readJson<Saved | null>(key, null);
+				best.textContent = saved ? fill(s.best, { best: saved.best, total: saved.total }) : '';
+			};
+			showBest();
+
+			check.addEventListener('click', () => {
+				const picked = questions.map((q) => q.querySelector<HTMLInputElement>('input:checked'));
+				if (picked.some((p) => !p)) {
+					result.textContent = s.unanswered;
+					return;
+				}
+				let score = 0;
+				questions.forEach((q, i) => {
+					const ok = picked[i]!.value === q.dataset.answer;
+					if (ok) score++;
+					q.dataset.result = ok ? 'correct' : 'wrong';
+					q.querySelector('.verdict')!.textContent = ok ? s.correct : s.wrong;
+					q.querySelectorAll('input').forEach((input) => (input.disabled = true));
+				});
+				result.textContent = fill(s.score, { score, total });
+				const saved = readJson<Saved | null>(key, null);
+				writeJson(key, { best: Math.max(score, saved?.best ?? 0), total, last: score } satisfies Saved);
+				showBest();
+				check.hidden = true;
+				retry.hidden = false;
+			});
+
+			retry.addEventListener('click', () => {
+				questions.forEach((q) => {
+					delete q.dataset.result;
+					q.querySelector('.verdict')!.textContent = '';
+					q.querySelectorAll('input').forEach((input) => {
+						input.disabled = false;
+						input.checked = false;
+					});
+				});
+				result.textContent = '';
+				check.hidden = false;
+				retry.hidden = true;
+			});
+		}
+	}
+	if (!customElements.get('na-quiz')) customElements.define('na-quiz', QuizElement);
+</script>
+
+<style>
+	.na-quiz { display: block; margin-block: 1.5rem; }
+	.questions { padding-inline-start: 1.25rem; display: grid; gap: 1rem; }
+	.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+	.result, .best { margin: 0; font-weight: 600; }
+	.best { color: var(--sl-color-gray-3); font-weight: 400; }
+</style>

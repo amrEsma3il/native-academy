@@ -1,0 +1,28 @@
+---
+// Inline "⚠ verify" badge for a claim not yet confirmed by an official source.
+// Usage: the AOT file is libapp.so <Verify note="name not on the official page" />
+import { t } from '../i18n/ui';
+import { localeOf } from './context';
+
+interface Props {
+	note?: string;
+}
+const locale = localeOf(Astro);
+const note = Astro.props.note ?? t(locale, 'verify.title');
+---
+
+<span class="na-verify" title={note} role="note" aria-label={`${t(locale, 'verify.badge')}: ${note}`}>{t(locale, 'verify.badge')}</span>
+
+<style>
+	.na-verify {
+		display: inline-block;
+		padding-inline: 0.45em;
+		border-radius: 0.35em;
+		font-size: 0.75rem;
+		font-weight: 700;
+		color: var(--na-warn);
+		border: 1px dashed var(--na-warn);
+		cursor: help;
+		white-space: nowrap;
+	}
+</style>

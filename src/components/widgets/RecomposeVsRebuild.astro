@@ -1,0 +1,74 @@
+---
+// Rebuild (Flutter) vs recomposition (Compose) vs body re-evaluation (SwiftUI).
+import WidgetFrame from './WidgetFrame.astro';
+import { localeOf } from '../context';
+
+interface Props {
+	id: string;
+}
+const locale = localeOf(Astro);
+const names = {
+	'flutter.screen': 'Screen (StatefulWidget)',
+	'flutter.header': 'Header()',
+	'flutter.counter': 'CounterText(count)',
+	'flutter.list': 'AzkarList()',
+	'compose.screen': 'Screen()',
+	'compose.header': 'Header()',
+	'compose.counter': 'CounterText(count)',
+	'compose.list': 'AzkarList()',
+	'swiftui.screen': 'ScreenView (@State count)',
+	'swiftui.header': 'HeaderView()',
+	'swiftui.counter': 'CounterText(count:)',
+	'swiftui.list': 'AzkarList()',
+	flutter: 'Flutter',
+	compose: 'Jetpack Compose',
+	swiftui: 'SwiftUI',
+};
+const strings =
+	locale === 'ar'
+		? {
+				...names,
+				title: 'ما الذي يُعاد تشغيله بعد تغيير حالة واحد؟',
+				const: 'الأبناء const',
+				readInChild: 'العدّاد يُقرأ داخل الابن فقط',
+				tap: 'زِد العدّاد',
+				runs: 'مرات التشغيل: {n}',
+				'explain.flutter': 'setState في Screen يعيد تشغيل build الخاص به، فيُنشئ widgets جديدة لكل الأبناء ويُعاد بناؤها.',
+				'explain.flutterConst': 'الأبناء الثابتون const هم النسخة نفسها في كل مرة، فلا يعيد Flutter بناءهم. لا يتغيّر إلا Screen والعدّاد.',
+				'explain.composeParent': 'Screen يقرأ القيمة فيُعاد تركيبه، لكن Header وAzkarList يُتخطّيان لأن مدخلاتهما لم تتغيّر.',
+				'explain.composeChild': 'القيمة تُقرأ داخل CounterText فقط، فلا يُعاد تركيب غيره.',
+				'explain.swiftuiParent': 'body الخاص بـ ScreenView يُعاد حسابه لأنه يقرأ count، والأبناء الذين لم تتغيّر مدخلاتهم لا يُعاد حساب body لهم.',
+				'explain.swiftuiChild': 'CounterText وحده يعتمد على القيمة، فهو وحده يُحدَّث.',
+			}
+		: {
+				...names,
+				title: 'What runs again after one state change?',
+				const: 'const children',
+				readInChild: 'The counter is read only inside the child',
+				tap: 'Increment the counter',
+				runs: 'runs: {n}',
+				'explain.flutter': 'setState in Screen runs its build again, which creates new widgets for every child, so they rebuild.',
+				'explain.flutterConst': 'const children are the same instance every time, so Flutter does not rebuild them. Only Screen and the counter change.',
+				'explain.composeParent': 'Screen reads the value, so it recomposes, but Header and AzkarList are skipped because their inputs did not change.',
+				'explain.composeChild': 'The value is read only inside CounterText, so nothing else recomposes.',
+				'explain.swiftuiParent': 'ScreenView.body is re-evaluated because it reads count; children whose inputs did not change are not re-evaluated.',
+				'explain.swiftuiChild': 'Only CounterText depends on the value, so only it updates.',
+			};
+---
+
+<WidgetFrame tag="na-recompose-vs-rebuild" id={Astro.props.id} title={strings.title} strings={strings}>
+	<p>{strings['explain.flutter']} {strings['explain.composeParent']} {strings['explain.swiftuiParent']}</p>
+</WidgetFrame>
+
+<script>
+	import './recompose-vs-rebuild';
+</script>
+
+<style>
+	:global(.na-widget .tree) { margin-block: 0.75rem; display: grid; gap: 0.5rem; justify-items: center; }
+	:global(.na-widget .children) { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.5rem; inline-size: 100%; }
+	:global(.na-widget .node) { border: 1px solid var(--na-border); border-radius: 0.6rem; padding: 0.5rem 0.75rem; display: grid; gap: 0.2rem; text-align: center; outline: 3px solid transparent; }
+	:global(.na-widget .node.hot) { border-color: var(--sl-color-accent); }
+	:global(.na-widget .node code) { white-space: normal; }
+	:global(.na-widget .runs) { font-size: 0.8rem; color: var(--sl-color-gray-3); }
+</style>

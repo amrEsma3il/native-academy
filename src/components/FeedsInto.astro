@@ -1,0 +1,36 @@
+---
+// The capstone milestones this lesson prepares for (front-matter `feedsInto`).
+import { getEntry } from 'astro:content';
+import { t } from '../i18n/ui';
+import { localeOf, pageUrl, isPublished } from './context';
+
+const locale = localeOf(Astro);
+const ids = Astro.locals.starlightRoute.entry.data.feedsInto as string[];
+const milestones = await Promise.all(
+	ids.map(async (id) => {
+		const entry = await getEntry('milestones', id);
+		if (!entry) throw new Error(`FeedsInto: unknown milestone "${id}"`);
+		return entry.data;
+	}),
+);
+---
+
+<div class="na-feeds">
+	<p>{t(locale, 'lesson.feedsInto')}:</p>
+	<ul>
+		{milestones.map((m) => (
+			<li>
+				<span class="na-chip"><bdi dir="ltr">{m.id}</bdi></span>{' '}
+				{isPublished(m.slug) ? <a href={pageUrl(locale, m.slug)}>{locale === 'ar' ? m.title_ar : m.title_en}</a> : <span>{locale === 'ar' ? m.title_ar : m.title_en} ({t(locale, 'lesson.planned')})</span>}
+				<div class="refs">{m.flutter_ref.map((r) => <code dir="ltr">{r}</code>)}</div>
+			</li>
+		))}
+	</ul>
+	<slot />
+</div>
+
+<style>
+	ul { list-style: none; padding: 0; display: grid; gap: 0.75rem; }
+	.refs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-block-start: 0.35rem; }
+	.refs code { font-size: 0.75rem; }
+</style>

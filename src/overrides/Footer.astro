@@ -1,0 +1,10 @@
+---
+// Lessons get the completion button above the default footer (prev/next links).
+import Default from '@astrojs/starlight/components/Footer.astro';
+import LessonComplete from '../components/LessonComplete.astro';
+
+const data = Astro.locals.starlightRoute.entry.data;
+---
+
+{data.kind === 'lesson' && <LessonComplete />}
+<Default />

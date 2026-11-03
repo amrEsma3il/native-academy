@@ -1,0 +1,56 @@
+---
+import { t } from '../i18n/ui';
+import { localeOf, pageUrl, lessonTitle, isPublished } from './context';
+
+const locale = localeOf(Astro);
+const d = Astro.locals.starlightRoute.entry.data;
+const platformOf: Record<string, string> = { flutter: 'flutter', dart: 'flutter', android: 'android', kotlin: 'android', compose: 'android', ios: 'ios', swift: 'ios', xcode: 'ios' };
+const label: Record<string, string> = { flutter: 'Flutter', dart: 'Dart', android: 'Android', kotlin: 'Kotlin', compose: 'Compose', ios: 'iOS', swift: 'Swift', xcode: 'Xcode' };
+const applies = Object.entries(d.appliesTo ?? {}).filter(([, v]) => v);
+const verified = d.verified_on ? d.verified_on.toISOString().slice(0, 10) : undefined;
+---
+
+<section class="na-lesson-header na-card" aria-label={t(locale, 'lesson.goal')}>
+	<p class="goal"><strong>{t(locale, 'lesson.goal')}:</strong> {d.goal}</p>
+	<dl>
+		<div><dt>{t(locale, 'lesson.level')}</dt><dd>{d.level && t(locale, `level.${d.level}`)}</dd></div>
+		<div><dt>{t(locale, 'lesson.time')}</dt><dd>{t(locale, 'lesson.minutes', { n: d.timeMinutes ?? 0 })}</dd></div>
+		<div>
+			<dt>{t(locale, 'lesson.prerequisites')}</dt>
+			<dd>
+				{d.prerequisites.length === 0 && t(locale, 'lesson.prerequisitesNone')}
+				{d.prerequisites.map((id) =>
+					isPublished(id) ? (
+						<a href={pageUrl(locale, id)}>{lessonTitle(id, locale)}</a>
+					) : (
+						<span>{lessonTitle(id, locale)} <span class="na-chip">{t(locale, 'lesson.planned')}</span></span>
+					),
+				)}
+			</dd>
+		</div>
+	</dl>
+	<div class="badges">
+		{d.status && <span class="na-chip" data-status={d.status}>{t(locale, `status.${d.status}`)}</span>}
+		{applies.map(([key, value]) => (
+			<span class="na-chip" data-platform={platformOf[key]} title={t(locale, 'lesson.appliesTo')}>
+				<span>{label[key]}</span> <bdi dir="ltr">{value}</bdi>
+			</span>
+		))}
+		{verified && (
+			<span class="na-chip" data-verified>
+				{t(locale, 'lesson.verifiedOn')} <bdi dir="ltr">{verified}</bdi>
+			</span>
+		)}
+	</div>
+</section>
+
+<style>
+	.na-lesson-header { margin-block: 1rem 0; display: grid; gap: 0.75rem; }
+	.goal { margin: 0; }
+	dl { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0; }
+	dl div { display: flex; gap: 0.4rem; align-items: baseline; flex-wrap: wrap; }
+	dt { color: var(--sl-color-gray-3); font-size: 0.875rem; }
+	dt::after { content: ':'; }
+	dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+	.badges { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+</style>

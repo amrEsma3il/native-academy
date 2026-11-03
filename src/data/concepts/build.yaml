@@ -1,0 +1,99 @@
+# Concepts: project files, build, interop, testing.
+- id: project-manifest
+  area: build
+  flutter: "pubspec.yaml"
+  android: "build.gradle.kts + gradle/libs.versions.toml"
+  ios: "Xcode project + Package.swift (SPM)"
+  notes_en: "Where dependencies and versions are declared. Gradle version catalogs keep library versions in one TOML file."
+  notes_ar: "مكان تعريف الاعتماديات وإصداراتها. كتالوج الإصدارات في Gradle يجمع إصدارات المكتبات في ملف TOML واحد."
+  status: stable
+  lessonSlug: android/version-catalogs
+  verified_on: 2026-11-03
+  sources:
+    - https://dart.dev/tools/pub/pubspec
+    - https://developer.android.com/build/migrate-to-catalogs
+    - https://docs.swift.org/latest/documentation/packagemanagerdocs/addingdependencies
+
+- id: build-flavors
+  area: build
+  flutter: --flavor (+ main_<flavor>.dart, a convention)
+  android: "productFlavors"
+  ios: "schemes + build configurations"
+  notes_en: "Build dev and prod variants with different IDs. lnastaqim has `lnastaqim_dev` (`com.islam.lnastaqim.dev`) and `lnastaqim_prod`."
+  notes_ar: "بناء نسختي dev وprod بمعرّفات مختلفة. lnastaqim فيه `lnastaqim_dev` (`com.islam.lnastaqim.dev`) و`lnastaqim_prod`."
+  status: stable
+  lessonSlug: android/gradle-kotlin-dsl
+  repo: "android/app/build.gradle.kts"
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/deployment/flavors
+    - https://docs.flutter.dev/deployment/flavors-ios
+    - https://developer.android.com/build/build-variants
+
+- id: app-identity
+  area: build
+  flutter: "applicationId / bundle id (set natively)"
+  android: "applicationId + namespace"
+  ios: "PRODUCT_BUNDLE_IDENTIFIER"
+  notes_en: "The ID stores and the OS use for your app. On Android `namespace` (the R class package) can differ from `applicationId`, as in lnastaqim."
+  notes_ar: "المعرّف الذي يعرف به المتجر والنظام تطبيقك. في Android قد يختلف `namespace` (حزمة صنف R) عن `applicationId`، كما في lnastaqim."
+  status: stable
+  lessonSlug: android/gradle-kotlin-dsl
+  repo: "android/app/build.gradle.kts"
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/build/configure-app-module
+    - https://developer.apple.com/documentation/xcode/build-settings-reference
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleidentifier
+
+- id: platform-channel
+  area: interop
+  flutter: "MethodChannel / EventChannel"
+  android: "MethodChannel.MethodCallHandler / EventChannel.StreamHandler"
+  ios: "FlutterMethodChannel / FlutterStreamHandler"
+  notes_en: "Message passing between Dart and native code, by channel name. lnastaqim uses `qr.lnastaqim/channel` (Android) and `lnastaqim/ios_adhan` (iOS)."
+  notes_ar: "تبادل الرسائل بين Dart والكود الأصلي عبر اسم قناة. lnastaqim يستخدم `qr.lnastaqim/channel` في Android و`lnastaqim/ios_adhan` في iOS."
+  status: stable
+  lessonSlug: bridge/platform-channels
+  repo: "ios/Runner/Adhan/IosAdhanBridge.swift"
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/platform-integration/platform-channels
+    - https://api.flutter.dev/javadoc/io/flutter/plugin/common/MethodChannel.MethodCallHandler.html
+    - https://api.flutter.dev/javadoc/io/flutter/plugin/common/EventChannel.StreamHandler.html
+    - https://api.flutter.dev/ios-embedder/protocol_flutter_stream_handler-p.html
+
+- id: plugin-registration
+  area: interop
+  flutter: "GeneratedPluginRegistrant"
+  android: "FlutterPlugin.onAttachedToEngine"
+  ios: "FlutterPlugin register(with:)"
+  notes_en: "How plugins hook into the engine. lnastaqim's AppDelegate also registers its own app channels in every engine, including Workmanager's background engine."
+  notes_ar: "طريقة اتصال الـ plugins بالمحرك. الـ AppDelegate في lnastaqim يسجّل قنوات التطبيق في كل محرك أيضًا، بما فيها محرك Workmanager الذي يعمل في الخلفية."
+  status: stable
+  lessonSlug: bridge/engine-embedding-internals
+  repo: "ios/Runner/AppDelegate.swift"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/javadoc/io/flutter/embedding/engine/plugins/FlutterPlugin.html
+    - https://api.flutter.dev/ios-embedder/protocol_flutter_plugin-p.html
+    - https://docs.flutter.dev/platform-integration/platform-channels
+
+- id: automated-tests
+  area: build
+  flutter: "flutter_test (widget + golden tests)"
+  android: "JUnit + Compose UI test"
+  ios: "Swift Testing (@Test) / XCTest"
+  notes_en: Unit and UI tests. Flutter widget tests run in a simplified test environment without a device. Compose UI tests run as instrumented tests or on the JVM through Robolectric. XCUITest drives the app on a simulator or device.
+  notes_ar: اختبارات الوحدات والواجهة. اختبارات الـ widget في Flutter تعمل في بيئة اختبار مبسّطة بلا جهاز، واختبارات Compose UI تعمل كاختبارات instrumented أو على الـ JVM عبر Robolectric، وXCUITest يقود التطبيق على محاكٍ أو جهاز.
+  since: { ios: "Swift Testing: Xcode 16" }
+  status: stable
+  lessonSlug: fundamentals/testing-pyramid
+  repo: "test/"
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/testing/overview
+    - https://developer.android.com/training/testing/local-tests/robolectric
+    - https://developer.android.com/develop/ui/compose/testing
+    - https://developer.apple.com/documentation/testing
+    - https://developer.apple.com/documentation/xcuiautomation/xcuiapplication

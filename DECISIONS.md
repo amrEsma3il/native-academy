@@ -1,0 +1,134 @@
+# Decisions
+
+Every non-obvious choice, newest last. Each entry: what, why, and what would make us revisit it.
+
+## D-001 Stack: Astro + Starlight, own check scripts
+
+Astro with Starlight gives MDX, TypeScript, static output, per-locale `dir`, Pagefind search, Expressive Code and `<Tabs syncKey>` out of the box. Community Starlight plugins lag behind Astro 7, so link, parity, RTL and data checks are our own Node scripts (`scripts/check-all.mjs`) instead of plugins. Revisit if a maintained plugin covers a check better.
+
+## D-002 Versions: newest release at least 14 days old, exact pins
+
+Rule (rev 2): each dependency is the newest compatible release published at least 14 days before the install date. Installs use `npm install --before=<cutoff>` so transitive dependencies follow the same rule; `.npmrc` has `save-exact=true`; `package-lock.json` is kept.
+
+The plan was approved with cutoff 2026-10-11. The install actually ran on 2026-11-03, so the cutoff became **2026-10-20** (14 days before) and the packages were re-picked under the same rule. That moved astro 7.3.8 → 7.4.1, mermaid 12.1.0 → 12.2.0, @playwright/test 1.64.0 → 1.64.1, @astrojs/check 0.9.10 → 0.9.11.
+
+| package | pinned | note |
+|---|---|---|
+| astro | 7.4.1 | |
+| @astrojs/starlight | 0.42.6 | peer `astro ^7.2.10`, `@astrojs/markdown-remark ^7.3.0` |
+| @astrojs/markdown-remark | 7.3.3 | added later (D-016) |
+| @astrojs/check | 0.9.11 | needs TypeScript ^5 or ^6 |
+| typescript | 6.0.3 | 7.x is old enough but @astrojs/check does not accept it |
+| mermaid | 12.2.0 | |
+| @fontsource/ibm-plex-sans-arabic, ibm-plex-sans, jetbrains-mono | 5.3.0 | |
+| yaml | 2.9.1 | |
+| unist-util-visit | 5.1.0 | |
+| @playwright/test (dev) | 1.64.1 | |
+
+Resolved by the lock (not pinned directly): @astrojs/mdx 8.1.0, astro-expressive-code 0.44.2, pagefind 1.5.2, vite 8.3.4, sharp 0.35.5. The lock has 630 packages.
+
+Install command: `npm install --before=2026-10-20T23:59:59Z`. Tooling at install: Node 24.21.0, npm 11.19.0.
+
+`fsevents@2.3.3` has an install script that npm 11 did not run (it was not approved through `npm install-scripts approve`). It is an optional macOS file-watcher dependency; the build, checks and tests work without it. Approve it only if `npm run dev` file watching misbehaves.
+
+## D-003 One curriculum file; CONTENT_MAP.md is generated
+
+`src/data/curriculum.yaml` holds all 171 lessons (slug, titles, level, time, prerequisites, status). The sidebar, prev/next order, roadmap, progress dashboard, `CONTENT_MAP.md` (`npm run content-map`) and the checks all read it, so they cannot disagree. The `contentmap` check fails if `CONTENT_MAP.md` is stale or if a non-`done` lesson has a page.
+
+## D-004 Concepts split per area
+
+`src/data/concepts/<area>.yaml` (8 files, 60 entries) instead of one big file: smaller diffs, and each Part mostly touches one area. The collection loader merges the folder. Each entry needs `verified_on` and at least one `sources` URL (schema-enforced). `verify: [flutter|android|ios|notes]` puts a ⚠ verify badge on a cell.
+
+## D-005 No root locale; `/` redirects
+
+Both languages live under `/ar/` and `/en/` with the same slugs, so the switcher maps page to page. `src/pages/index.astro` sends `/` to the saved language (`na:v1:lang`), else `navigator.language`, else Arabic. It also has a meta-refresh fallback and plain links for no-JS.
+
+## D-006 Fonts: IBM Plex Sans Arabic + IBM Plex Sans + JetBrains Mono
+
+Lesson text mixes Arabic and English constantly ("الـ ViewModel"). The two Plex families share design and metrics, so mixed lines look even. Self-hosted through @fontsource (offline, no Google Fonts request).
+
+## D-007 Widgets on one base custom element (`NaElement`)
+
+The user approved the optional design change: the four widgets extend `src/scripts/na-element.ts`, which provides locale and direction from the page, strings from a JSON `<script>` child, guarded localStorage under `na:v1:widget:*`, theme-change observation, reduced-motion, cleanup, `el()`/`svg()` helpers and the `bidi()` helper (D-018). Each widget is only its own state and render code.
+
+## D-008 Mermaid rendered client-side, lazily
+
+`mermaid` is imported dynamically only on pages that have a diagram, rendered with `securityLevel: 'strict'`, themed from the site palette and re-rendered on theme change. The source stays in the page as an LTR `<pre>` fallback (no-JS, print, search index). Precise figures (`figures/StartupStacks.astro`) are hand-made SVG instead.
+
+## D-009 Apple docs: fetched as DocC JSON, cited by the human URL
+
+developer.apple.com pages render with JavaScript, so fact-checks read `https://developer.apple.com/tutorials/data/documentation/<path>.json`. Lessons and data cite the human page `https://developer.apple.com/documentation/<path>`, which is the same document. The source check (`curl`, HTTP 200) uses the JSON endpoint, because the human URL returns 200 for any path.
+
+## D-010 Unverified widgets stay on a draft page
+
+RecomposeVsRebuild and ConstraintsPlayground are built, but their claims are fact-checked only when the Part C/D lessons that use them are written. Until then they appear only on `widget-lab` (`draft: true`), which is visible in `npm run dev` and left out of production builds.
+
+## D-011 Lesson versions: appliesTo + repo snapshot, never hard-coded
+
+Lessons state what a statement applies to in front-matter `appliesTo` (shown as badges). Facts about the user's repo come from `src/data/repo-snapshot.yaml` through `<RepoSnapshot keys=[…]>`, which prints the scan date and commit. A re-scan updates one file, not every lesson.
+
+## D-012 First-pass prerequisites and timings
+
+For planned lessons, `prerequisites` defaults to the previous lesson in the Part, and `level`/`timeMinutes` are estimates. They are refined when each Part is written; the published lesson's front-matter must match curriculum.yaml (the `frontmatter` check).
+
+## D-013 Flutter upgrade to 3.44.9: what changed in the repo (old = 440979b, new scan = 418f026)
+
+Re-scanned read-only on 2026-11-03. No `flutter pub get`, build or clean was run.
+
+| area | old | new |
+|---|---|---|
+| Flutter / Dart | 3.44.2 on the dev machine | 3.44.9 / Dart 3.12.2; pubspec adds `flutter: ">=3.44.0"`; the lock needs Dart >= 3.12 |
+| AGP | 8.7.0 | 8.13.2 |
+| Gradle wrapper | 8.10.2 | 8.14.6 |
+| Kotlin Gradle plugin | 2.1.20 | 2.3.20 |
+| compileSdk | Flutter default | 36, explicit |
+| NDK | 27.0.12077973 | `flutter.ndkVersion` (28.2.13676358) |
+| Kotlin JVM target | `kotlinOptions` | `kotlin.compilerOptions`, JVM 17 |
+| compass | flutter_compass | precise_compass 0.2.0 + sensors_plus 7.1.1 |
+| camera | none | camera 0.12.2; Android CAMERA permission; iOS NSCameraUsageDescription |
+| location | geolocator 13.0.4 | 14.0.2 (pinned `>=14.0.2 <14.0.3`); iOS NSLocationWhenInUseUsageDescription now present |
+| calendar | table_calendar | removed; own calendar with a new Hive box |
+| localization | empty stubs | AppLocalizations delegates, 52 strings used in 10 files |
+| Cubits | 48 | 51 |
+| startup | `PerfAutoDrive` in main.dart | removed |
+| lock bumps | | flutter_bloc 9.1.1, dio 5.11.1, just_audio 0.10.6, audio_service 0.18.19, flutter_local_notifications 19.5.0, permission_handler 12.0.3, go_router 15.1.3, firebase_core 3.15.2, share_plus 11.1.0 |
+
+Unchanged and still taught as-is: iOS 15.0 deployment target, Swift 5.0 setting, app-delegate-only lifecycle (no UIScene manifest), no URL scheme, SPM + CocoaPods hybrid (Podfile.lock is stale and still lists flutter_compass), `AppInitializer` awaits everything before `runApp`. `flutter doctor` reported CocoaPods broken and Android licenses unknown; that is the user's machine, not lesson content.
+
+What this changed in the plan: the plan's M4 pitfall "iOS lacks NSLocationWhenInUseUsageDescription" no longer applies (the upgrade added the key), so the M4 lesson will teach it as a requirement the app now meets. The `localized-strings` concept now says the app generates `AppLocalizations` for `ar` and `en`, fixes `locale` to Arabic (`lib/config/theme/widgets/themed_material_app.dart`), and still has Arabic literals in 127 feature files. Camera preview became a concept entry (`camera-preview`).
+
+HEAD later moved to 6b06809 (calendar UI commit by the user); `git diff --stat 418f026 HEAD` touches only calendar UI and tests, so the snapshot facts still hold.
+
+## D-014 Concept corrections from fact-checking
+
+See research/part-a.md "Concept data fact-check". Notable: SwiftUI `List` cell reuse is not documented, so it is no longer claimed; `AsyncImage` caching changed in iOS 27; Retrofit/OkHttp sites moved to lysine.dev.
+
+## D-015 tsconfig and `strict`
+
+The scaffold had no tsconfig.json, so `astro check` could not resolve Starlight's types. It now extends `astro/tsconfigs/strict`. Dynamic custom-element tags in `WidgetFrame.astro` are typed `any` (Astro types dynamic tags as components).
+
+## D-016 @astrojs/markdown-remark installed explicitly
+
+Astro 7.4 uses its new default Markdown processor and no longer installs `@astrojs/markdown-remark`; `markdown.rehypePlugins` (our LTR plugin) needs it, and Starlight lists it as a peer. Pinned 7.3.3 (newest before the 2026-10-20 cutoff). Astro prints a deprecation note for `markdown.rehypePlugins`; it still works. Revisit when moving the plugin to `unified({…})` is documented for Starlight.
+
+## D-017 The i18n content collection was dropped
+
+Starlight already ships Arabic UI strings, and our own strings live in `src/i18n/ui.ts`, where TypeScript enforces AR/EN parity. An empty `i18n` collection only produced build warnings.
+
+Build warnings that remain and are expected: Starlight still logs that the optional `i18n` collection is missing, and that there is no `404` docs entry (it then renders its built-in 404 page, which the `links` check covers). Vite warns about a chunk over 500 kB: that is Mermaid, which is imported dynamically and loads only on pages with a diagram (D-008).
+
+## D-018 LTR isolation: markup, never invisible characters
+
+Code (`pre`, `code`, `kbd`, Expressive Code wrapper, Mermaid canvas, figures) gets `dir="ltr"`. In prose, numbers with Latin units and platform versions ("16.7 ms", "60 Hz", "API 31", "Flutter 3.29") are wrapped in `<bdi dir="ltr">` by the rehype plugin, and by `NaElement.bidi()` inside widgets. Both use one regex (`src/plugins/ltr-tokens.mjs`). Bidi control characters are banned everywhere (check 9). Expressive Code renders after rehype plugins, so its LTR comes from an Expressive Code `postprocessRenderedBlockGroup` hook in astro.config.mjs.
+
+## D-019 Tests serve dist/ with a small static server
+
+`astro preview` exited early under Playwright's webServer, and port 4329 was already taken by another preview process that this session did not start (left untouched). Tests use `scripts/serve-dist.mjs` on port 4330, which also resolves folders like GitHub Pages. Playwright uses full Chromium in headless mode (`channel: 'chromium'`), so no separate headless-shell download is needed.
+
+## D-020 Light accent darkened for AA
+
+The planned light accent `#94741f` measured 4.10:1 on the paper background, below WCAG AA 4.5:1 for link text. It is now `#82641a` (5.17:1 on the page, 4.74:1 on the accent tint). See DESIGN.md for all ratios.
+
+## D-021 Concept table layout
+
+Four columns (three platforms plus notes) were too narrow inside Starlight's content column. Each concept now has a row of three platform cells and a full-width notes row; under 50rem every concept becomes a card with labelled cells.

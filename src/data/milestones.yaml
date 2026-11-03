@@ -1,0 +1,57 @@
+# Capstone milestones. Lessons point here with `feedsInto: [M1, …]`.
+# `flutter_ref` = folders in the lnastaqim repo (read-only reference).
+- id: M1
+  slug: capstone/m1-skeleton
+  title_en: "Skeleton: project, theme, RTL, Arabic, splash, 5-tab shell"
+  title_ar: "الهيكل: المشروع والثيم والـ RTL والعربية وشاشة البداية والتبويبات الخمسة"
+  flutter_ref: [lib/features/splash, lib/features/layout, lib/config/theme, lib/config/localization]
+- id: M2
+  slug: capstone/m2-settings-storage-theme
+  title_en: "Settings, local storage, theme mode and server colours"
+  title_ar: "الإعدادات والتخزين المحلي ووضع الثيم وألوان الخادم"
+  flutter_ref: [lib/features/settings, lib/config/theme]
+- id: M3
+  slug: capstone/m3-azkar-sibha
+  title_en: "Azkar and sibha: state, haptics, saved stats"
+  title_ar: "الأذكار والسبحة: الحالة والاهتزاز والإحصاءات المحفوظة"
+  flutter_ref: [lib/features/azkar_with_sib7a, lib/features/sibha, lib/features/favourite]
+- id: M4
+  slug: capstone/m4-prayer-times-qibla
+  title_en: "Prayer times, Hijri calendar, Qibla: location, sensors, permissions"
+  title_ar: "مواقيت الصلاة والتقويم الهجري والقبلة: الموقع والحساسات والأذونات"
+  flutter_ref: [lib/features/paryer_times, lib/features/calender, lib/features/qibla]
+- id: M5
+  slug: capstone/m5-bookmarks-notes-favourites
+  title_en: "Bookmarks, notes, favourites: a local database"
+  title_ar: "العلامات والملاحظات والمفضلة: قاعدة بيانات محلية"
+  flutter_ref: [lib/features/bookmark, lib/features/note, lib/features/favourite]
+- id: M6
+  slug: capstone/m6-networking-content
+  title_en: "Networking, caching and error states"
+  title_ar: "الشبكات والتخزين المؤقت وحالات الخطأ"
+  flutter_ref: [lib/features/home, lib/features/7adis, lib/features/tafaseer, lib/features/Competitions, lib/core/network]
+- id: M7
+  slug: capstone/m7a-mushaf-paging
+  title_en: "Mushaf: paged RTL reader, page fonts on demand, search, tafseer"
+  title_ar: "المصحف: قارئ بصفحات من اليمين، وخطوط الصفحات عند الطلب، والبحث، والتفسير"
+  flutter_ref: [lib/features/quran, lib/features/tafaseer]
+- id: M8
+  slug: capstone/m8a-audio-playback
+  title_en: "Recitation audio with background playback and controls"
+  title_ar: "صوت التلاوة مع التشغيل في الخلفية وأزرار التحكم"
+  flutter_ref: [lib/features/quran_sound, lib/features/quran_sound_player, lib/features/ibtihal, lib/features/radio_stream_channels]
+- id: M9
+  slug: capstone/m9-adhan-reminders
+  title_en: "Adhan and scheduled reminders"
+  title_ar: "الأذان والتذكيرات المجدولة"
+  flutter_ref: [lib/features/notification, packages/adhan_engine, ios/Runner/Adhan]
+- id: M10
+  slug: capstone/m10-widgets-deep-links
+  title_en: "Home-screen widgets and deep links"
+  title_ar: "ودجات الشاشة الرئيسية والروابط العميقة"
+  flutter_ref: [lib/core/utilits/controller/deep_link_cubit.dart, android/app/src/main/kotlin]
+- id: M11
+  slug: capstone/m11-quality-release
+  title_en: "Accessibility, profiling, tests, release to Play and TestFlight"
+  title_ar: "إمكانية الوصول وقياس الأداء والاختبارات والنشر على Play وTestFlight"
+  flutter_ref: [test]

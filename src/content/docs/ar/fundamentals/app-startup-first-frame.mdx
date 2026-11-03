@@ -1,0 +1,453 @@
+---
+title: "كيف تبدأ تطبيقات Android وiOS وFlutter وتعرض أول شاشة"
+description: "ماذا يحدث من لمسة الأيقونة حتى أول إطار على Android وiOS وفي تطبيق Flutter، ولماذا يحدّد كود البدء كم تبقى شاشة البداية."
+kind: lesson
+goal: "أن تشرح خطوة بخطوة ما يعمل بين لمسة الأيقونة وأول إطار على Android وiOS وFlutter، وأن تجد في lnastaqim الكود الذي يطيل هذا الوقت."
+level: beginner
+timeMinutes: 30
+prerequisites: []
+status: stable
+appliesTo:
+  flutter: "3.29+"
+  android: "API 23+"
+  ios: "13+ (sample: 17+)"
+verified_on: 2026-11-03
+concepts: [app-entry-point, splash-screen, app-lifecycle-events, main-thread, state-restoration]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import StartupStacks from '../../../../components/figures/StartupStacks.astro';
+import LifecycleStepper from '../../../../components/widgets/LifecycleStepper.astro';
+import MainThreadTimeline from '../../../../components/widgets/MainThreadTimeline.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+تشغيل التطبيق يشبه فتح محلّ في الصباح: لا بد أن يكون المبنى موجودًا (الـ process، أي العملية)، ثم يصل المدير أولًا (`Application` أو `AppDelegate`)، ثم يُجهَّز أول كاونتر (الشاشة الأولى). وإلى أن يجهز، يرى الزبون بابًا مغلقًا: شاشة البداية (splash screen).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+الهاتف لا يستطيع إبقاء كل التطبيقات شغّالة، فالذاكرة والبطارية محدودتان. لذلك يشغّل النظام تطبيقك **عند الطلب** حين يلمس المستخدم الأيقونة، وقد يُنهيه لاحقًا. ولهذا تفرض كل منصة تسلسلًا صارمًا للبدء، وتنادي كودك في نقاط محدّدة، ليبقى القرار في يد النظام.
+
+- **Android** (أول SDK صدر عام 2008) يبدأ التطبيقات من عملية اسمها **Zygote** تحمل مسبقًا كود الإطار المشترك. ومنذ Android 12 (API 31) صار للنظام **شاشة بداية** يعرضها كل تطبيق عند البدء البارد والدافئ.
+- **iOS** بدأ بنقطة دخول واحدة هي `main()` التي تنادي `UIApplicationMain`. ثم جاءت **المشاهد** (scenes): كل نافذة من تطبيقك مشهد. وتقول وثيقة Apple رقم TN3187 إن الإصدار الرئيسي التالي بعد iOS 26 سيرفض تشغيل التطبيقات المبنية بأحدث SDK إن لم تتبنَّ دورة حياة المشاهد.
+- **Flutter** لا يستبدل شيئًا من هذا. هو يعمل **داخل** تطبيق أصلي عادي: الجانب الأصلي يبدأ أولًا، ثم يشغّل محرك Flutter، والمحرك ينادي دالة `main()` في Dart.
+
+## خطوة بخطوة: من اللمسة إلى أول إطار
+
+قبل أن نبدأ، أربعة مصطلحات:
+- **Process (العملية)**: برنامج يعمل وله ذاكرته الخاصة. ينشئ النظام واحدة لتطبيقك.
+- **Main thread (الخيط الرئيسي)**: الخيط الوحيد الذي يعالج اللمسات ويرسم الشاشة.
+- **Frame (الإطار)**: صورة واحدة على الشاشة. عند 60 Hz تُرسم 60 صورة في الثانية.
+- **First frame (أول إطار)**: أول صورة يرسمها تطبيقك. قبلها يرى المستخدم شاشة البداية أو شاشة الإطلاق.
+
+### 1. اللمسة والعملية
+
+يلمس المستخدم الأيقونة، فيطلب الـ launcher (في Android) أو الشاشة الرئيسية (في iOS) من النظام تشغيل تطبيقك. إن لم تكن لتطبيقك عملية بعد، فهذا **بدء بارد** (cold start): على النظام أن ينشئ العملية ويحمّل كودك وينشئ شاشتك الأولى.
+
+### 2. في Android: Zygote ثم Application ثم Activity
+
+1. ينسخ النظام عملية جديدة من Zygote (عملية **fork**)، فيكون كود الإطار المشترك جاهزًا في الذاكرة.
+2. تُنشأ الـ **ContentProviders** إن وُجدت. المكتبات تستعملها كثيرًا لتشغّل نفسها بنفسها، ومكتبة Jetpack App Startup تجمعها في `InitializationProvider` واحد.
+3. تعمل `Application.onCreate()`، وهي أول كود لك على مستوى التطبيق كله، وتعمل قبل أي Activity.
+4. تُنشأ الـ **Activity** التي يفتحها الـ launcher: `onCreate()` ثم `onStart()` ثم `onResume()`. وفي `onCreate()` تنادي `setContent { }` لتبني واجهة Compose.
+5. يُرسم أول إطار. يسجّل Android هذا الوقت في logcat باسم **TTID** (الوقت حتى العرض الأول) في سطر يبدأ بكلمة `Displayed`. وإن ظهر محتواك الحقيقي لاحقًا (بعد طلب شبكة مثلًا) فأنت تنادي `reportFullyDrawn()` ليُسجَّل **TTFD** (الوقت حتى العرض الكامل).
+
+### 3. في iOS: main ثم UIApplicationMain ثم الـ delegate والمشهد
+
+1. ينشئ النظام العملية ويحمّل ملفك التنفيذي ومكتباته. يتولّى ذلك المحمّل الديناميكي **dyld** قبل أن يعمل أي سطر من كودك.
+2. تعمل `main()`. في Swift نادرًا ما تكتبها بنفسك، فالنوع الموسوم بـ `@main` يولّدها. وهي تنادي `UIApplicationMain` التي تنشئ كائن `UIApplication` والـ delegate الخاص بتطبيقك.
+3. تعمل `application(_:willFinishLaunchingWithOptions:)`، ثم استعادة الحالة، ثم `application(_:didFinishLaunchingWithOptions:)`. وتصف Apple هذه النقطة بأن "عملية الإطلاق أوشكت على الانتهاء".
+4. مع المشاهد تعمل بعدها `scene(_:willConnectTo:options:)`، وفيها تنشئ واجهتك أو تستعيدها. وفي SwiftUI يقوم بهذا الدور الـ `body` في الـ struct الذي يطابق `App`، أي الـ `WindowGroup`.
+5. يحلّ أول إطار محلّ **شاشة الإطلاق** (launch screen)، وهي شاشة ثابتة تأتي من storyboard أو من مفتاح `UILaunchScreen`. وإرشادات Apple صريحة: شاشة الإطلاق ليست شاشة بداية، وليست مكانًا للعلامة التجارية.
+
+### 4. في Flutter: المضيف الأصلي يشغّل المحرك، والمحرك يشغّل main()
+
+تطبيق Flutter تطبيقٌ أصلي بداخله محرك Flutter:
+
+1. على Android تحدث كل خطوات القسم 2 أولًا. الـ `MainActivity` عندك ترث من `FlutterActivity`، وهي تنشئ `FlutterEngine` (أو تستعمل واحدًا محفوظًا في الكاش).
+2. يحمّل المحرك كود Dart المترجَم ويشغّل الـ Dart VM.
+3. ينادي المحرك نقطة الدخول في Dart، وهي `main()` افتراضيًا. وكل ما تنتظره بـ `await` قبل `runApp()` يحدث **وشاشة البداية ما زالت ظاهرة**.
+4. تركّب `runApp()` شجرة الـ widgets: `createState()` ثم `initState()` ثم `didChangeDependencies()` ثم `build()`.
+5. يرسم Flutter أول إطار، فيزيل الجانب الأصلي ثيم الإطلاق.
+
+ومنذ Flutter 3.29 صار خيط الواجهة (UI thread) والخيط الأصلي للمنصة (platform thread) **خيطًا واحدًا** على Android وiOS، وبحلول 3.32 صار هذا هو الافتراضي مع خيار لإلغائه. أي أن كود الواجهة في Dart يعمل على الخيط الرئيسي الأصلي نفسه. فحلقة طويلة متزامنة في `main()` تحجز الخيط نفسه الذي يراقبه النظام ليكتشف التجمّد.
+
+### 5. شاشة البداية وشاشة الإطلاق
+
+لا هذه ولا تلك يرسمها كود واجهتك. النظام يرسمهما من **موارد ثابتة** إلى أن يظهر إطارك الأول:
+- **Android 12 وما بعده**: شاشة النظام (الأيقونة والخلفية) تظهر في كل بدء بارد ودافئ، ولا تظهر أبدًا في البدء الساخن. ومكتبة `androidx.core:core-splashscreen` تجلب السلوك نفسه حتى API 23، عبر `installSplashScreen()` و`setKeepOnScreenCondition { }`.
+- **iOS**: شاشة الإطلاق من الـ storyboard أو من مفتاح `UILaunchScreen` في Info.plist.
+- **Flutter**: حزمة `flutter_native_splash` لا تفعل أكثر من توليد هذه الموارد الأصلية. وعلى Android يبقى `LaunchTheme` ظاهرًا حتى أول إطار من Flutter، ثم تنتقل الـ Activity إلى الثيم المذكور في الـ meta-data المسمّاة `io.flutter.embedding.android.NormalTheme`.
+
+### 6. البدء البارد والدافئ والساخن
+
+| البدء | هل العملية موجودة؟ | ما الذي يعمل من جديد | شاشة البداية في Android 12+ |
+|---|---|---|---|
+| بارد (cold) | لا | كل شيء: العملية وApplication والـ Activity وأول إطار | نعم |
+| دافئ (warm) | نعم، لكن يجب إنشاء الـ Activity من جديد، أو أُنهيت العملية وتُبنى من الحالة المحفوظة | `onCreate()` في الـ Activity وما بعدها | نعم |
+| ساخن (hot) | نعم، والـ Activity في الذاكرة | `onStart()` و`onResume()` فقط | لا |
+
+## شاهدها
+
+<StartupStacks />
+
+<Mermaid
+	caption="البدء البارد لتطبيق Flutter على Android كتسلسل زمني. دالة main() في Dart هي آخر خطوة قبل أول إطار."
+	chart={`sequenceDiagram
+    participant L as Launcher
+    participant S as System (system_server)
+    participant Z as Zygote
+    participant P as App process
+    participant E as FlutterEngine
+    participant D as Dart main()
+    L->>S: start com.islam.lnastaqim
+    S->>Z: fork a new process
+    Z-->>P: process ready
+    P->>P: ContentProvider.onCreate()
+    P->>P: Application.onCreate()
+    P->>P: MainActivity.onCreate() (LaunchTheme shows)
+    P->>E: create FlutterEngine, load Dart code
+    E->>D: call main()
+    D->>D: await AppInitializer.initialize()
+    D->>E: runApp(Lnastaqim())
+    E-->>P: first Flutter frame
+    P-->>S: Displayed (TTID)`}
+/>
+
+تنقّل بين اللحظات نفسها على كل منصة. اختر **البدء البارد**، ثم جرّب **تدوير الجهاز** لترى ما يفعله Android بشكل مختلف:
+
+<LifecycleStepper id="startup-stepper" scenario="cold-start" />
+
+عمل البدء كله يجري على الخيط الرئيسي، فأول إطار ينتظره. حرّك المؤشر لترى ماذا تفعل مهمة واحدة تحجز الخيط بالإطارات، وماذا ستقول أدوات Android وiOS:
+
+<MainThreadTimeline id="startup-main-thread" />
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-entry-point', 'splash-screen', 'app-lifecycle-events', 'main-thread', 'state-restoration']} />
+
+أصغر برنامج يسجّل كل خطوة من خطوات البدء على كل منصة:
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart" {7}
+import 'package:flutter/material.dart';
+
+Future<void> main() async {
+  debugPrint('main() start');
+  WidgetsFlutterBinding.ensureInitialized();
+  // Pretend startup work. Everything awaited here keeps the splash on screen.
+  await Future<void>.delayed(const Duration(seconds: 2));
+  runApp(const LabApp());
+  debugPrint('runApp() returned');
+}
+
+class LabApp extends StatefulWidget {
+  const LabApp({super.key});
+
+  @override
+  State<LabApp> createState() => _LabAppState();
+}
+
+class _LabAppState extends State<LabApp> {
+  @override
+  void initState() {
+    super.initState();
+    debugPrint('initState');
+    WidgetsBinding.instance.addPostFrameCallback((_) => debugPrint('first frame'));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      home: Scaffold(body: Center(child: Text('Hello'))),
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="App.kt"
+import android.app.Application
+import android.util.Log
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Log.d("Startup", "Application.onCreate")
+    }
+}
+```
+
+```kotlin title="MainActivity.kt (add to the Empty Activity template)" {3,9,14}
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    Log.d("Startup", "Activity.onCreate restored=${savedInstanceState != null}")
+    // The template's enableEdgeToEdge() and setContent { … } stay as they are.
+}
+
+override fun onStart() {
+    super.onStart()
+    Log.d("Startup", "Activity.onStart")
+}
+
+override fun onResume() {
+    super.onResume()
+    Log.d("Startup", "Activity.onResume")
+}
+```
+
+```xml title="AndroidManifest.xml"
+<application
+    android:name=".App"
+    ... >
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="StartupLabApp.swift" {8,14,17}
+import SwiftUI
+
+@main
+struct StartupLabApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        print("App.init")
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .onAppear { print("ContentView.onAppear") }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            print("scenePhase:", phase)
+        }
+    }
+}
+
+struct ContentView: View {
+    var body: some View {
+        Text("Hello")
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="كل ما تنتظره قبل runApp() هو وقت إضافي لشاشة البداية">
+في Flutter تشعر أن `main()` تعني "التطبيق بدأ". أما المستخدم فما زال يرى شاشة البداية. أي عمل لا تحتاجه الشاشة الأولى مكانه بعد `runApp()`، أو خلف حالة تحميل داخل واجهتك. وlnastaqim ينتظر هذا كله قبل `runApp()`:
+
+<RepoSnapshot keys={['startup_awaits_before_runapp']} />
+
+وخطوة الموقع قد تنتظر تحديدًا من الـ GPS، وهذا قد يأخذ ثواني في الخارج وأكثر بكثير داخل المباني.
+</Callout>
+
+<Callout type="gotcha" title="منذ Flutter 3.29 يعمل Dart على الخيط الرئيسي">
+قبل دمج الخيطين، كان انشغال خيط الواجهة في Dart يؤخّر الإطارات، لكن خيط المنصة يظل يردّ على النظام. أما الآن فهما خيط واحد. حلقة متزامنة طويلة في Dart تحجز معالجة اللمسات، وعلى Android إن لم تُعالَج لمسة خلال 5 ثوانٍ فهذا ANR. انقل العمل الثقيل إلى `Isolate.run`.
+</Callout>
+
+<Callout type="pitfall" title="Application.onCreate() ثقيلة">
+تعمل `Application.onCreate()` قبل أول Activity وعلى الخيط الرئيسي. كل مكتبة تهيّئها هناك، وكل مكتبة تشغّل نفسها عبر ContentProvider، تضيف إلى زمن البدء البارد. هيّئ المكتبات عند أول حاجة إليها (lazily)، أو في خيط خلفي إن كانت المكتبة تسمح بذلك.
+</Callout>
+
+<Callout type="pitfall" title="شاشة البداية ليست شاشة تحميل">
+في Android 12 وما بعده لا يمكنك إلغاء شاشة النظام، بل تستطيع فقط إبقاءها أطول قليلًا بـ `setKeepOnScreenCondition { }`. وهذا الشرط يُفحص قبل كل إطار، فيجب أن يكون سريعًا. وفي iOS يجب أن تبقى شاشة الإطلاق بسيطة وبلا علامة تجارية. أما عمل التحميل الحقيقي فاعرض له شاشة من تصميمك.
+</Callout>
+
+<Callout type="legacy" title="تطبيقات iOS التي تعتمد على AppDelegate وحده">
+تقول TN3187 إن الإصدار الرئيسي التالي بعد iOS 26 لن يشغّل التطبيقات المبنية بأحدث SDK إن لم تستعمل دورة حياة المشاهد. وقد جعل Flutter 3.41 دعم UIScene هو الافتراضي لتطبيقات iOS، ويرحّل التطبيقات المؤهَّلة تلقائيًا، لكنه يتخطّى التطبيقات التي عُدِّل فيها `AppDelegate`. وفي lnastaqim هو معدَّل:
+
+<RepoSnapshot keys={['ios_lifecycle', 'ios_launch_screen']} />
+</Callout>
+
+<Callout type="tip" title="قِس ولا تخمّن">
+على Android صفِّ logcat بكلمة `Displayed` لتقرأ TTID لأي تطبيق، ومنه تطبيق Flutter الخاص بك، دون أن تكتب سطرًا. وفي Flutter يخبرك `addPostFrameCallback` في أول `initState` متى انتهى أول إطار.
+</Callout>
+
+## شغّلها بنفسك
+
+**Android** في Android Studio:
+1. **New Project → Empty Activity** بلغة Kotlin وCompose، وسمِّه `StartupLab`.
+2. أضف `App.kt` من تبويب Android أعلاه، وأضف `android:name=".App"` إلى `<application>` في `AndroidManifest.xml`.
+3. أضف دوال التسجيل الثلاث إلى `MainActivity`، واترك `setContent { }` التي جاءت مع القالب كما هي.
+4. شغّله على المحاكي. في **Logcat** صفِّ بكلمة `Startup`، ويجب أن ترى `Application.onCreate` ثم `Activity.onCreate restored=false` ثم `onStart` ثم `onResume`.
+5. امسح التصفية وابحث عن `Displayed`: هذا السطر هو الـ TTID.
+6. دوّر المحاكي وراقب الدوال تعمل من جديد مع `restored=true`.
+
+**iOS** في Xcode:
+1. **File → New → Project → iOS → App** بواجهة SwiftUI، وسمِّه `StartupLab`، واجعل أدنى إصدار (deployment target) هو iOS 17 أو أحدث، لأن `onChange` بمعاملين تحتاجه.
+2. استبدل ملف `StartupLabApp.swift` المولَّد بتبويب iOS أعلاه.
+3. شغّله على المحاكي. ستظهر في الـ console الأسطر `App.init` و`ContentView.onAppear` و`scenePhase: active`.
+4. اضغط **⇧⌘H** (الشاشة الرئيسية) ثم عُد: سترى `inactive` ثم `background`، ثم `inactive` ثم `active`.
+
+**Flutter** في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create startup_lab && cd startup_lab`
+2. استبدل `lib/main.dart` بتبويب Flutter أعلاه، واحذف `test/widget_test.dart` لأنه يشير إلى `MyApp` من القالب.
+3. نفّذ `flutter run` على محاكي Android. لاحظ أن شاشة البداية تبقى ثانيتين، ثم تظهر السجلات: `main() start` ثم `initState` ثم `runApp() returned` ثم `first frame`.
+4. احذف سطر `await Future.delayed`، وشغّل من جديد، وقارن أوقات `Displayed` في logcat.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اعثر على البداية الأصلية في lnastaqim">
+افتح هذين الملفين في مستودعك للقراءة فقط، واكتب بالترتيب ما يعمل قبل `main()` في Dart على كل منصة:
+`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` و`ios/Runner/AppDelegate.swift`.
+
+<Criteria>
+- قائمة مرتّبة لـ Android وأخرى لـ iOS.
+- كل قائمة تذكر الصنف الذي ترث منه `MainActivity` أو `AppDelegate`.
+- تستطيع أن تقول أي الأسطر يعمل مرة واحدة لكل عملية، وأيها يعمل مع كل محرك.
+</Criteria>
+<Hint>في Android انظر إلى الصنف الأب لـ `MainActivity` وإلى `configureFlutterEngine`. وفي iOS انظر إلى ما تناديه `application(_:didFinishLaunchingWithOptions:)` قبل `super`.</Hint>
+<Solution>
+Android: تبدأ العملية، وينشئ النظام الـ `Application` المذكور في `android:name="${applicationName}"` في الـ manifest (وهو متغيّر تملؤه إضافة Flutter لـ Gradle، فلا يوجد في المستودع صنف فرعي من `Application`). ثم تُنشأ `MainActivity`، وهي ترث من `AudioServiceActivity`، وهذه `FlutterActivity` تأتي من حزمة audio_service. وفي `configureFlutterEngine` تُسجَّل قناة الـ MethodChannel `qr.lnastaqim/channel` وقناة الـ EventChannel `qr.lnastaqim/events`. وتقرأ `onCreate` رابط الـ intent الذي فتح التطبيق، من أجل الروابط العميقة. بعدها يشغّل المحرك `main()` في Dart.
+
+iOS: يرث `AppDelegate` من `FlutterAppDelegate`. وفي `didFinishLaunching` ينادي بهذا الترتيب `GeneratedPluginRegistrant.register(with:)` ثم `registerAppChannels` (أي `IosAdhanBridge`)، ثم `FirebaseApp.configure()`. بعد ذلك يضبط دوال تسجيل الإضافات للمحركات الخلفية (لـ flutter_local_notifications وWorkmanager)، ويسجّل مهمة تعبئة الأذان الدورية. وفي النهاية يركّب الـ delegate الخاص بإشعارات الأذان، ثم ينادي `super`. ومن هناك يبدأ جانب Dart.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="قِس ترتيب الدوال والـ TTID على Android">
+ابنِ `StartupLab` على Android كما في **شغّلها بنفسك**، وسجّل ترتيب السجلات في ثلاث حالات: بدء بارد، والعودة بعد الضغط على Home، وبعد التدوير.
+
+<Criteria>
+- ثلاثة مقتطفات من السجل: البدء البارد، والعودة من Home، والتدوير.
+- مقتطف البدء البارد فيه سطر `Displayed` مع الزمن.
+- تستطيع أن تشرح لماذا يظهر `Application.onCreate` في المقتطف الأول فقط.
+</Criteria>
+<Hint>لتفرض بدءًا باردًا اسحب التطبيق من قائمة التطبيقات الأخيرة، أو نفّذ `adb shell am force-stop <your.package>`، ثم المس الأيقونة.</Hint>
+<Solution>
+البدء البارد: `Application.onCreate` ← `Activity.onCreate restored=false` ← `onStart` ← `onResume`، ثم السطر `Displayed …: +XXXms`.
+العودة من Home (بدء ساخن): `onStart` ← `onResume` فقط، لأن العملية والـ Activity ما زالتا حيّتين.
+التدوير: نسخة جديدة من الـ Activity تنادي `onCreate restored=true` ← `onStart` ← `onResume`. أما `Application.onCreate` فتعمل مرة لكل عملية، والتدوير لا ينشئ عملية جديدة.
+</Solution>
+</Task>
+
+<Task id="core-2" tier="core" title="قارن مع iOS وFlutter">
+ابنِ تجربتَي iOS وFlutter، واصنع جدولًا فيه صف لكل لحظة: بدء العملية، وإنشاء الشاشة الأولى، وأول إطار، والعودة من Home. واملأه بما سُجِّل على كل منصة.
+
+<Criteria>
+- جدول واحد بثلاثة أعمدة للمنصات وأربعة صفوف.
+- خانة فارغة حيث لا تسجّل المنصة شيئًا في تلك اللحظة، مع سبب في سطر واحد.
+</Criteria>
+<Hint>في هذا المثال لا توجد في SwiftUI دالة واحدة تعني "أول إطار"، و`onAppear` تعمل حين يظهر الـ view. وفي Flutter يكون الـ post-frame callback هو علامة أول إطار.</Hint>
+<Solution>
+| اللحظة | Android | iOS (SwiftUI) | Flutter |
+|---|---|---|---|
+| بدء العملية | `Application.onCreate` | `App.init` | (الجانب الأصلي، ثم) `main() start` |
+| إنشاء الشاشة الأولى | `Activity.onCreate` | يُبنى `ContentView` (لا سجل في هذا المثال) | `initState` |
+| أول إطار | `Displayed` في logcat | `ContentView.onAppear` (قريب منه) | `first frame` |
+| العودة من Home | `onStart` و`onResume` | `scenePhase: inactive` ثم `active` | (لا سجل: أضف `AppLifecycleListener` لترى `resumed`) |
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أول إطار أسرع لـ lnastaqim، على الورق">
+اقرأ `lib/core/bootstrap/app_initializer.dart` دون أن تعدّله. وقرّر لكل خطوة فيها `await`: هل يجب أن تنتهي قبل أول إطار؟ ثم اكتب خطة قصيرة تنقل البقية إلى ما بعد `runApp()`، وقل كيف تتصرف الشاشة الأولى إلى أن تنتهي.
+
+<Criteria>
+- كل خطوة فيها `await` مصنّفة "قبل أول إطار" أو "بعده"، مع السبب.
+- الخطة تقول ماذا تعرض الشاشة الرئيسية بينما العمل المتأخر ما زال يجري (مثل مواقيت الصلاة التي تنتظر الموقع).
+- الخطة تذكر خطر كل نقل (مثل Cubit يقرأ صندوق Hive لم يُفتح بعد).
+</Criteria>
+<Hint>اسأل عن كل خطوة: ماذا تقرأ الشاشة الأولى؟ الثيم والإعدادات التي ترسم بها يجب أن تكون جاهزة. أما تحديد الموقع والجلب المسبق من الشبكة فلا يحتاجهما أول إطار.</Hint>
+<Hint>تذكّر أن الخيطين صارا خيطًا واحدًا. تأخير العمل لا يفيد إن كان سيحجز الخيط الرئيسي بشكل متزامن بعد ذلك. أبقِه غير متزامن.</Hint>
+<Solution>
+خطة معقولة:
+- **قبل:** `ensureInitialized`، وSharedPreferences مع إعدادات التطبيق (وضع الثيم وألوان أول إطار)، وصناديق Hive التي تقرؤها الشاشة الرئيسية.
+- **بعد:** تحديد الموقع (تعرض الشاشة الرئيسية "جارٍ تحديد الموقع…" ثم تملأ المواقيت حين يصل)، وتسجيل Workmanager، وتهيئة إضافة الإشعارات. أما الجلب المسبق من الـ API فهو أصلًا لا يُنتظر، وطلب إذن الإشعارات أصلًا لا يحجز البدء.
+- **المخاطر:** الـ Cubits التي تقرأ صندوق Hive في الـ constructor تحتاج الصندوق مفتوحًا، فأبقِ هذه الصناديق قبل `runApp()` أو افتحها عند الحاجة داخل الـ repository. وFirebase مطلوب قبل أي نداء له. وإن تأخر تحميل الثيم فسيومض أول إطار بالثيم الخطأ.
+- **كيف تتحقق:** قارن زمن `Displayed` في logcat قبل التغيير وبعده، في بدء بارد، وفي وضع profile.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في عملية Android جديدة، ما الذي يُنشأ أولًا؟"
+	options={['`Activity.onCreate()`', '`Application.onCreate()`', '`ContentProvider` مُعلَن في الـ manifest', 'أول إطار']}
+	answer={2}
+	explain="الـ content providers تُنشأ قبل `Application.onCreate()`. ولهذا تستطيع المكتبات أن تشغّل نفسها عبر provider، ولهذا أيضًا يضيف ذلك إلى زمن البدء البارد."
+/>
+<Question
+	id="q2"
+	prompt="دالة `main()` في تطبيق Flutter تنتظر تحديد الموقع 3 ثوانٍ قبل `runApp()`. ماذا يرى المستخدم؟"
+	options={['شاشة بيضاء فارغة', 'شاشة البداية أو الإطلاق لنحو 3 ثوانٍ إضافية', 'الشاشة الأولى، ثم يظهر الموقع لاحقًا', 'نافذة ANR']}
+	answer={1}
+	explain="لا يُرسم شيء من واجهتك قبل `runApp()`، فيبقى النظام عارضًا شاشة البداية أو الإطلاق."
+/>
+<Question
+	id="q3"
+	prompt="في Android 12 وما بعده، متى تظهر شاشة البداية الخاصة بالنظام؟"
+	options={['عند أول تشغيل بعد التثبيت فقط', 'في كل بدء بارد ودافئ، ولا تظهر في البدء الساخن', 'فقط إن ناديت `installSplashScreen()`', 'في كل بدء، حتى الساخن']}
+	answer={1}
+	explain="تظهر شاشة النظام في البدء البارد والدافئ. وفي البدء الساخن تكون الـ Activity في الذاكرة، فلا تظهر."
+/>
+<Question
+	id="q4"
+	prompt="أي هذه الحالات بدء دافئ؟"
+	options={['العملية غير موجودة بعد', 'العملية موجودة، لكن يجب إنشاء الـ Activity من جديد', 'الـ Activity في الذاكرة وتعود إلى الواجهة فقط', 'إعادة تثبيت التطبيق']}
+	answer={1}
+	explain="البدء الدافئ يستعمل العملية الموجودة لكنه يعيد إنشاء الـ Activity. ويشمل أيضًا عملية أُنهيت في الخلفية وتُبنى من جديد من الحالة المحفوظة."
+/>
+<Question
+	id="q5"
+	prompt="ما الذي يحدّد TTFD (الوقت حتى العرض الكامل) في Android؟"
+	options={['سطر `Displayed` في logcat', 'نداء `reportFullyDrawn()`', 'نهاية `Application.onCreate()`', '`onResume()`']}
+	answer={1}
+	explain="يُسجَّل TTID تلقائيًا في سطر `Displayed`. أما TTFD فلا يُسجَّل إلا حين تنادي `reportFullyDrawn()`، لأنك وحدك تعرف متى جهز محتواك الحقيقي."
+/>
+<Question
+	id="q6"
+	prompt="منذ Flutter 3.29، أين يعمل كود الواجهة في Dart على Android وiOS؟"
+	options={['على خيط واجهة منفصل لـ Flutter', 'على خيط المنصة الأصلي (الخيط الرئيسي)', 'في isolate خلفي', 'على خيط الـ raster']}
+	answer={1}
+	explain="دُمج خيط الواجهة وخيط المنصة، فأي عمل متزامن طويل في Dart يحجز الآن الخيط الرئيسي الأصلي مباشرة."
+/>
+<Question
+	id="q7"
+	prompt="ماذا تقول وثائق Apple عن الـ watchdog وزمن الإطلاق؟"
+	options={['للتطبيق 20 ثانية بالضبط ليبدأ', 'الـ watchdog يُنهي التطبيقات التي لا تستجيب، ورمز الإنهاء `0x8badf00d`', 'الـ watchdog يعمل في نسخ الـ debug فقط', 'لا يوجد watchdog في iOS']}
+	answer={1}
+	explain="توثّق Apple أن الـ watchdog يراقب أزمنة الإطلاق واستجابة التطبيق، ويُنهي التطبيقات التي لا تستجيب، برمز `0x8badf00d`. ولا توثّق رقمًا ثابتًا من الثواني."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [App startup time (Android)](https://developer.android.com/topic/performance/vitals/launch-time)
+- [The activity lifecycle (Android)](https://developer.android.com/guide/components/activities/activity-lifecycle)
+- [Splash screens (Android)](https://developer.android.com/develop/ui/views/launch/splash-screen)
+- [About the app launch sequence (Apple)](https://developer.apple.com/documentation/uikit/about-the-app-launch-sequence)
+- [TN3187: Migrating to the UIKit scene-based life cycle (Apple)](https://developer.apple.com/documentation/technotes/tn3187-migrating-to-the-uikit-scene-based-life-cycle)
+- [Addressing watchdog terminations (Apple)](https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations)
+- [Adding a splash screen to your Android app (Flutter)](https://docs.flutter.dev/platform-integration/android/splash-screen)
+- [Flutter architectural overview: threads](https://docs.flutter.dev/resources/architectural-overview)
+- [UISceneDelegate adoption (Flutter breaking change)](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تبني الهيكل الأصلي: شاشة البداية الأصلية، وثيمًا جاهزًا قبل أول إطار، ولا شيء بطيئًا قبله. وفي **M11** تقيس الـ TTID على المنصتين وتقارنه بتطبيق Flutter.
+</FeedsInto>

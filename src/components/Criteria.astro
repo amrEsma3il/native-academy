@@ -1,0 +1,15 @@
+---
+import { t } from '../i18n/ui';
+import { localeOf } from './context';
+const locale = localeOf(Astro);
+---
+
+<div class="na-criteria">
+	<p class="title">{t(locale, 'task.criteria')}</p>
+	<slot />
+</div>
+
+<style>
+	.na-criteria { border-inline-start: 3px solid var(--na-ok); padding-inline-start: 0.75rem; margin-block: 0.75rem; }
+	.title { margin: 0; font-weight: 700; color: var(--na-ok); font-size: 0.9rem; }
+</style>

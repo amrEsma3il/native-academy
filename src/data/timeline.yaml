@@ -1,0 +1,161 @@
+# History timeline. Every date is verified; see research/part-a.md (T1–T17).
+# Events without a verified exact day are left out.
+- id: iphone-on-sale
+  date: 2007-06-29
+  platform: ios
+  title_en: "The first iPhone goes on sale"
+  title_ar: "طرح أول iPhone للبيع"
+  text_en: "Apps at launch were Apple's own; third-party developers were pointed to web apps."
+  text_ar: "التطبيقات عند الإطلاق كانت من Apple وحدها، ووُجِّه المطورون الآخرون إلى تطبيقات الويب."
+  source: https://www.apple.com/newsroom/2007/06/28iPhone-Premieres-This-Friday-Night-at-Apple-Retail-Stores/
+  verified_on: 2026-11-03
+
+- id: app-store
+  date: 2008-07-10
+  platform: ios
+  title_en: "The App Store opens"
+  title_ar: "افتتاح App Store"
+  text_en: "Native third-party apps, written in Objective-C, reach users through one store."
+  text_ar: "تطبيقات أصلية من مطورين آخرين، مكتوبة بـ Objective-C، تصل إلى المستخدمين عبر متجر واحد."
+  source: https://www.apple.com/newsroom/2008/07/10iPhone-3G-on-Sale-Tomorrow/
+  verified_on: 2026-11-03
+
+- id: android-1
+  date: 2008-09-23
+  platform: android
+  title_en: "Android 1.0 SDK and the first Android phone announced"
+  title_ar: "إصدار Android 1.0 SDK والإعلان عن أول هاتف Android"
+  text_en: "Apps are written in Java against the Android framework and run on a virtual machine."
+  text_ar: "التطبيقات تُكتب بلغة Java على إطار Android وتعمل فوق آلة افتراضية."
+  source: https://android-developers.googleblog.com/2008/09/announcing-android-10-sdk-release-1.html
+  verified_on: 2026-11-03
+
+- id: swift-announced
+  date: 2014-06-02
+  platform: ios
+  title_en: "Swift is announced"
+  title_ar: "الإعلان عن Swift"
+  text_en: "Apple introduces a new language for its platforms, designed to work with Objective-C code."
+  text_ar: "Apple تقدّم لغة جديدة لمنصاتها، مصمّمة لتعمل مع كود Objective-C."
+  source: https://www.apple.com/newsroom/2014/06/02Apple-Releases-iOS-8-SDK-With-Over-4-000-New-APIs/
+  verified_on: 2026-11-03
+
+- id: swift-open-source
+  date: 2015-12-03
+  platform: ios
+  title_en: "Swift becomes open source"
+  title_ar: "Swift تصبح مفتوحة المصدر"
+  text_en: "The language, compiler and standard library are published at swift.org."
+  text_ar: "اللغة والمترجم والمكتبة القياسية تُنشر على swift.org."
+  source: https://www.swift.org/blog/welcome/
+  verified_on: 2026-11-03
+
+- id: kotlin-1
+  date: 2016-02-15
+  platform: android
+  title_en: "Kotlin 1.0 is released"
+  title_ar: "إصدار Kotlin 1.0"
+  text_en: "JetBrains releases a JVM language that is fully interoperable with Java."
+  text_ar: "JetBrains تصدر لغة تعمل على JVM وتتكامل بالكامل مع Java."
+  source: https://kotlinlang.org/lp/10yearsofkotlin/past/
+  verified_on: 2026-11-03
+
+- id: kotlin-on-android
+  date: 2017-05-17
+  platform: android
+  title_en: "Google announces official Kotlin support for Android"
+  title_ar: "Google تعلن الدعم الرسمي لـ Kotlin في Android"
+  text_en: "Announced at Google I/O 2017."
+  text_ar: "أُعلن ذلك في مؤتمر Google I/O 2017."
+  source: https://android-developers.googleblog.com/2017/05/android-announces-support-for-kotlin.html
+  verified_on: 2026-11-03
+
+- id: flutter-1
+  date: 2018-12-04
+  platform: flutter
+  title_en: "Flutter 1.0"
+  title_ar: "إصدار Flutter 1.0"
+  text_en: "Google's UI toolkit ships its first stable release, drawing its own pixels instead of using native widgets."
+  text_ar: "أداة Google للواجهات تصدر أول نسخة مستقرة، وهي ترسم بكسلاتها بنفسها بدل استخدام الـ widgets الأصلية."
+  source: https://developers.googleblog.com/flutter-10-googles-portable-ui-toolkit/
+  verified_on: 2026-11-03
+
+- id: kotlin-first
+  date: 2019-05-07
+  platform: android
+  title_en: "Android development becomes Kotlin-first"
+  title_ar: "تطوير Android يصبح Kotlin أولًا"
+  text_en: "Google says new Jetpack APIs and docs will be designed for Kotlin first."
+  text_ar: "Google تعلن أن واجهات Jetpack والتوثيق الجديد سيُصمَّمان لـ Kotlin أولًا."
+  source: https://android-developers.googleblog.com/2019/05/google-io-2019-empowering-developers-to-build-experiences-on-Android-Play.html
+  verified_on: 2026-11-03
+
+- id: swiftui
+  date: 2019-06-03
+  platform: ios
+  title_en: "SwiftUI is introduced"
+  title_ar: "تقديم SwiftUI"
+  text_en: "A declarative UI framework for all Apple platforms, announced at WWDC19."
+  text_ar: "إطار واجهات تصريحي لكل منصات Apple، أُعلن في WWDC19."
+  source: https://www.apple.com/newsroom/2019/06/apple-unveils-groundbreaking-new-technologies-for-app-development/
+  verified_on: 2026-11-03
+
+- id: compose-1
+  date: 2021-07-28
+  platform: android
+  title_en: "Jetpack Compose 1.0"
+  title_ar: "إصدار Jetpack Compose 1.0"
+  text_en: "Android's declarative UI toolkit becomes stable."
+  text_ar: "أداة الواجهات التصريحية في Android تصبح مستقرة."
+  source: https://android-developers.googleblog.com/2021/07/jetpack-compose-announcement.html
+  verified_on: 2026-11-03
+
+- id: swift-5-5
+  date: 2021-09-20
+  platform: ios
+  title_en: "Swift 5.5: async/await"
+  title_ar: "Swift 5.5 وasync/await"
+  text_en: "Structured concurrency arrives in Swift."
+  text_ar: "التزامن المنظَّم يصل إلى Swift."
+  source: https://www.swift.org/blog/swift-5.5-released/
+  verified_on: 2026-11-03
+
+- id: dart-3
+  date: 2023-05-10
+  platform: flutter
+  title_en: "Dart 3 and Flutter 3.10"
+  title_ar: "Dart 3 وFlutter 3.10"
+  text_en: "Dart enforces sound null safety from Dart 3 on; null safety itself first arrived in Dart 2.12."
+  text_ar: "Dart تفرض الأمان الصارم من null بدءًا من Dart 3، أما الأمان من null نفسه فوصل أول مرة في Dart 2.12."
+  source: https://dart.dev/null-safety
+  verified_on: 2026-11-03
+
+- id: kmp-stable
+  date: 2023-11-01
+  platform: shared
+  title_en: "Kotlin Multiplatform becomes stable"
+  title_ar: "Kotlin Multiplatform يصبح مستقرًا"
+  text_en: "Released with Kotlin 1.9.20."
+  text_ar: "صدر مع Kotlin 1.9.20."
+  source: https://kotlinlang.org/docs/releases.html
+  verified_on: 2026-11-03
+
+- id: swift-6
+  date: 2024-09-17
+  platform: ios
+  title_en: "Swift 6"
+  title_ar: "إصدار Swift 6"
+  text_en: "The Swift 6 language mode checks data races at compile time."
+  text_ar: "وضع لغة Swift 6 يكشف سباقات البيانات وقت الترجمة."
+  source: https://www.swift.org/blog/announcing-swift-6/
+  verified_on: 2026-11-03
+
+- id: liquid-glass
+  date: 2025-06-09
+  platform: ios
+  title_en: "Liquid Glass design introduced"
+  title_ar: "تقديم تصميم Liquid Glass"
+  text_en: "Apple's new design language, announced with iOS 26 at WWDC25."
+  text_ar: "لغة التصميم الجديدة من Apple، أُعلنت مع iOS 26 في WWDC25."
+  source: https://www.apple.com/newsroom/2025/06/apple-elevates-the-iphone-experience-with-ios-26/
+  verified_on: 2026-11-03

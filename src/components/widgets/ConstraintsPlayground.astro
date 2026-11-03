@@ -1,0 +1,55 @@
+---
+// Constraints playground: the same child under the same parent in three layout systems.
+import WidgetFrame from './WidgetFrame.astro';
+import { localeOf } from '../context';
+
+interface Props {
+	id: string;
+}
+const locale = localeOf(Astro);
+const strings =
+	locale === 'ar'
+		? {
+				title: 'ملعب القيود: الابن نفسه داخل الأب نفسه',
+				parent: 'عرض الأب:',
+				tight: 'قيد محكم (الأب يفرض عرضه)',
+				child: 'ما يطلبه الابن',
+				'child.fixed': 'عرض ثابت 200',
+				'child.fill': 'املأ العرض',
+				'child.content': 'بقدر المحتوى (120)',
+				flutter: 'Flutter',
+				compose: 'Compose',
+				swiftui: 'SwiftUI',
+				width: 'العرض الناتج: {w}',
+				overflow: 'العرض الناتج: {w}، أكبر من الأب فيخرج عن حدوده',
+			}
+		: {
+				title: 'Constraints playground: the same child in the same parent',
+				parent: 'Parent width:',
+				tight: 'Tight constraint (parent forces its width)',
+				child: 'What the child asks for',
+				'child.fixed': 'Fixed width 200',
+				'child.fill': 'Fill the width',
+				'child.content': 'Size of its content (120)',
+				flutter: 'Flutter',
+				compose: 'Compose',
+				swiftui: 'SwiftUI',
+				width: 'Resulting width: {w}',
+				overflow: 'Resulting width: {w}, wider than the parent, so it overflows',
+			};
+---
+
+<WidgetFrame tag="na-constraints-playground" id={Astro.props.id} title={strings.title} strings={strings}>
+	<p>{strings['child.fixed']}: Flutter / Compose ≤ parent; SwiftUI = 200.</p>
+</WidgetFrame>
+
+<script>
+	import './constraints-playground';
+</script>
+
+<style>
+	:global(.na-widget .box-stage) { margin-block: 0.6rem; min-block-size: 3rem; display: flex; justify-content: center; overflow: visible; }
+	:global(.na-widget .parent-box) { block-size: 2.5rem; border: 2px dashed var(--sl-color-gray-4); border-radius: 0.4rem; display: flex; align-items: center; justify-content: center; }
+	:global(.na-widget .child-box) { block-size: 1.6rem; background: var(--sl-color-accent); border-radius: 0.3rem; opacity: 0.85; flex: none; }
+	:global(.na-widget .child-box.overflow) { background: var(--na-bad); }
+</style>

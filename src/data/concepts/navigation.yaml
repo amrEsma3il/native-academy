@@ -1,0 +1,117 @@
+# Concepts: navigation and entry points.
+- id: navigation-stack
+  area: navigation
+  flutter: "Navigator + onGenerateRoute"
+  android: "NavHost (Navigation Compose)"
+  ios: "NavigationStack"
+  notes_en: "A stack of screens with push and pop. lnastaqim uses named routes with a switch in `onGenerateRoute`; go_router is declared but not used."
+  notes_ar: "مكدّس شاشات تدفع إليه وتسحب منه. lnastaqim يستخدم مسارات بأسماء مع switch داخل `onGenerateRoute`، وgo_router مذكور في pubspec لكنه غير مستخدم."
+  since: { ios: "iOS 16" }
+  status: stable
+  lessonSlug: android/navigation-compose
+  repo: "lib/config/routing/app_routingconfig/app_router_configuration.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/Navigator-class.html
+    - https://developer.android.com/guide/navigation
+    - https://developer.apple.com/documentation/swiftui/navigationstack
+
+- id: bottom-tabs
+  area: navigation
+  flutter: "Scaffold.bottomNavigationBar"
+  android: "NavigationBar (Material 3)"
+  ios: "TabView"
+  notes_en: "Top-level sections that keep their own history. lnastaqim's layout has 5 tabs: Home, Calendar, Library, Community, Challenges."
+  notes_ar: "أقسام رئيسية يحتفظ كل منها بتاريخه. تخطيط lnastaqim فيه 5 تبويبات: الرئيسية، التقويم، المكتبة، المجتمع، المسابقات."
+  status: stable
+  lessonSlug: android/navigation-compose
+  repo: "lib/features/layout"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/material/Scaffold/bottomNavigationBar.html
+    - https://developer.android.com/develop/ui/compose/components/navigation-bar
+    - https://developer.apple.com/documentation/swiftui/tabview
+
+- id: deep-links
+  area: navigation
+  flutter: "MethodChannel from MainActivity"
+  android: "intent-filter + App Links"
+  ios: "URL types + Universal Links (.onOpenURL)"
+  notes_en: "Open a specific screen from a link. lnastaqim handles `qr://muslim.lnastaqim` on Android only; its iOS Info.plist registers no URL scheme."
+  notes_ar: "فتح شاشة معيّنة من رابط. lnastaqim يتعامل مع `qr://muslim.lnastaqim` في Android فقط، وملف Info.plist في iOS لا يسجّل أي URL scheme."
+  status: stable
+  lessonSlug: android/deep-links
+  repo: "android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt"
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/ui/navigation/deep-linking
+    - https://developer.android.com/training/app-links/add-applinks
+    - https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:)
+    - https://developer.apple.com/documentation/xcode/supporting-universal-links-in-your-app
+
+- id: app-entry-point
+  area: lifecycle
+  flutter: "main() → runApp()"
+  android: "Application + launcher Activity"
+  ios: "@main struct App (or AppDelegate)"
+  notes_en: "Where your code first runs. In a Flutter app the native entry runs first and then starts the engine, which calls Dart `main()`."
+  notes_ar: "المكان الذي يبدأ فيه كودك. في تطبيق Flutter تعمل نقطة الدخول الأصلية أولًا ثم تشغّل المحرك الذي يستدعي `main()` في Dart."
+  since: { ios: "App protocol: iOS 14" }
+  status: stable
+  lessonSlug: fundamentals/app-startup-first-frame
+  repo: "lib/main_lnastaqim_dev.dart, lib/main.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/topic/performance/vitals/launch-time
+    - https://developer.apple.com/documentation/uikit/about-the-app-launch-sequence
+    - https://developer.apple.com/documentation/swiftui/app
+    - https://docs.flutter.dev/resources/architectural-overview
+
+- id: splash-screen
+  area: lifecycle
+  flutter: "flutter_native_splash → LaunchTheme"
+  android: "SplashScreen API (installSplashScreen)"
+  ios: "Launch screen (UILaunchScreen / storyboard)"
+  notes_en: "What the user sees before your first frame. It is drawn by the system from static resources, not by your UI code."
+  notes_ar: "ما يراه المستخدم قبل أول إطار من تطبيقك. يرسمه النظام من موارد ثابتة، لا كود الواجهة الذي كتبته."
+  since: { android: "Android 12 (API 31); core-splashscreen: API 23+" }
+  status: stable
+  lessonSlug: fundamentals/app-startup-first-frame
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/develop/ui/views/launch/splash-screen
+    - https://docs.flutter.dev/platform-integration/android/splash-screen
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/uilaunchscreen
+
+- id: app-lifecycle-events
+  area: lifecycle
+  flutter: "AppLifecycleListener"
+  android: "Activity lifecycle / ProcessLifecycleOwner"
+  ios: "ScenePhase / scene delegate"
+  notes_en: "Know when the app goes to the background or comes back. Flutter maps the native callbacks to `AppLifecycleState`."
+  notes_ar: "معرفة متى يذهب التطبيق إلى الخلفية أو يعود. Flutter يحوّل الاستدعاءات الأصلية إلى `AppLifecycleState`."
+  since: { flutter: "AppLifecycleListener: 3.13", ios: "ScenePhase: iOS 14" }
+  status: stable
+  lessonSlug: fundamentals/app-lifecycle-process-death
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/AppLifecycleListener-class.html
+    - https://docs.flutter.dev/release/release-notes/release-notes-3.13.0
+    - https://developer.android.com/topic/libraries/architecture/lifecycle
+    - https://developer.apple.com/documentation/swiftui/scenephase
+
+- id: state-restoration
+  area: lifecycle
+  flutter: "RestorationMixin"
+  android: "SavedStateHandle / rememberSaveable"
+  ios: "@SceneStorage / state restoration"
+  notes_en: "Bring the user back to where they were after the system killed the process in the background."
+  notes_ar: "إرجاع المستخدم إلى حيث كان بعد أن يقتل النظام العملية وهي في الخلفية."
+  since: { ios: "@SceneStorage: iOS 14" }
+  status: stable
+  lessonSlug: fundamentals/app-lifecycle-process-death
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html
+    - https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate
+    - https://developer.apple.com/documentation/swiftui/scenestorage

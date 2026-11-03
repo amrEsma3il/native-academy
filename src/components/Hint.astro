@@ -1,0 +1,16 @@
+---
+import { t } from '../i18n/ui';
+import { localeOf } from './context';
+const locale = localeOf(Astro);
+---
+
+<details class="na-reveal na-hint">
+	<summary>{t(locale, 'task.hint')}</summary>
+	<div><slot /></div>
+</details>
+
+<style>
+	.na-reveal { margin-block: 0.5rem; border: 1px solid var(--na-border); border-radius: 0.5rem; }
+	.na-reveal summary { cursor: pointer; padding: 0.6rem 0.75rem; font-weight: 600; min-block-size: 2.75rem; display: flex; align-items: center; }
+	.na-reveal > div { padding: 0 0.75rem 0.75rem; }
+</style>

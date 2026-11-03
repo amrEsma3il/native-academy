@@ -1,0 +1,147 @@
+---
+// Every concept in one filterable view: area, status, platform columns, text,
+// "used in lnastaqim". Server-rendered (works without JS); the script filters.
+import { getCollection } from 'astro:content';
+import { t, type UiKey } from '../i18n/ui';
+import { localeOf, pageUrl, isPublished, lessonTitle } from './context';
+import { inline, codeCell } from './inline';
+import Verify from './Verify.astro';
+
+const locale = localeOf(Astro);
+const concepts = (await getCollection('concepts')).map((e) => e.data);
+const areas = [...new Set(concepts.map((c) => c.area))];
+const statuses = [...new Set(concepts.map((c) => c.status))];
+const platforms = ['flutter', 'android', 'ios'] as const;
+const strings = { count: t(locale, 'explorer.count') };
+---
+
+<na-compare-explorer class="na-explorer" data-strings={JSON.stringify(strings)}>
+	<div class="controls na-card">
+		<input class="na-input search" type="search" placeholder={t(locale, 'explorer.search')} aria-label={t(locale, 'explorer.search')} />
+		<div class="row">
+			<label>
+				<span>{t(locale, 'explorer.area')}</span>
+				<select class="na-input" data-filter="area">
+					<option value="">{t(locale, 'explorer.all')}</option>
+					{areas.map((a) => <option value={a}>{t(locale, `area.${a}` as UiKey)}</option>)}
+				</select>
+			</label>
+			<label>
+				<span>{t(locale, 'explorer.status')}</span>
+				<select class="na-input" data-filter="status">
+					<option value="">{t(locale, 'explorer.all')}</option>
+					{statuses.map((s) => <option value={s}>{t(locale, `status.${s}` as UiKey)}</option>)}
+				</select>
+			</label>
+		</div>
+		<fieldset class="row platforms">
+			{platforms.map((p) => (
+				<label class="na-chip" data-platform={p}>
+					<input type="checkbox" checked data-platform-toggle={p} /> {t(locale, `platform.${p}` as UiKey)}
+				</label>
+			))}
+			<label class="na-chip"><input type="checkbox" data-repo-only /> {t(locale, 'explorer.repoOnly')}</label>
+		</fieldset>
+		<p class="count" role="status" aria-live="polite">{t(locale, 'explorer.count', { n: concepts.length, total: concepts.length })}</p>
+	</div>
+
+	<ul class="list">
+		{concepts.map((c) => (
+			<li
+				class="na-card item"
+				data-area={c.area}
+				data-status={c.status}
+				data-repo={c.repo ? 'yes' : 'no'}
+				data-text={[c.id, c.flutter, c.android, c.ios, c.notes_en, c.notes_ar].join(' ').toLowerCase()}
+			>
+				<div class="tags">
+					<span class="na-chip">{t(locale, `area.${c.area}` as UiKey)}</span>
+					<span class="na-chip" data-status={c.status}>{t(locale, `status.${c.status}` as UiKey)}</span>
+					{c.repo && <span class="na-chip" title={c.repo}>{t(locale, 'concept.inRepo')}</span>}
+				</div>
+				<div class="cols">
+					{platforms.map((p) => (
+						<div class="col" data-col={p}>
+							<span class="label" data-platform={p}>{t(locale, `platform.${p}` as UiKey)}</span>
+							<Fragment set:html={codeCell(c[p])} />
+							{c.verify.includes(p) && <Verify />}
+							{c.since?.[p] && <small>{t(locale, 'concept.since')} <bdi dir="ltr">{c.since[p]}</bdi></small>}
+						</div>
+					))}
+				</div>
+				<p class="notes"><Fragment set:html={inline(locale === 'ar' ? c.notes_ar : c.notes_en)} />{c.verify.includes('notes') && <Verify />}</p>
+				<p class="lesson">
+					{t(locale, 'concept.taughtIn')}:{' '}
+					{isPublished(c.lessonSlug) ? <a href={pageUrl(locale, c.lessonSlug)}>{lessonTitle(c.lessonSlug, locale)}</a> : <span>{lessonTitle(c.lessonSlug, locale)} ({t(locale, 'lesson.planned')})</span>}
+				</p>
+			</li>
+		))}
+	</ul>
+	<p class="empty" hidden>{t(locale, 'explorer.empty')}</p>
+</na-compare-explorer>
+
+<script>
+	class CompareExplorer extends HTMLElement {
+		connectedCallback() {
+			const strings = JSON.parse(this.dataset.strings!) as { count: string };
+			const items = [...this.querySelectorAll<HTMLElement>('.item')];
+			const search = this.querySelector<HTMLInputElement>('.search')!;
+			const area = this.querySelector<HTMLSelectElement>('[data-filter="area"]')!;
+			const status = this.querySelector<HTMLSelectElement>('[data-filter="status"]')!;
+			const repoOnly = this.querySelector<HTMLInputElement>('[data-repo-only]')!;
+			const toggles = [...this.querySelectorAll<HTMLInputElement>('[data-platform-toggle]')];
+			const count = this.querySelector<HTMLElement>('.count')!;
+			const empty = this.querySelector<HTMLElement>('.empty')!;
+			const apply = () => {
+				const q = search.value.trim().toLowerCase();
+				let shown = 0;
+				for (const item of items) {
+					const visible =
+						(!q || item.dataset.text!.includes(q)) &&
+						(!area.value || item.dataset.area === area.value) &&
+						(!status.value || item.dataset.status === status.value) &&
+						(!repoOnly.checked || item.dataset.repo === 'yes');
+					item.hidden = !visible;
+					if (visible) shown++;
+				}
+				for (const toggle of toggles) {
+					this.toggleAttribute(`data-hide-${toggle.dataset.platformToggle}`, !toggle.checked);
+				}
+				count.textContent = strings.count.replace('{n}', String(shown)).replace('{total}', String(items.length));
+				empty.hidden = shown > 0;
+			};
+			[search, area, status, repoOnly, ...toggles].forEach((el) => el.addEventListener('input', apply));
+			apply();
+		}
+	}
+	if (!customElements.get('na-compare-explorer')) customElements.define('na-compare-explorer', CompareExplorer);
+</script>
+
+<style>
+	.na-explorer { display: block; }
+	.controls { display: grid; gap: 0.75rem; position: sticky; inset-block-start: calc(var(--sl-nav-height) + 0.5rem); z-index: 2; }
+	.search { inline-size: 100%; }
+	.row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; border: 0; padding: 0; margin: 0; }
+	/* Starlight adds a top margin between markdown siblings; the gap handles spacing here. */
+	.controls > *, .row > *, .tags > *, .cols > *, .col > * { margin-block: 0 !important; }
+	.row label:not(.na-chip) { display: grid; gap: 0.2rem; font-size: 0.85rem; flex: 1 1 10rem; }
+	.platforms .na-chip { cursor: pointer; min-block-size: 2.25rem; }
+	.count { margin: 0; font-size: 0.875rem; color: var(--sl-color-gray-3); }
+	.list { list-style: none; padding: 0; display: grid; gap: 0.75rem; margin-block-start: 1rem; }
+	.item { margin: 0 !important; }
+	.item[hidden] { display: none; }
+	.tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+	.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.6rem; margin-block: 0.6rem; }
+	.col { display: grid; gap: 0.2rem; align-content: start; }
+	.col :global(code) { white-space: normal; overflow-wrap: anywhere; }
+	.label { font-size: 0.75rem; font-weight: 700; }
+	.label[data-platform='flutter'] { color: var(--na-flutter); }
+	.label[data-platform='android'] { color: var(--na-android); }
+	.label[data-platform='ios'] { color: var(--na-ios); }
+	small, .lesson { font-size: 0.8125rem; color: var(--sl-color-gray-3); }
+	.notes, .lesson { margin: 0.35rem 0 0; }
+	.na-explorer[data-hide-flutter] [data-col='flutter'],
+	.na-explorer[data-hide-android] [data-col='android'],
+	.na-explorer[data-hide-ios] [data-col='ios'] { display: none; }
+	@media (max-width: 50rem) { .controls { position: static; } }
+</style>

@@ -1,0 +1,20 @@
+---
+// Default Starlight <head>, plus: remember the reader's language (the root page
+// reads it) and the last lesson visited (the progress page links to it).
+import Default from '@astrojs/starlight/components/Head.astro';
+
+const route = Astro.locals.starlightRoute;
+const lang = route.locale ?? 'ar';
+const isLesson = route.entry.data.kind === 'lesson';
+const lessonId = route.id.replace(/^(ar|en)\//, '');
+---
+
+<Default />
+<script is:inline define:vars={{ lang, isLesson, lessonId }}>
+	try {
+		localStorage.setItem('na:v1:lang', JSON.stringify(lang));
+		if (isLesson) localStorage.setItem('na:v1:last', JSON.stringify(lessonId));
+	} catch (e) {
+		/* storage blocked: language memory is a convenience only */
+	}
+</script>

@@ -1,0 +1,167 @@
+# Concepts: platform services (media, background, sensors, permissions).
+- id: background-audio
+  area: platform
+  flutter: "just_audio + audio_service"
+  android: "Media3 ExoPlayer + MediaSessionService"
+  ios: "AVPlayer + AVAudioSession(.playback)"
+  notes_en: "Keep a recitation playing with the screen off, with lock-screen controls. lnastaqim's `UnifiedAudioHandler` wraps just_audio inside audio_service."
+  notes_ar: "استمرار التلاوة والشاشة مطفأة مع أزرار التحكم على شاشة القفل. `UnifiedAudioHandler` في lnastaqim يغلّف just_audio داخل audio_service."
+  status: stable
+  lessonSlug: android/media3-playback
+  repo: "lib/core/utilits/services/audio_service/unified_audio_handler.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/just_audio
+    - https://pub.dev/packages/audio_service
+    - https://developer.android.com/media/media3/session/background-playback
+    - https://developer.apple.com/documentation/avfoundation/avplayer
+
+- id: now-playing-controls
+  area: platform
+  flutter: "audio_service MediaControl"
+  android: "MediaSession (Media3)"
+  ios: "MPNowPlayingInfoCenter + MPRemoteCommandCenter"
+  notes_en: "Title, artwork and previous/play/next buttons outside the app. On Android the media notification comes from the session."
+  notes_ar: "العنوان والصورة وأزرار السابق/تشغيل/التالي خارج التطبيق. في Android يأتي إشعار الوسائط من الـ session."
+  status: stable
+  lessonSlug: ios/avfoundation-now-playing
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/audio_service
+    - https://developer.android.com/media/media3/session/background-playback
+    - https://developer.apple.com/documentation/mediaplayer/mpnowplayinginfocenter
+    - https://developer.apple.com/documentation/mediaplayer/mpremotecommandcenter
+
+- id: local-notifications
+  area: platform
+  flutter: "flutter_local_notifications"
+  android: "NotificationManagerCompat + NotificationChannel"
+  ios: "UNUserNotificationCenter"
+  notes_en: "Show a notification from the device itself. Android needs a channel per kind (API 26+) and the POST_NOTIFICATIONS permission (API 33+)."
+  notes_ar: "إظهار إشعار من الجهاز نفسه. Android يحتاج قناة (channel) لكل نوع منذ API 26، وإذن POST_NOTIFICATIONS منذ API 33."
+  since: { android: "channels: API 26; permission: API 33", ios: "iOS 10" }
+  status: stable
+  lessonSlug: android/notifications
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/flutter_local_notifications
+    - https://developer.android.com/develop/ui/views/notifications/channels
+    - https://developer.android.com/develop/ui/views/notifications/notification-permission
+    - https://developer.apple.com/documentation/usernotifications/unusernotificationcenter
+
+- id: exact-scheduling
+  area: platform
+  flutter: "adhan_engine (local plugin)"
+  android: "AlarmManager.setExactAndAllowWhileIdle / setAlarmClock"
+  ios: "UNCalendarNotificationTrigger"
+  notes_en: Fire at an exact minute, such as the adhan. Android needs an exact-alarm permission, and SCHEDULE_EXACT_ALARM is not pre-granted to apps targeting API 33+, so check `canScheduleExactAlarms()`. On iOS the system keeps only the soonest 64 pending local notifications, so lnastaqim schedules a rolling 7-day window.
+  notes_ar: التنبيه في دقيقة محددة مثل الأذان. Android يحتاج إذن المنبّه الدقيق، وإذن SCHEDULE_EXACT_ALARM لا يُمنح مسبقًا للتطبيقات التي تستهدف API 33 فما بعد، فافحص `canScheduleExactAlarms()`. وفي iOS يحتفظ النظام بأقرب 64 إشعارًا معلّقًا فقط، لذلك يجدول lnastaqim نافذة متجددة مدتها 7 أيام.
+  since: { android: "SCHEDULE_EXACT_ALARM: API 31; USE_EXACT_ALARM: API 33" }
+  status: stable
+  lessonSlug: android/exact-alarms
+  repo: "packages/adhan_engine, lib/features/notification"
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/develop/background-work/services/alarms
+    - https://developer.apple.com/documentation/usernotifications/uncalendarnotificationtrigger
+    - https://developer.apple.com/documentation/uikit/uilocalnotification
+
+- id: deferred-background-work
+  area: platform
+  flutter: "workmanager"
+  android: "WorkManager"
+  ios: "BGTaskScheduler (BGAppRefreshTask)"
+  notes_en: "Run work later, when the system allows. Neither platform guarantees an exact time; iOS decides when (and whether) a refresh task runs."
+  notes_ar: "تنفيذ عمل لاحقًا حين يسمح النظام. لا تضمن أي منصة وقتًا محددًا، وiOS هو من يقرّر متى (وهل) تعمل مهمة التحديث."
+  since: { ios: "iOS 13" }
+  status: stable
+  lessonSlug: android/workmanager
+  repo: "lib/core/utilits/services/work_manager_service.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/workmanager
+    - https://developer.android.com/develop/background-work/background-tasks/persistent
+    - https://developer.apple.com/documentation/backgroundtasks/bgtaskscheduler
+
+- id: location
+  area: platform
+  flutter: "geolocator"
+  android: "FusedLocationProviderClient"
+  ios: "CLLocationManager"
+  notes_en: "Get the device position for prayer times and the Qibla. Both platforms require a permission and, on iOS, a usage string in Info.plist."
+  notes_ar: "معرفة موقع الجهاز لحساب مواقيت الصلاة والقبلة. المنصتان تتطلّبان إذنًا، وiOS يتطلّب أيضًا نص استخدام في Info.plist."
+  status: stable
+  lessonSlug: android/sensors-location
+  repo: "lib/core/utilits/services/location_service.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/geolocator
+    - https://developer.android.com/develop/sensors-and-location/location/retrieve-current
+    - https://developer.apple.com/documentation/corelocation/cllocationmanager
+
+- id: compass-heading
+  area: platform
+  flutter: "precise_compass + sensors_plus"
+  android: "SensorManager (TYPE_ROTATION_VECTOR) + GeomagneticField"
+  ios: "CLLocationManager heading (CLHeading)"
+  notes_en: "Which way the phone points. Android sensors give a magnetic heading (true north needs the declination from `GeomagneticField`); iOS `CLHeading` reports both magnetic and true heading."
+  notes_ar: "إلى أين يشير الهاتف. حساسات Android تعطي اتجاهًا مغناطيسيًا (الشمال الحقيقي يحتاج الانحراف من `GeomagneticField`)، أما `CLHeading` في iOS فيعطي الاتجاهين المغناطيسي والحقيقي."
+  status: stable
+  lessonSlug: android/sensors-location
+  repo: "lib/features/qibla"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/precise_compass
+    - https://pub.dev/packages/sensors_plus
+    - https://developer.android.com/reference/android/hardware/SensorEvent
+    - https://developer.apple.com/documentation/corelocation/clheading
+
+- id: runtime-permissions
+  area: platform
+  flutter: "permission_handler"
+  android: "<uses-permission> + ActivityResultContracts.RequestPermission"
+  ios: Info.plist usage string + each framework's authorization request
+  notes_en: Ask the user before using sensitive features. Android declares the permission in the manifest and asks at runtime. iOS needs a usage string in Info.plist, and each framework asks for itself (for example `requestWhenInUseAuthorization()` for location, `requestAccess(for:)` for the camera). Without the camera key, the system terminates the app.
+  notes_ar: اطلب موافقة المستخدم قبل استخدام الميزات الحساسة. Android يعلن الإذن في الـ manifest ثم يطلبه أثناء التشغيل. وiOS يحتاج نص استخدام في Info.plist، وكل إطار يطلب الإذن بنفسه (مثل `requestWhenInUseAuthorization()` للموقع و`requestAccess(for:)` للكاميرا). وبدون مفتاح الكاميرا ينهي النظام التطبيق.
+  status: stable
+  lessonSlug: fundamentals/permissions-privacy
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/permission_handler
+    - https://developer.android.com/training/permissions/requesting
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/nslocationwheninuseusagedescription
+    - https://developer.apple.com/documentation/avfoundation/requesting-authorization-to-capture-and-save-media
+
+- id: haptics
+  area: platform
+  flutter: "HapticFeedback"
+  android: "View.performHapticFeedback / LocalHapticFeedback"
+  ios: "UIImpactFeedbackGenerator / .sensoryFeedback"
+  notes_en: "A short vibration that confirms an action, such as each sibha count or facing the Qibla."
+  notes_ar: "اهتزاز قصير يؤكّد فعلًا، مثل كل تسبيحة في السبحة أو عند الاتجاه إلى القبلة."
+  since: { ios: ".sensoryFeedback: iOS 17" }
+  status: stable
+  lessonSlug: capstone/m3-azkar-sibha
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/services/HapticFeedback-class.html
+    - https://developer.android.com/develop/ui/views/haptics
+    - https://developer.apple.com/documentation/uikit/uiimpactfeedbackgenerator
+    - https://developer.apple.com/documentation/swiftui/view/sensoryfeedback(_:trigger:)
+
+- id: camera-preview
+  area: platform
+  flutter: "camera"
+  android: "CameraX (PreviewView)"
+  ios: "AVCaptureSession"
+  notes_en: "Show the live camera picture. lnastaqim's Qibla camera method uses the camera plugin, which uses CameraX on Android."
+  notes_ar: "عرض صورة الكاميرا الحية. طريقة الكاميرا في صفحة القبلة تستخدم plugin الكاميرا، وهو يعتمد على CameraX في Android."
+  status: stable
+  lessonSlug: android/sensors-location
+  repo: "lib/features/qibla"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/camera
+    - https://pub.dev/packages/camera_android_camerax
+    - https://developer.android.com/media/camera/camerax/preview
+    - https://developer.apple.com/documentation/avfoundation/avcapturesession

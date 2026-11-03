@@ -1,0 +1,11 @@
+---
+// Page title, plus the lesson header for lessons: goal, level, time,
+// prerequisites, status and applies-to badges, verified date.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import LessonHeader from '../components/LessonHeader.astro';
+
+const data = Astro.locals.starlightRoute.entry.data;
+---
+
+<Default />
+{data.kind === 'lesson' && <LessonHeader />}

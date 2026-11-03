@@ -1,0 +1,66 @@
+# Concepts: concurrency and threads.
+- id: async-await
+  area: concurrency
+  flutter: "Future + async / await"
+  android: "suspend fun (coroutines)"
+  ios: "async / await"
+  notes_en: "Write asynchronous code that reads top to bottom. A Kotlin `suspend` function can only be called from a coroutine or another suspend function."
+  notes_ar: "كتابة كود غير متزامن يُقرأ من الأعلى إلى الأسفل. دالة `suspend` في Kotlin لا تُستدعى إلا من coroutine أو من دالة suspend أخرى."
+  since: { ios: "Swift 5.5" }
+  status: stable
+  lessonSlug: languages/kotlin-coroutines-basics
+  verified_on: 2026-11-03
+  sources:
+    - https://dart.dev/language/async
+    - https://kotlinlang.org/docs/coroutines-basics.html
+    - https://www.swift.org/blog/swift-5.5-released/
+
+- id: async-streams
+  area: concurrency
+  flutter: "Stream"
+  android: "Flow / StateFlow"
+  ios: "AsyncSequence / AsyncStream"
+  notes_en: "A sequence of values over time. `StateFlow` always has a current value, like a Cubit's state."
+  notes_ar: "سلسلة قيم تصل مع الوقت. `StateFlow` له دائمًا قيمة حالية، مثل حالة الـ Cubit."
+  since: { ios: "Swift 5.5" }
+  status: stable
+  lessonSlug: languages/kotlin-flow-basics
+  verified_on: 2026-11-03
+  sources:
+    - https://dart.dev/libraries/async/using-streams
+    - https://kotlinlang.org/docs/flow.html
+    - https://developer.apple.com/documentation/swift/asyncsequence
+    - https://developer.apple.com/documentation/swift/asyncstream
+
+- id: background-compute
+  area: concurrency
+  flutter: "Isolate.run / compute"
+  android: "withContext(Dispatchers.Default)"
+  ios: "a non-isolated async function / Task.detached"
+  notes_en: "Move heavy CPU work off the UI thread. Dart isolates share no memory; Kotlin and Swift threads share memory, so you must protect shared state."
+  notes_ar: "نقل العمل الحسابي الثقيل بعيدًا عن خيط الواجهة. الـ isolates في Dart لا تتشارك الذاكرة، أما الخيوط في Kotlin وSwift فتتشاركها، لذلك يجب حماية الحالة المشتركة."
+  since: { flutter: "Isolate.run: Dart 2.19" }
+  status: stable
+  lessonSlug: fundamentals/concurrency-models
+  verified_on: 2026-11-03
+  sources:
+    - https://api.dart.dev/stable/dart-isolate/Isolate/run.html
+    - https://kotlinlang.org/docs/coroutine-context-and-dispatchers.html
+    - https://developer.apple.com/documentation/swift/task
+
+- id: main-thread
+  area: concurrency
+  flutter: the platform (main) thread, merged with the UI thread since 3.29
+  android: "main thread / Dispatchers.Main"
+  ios: "main thread / @MainActor"
+  notes_en: The one thread that handles input and drawing. Block it and the app janks; block it long enough and Android shows an ANR. Since Flutter 3.29, Dart UI code runs on this thread too.
+  notes_ar: الخيط الوحيد الذي يعالج اللمس والرسم. إن أوقفته يتقطّع التطبيق، وإن طال توقّفه يُظهر Android رسالة ANR. ومنذ Flutter 3.29 يعمل كود الواجهة في Dart على هذا الخيط أيضًا.
+  status: stable
+  lessonSlug: fundamentals/processes-and-threads
+  since: { flutter: "thread merge: 3.29" }
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/resources/architectural-overview
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-main.html
+    - https://developer.apple.com/documentation/swift/mainactor
+    - https://developer.android.com/topic/performance/vitals/anr

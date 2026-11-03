@@ -1,0 +1,33 @@
+{
+  "name": "native-academy",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check:types": "astro check",
+    "check:content": "node scripts/check-all.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "check": "npm run check:types && npm run build && npm run check:content && npm run test:e2e",
+    "content-map": "node scripts/content-map.mjs",
+    "screenshots": "node scripts/run-e2e.mjs --screenshots"
+  },
+  "dependencies": {
+    "@astrojs/check": "0.9.11",
+    "@astrojs/markdown-remark": "7.3.3",
+    "@astrojs/starlight": "0.42.6",
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@fontsource/ibm-plex-sans-arabic": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "astro": "7.4.1",
+    "mermaid": "12.2.0",
+    "typescript": "6.0.3",
+    "unist-util-visit": "5.1.0",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
+  }
+}

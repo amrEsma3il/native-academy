@@ -1,0 +1,29 @@
+---
+title: "مختبر النماذج التفاعلية"
+description: "النماذج التفاعلية الأربعة في صفحة واحدة لأغراض التطوير. هذه الصفحة مسودة ولا تدخل في نسخة النشر."
+kind: page
+draft: true
+---
+
+import LifecycleStepper from '../../../components/widgets/LifecycleStepper.astro';
+import MainThreadTimeline from '../../../components/widgets/MainThreadTimeline.astro';
+import RecomposeVsRebuild from '../../../components/widgets/RecomposeVsRebuild.astro';
+import ConstraintsPlayground from '../../../components/widgets/ConstraintsPlayground.astro';
+
+هذه الصفحة تجمع كل النماذج في مكان واحد، لتختبر الثيم والاتجاهين والحالة المحفوظة. نموذجان منها لم يُستعملا في درس بعد، ويُراجَع ما يقولانه حين تُكتب الدروس التي تستعملهما (الجزء C والجزء D).
+
+## دورة الحياة خطوة بخطوة
+
+<LifecycleStepper id="lab-lifecycle" scenario="rotation" />
+
+## الخيط الرئيسي والإطارات
+
+<MainThreadTimeline id="lab-main-thread" />
+
+## إعادة التركيب مقابل إعادة البناء
+
+<RecomposeVsRebuild id="lab-recompose" />
+
+## ساحة القيود
+
+<ConstraintsPlayground id="lab-constraints" />

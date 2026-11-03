@@ -1,0 +1,29 @@
+---
+title: "Widget lab"
+description: "All four interactive widgets on one page, for development. This page is a draft and is not part of the production build."
+kind: page
+draft: true
+---
+
+import LifecycleStepper from '../../../components/widgets/LifecycleStepper.astro';
+import MainThreadTimeline from '../../../components/widgets/MainThreadTimeline.astro';
+import RecomposeVsRebuild from '../../../components/widgets/RecomposeVsRebuild.astro';
+import ConstraintsPlayground from '../../../components/widgets/ConstraintsPlayground.astro';
+
+This page shows every widget in one place, so you can test the theme, both directions and the saved state. Two widgets are not used in a lesson yet: their claims are fact-checked when the lessons that use them are written (Part C and Part D).
+
+## Lifecycle stepper
+
+<LifecycleStepper id="lab-lifecycle" scenario="rotation" />
+
+## Main thread timeline
+
+<MainThreadTimeline id="lab-main-thread" />
+
+## Recompose vs rebuild
+
+<RecomposeVsRebuild id="lab-recompose" />
+
+## Constraints playground
+
+<ConstraintsPlayground id="lab-constraints" />

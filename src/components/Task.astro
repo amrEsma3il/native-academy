@@ -1,0 +1,58 @@
+---
+// One task. The checkbox is saved per lesson. Children: description, then
+// <Criteria>, one or more <Hint>, and one <Solution>.
+// Usage: <Task id="core-1" tier="core" title="…">…</Task>
+import { t } from '../i18n/ui';
+import { localeOf, lessonIdOf } from './context';
+
+interface Props {
+	id: string;
+	tier: 'warmup' | 'core' | 'challenge';
+	title: string;
+}
+const { id, tier, title } = Astro.props;
+const locale = localeOf(Astro);
+const lesson = lessonIdOf(Astro);
+---
+
+<na-task class="na-task na-card" data-lesson={lesson} data-task={id} data-tier={tier} id={`task-${id}`}>
+	<header>
+		<span class="na-chip tier">{t(locale, `task.${tier}`)}</span>
+		<h3>{title}</h3>
+		<label class="done">
+			<input type="checkbox" />
+			<span>{t(locale, 'task.done')}</span>
+		</label>
+	</header>
+	<div class="body"><slot /></div>
+</na-task>
+
+<script>
+	import { keys, readJson, writeJson } from '../scripts/storage';
+
+	class TaskElement extends HTMLElement {
+		connectedCallback() {
+			const box = this.querySelector<HTMLInputElement>('header input')!;
+			const key = keys.task(this.dataset.lesson!, this.dataset.task!);
+			box.checked = readJson<boolean>(key, false);
+			this.toggleAttribute('data-done', box.checked);
+			box.addEventListener('change', () => {
+				writeJson(key, box.checked);
+				this.toggleAttribute('data-done', box.checked);
+			});
+		}
+	}
+	if (!customElements.get('na-task')) customElements.define('na-task', TaskElement);
+</script>
+
+<style>
+	.na-task { display: block; margin-block: 1rem; }
+	header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+	h3 { margin: 0 !important; flex: 1 1 14rem; font-size: 1.05rem; }
+	.tier { color: var(--sl-color-accent-high); }
+	.na-task[data-tier='challenge'] .tier { color: var(--na-bad); }
+	.done { display: inline-flex; gap: 0.4rem; align-items: center; min-block-size: 2.75rem; cursor: pointer; font-weight: 600; }
+	.done input { inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--na-ok); }
+	.na-task[data-done] { border-color: var(--na-ok); }
+	.body { margin-block-start: 0.5rem; }
+</style>

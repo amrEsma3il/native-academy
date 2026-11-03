@@ -1,0 +1,39 @@
+---
+import { t } from '../i18n/ui';
+import { localeOf, lessonIdOf } from './context';
+
+const locale = localeOf(Astro);
+const lesson = lessonIdOf(Astro);
+---
+
+<na-lesson-complete data-lesson={lesson} class="na-lesson-complete">
+	<button type="button" class="na-button" aria-pressed="false" data-label-off={t(locale, 'lesson.complete')} data-label-on={t(locale, 'lesson.completed')}>
+		{t(locale, 'lesson.complete')}
+	</button>
+</na-lesson-complete>
+
+<script>
+	import { keys, readJson, writeJson } from '../scripts/storage';
+
+	class LessonCompleteElement extends HTMLElement {
+		connectedCallback() {
+			const button = this.querySelector('button')!;
+			const key = keys.lessonDone(this.dataset.lesson!);
+			const paint = (done: boolean) => {
+				button.setAttribute('aria-pressed', String(done));
+				button.textContent = done ? button.dataset.labelOn! : button.dataset.labelOff!;
+			};
+			paint(readJson<boolean>(key, false));
+			button.addEventListener('click', () => {
+				const done = !readJson<boolean>(key, false);
+				writeJson(key, done);
+				paint(done);
+			});
+		}
+	}
+	if (!customElements.get('na-lesson-complete')) customElements.define('na-lesson-complete', LessonCompleteElement);
+</script>
+
+<style>
+	.na-lesson-complete { display: flex; justify-content: center; margin-block: 2.5rem 1rem; }
+</style>

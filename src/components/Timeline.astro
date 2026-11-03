@@ -1,0 +1,38 @@
+---
+// History timeline from src/data/timeline.yaml (verified dates only).
+import { getCollection } from 'astro:content';
+import { t, type UiKey } from '../i18n/ui';
+import { localeOf } from './context';
+
+const locale = localeOf(Astro);
+const events = (await getCollection('timeline')).map((e) => e.data).sort((a, b) => a.date.getTime() - b.date.getTime());
+const label = (p: string) => (p === 'shared' ? 'Kotlin Multiplatform' : t(locale, `platform.${p}` as UiKey));
+---
+
+<ol class="na-timeline">
+	{events.map((e) => (
+		<li data-platform={e.platform}>
+			<time datetime={e.date.toISOString().slice(0, 10)} dir="ltr">{e.date.toISOString().slice(0, 10)}</time>
+			<div class="na-card">
+				<span class="na-chip" data-platform={e.platform}>{label(e.platform)}</span>
+				<h3>{locale === 'ar' ? e.title_ar : e.title_en}</h3>
+				<p>{locale === 'ar' ? e.text_ar : e.text_en}</p>
+				<a class="source" href={e.source} rel="noopener">{t(locale, 'timeline.source')}</a>
+			</div>
+		</li>
+	))}
+</ol>
+
+<style>
+	.na-timeline { list-style: none; padding: 0; margin: 0; position: relative; }
+	.na-timeline::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0.4rem; border-inline-start: 2px solid var(--na-border); }
+	li { position: relative; padding-inline-start: 1.75rem; margin-block-end: 1rem; }
+	li::before { content: ''; position: absolute; inset-inline-start: 0; inset-block-start: 0.35rem; inline-size: 0.9rem; block-size: 0.9rem; border-radius: 50%; background: var(--sl-color-accent); }
+	li[data-platform='android']::before { background: var(--na-android); }
+	li[data-platform='ios']::before { background: var(--na-ios); }
+	li[data-platform='flutter']::before { background: var(--na-flutter); }
+	time { font-family: var(--sl-font-mono); font-weight: 700; display: block; text-align: start; }
+	h3 { margin: 0.35rem 0 0.25rem !important; font-size: 1.05rem; }
+	p { margin: 0; }
+	.source { font-size: 0.8125rem; }
+</style>

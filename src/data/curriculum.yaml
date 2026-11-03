@@ -1,0 +1,1242 @@
+# Single source of the curriculum. CONTENT_MAP.md is generated from this file:
+#   npm run content-map
+# status: planned | done. Only `done` lessons may exist under src/content/docs.
+# level/time/prerequisites: first pass (see DECISIONS.md D-012); refined when each Part is written.
+parts:
+  - id: A
+    folder: fundamentals
+    title_en: "Fundamentals"
+    title_ar: "الأساسيات المشتركة"
+    lessons:
+      - slug: history-of-mobile-os
+        title_en: "A short history of mobile operating systems"
+        title_ar: "قصة أنظمة تشغيل الموبايل باختصار"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: how-a-phone-runs-your-app
+        title_en: "How a phone runs your app: kernel, runtime, sandbox"
+        title_ar: "كيف يشغّل الهاتف تطبيقك: النواة والـ runtime والـ sandbox"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/history-of-mobile-os]
+        status: planned
+      - slug: processes-and-threads
+        title_en: "Processes, threads and the main thread"
+        title_ar: "العمليات والخيوط والـ main thread"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/how-a-phone-runs-your-app]
+        status: planned
+      - slug: anr-and-watchdog
+        title_en: "Why apps freeze: ANR and the watchdog"
+        title_ar: "لماذا يتجمّد التطبيق: ANR والـ watchdog"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/processes-and-threads]
+        status: planned
+      - slug: app-startup-first-frame
+        title_en: "How Android, iOS and Flutter apps start and show the first screen"
+        title_ar: "كيف تبدأ تطبيقات Android وiOS وFlutter وتعرض أول شاشة"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: []
+        status: done
+      - slug: app-lifecycle-process-death
+        title_en: "App lifecycle and process death"
+        title_ar: "دورة حياة التطبيق وموت العملية"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/app-startup-first-frame]
+        status: planned
+      - slug: rendering-pipeline
+        title_en: "The rendering pipeline: vsync, measure/layout/draw, 60/120Hz"
+        title_ar: "خط الرسم: vsync والقياس والتخطيط والرسم"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/app-lifecycle-process-death]
+        status: planned
+      - slug: flutter-engine-vs-native-ui
+        title_en: "Flutter's engine vs native UI toolkits"
+        title_ar: "محرك Flutter مقابل أدوات الواجهة الأصلية"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/rendering-pipeline]
+        status: planned
+      - slug: memory-gc-vs-arc
+        title_en: "Memory: ART garbage collection vs Swift ARC"
+        title_ar: "الذاكرة: جامع القمامة في ART مقابل ARC في Swift"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/flutter-engine-vs-native-ui]
+        status: planned
+      - slug: memory-leaks
+        title_en: "Memory leaks: how they happen and how to find them"
+        title_ar: "تسريبات الذاكرة: كيف تحدث وكيف تكتشفها"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/memory-gc-vs-arc]
+        status: planned
+      - slug: concurrency-models
+        title_en: "Concurrency models: threads, event loops, coroutines, actors, isolates"
+        title_ar: "نماذج التزامن"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/memory-leaks]
+        status: planned
+      - slug: networking-http-json
+        title_en: "Networking from zero: HTTP, TLS, JSON"
+        title_ar: "الشبكات من الصفر"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/concurrency-models]
+        status: planned
+      - slug: persistence-kinds
+        title_en: "Kinds of persistence: key-value, files, SQL, object stores"
+        title_ar: "أنواع التخزين المحلي"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/networking-http-json]
+        status: planned
+      - slug: permissions-privacy
+        title_en: "Permissions and privacy"
+        title_ar: "الأذونات والخصوصية"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/persistence-kinds]
+        status: planned
+      - slug: security-basics
+        title_en: "Security basics: secrets, secure storage, transport"
+        title_ar: "أساسيات الأمان"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/permissions-privacy]
+        status: planned
+      - slug: packaging-signing-distribution
+        title_en: "Packaging, signing and distribution"
+        title_ar: "التغليف والتوقيع والتوزيع"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/security-basics]
+        status: planned
+      - slug: accessibility-fundamentals
+        title_en: "Accessibility fundamentals"
+        title_ar: "أساسيات إمكانية الوصول"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/packaging-signing-distribution]
+        status: planned
+      - slug: localization-and-rtl
+        title_en: "Localization and RTL"
+        title_ar: "التعريب والاتجاه من اليمين لليسار"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/accessibility-fundamentals]
+        status: planned
+      - slug: testing-pyramid
+        title_en: "The testing pyramid on mobile"
+        title_ar: "هرم الاختبارات في الموبايل"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/localization-and-rtl]
+        status: planned
+      - slug: ci-basics
+        title_en: "CI basics for mobile"
+        title_ar: "أساسيات CI للموبايل"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/testing-pyramid]
+        status: planned
+      - slug: git-for-native-projects
+        title_en: "Git for native projects"
+        title_ar: "Git في المشاريع الأصلية"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/ci-basics]
+        status: planned
+  - id: B
+    folder: languages
+    title_en: "Languages"
+    title_ar: "اللغات من الصفر"
+    lessons:
+      - slug: history-kotlin-and-swift
+        title_en: "Why Kotlin and Swift were born"
+        title_ar: "لماذا وُلدت Kotlin وSwift"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: kotlin-first-steps
+        title_en: "Kotlin first steps (vs Dart)"
+        title_ar: "الخطوات الأولى في Kotlin"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/history-kotlin-and-swift]
+        status: planned
+      - slug: kotlin-null-safety
+        title_en: "Kotlin null safety"
+        title_ar: "الأمان من null في Kotlin"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-first-steps]
+        status: planned
+      - slug: kotlin-classes-data-objects
+        title_en: "Classes, data classes, objects"
+        title_ar: "الأصناف وdata classes والـ objects"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-null-safety]
+        status: planned
+      - slug: kotlin-enums-sealed
+        title_en: "Enums and sealed types"
+        title_ar: "الـ enums والأنواع المختومة"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-classes-data-objects]
+        status: planned
+      - slug: kotlin-generics-interfaces
+        title_en: "Generics and interfaces"
+        title_ar: "الـ generics والواجهات"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-enums-sealed]
+        status: planned
+      - slug: kotlin-extensions-lambdas
+        title_en: "Extensions, lambdas, scope functions"
+        title_ar: "الامتدادات والـ lambdas ودوال النطاق"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-generics-interfaces]
+        status: planned
+      - slug: kotlin-collections
+        title_en: "Collections and sequences"
+        title_ar: "المجموعات والـ sequences"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-extensions-lambdas]
+        status: planned
+      - slug: kotlin-errors
+        title_en: "Error handling: exceptions, Result, sealed results"
+        title_ar: "معالجة الأخطاء في Kotlin"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-collections]
+        status: planned
+      - slug: kotlin-coroutines-basics
+        title_en: "Coroutines from zero"
+        title_ar: "الـ coroutines من الصفر"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-errors]
+        status: planned
+      - slug: kotlin-flow-basics
+        title_en: "Flow and StateFlow (vs Stream)"
+        title_ar: "Flow وStateFlow"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-coroutines-basics]
+        status: planned
+      - slug: swift-first-steps
+        title_en: "Swift first steps (vs Dart and Kotlin)"
+        title_ar: "الخطوات الأولى في Swift"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/kotlin-flow-basics]
+        status: planned
+      - slug: swift-optionals
+        title_en: "Optionals"
+        title_ar: "الـ optionals في Swift"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-first-steps]
+        status: planned
+      - slug: swift-value-vs-reference
+        title_en: "Value vs reference types: struct vs class"
+        title_ar: "أنواع القيمة مقابل المرجع"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-optionals]
+        status: planned
+      - slug: swift-enums-associated-values
+        title_en: "Enums with associated values"
+        title_ar: "الـ enums بقيم مرفقة"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-value-vs-reference]
+        status: planned
+      - slug: swift-protocols-generics
+        title_en: "Protocols and generics"
+        title_ar: "البروتوكولات والـ generics"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-enums-associated-values]
+        status: planned
+      - slug: swift-extensions-closures
+        title_en: "Extensions and closures"
+        title_ar: "الامتدادات والـ closures"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-protocols-generics]
+        status: planned
+      - slug: swift-collections
+        title_en: "Collections"
+        title_ar: "المجموعات في Swift"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-extensions-closures]
+        status: planned
+      - slug: swift-error-handling
+        title_en: "Error handling: throws, Result, typed throws"
+        title_ar: "معالجة الأخطاء في Swift"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-collections]
+        status: planned
+      - slug: swift-async-await-basics
+        title_en: "async/await from zero"
+        title_ar: "async/await من الصفر"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-error-handling]
+        status: planned
+      - slug: swift-property-wrappers-macros
+        title_en: "Property wrappers and macros"
+        title_ar: "الـ property wrappers والـ macros"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-async-await-basics]
+        status: planned
+      - slug: reading-java
+        title_en: "Just enough Java to read legacy Android"
+        title_ar: "ما يكفي من Java لقراءة الكود القديم"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/swift-property-wrappers-macros]
+        status: planned
+      - slug: reading-objective-c
+        title_en: "Just enough Objective-C to read legacy iOS"
+        title_ar: "ما يكفي من Objective-C لقراءة الكود القديم"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [languages/reading-java]
+        status: planned
+  - id: C
+    folder: android
+    title_en: "Android native"
+    title_ar: "Android الأصلي"
+    lessons:
+      - slug: history-of-android
+        title_en: "A history of Android development"
+        title_ar: "تاريخ تطوير Android"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: studio-sdk-emulator
+        title_en: "Android Studio, SDK, emulator"
+        title_ar: "Android Studio والـ SDK والمحاكي"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/history-of-android]
+        status: planned
+      - slug: gradle-kotlin-dsl
+        title_en: "Gradle with the Kotlin DSL"
+        title_ar: "Gradle بلغة Kotlin DSL"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/studio-sdk-emulator]
+        status: planned
+      - slug: version-catalogs
+        title_en: "Dependencies and version catalogs"
+        title_ar: "الاعتماديات وكتالوج الإصدارات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/gradle-kotlin-dsl]
+        status: planned
+      - slug: project-anatomy
+        title_en: "Anatomy of an Android project"
+        title_ar: "تشريح مشروع Android"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/version-catalogs]
+        status: planned
+      - slug: manifest
+        title_en: "The Manifest"
+        title_ar: "ملف الـ Manifest"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/project-anatomy]
+        status: planned
+      - slug: app-components-intents
+        title_en: "Components and intents"
+        title_ar: "المكوّنات والـ Intents"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/manifest]
+        status: planned
+      - slug: activity-lifecycle
+        title_en: "Activity lifecycle and configuration changes"
+        title_ar: "دورة حياة الـ Activity وتغيّر الإعدادات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/app-components-intents]
+        status: planned
+      - slug: compose-mental-model
+        title_en: "Compose mental model (vs widgets)"
+        title_ar: "طريقة تفكير Compose"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/activity-lifecycle]
+        status: planned
+      - slug: compose-state-recomposition
+        title_en: "State and recomposition"
+        title_ar: "الحالة وإعادة التركيب"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-mental-model]
+        status: planned
+      - slug: compose-modifiers-layouts
+        title_en: "Modifiers and layouts"
+        title_ar: "الـ Modifiers والتخطيط"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-state-recomposition]
+        status: planned
+      - slug: compose-lists-pagers
+        title_en: "Lazy lists and pagers"
+        title_ar: "القوائم الكسولة والـ Pagers"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-modifiers-layouts]
+        status: planned
+      - slug: compose-side-effects
+        title_en: "Side effects"
+        title_ar: "التأثيرات الجانبية"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-lists-pagers]
+        status: planned
+      - slug: compose-material3-theming
+        title_en: "Material 3 theming"
+        title_ar: "تخصيص المظهر بـ Material 3"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-side-effects]
+        status: planned
+      - slug: compose-animation
+        title_en: "Animation"
+        title_ar: "الحركة في Compose"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-material3-theming]
+        status: planned
+      - slug: resources-locales-rtl
+        title_en: "Resources, locales, RTL, fonts, dark mode"
+        title_ar: "الموارد واللغات والـ RTL والخطوط والوضع الداكن"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/compose-animation]
+        status: planned
+      - slug: viewmodel-stateflow
+        title_en: "ViewModel + StateFlow (vs Cubit)"
+        title_ar: "ViewModel مع StateFlow"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/resources-locales-rtl]
+        status: planned
+      - slug: coroutines-on-android
+        title_en: "Coroutines and Flow on Android"
+        title_ar: "الـ coroutines وFlow في Android"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/viewmodel-stateflow]
+        status: planned
+      - slug: navigation-compose
+        title_en: "Navigation in Compose"
+        title_ar: "التنقل في Compose"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/coroutines-on-android]
+        status: planned
+      - slug: dependency-injection
+        title_en: "DI: manual, Hilt, Koin"
+        title_ar: "حقن الاعتماديات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/navigation-compose]
+        status: planned
+      - slug: networking-retrofit-okhttp
+        title_en: "Retrofit + OkHttp"
+        title_ar: "الشبكات مع Retrofit وOkHttp"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/dependency-injection]
+        status: planned
+      - slug: networking-ktor-serialization
+        title_en: "Ktor client + kotlinx.serialization"
+        title_ar: "Ktor وkotlinx.serialization"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/networking-retrofit-okhttp]
+        status: planned
+      - slug: room
+        title_en: "Room database"
+        title_ar: "قاعدة بيانات Room"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/networking-ktor-serialization]
+        status: planned
+      - slug: datastore-and-files
+        title_en: "DataStore and files"
+        title_ar: "DataStore والملفات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/room]
+        status: planned
+      - slug: workmanager
+        title_en: "WorkManager"
+        title_ar: "WorkManager"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/datastore-and-files]
+        status: planned
+      - slug: notifications
+        title_en: "Notifications and channels"
+        title_ar: "الإشعارات والقنوات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/workmanager]
+        status: planned
+      - slug: exact-alarms
+        title_en: "Exact alarms"
+        title_ar: "المنبهات الدقيقة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/notifications]
+        status: planned
+      - slug: foreground-services
+        title_en: "Foreground services"
+        title_ar: "خدمات الواجهة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/exact-alarms]
+        status: planned
+      - slug: media3-playback
+        title_en: "Media3 + MediaSession audio playback"
+        title_ar: "تشغيل الصوت بـ Media3"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/foreground-services]
+        status: planned
+      - slug: sensors-location
+        title_en: "Sensors and location"
+        title_ar: "الحساسات والموقع"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/media3-playback]
+        status: planned
+      - slug: glance-widgets
+        title_en: "Home-screen widgets with Glance"
+        title_ar: "ودجات الشاشة الرئيسية بـ Glance"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/sensors-location]
+        status: planned
+      - slug: deep-links
+        title_en: "Deep links and App Links"
+        title_ar: "الروابط العميقة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/glance-widgets]
+        status: planned
+      - slug: testing
+        title_en: "Testing on Android"
+        title_ar: "الاختبارات في Android"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/deep-links]
+        status: planned
+      - slug: profiling
+        title_en: "Profiling and performance"
+        title_ar: "قياس الأداء"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/testing]
+        status: planned
+      - slug: r8-and-play-release
+        title_en: "R8, signing and Play Console release"
+        title_ar: "R8 والتوقيع والنشر على Play"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/profiling]
+        status: planned
+      - slug: legacy-xml-views
+        title_en: "Legacy: XML Views"
+        title_ar: "القديم: واجهات XML"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/r8-and-play-release]
+        status: planned
+      - slug: legacy-fragments
+        title_en: "Legacy: Fragments"
+        title_ar: "القديم: الـ Fragments"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/legacy-xml-views]
+        status: planned
+      - slug: legacy-recyclerview
+        title_en: "Legacy: RecyclerView"
+        title_ar: "القديم: RecyclerView"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/legacy-fragments]
+        status: planned
+      - slug: legacy-asynctask-livedata
+        title_en: "Legacy: AsyncTask and LiveData"
+        title_ar: "القديم: AsyncTask وLiveData"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/legacy-recyclerview]
+        status: planned
+  - id: D
+    folder: ios
+    title_en: "iOS native"
+    title_ar: "iOS الأصلي"
+    lessons:
+      - slug: history-of-ios
+        title_en: "A history of iOS development"
+        title_ar: "تاريخ تطوير iOS"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: xcode-simulators
+        title_en: "Xcode and simulators"
+        title_ar: "Xcode والمحاكيات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/history-of-ios]
+        status: planned
+      - slug: signing-provisioning
+        title_en: "Apple Developer Program, signing, provisioning"
+        title_ar: "برنامج المطورين والتوقيع والـ provisioning"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/xcode-simulators]
+        status: planned
+      - slug: project-anatomy
+        title_en: "Targets, schemes, project anatomy"
+        title_ar: "تشريح مشروع iOS"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/signing-provisioning]
+        status: planned
+      - slug: info-plist-entitlements
+        title_en: "Info.plist, entitlements, capabilities"
+        title_ar: "Info.plist والصلاحيات والقدرات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/project-anatomy]
+        status: planned
+      - slug: app-lifecycle
+        title_en: "AppDelegate, scenes, SwiftUI App"
+        title_ar: "دورة حياة التطبيق في iOS"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/info-plist-entitlements]
+        status: planned
+      - slug: swiftui-mental-model
+        title_en: "SwiftUI mental model (vs widgets)"
+        title_ar: "طريقة تفكير SwiftUI"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/app-lifecycle]
+        status: planned
+      - slug: swiftui-modifiers
+        title_en: "Modifiers"
+        title_ar: "الـ modifiers في SwiftUI"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-mental-model]
+        status: planned
+      - slug: swiftui-state
+        title_en: "@State, @Binding and friends"
+        title_ar: "@State و@Binding وأخواتهما"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-modifiers]
+        status: planned
+      - slug: swiftui-observation
+        title_en: "Observation and @Observable"
+        title_ar: "Observation و@Observable"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-state]
+        status: planned
+      - slug: swiftui-layout
+        title_en: "Layout: stacks, frames, the proposal system"
+        title_ar: "التخطيط في SwiftUI"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-observation]
+        status: planned
+      - slug: swiftui-lists
+        title_en: "Lists and lazy stacks"
+        title_ar: "القوائم والـ lazy stacks"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-layout]
+        status: planned
+      - slug: swiftui-navigation
+        title_en: "NavigationStack and navigation"
+        title_ar: "التنقل في SwiftUI"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-lists]
+        status: planned
+      - slug: swiftui-animation
+        title_en: "Animation"
+        title_ar: "الحركة في SwiftUI"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-navigation]
+        status: planned
+      - slug: swiftui-environment-theming
+        title_en: "Environment, theming, asset catalogs"
+        title_ar: "الـ Environment والمظهر"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-animation]
+        status: planned
+      - slug: uikit-essentials
+        title_en: "UIKit essentials"
+        title_ar: "أساسيات UIKit"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftui-environment-theming]
+        status: planned
+      - slug: uikit-swiftui-interop
+        title_en: "UIKit ↔ SwiftUI interop"
+        title_ar: "التكامل بين UIKit وSwiftUI"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/uikit-essentials]
+        status: planned
+      - slug: concurrency-in-apps
+        title_en: "async/await, Task, MainActor in apps"
+        title_ar: "التزامن داخل التطبيقات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/uikit-swiftui-interop]
+        status: planned
+      - slug: swift6-strict-concurrency
+        title_en: "Swift 6 strict concurrency"
+        title_ar: "التزامن الصارم في Swift 6"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/concurrency-in-apps]
+        status: planned
+      - slug: urlsession-codable
+        title_en: "URLSession + Codable"
+        title_ar: "URLSession وCodable"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swift6-strict-concurrency]
+        status: planned
+      - slug: userdefaults-keychain-files
+        title_en: "UserDefaults, Keychain, files"
+        title_ar: "UserDefaults وKeychain والملفات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/urlsession-codable]
+        status: planned
+      - slug: swiftdata
+        title_en: "SwiftData"
+        title_ar: "SwiftData"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/userdefaults-keychain-files]
+        status: planned
+      - slug: core-data-basics
+        title_en: "Core Data basics"
+        title_ar: "أساسيات Core Data"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swiftdata]
+        status: planned
+      - slug: string-catalogs-rtl
+        title_en: "String Catalogs and RTL"
+        title_ar: "String Catalogs والـ RTL"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/core-data-basics]
+        status: planned
+      - slug: user-notifications
+        title_en: "Local notifications"
+        title_ar: "الإشعارات المحلية"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/string-catalogs-rtl]
+        status: planned
+      - slug: background-execution
+        title_en: "Background execution"
+        title_ar: "التنفيذ في الخلفية"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/user-notifications]
+        status: planned
+      - slug: avfoundation-now-playing
+        title_en: "AVFoundation, Now Playing, remote commands"
+        title_ar: "تشغيل الصوت وNow Playing"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/background-execution]
+        status: planned
+      - slug: corelocation-coremotion
+        title_en: "CoreLocation and CoreMotion"
+        title_ar: "CoreLocation وCoreMotion"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/avfoundation-now-playing]
+        status: planned
+      - slug: widgetkit
+        title_en: "WidgetKit"
+        title_ar: "WidgetKit"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/corelocation-coremotion]
+        status: planned
+      - slug: app-intents
+        title_en: "App Intents"
+        title_ar: "App Intents"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/widgetkit]
+        status: planned
+      - slug: swift-package-manager
+        title_en: "Swift Package Manager"
+        title_ar: "Swift Package Manager"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/app-intents]
+        status: planned
+      - slug: testing
+        title_en: "Testing on iOS"
+        title_ar: "الاختبارات في iOS"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/swift-package-manager]
+        status: planned
+      - slug: instruments
+        title_en: "Instruments and profiling"
+        title_ar: "Instruments وقياس الأداء"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/testing]
+        status: planned
+      - slug: testflight-app-store
+        title_en: "TestFlight, App Store Connect, review"
+        title_ar: "TestFlight والنشر والمراجعة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/instruments]
+        status: planned
+      - slug: legacy-storyboards
+        title_en: "Legacy: storyboards"
+        title_ar: "القديم: الـ Storyboards"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/testflight-app-store]
+        status: planned
+      - slug: legacy-combine-observableobject
+        title_en: "Legacy: Combine and ObservableObject"
+        title_ar: "القديم: Combine وObservableObject"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/legacy-storyboards]
+        status: planned
+      - slug: legacy-cocoapods
+        title_en: "Legacy: CocoaPods"
+        title_ar: "القديم: CocoaPods"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/legacy-combine-observableobject]
+        status: planned
+  - id: E
+    folder: bridge
+    title_en: "Flutter ↔ Native bridge"
+    title_ar: "الجسر بين Flutter والأصلي"
+    lessons:
+      - slug: history-of-flutter-embedding
+        title_en: "How Flutter embeds into Android and iOS"
+        title_ar: "كيف يندمج Flutter داخل Android وiOS"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: platform-channels
+        title_en: "Platform channels, using lnastaqim's real channels"
+        title_ar: "قنوات المنصة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/history-of-flutter-embedding]
+        status: planned
+      - slug: pigeon
+        title_en: "Type-safe channels with Pigeon"
+        title_ar: "قنوات آمنة الأنواع بـ Pigeon"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/platform-channels]
+        status: planned
+      - slug: ffi
+        title_en: "dart:ffi and native interop"
+        title_ar: "dart:ffi والتكامل الأصلي"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/pigeon]
+        status: planned
+      - slug: platform-views
+        title_en: "Platform views"
+        title_ar: "الـ Platform Views"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/ffi]
+        status: planned
+      - slug: add-to-app
+        title_en: "Add-to-app"
+        title_ar: "إضافة Flutter لتطبيق أصلي"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/platform-views]
+        status: planned
+      - slug: reading-adhan-engine
+        title_en: "Reading a real plugin: your adhan_engine"
+        title_ar: "قراءة plugin حقيقي: adhan_engine"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/add-to-app]
+        status: planned
+      - slug: engine-embedding-internals
+        title_en: "FlutterActivity, FlutterViewController, plugin registration"
+        title_ar: "ما تحت الغطاء"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/reading-adhan-engine]
+        status: planned
+      - slug: flutter-or-native
+        title_en: "When Flutter, when native"
+        title_ar: "متى Flutter ومتى native"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/engine-embedding-internals]
+        status: planned
+      - slug: migration-strategies
+        title_en: "Rewrite vs incremental vs shared logic"
+        title_ar: "استراتيجيات الانتقال"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [bridge/flutter-or-native]
+        status: planned
+  - id: F
+    folder: trends
+    title_en: "Trends and new technologies"
+    title_ar: "الاتجاهات والتقنيات الجديدة"
+    lessons:
+      - slug: how-platforms-evolve
+        title_en: "How the platforms evolve: the yearly cycle (history)"
+        title_ar: "كيف تتطور المنصات سنويًا"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: kotlin-multiplatform
+        title_en: "Kotlin Multiplatform"
+        title_ar: "Kotlin Multiplatform"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/how-platforms-evolve]
+        status: planned
+      - slug: compose-multiplatform
+        title_en: "Compose Multiplatform"
+        title_ar: "Compose Multiplatform"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/kotlin-multiplatform]
+        status: planned
+      - slug: swift-concurrency-evolution
+        title_en: "Swift 6.x and approachable concurrency"
+        title_ar: "تطور التزامن في Swift"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/compose-multiplatform]
+        status: planned
+      - slug: design-languages
+        title_en: "The newest design languages (Material 3 Expressive, Liquid Glass, and later)"
+        title_ar: "لغات التصميم الأحدث"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/swift-concurrency-evolution]
+        status: planned
+      - slug: ui-framework-updates
+        title_en: "This year's SwiftUI and Compose updates"
+        title_ar: "تحديثات SwiftUI وCompose"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/design-languages]
+        status: planned
+      - slug: adaptive-ui
+        title_en: "Adaptive UI, foldables, large screens"
+        title_ar: "الواجهات المتكيّفة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/ui-framework-updates]
+        status: planned
+      - slug: predictive-back-edge-to-edge
+        title_en: "Predictive back and edge-to-edge"
+        title_ar: "الرجوع التنبّئي والشاشة الكاملة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/adaptive-ui]
+        status: planned
+      - slug: on-device-ai
+        title_en: "On-device AI on Android and iOS"
+        title_ar: "الذكاء الاصطناعي على الجهاز"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/predictive-back-edge-to-edge]
+        status: planned
+      - slug: ai-assisted-development
+        title_en: "AI-assisted development"
+        title_ar: "التطوير بمساعدة الذكاء الاصطناعي"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/on-device-ai]
+        status: planned
+      - slug: live-activities-live-updates
+        title_en: "Live Activities and Live Updates"
+        title_ar: "الأنشطة والتحديثات الحية"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/ai-assisted-development]
+        status: planned
+      - slug: wearables
+        title_en: "Wear OS and watchOS"
+        title_ar: "Wear OS وwatchOS"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/live-activities-live-updates]
+        status: planned
+      - slug: privacy-requirements
+        title_en: "New privacy and security requirements"
+        title_ar: "متطلبات الخصوصية الجديدة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/wearables]
+        status: planned
+      - slug: cross-platform-landscape
+        title_en: "Flutter, React Native, KMP, MAUI, Capacitor"
+        title_ar: "خريطة الحلول متعددة المنصات"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [trends/privacy-requirements]
+        status: planned
+  - id: G
+    folder: architectures
+    title_en: "Many ways to build one app"
+    title_ar: "طرق كثيرة لبناء تطبيق واحد"
+    lessons:
+      - slug: history-of-app-architecture
+        title_en: "MVC → MVP → MVVM → MVI → UDF (history)"
+        title_ar: "تاريخ معماريات التطبيقات"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: vocabulary-and-lnastaqim
+        title_en: "Layers, UDF, SSOT, mapped onto lnastaqim's Cubit+repo+ports"
+        title_ar: "المفردات المعمارية على مشروعك"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/history-of-app-architecture]
+        status: planned
+      - slug: android-single-module-mvvm
+        title_en: "Android: single-module Compose MVVM"
+        title_ar: "MVVM في وحدة واحدة"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/vocabulary-and-lnastaqim]
+        status: planned
+      - slug: android-multi-module-clean
+        title_en: "Android: multi-module + clean architecture"
+        title_ar: "متعدد الوحدات ومعمارية نظيفة"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/android-single-module-mvvm]
+        status: planned
+      - slug: android-mvi
+        title_en: "Android: MVI"
+        title_ar: "MVI في Android"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/android-multi-module-clean]
+        status: planned
+      - slug: android-legacy-xml
+        title_en: "Android: legacy XML + Fragments"
+        title_ar: "Android القديم بـ XML"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/android-mvi]
+        status: planned
+      - slug: ios-swiftui-mvvm-vs-mv
+        title_en: "iOS: SwiftUI MVVM vs MV"
+        title_ar: "MVVM مقابل MV في SwiftUI"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/android-legacy-xml]
+        status: planned
+      - slug: ios-tca
+        title_en: "iOS: The Composable Architecture"
+        title_ar: "TCA في iOS"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/ios-swiftui-mvvm-vs-mv]
+        status: planned
+      - slug: ios-uikit-mvvm-coordinator
+        title_en: "iOS: UIKit + MVVM + coordinators"
+        title_ar: "UIKit مع المنسّقين"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/ios-tca]
+        status: planned
+      - slug: ios-hybrid
+        title_en: "iOS: hybrid SwiftUI/UIKit"
+        title_ar: "iOS الهجين"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/ios-uikit-mvvm-coordinator]
+        status: planned
+      - slug: kmp-shared-architecture
+        title_en: "Shared logic with KMP"
+        title_ar: "منطق مشترك بـ KMP"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/ios-hybrid]
+        status: planned
+      - slug: choosing-matrix
+        title_en: "The \"when to choose it\" matrix"
+        title_ar: "مصفوفة الاختيار"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [architectures/kmp-shared-architecture]
+        status: planned
+  - id: H
+    folder: capstone
+    title_en: "Capstone: lnastaqim native"
+    title_ar: "المشروع الختامي: lnastaqim الأصلي"
+    lessons:
+      - slug: overview-and-history
+        title_en: "lnastaqim: feature map and the codebase's own history (from git log, since 2024-02-15)"
+        title_ar: "الخريطة والتاريخ"
+        level: intermediate
+        timeMinutes: 25
+        prerequisites: []
+        status: planned
+      - slug: m1-skeleton
+        title_en: "M1 Skeleton"
+        title_ar: "الهيكل"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/overview-and-history]
+        status: planned
+      - slug: m2-settings-storage-theme
+        title_en: "M2 Settings, storage, theme"
+        title_ar: "الإعدادات والتخزين والمظهر"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m1-skeleton]
+        status: planned
+      - slug: m3-azkar-sibha
+        title_en: "M3 Azkar and sibha"
+        title_ar: "الأذكار والسبحة"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m2-settings-storage-theme]
+        status: planned
+      - slug: m4-prayer-times-qibla
+        title_en: "M4 Prayer times, calendar, qibla"
+        title_ar: "مواقيت الصلاة والقبلة"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m3-azkar-sibha]
+        status: planned
+      - slug: m5-bookmarks-notes-favourites
+        title_en: "M5 Bookmarks, notes, favourites"
+        title_ar: "العلامات والملاحظات والمفضلة"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m4-prayer-times-qibla]
+        status: planned
+      - slug: m6-networking-content
+        title_en: "M6 Networking, caching, error states"
+        title_ar: "الشبكات والتخزين المؤقت"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m5-bookmarks-notes-favourites]
+        status: planned
+      - slug: m7a-mushaf-paging
+        title_en: "M7a Mushaf: paged RTL reader"
+        title_ar: "قارئ المصحف"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m6-networking-content]
+        status: planned
+      - slug: m7b-mushaf-fonts
+        title_en: "M7b Mushaf: per-page fonts on demand"
+        title_ar: "خطوط الصفحات عند الطلب"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m7a-mushaf-paging]
+        status: planned
+      - slug: m7c-mushaf-search-tafseer
+        title_en: "M7c Mushaf: search and tafseer"
+        title_ar: "البحث والتفسير"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m7b-mushaf-fonts]
+        status: planned
+      - slug: m8a-audio-playback
+        title_en: "M8a Recitation playback"
+        title_ar: "تشغيل التلاوة"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m7c-mushaf-search-tafseer]
+        status: planned
+      - slug: m8b-background-controls
+        title_en: "M8b Background playback and controls"
+        title_ar: "التشغيل في الخلفية"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m8a-audio-playback]
+        status: planned
+      - slug: m9-adhan-reminders
+        title_en: "M9 Adhan and scheduled reminders"
+        title_ar: "الأذان والتذكيرات"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m8b-background-controls]
+        status: planned
+      - slug: m10-widgets-deep-links
+        title_en: "M10 Widgets and deep links"
+        title_ar: "الودجات والروابط"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m9-adhan-reminders]
+        status: planned
+      - slug: m11-quality-release
+        title_en: "M11 Accessibility, profiling, tests, release"
+        title_ar: "الجودة والنشر"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone/m10-widgets-deep-links]
+        status: planned

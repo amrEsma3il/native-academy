@@ -1,0 +1,43 @@
+---
+// One multiple-choice question. `options` may contain `code` in backticks.
+// Usage: <Question id="q1" prompt="…" options={['…','…']} answer={1} explain="…" />
+import { inline } from './inline';
+
+interface Props {
+	id: string;
+	prompt: string;
+	options: string[];
+	answer: number;
+	explain: string;
+}
+const { id, prompt, options, answer, explain } = Astro.props;
+if (answer < 0 || answer >= options.length) throw new Error(`Question ${id}: answer index out of range`);
+---
+
+<li class="na-question" data-question={id} data-answer={String(answer)}>
+	<fieldset>
+		<legend set:html={inline(prompt)} />
+		{options.map((option, i) => (
+			<label>
+				<input type="radio" name={`q-${id}`} value={String(i)} />
+				<span set:html={inline(option)} />
+			</label>
+		))}
+	</fieldset>
+	<p class="verdict" aria-live="polite"></p>
+	<p class="explain" set:html={inline(explain)} />
+</li>
+
+<style>
+	fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
+	legend { font-weight: 600; margin-block-end: 0.4rem; padding: 0; }
+	label { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.5rem 0.6rem; border: 1px solid var(--na-border); border-radius: 0.5rem; cursor: pointer; min-block-size: 2.75rem; }
+	label:has(input:checked) { border-color: var(--sl-color-accent); }
+	input { margin-block-start: 0.35rem; accent-color: var(--sl-color-accent); }
+	.verdict { margin: 0.35rem 0 0; font-weight: 700; }
+	.explain { display: none; margin: 0.25rem 0 0; color: var(--sl-color-gray-2); }
+	.na-question[data-result='correct'] .verdict { color: var(--na-ok); }
+	.na-question[data-result='wrong'] .verdict { color: var(--na-bad); }
+	.na-question[data-result] .explain { display: block; }
+	.na-question[data-result] label:has(input[value]) { cursor: default; }
+</style>

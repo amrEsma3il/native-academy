@@ -1,0 +1,169 @@
+/* Native Academy design tokens ("manuscript meets IDE").
+   Palette borrowed from lnastaqim (lib/config/theme/app_palette.dart): navy, gold, ink.
+   Contrast ratios are recorded in DESIGN.md. Only logical properties are used. */
+
+/* ---------- Dark (Starlight default) ---------- */
+:root {
+	--sl-color-accent-low: #3b2f10;
+	--sl-color-accent: #d4af37;
+	--sl-color-accent-high: #f1d58a;
+	--sl-color-white: #f7f8fa;
+	--sl-color-gray-1: #e3e7ef;
+	--sl-color-gray-2: #c7cedd;
+	--sl-color-gray-3: #a2adc4;
+	--sl-color-gray-4: #56648a;
+	--sl-color-gray-5: #333d5a;
+	--sl-color-gray-6: #1a2032;
+	--sl-color-black: #10141f;
+
+	--na-flutter: #6cb4ff;
+	--na-android: #6fd08c;
+	--na-ios: #b4b7ff;
+	--na-flutter-bg: rgb(108 180 255 / 0.12);
+	--na-android-bg: rgb(111 208 140 / 0.12);
+	--na-ios-bg: rgb(180 183 255 / 0.12);
+	--na-ok: #6fd08c;
+	--na-bad: #ff9b8f;
+	--na-warn: #f1d58a;
+	--na-surface: #161b2a;
+	--na-border: #2c3550;
+
+	--sl-font: 'IBM Plex Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+	--sl-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+	--sl-content-width: 46rem;
+}
+
+/* ---------- Light (paper) ---------- */
+:root[data-theme='light'] {
+	--sl-color-accent-low: #f6edcf;
+	--sl-color-accent: #82641a;
+	--sl-color-accent-high: #5c470f;
+	--sl-color-white: #10141f;
+	--sl-color-gray-1: #1a2032;
+	--sl-color-gray-2: #333d5a;
+	--sl-color-gray-3: #4a5577;
+	--sl-color-gray-4: #7684a3;
+	--sl-color-gray-5: #ded6bf;
+	--sl-color-gray-6: #f2ecda;
+	--sl-color-gray-7: #f7f2e3;
+	--sl-color-black: #fbf7ea;
+
+	--na-flutter: #0458b8;
+	--na-android: #17703a;
+	--na-ios: #4044b8;
+	--na-flutter-bg: rgb(4 88 184 / 0.08);
+	--na-android-bg: rgb(23 112 58 / 0.08);
+	--na-ios-bg: rgb(64 68 184 / 0.08);
+	--na-ok: #17703a;
+	--na-bad: #a8231a;
+	--na-warn: #6f5618;
+	--na-surface: #fffdf6;
+	--na-border: #e4dcc3;
+}
+
+/* ---------- Typography ---------- */
+:root[lang='ar'] {
+	--sl-font: 'IBM Plex Sans Arabic', 'IBM Plex Sans', system-ui, sans-serif;
+}
+:root[lang='ar'] .sl-markdown-content {
+	font-size: 1.0625rem;
+	line-height: 1.9;
+}
+.sl-markdown-content {
+	line-height: 1.7;
+}
+.sl-markdown-content :is(h2, h3) {
+	scroll-margin-block-start: 5rem;
+}
+
+/* ---------- Code stays LTR in RTL pages ---------- */
+.expressive-code,
+.sl-markdown-content pre,
+.na-ltr {
+	direction: ltr;
+	unicode-bidi: isolate;
+	text-align: start;
+}
+.sl-markdown-content :not(pre) > code,
+.na-code {
+	unicode-bidi: isolate;
+	direction: ltr;
+	font-family: var(--sl-font-mono);
+	font-size: 0.875em;
+	/* Long identifiers and paths may break anywhere rather than widen the page. */
+	overflow-wrap: anywhere;
+}
+
+/* ---------- Shared component pieces ---------- */
+.na-card {
+	background: var(--na-surface);
+	border: 1px solid var(--na-border);
+	border-radius: 0.75rem;
+	padding-block: 1rem;
+	padding-inline: 1rem;
+}
+.na-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	padding-block: 0.1em;
+	padding-inline: 0.6em;
+	border-radius: 999px;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1.6;
+	border: 1px solid var(--na-border);
+	background: var(--sl-color-gray-6);
+	color: var(--sl-color-gray-1);
+	white-space: nowrap;
+}
+.na-chip[data-platform='flutter'] { color: var(--na-flutter); background: var(--na-flutter-bg); border-color: transparent; }
+.na-chip[data-platform='android'] { color: var(--na-android); background: var(--na-android-bg); border-color: transparent; }
+.na-chip[data-platform='ios'] { color: var(--na-ios); background: var(--na-ios-bg); border-color: transparent; }
+.na-chip[data-status='stable'] { color: var(--na-ok); }
+.na-chip[data-status='evolving'] { color: var(--na-warn); }
+.na-chip[data-status='experimental'] { color: var(--na-bad); }
+.na-chip[data-status='legacy'] { color: var(--sl-color-gray-3); }
+
+.na-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4em;
+	min-block-size: 2.75rem;
+	padding-inline: 1rem;
+	border-radius: 0.5rem;
+	border: 1px solid var(--sl-color-accent);
+	background: transparent;
+	color: var(--sl-color-accent-high);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+.na-button[data-variant='solid'],
+.na-button[aria-pressed='true'] {
+	background: var(--sl-color-accent);
+	color: var(--sl-color-black);
+}
+.na-button:disabled { opacity: 0.45; cursor: default; }
+.na-button:focus-visible,
+.na-input:focus-visible {
+	outline: 2px solid var(--sl-color-accent-high);
+	outline-offset: 2px;
+}
+.na-input {
+	font: inherit;
+	min-block-size: 2.75rem;
+	padding-inline: 0.75rem;
+	border-radius: 0.5rem;
+	border: 1px solid var(--na-border);
+	background: var(--na-surface);
+	color: var(--sl-color-white);
+}
+
+/* Mirror direction-bearing icons in RTL. */
+[dir='rtl'] .na-mirror { transform: scaleX(-1); }
+
+@media (prefers-reduced-motion: reduce) {
+	*, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

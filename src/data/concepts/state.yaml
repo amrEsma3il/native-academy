@@ -1,0 +1,115 @@
+# Concepts: state, architecture and dependencies.
+- id: screen-state-holder
+  area: state
+  flutter: "Cubit (flutter_bloc)"
+  android: "ViewModel + StateFlow"
+  ios: "@Observable class"
+  notes_en: "An object that holds a screen's state outside the UI and survives rebuilds. lnastaqim uses Cubits only. A ViewModel also survives configuration changes on Android."
+  notes_ar: "كائن يحمل حالة الشاشة خارج الواجهة ولا يضيع مع إعادة البناء. lnastaqim يستخدم Cubit فقط. والـ ViewModel في Android ينجو أيضًا من تغيّر الإعدادات مثل تدوير الشاشة."
+  since: { ios: "Observation: iOS 17" }
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  repo: "lib/config/theme/business_logic/theme_cubit.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/flutter_bloc
+    - https://developer.android.com/topic/libraries/architecture/viewmodel
+    - https://developer.apple.com/documentation/observation
+
+- id: observe-state-in-ui
+  area: state
+  flutter: "BlocBuilder"
+  android: "collectAsStateWithLifecycle()"
+  ios: "read @Observable properties in body"
+  notes_en: "Rebuild UI when the state holder emits. Compose collects a flow only while the lifecycle is at least STARTED; SwiftUI tracks exactly which properties `body` read."
+  notes_ar: "أعد بناء الواجهة عندما يُصدر حامل الحالة قيمة جديدة. Compose يجمع الـ flow فقط ما دامت دورة الحياة STARTED على الأقل، وSwiftUI يتتبّع بدقة الخصائص التي قرأها `body`."
+  since: { android: "lifecycle-runtime-compose 2.6", ios: "iOS 17" }
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/flutter_bloc
+    - https://developer.android.com/reference/kotlin/androidx/lifecycle/compose/collectAsStateWithLifecycle.composable
+    - https://developer.android.com/develop/ui/compose/state
+    - https://developer.apple.com/documentation/swiftui/managing-model-data-in-your-app
+
+- id: one-shot-effects
+  area: state
+  flutter: "BlocListener"
+  android: "LaunchedEffect + collect (Channel / SharedFlow)"
+  ios: .onChange(of:initial:_:) / .task(id:)
+  notes_en: "React once to something (navigate, show a message) instead of drawing from it. lnastaqim models these as one-shot effects with a revision number."
+  notes_ar: "التفاعل مرة واحدة مع حدث (تنقّل، رسالة) بدل رسمه. lnastaqim يمثّل ذلك كتأثيرات لمرة واحدة مع رقم مراجعة (revision)."
+  status: stable
+  lessonSlug: android/compose-side-effects
+  since: { ios: "onChange(of:initial:_:): iOS 17" }
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/flutter_bloc
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://developer.apple.com/documentation/swiftui/view/onchange(of:initial:_:)
+    - https://developer.apple.com/documentation/swiftui/view/task(name:priority:file:line:_:)
+
+- id: inherited-values
+  area: state
+  flutter: "InheritedWidget / BlocProvider"
+  android: "CompositionLocal"
+  ios: "@Environment"
+  notes_en: "Make a value available to a whole subtree without passing it through every constructor. Theme, locale and layout direction travel this way on all three."
+  notes_ar: "إتاحة قيمة لشجرة كاملة دون تمريرها في كل constructor. الثيم واللغة واتجاه التخطيط تنتقل بهذه الطريقة في المنصات الثلاث."
+  status: stable
+  lessonSlug: ios/swiftui-environment-theming
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/InheritedWidget-class.html
+    - https://developer.android.com/develop/ui/compose/compositionlocal
+    - https://developer.apple.com/documentation/swiftui/environment
+
+- id: dependency-injection
+  area: state
+  flutter: "get_it + RepositoryProvider"
+  android: "Hilt / Koin / manual"
+  ios: "initializer injection + @Environment"
+  notes_en: "Who creates repositories and services and hands them out. lnastaqim wires most of them with `RepositoryProvider` in `main.dart` and registers two repositories in get_it."
+  notes_ar: "من ينشئ الـ repositories والخدمات ويوزّعها. lnastaqim يربط معظمها بـ `RepositoryProvider` في `main.dart`، ويسجّل اثنين فقط في get_it."
+  status: stable
+  lessonSlug: android/dependency-injection
+  repo: "lib/main.dart, lib/core/di/service_locator.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/get_it
+    - https://developer.android.com/training/dependency-injection
+    - https://developer.android.com/training/dependency-injection/manual
+    - https://developer.android.com/training/dependency-injection/hilt-android
+
+- id: immutable-state-model
+  area: state
+  flutter: "class + Equatable + copyWith"
+  android: "data class + copy()"
+  ios: "struct (value type)"
+  notes_en: "State objects you replace instead of mutate. Kotlin generates `equals` and `copy`; Swift structs are copied on assignment."
+  notes_ar: "كائنات حالة تستبدلها بدل أن تعدّلها. Kotlin يولّد `equals` و`copy`، والـ struct في Swift يُنسخ عند الإسناد."
+  status: stable
+  lessonSlug: languages/kotlin-classes-data-objects
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/equatable
+    - https://kotlinlang.org/docs/data-classes.html
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/
+
+- id: typed-failure
+  area: state
+  flutter: "Either<Failure, T> (dartz)"
+  android: "sealed interface / Result<T>"
+  ios: "Result<T, E> / throws"
+  notes_en: "Return success or a typed failure instead of throwing across layers. lnastaqim's repositories return dartz `Either`."
+  notes_ar: "أعد نجاحًا أو فشلًا له نوع واضح بدل رمي استثناء عبر الطبقات. الـ repositories في lnastaqim تعيد `Either` من dartz."
+  status: stable
+  lessonSlug: languages/kotlin-errors
+  repo: "lib/core/errors/failures.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://pub.dev/packages/dartz
+    - https://kotlinlang.org/docs/sealed-classes.html
+    - https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-result/
+    - https://developer.apple.com/documentation/swift/result

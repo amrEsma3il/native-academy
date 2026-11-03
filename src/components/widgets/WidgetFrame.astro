@@ -1,0 +1,69 @@
+---
+// Shared wrapper for every widget: frame, title, the strings JSON consumed by
+// NaElement, and a no-JS fallback slot. Each widget passes its own tag.
+import { ui, type Locale } from '../../i18n/ui';
+import { localeOf } from '../context';
+
+interface Props {
+	tag: string;
+	id: string;
+	title: string;
+	strings: Record<string, string>;
+	attrs?: Record<string, string>;
+}
+const { tag, id, title, strings, attrs = {} } = Astro.props;
+// A custom-element tag chosen at runtime; Astro types dynamic tags as components.
+const Tag = tag as any;
+const locale: Locale = localeOf(Astro);
+const common = {
+	prev: ui[locale]['widget.prev'],
+	next: ui[locale]['widget.next'],
+	reset: ui[locale]['widget.reset'],
+	step: ui[locale]['widget.step'],
+	none: ui[locale]['widget.noCallback'],
+	verify: ui[locale]['verify.badge'],
+	verifyTitle: ui[locale]['verify.title'],
+};
+---
+
+<figure class="na-widget" aria-label={title}>
+	<figcaption class="na-widget-title">{title}</figcaption>
+	<Tag id={id} class="na-widget-el" {...attrs}>
+		<script type="application/json" data-na-strings set:html={JSON.stringify({ ...common, ...strings })} />
+		<div data-stage><slot /></div>
+	</Tag>
+</figure>
+
+<style>
+	.na-widget { margin-block: 1.75rem; border: 1px solid var(--na-border); border-radius: 0.9rem; background: var(--na-surface); padding: 1rem; }
+	.na-widget-title { font-weight: 700; margin-block-end: 0.75rem; color: var(--sl-color-accent-high); }
+	.na-widget-el { display: block; }
+
+	/* Shared widget internals (rendered by scripts, so :global). */
+	.na-widget :global(.picker),
+	.na-widget :global(.nav),
+	.na-widget :global(.controls) { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+	.na-widget :global(.nav) { justify-content: space-between; margin-block-start: 0.75rem; }
+	.na-widget :global(.counter) { font-size: 0.875rem; color: var(--sl-color-gray-3); }
+	.na-widget :global(.grid) { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 0.6rem; margin-block-start: 0.75rem; }
+	.na-widget :global(.col) { border: 1px solid var(--na-border); border-radius: 0.6rem; padding: 0.6rem; border-block-start-width: 3px; }
+	.na-widget :global(.col[data-col='android']) { border-block-start-color: var(--na-android); }
+	.na-widget :global(.col[data-col='uikit']),
+	.na-widget :global(.col[data-col='swiftui']),
+	.na-widget :global(.col[data-col='ios']) { border-block-start-color: var(--na-ios); }
+	.na-widget :global(.col[data-col='flutter']) { border-block-start-color: var(--na-flutter); }
+	.na-widget :global(.col h5) { margin: 0 0 0.4rem; font-size: 0.85rem; }
+	.na-widget :global(.calls) { margin: 0; padding-inline-start: 1.2rem; display: grid; gap: 0.25rem; text-align: left; }
+	.na-widget :global(.calls code) { white-space: normal; overflow-wrap: anywhere; font-size: 0.8rem; }
+	.na-widget :global(.calls .none) { list-style: none; margin-inline-start: -1.2rem; color: var(--sl-color-gray-3); font-size: 0.85rem; text-align: start; }
+	.na-widget :global(.step-title) { margin: 0.75rem 0 0; font-size: 1.05rem; }
+	.na-widget :global(.note) { margin: 0.75rem 0 0; }
+	.na-widget :global(.na-verify-inline) { display: inline-block; margin-block-start: 0.35rem; font-size: 0.75rem; font-weight: 700; color: var(--na-warn); border: 1px dashed var(--na-warn); border-radius: 0.35em; padding-inline: 0.4em; cursor: help; }
+	.na-widget :global(label.field) { display: grid; gap: 0.2rem; font-size: 0.875rem; flex: 1 1 12rem; }
+	.na-widget :global(input[type='range']) { inline-size: 100%; accent-color: var(--sl-color-accent); min-block-size: 2rem; }
+	.na-widget :global(.readout) { font-family: var(--sl-font-mono); font-size: 0.85rem; }
+	.na-widget :global(.result) { margin: 0.5rem 0 0; font-weight: 600; }
+	.na-widget :global(.ok) { color: var(--na-ok); }
+	.na-widget :global(.bad) { color: var(--na-bad); }
+	.na-widget :global(.warn) { color: var(--na-warn); }
+</style>

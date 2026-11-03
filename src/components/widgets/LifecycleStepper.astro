@@ -1,0 +1,38 @@
+---
+// Lifecycle stepper: Activity / UIKit / SwiftUI / Flutter State, step by step.
+// The no-JS fallback is the first scenario as a static list.
+import WidgetFrame from './WidgetFrame.astro';
+import { scenarios, columns } from './lifecycle.data';
+import { localeOf } from '../context';
+
+interface Props {
+	id: string;
+	scenario?: string;
+}
+const { id, scenario = 'cold-start' } = Astro.props;
+const locale = localeOf(Astro);
+const strings =
+	locale === 'ar'
+		? { title: 'دورة الحياة خطوة بخطوة', scenarios: 'السيناريو' }
+		: { title: 'Lifecycle, step by step', scenarios: 'Scenario' };
+const fallback = scenarios.find((s) => s.id === scenario) ?? scenarios[0];
+---
+
+<WidgetFrame tag="na-lifecycle-stepper" id={id} title={strings.title} strings={strings} attrs={{ 'data-scenario': scenario }}>
+	<ol>
+		{fallback.steps.map((step) => (
+			<li>
+				<strong>{locale === 'ar' ? step.title_ar : step.title_en}</strong>
+				<ul>
+					{(['android', 'uikit', 'swiftui', 'flutter'] as const).map((col) => (
+						<li>{columns[col][locale]}: {step.calls[col].map((c) => <code dir="ltr">{c}</code>)}</li>
+					))}
+				</ul>
+			</li>
+		))}
+	</ol>
+</WidgetFrame>
+
+<script>
+	import './lifecycle-stepper';
+</script>

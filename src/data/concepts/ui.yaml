@@ -1,0 +1,193 @@
+# Concepts: UI building blocks. Schema: src/content.config.ts (concepts).
+- id: declarative-ui-unit
+  area: ui
+  flutter: "StatelessWidget"
+  android: "@Composable fun"
+  ios: "struct … : View"
+  notes_en: "The smallest reusable piece of UI. A Flutter widget is an immutable config object; a composable is a function that emits UI; a SwiftUI view is a value type whose `body` describes UI."
+  notes_ar: "أصغر قطعة واجهة يمكن إعادة استخدامها. الـ widget في Flutter كائن إعدادات ثابت، والـ composable دالة تُخرج واجهة، والـ View في SwiftUI قيمة (struct) يصف الـ `body` فيها الواجهة."
+  since: { android: "Compose 1.0 (2021)", ios: "iOS 13 (SwiftUI)" }
+  status: stable
+  lessonSlug: android/compose-mental-model
+  repo: "lib/core/utilits/widgets/app_header.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/Widget-class.html
+    - https://developer.android.com/develop/ui/compose/mental-model
+    - https://developer.android.com/jetpack/androidx/releases/compose-runtime
+    - https://developer.apple.com/documentation/swiftui/view
+
+- id: local-ui-state
+  area: ui
+  flutter: "StatefulWidget + setState()"
+  android: "remember { mutableStateOf(x) }"
+  ios: "@State var"
+  notes_en: "State owned by one piece of UI. Changing it schedules that piece to run again: `build` in Flutter, recomposition in Compose, `body` re-evaluation in SwiftUI."
+  notes_ar: "حالة تملكها قطعة واجهة واحدة. تغييرها يجعل هذه القطعة تُعاد: `build` في Flutter، وإعادة التركيب (recomposition) في Compose، وإعادة حساب `body` في SwiftUI."
+  since: { android: "Compose 1.0 (2021)", ios: "iOS 13" }
+  status: stable
+  lessonSlug: android/compose-state-recomposition
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/State/setState.html
+    - https://developer.android.com/develop/ui/compose/state
+    - https://developer.apple.com/documentation/swiftui/state
+
+- id: state-hoisting
+  area: ui
+  flutter: "value + ValueChanged<T> callback"
+  android: "value + onValueChange (state hoisting)"
+  ios: "@Binding"
+  notes_en: "A child shows a value it does not own and reports changes upward. Compose calls this state hoisting; SwiftUI gives you a two-way `@Binding` to the parent's state."
+  notes_ar: "الابن يعرض قيمة لا يملكها ويبلّغ الأب بالتغيير. Compose يسمّي ذلك state hoisting (رفع الحالة)، وSwiftUI يعطيك `@Binding` يربطك بحالة الأب في الاتجاهين."
+  since: { ios: "iOS 13" }
+  status: stable
+  lessonSlug: android/compose-state-recomposition
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/foundation/ValueChanged.html
+    - https://developer.android.com/develop/ui/compose/state-hoisting
+    - https://developer.apple.com/documentation/swiftui/binding
+
+- id: linear-layout
+  area: ui
+  flutter: "Row / Column"
+  android: "Row / Column"
+  ios: "HStack / VStack"
+  notes_en: "Lay children out on one axis. Same names in Flutter and Compose; SwiftUI calls them stacks."
+  notes_ar: "ترتيب الأبناء على محور واحد. الأسماء نفسها في Flutter وCompose، أما SwiftUI فيسمّيها stacks."
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/basics
+    - https://developer.apple.com/documentation/swiftui/creating-performant-scrollable-stacks
+
+- id: overlay-layout
+  area: ui
+  flutter: "Stack + Positioned"
+  android: "Box + Modifier.align"
+  ios: "ZStack / .overlay"
+  notes_en: "Put children on top of each other. In RTL, prefer `PositionedDirectional` and `Alignment.TopStart`-style alignments; SwiftUI uses leading/trailing."
+  notes_ar: "وضع الأبناء فوق بعضهم. في RTL استخدم `PositionedDirectional` ومحاذاة Start/End في Compose، وleading/trailing في SwiftUI."
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/PositionedDirectional-class.html
+    - https://developer.android.com/develop/ui/compose/layouts/basics
+    - https://developer.apple.com/documentation/swiftui/zstack
+    - https://developer.apple.com/documentation/swiftui/view/overlay(alignment:content:)
+
+- id: styling-chain
+  area: ui
+  flutter: "wrapper widgets (Padding, DecoratedBox …)"
+  android: "Modifier chain"
+  ios: "view modifiers (.padding() …)"
+  notes_en: "Flutter wraps a widget in more widgets; Compose passes an ordered `Modifier` chain; SwiftUI chains modifiers that each return a new view. In Compose and SwiftUI the order of the chain changes the result."
+  notes_ar: "Flutter يلفّ الـ widget داخل widgets أخرى، وCompose يمرّر سلسلة `Modifier` مرتّبة، وSwiftUI يسلسل modifiers كل منها يعيد View جديدًا. ترتيب السلسلة في Compose وSwiftUI يغيّر النتيجة."
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-03
+  sources:
+    - https://developer.android.com/develop/ui/compose/modifiers
+    - https://developer.apple.com/documentation/swiftui/configuring-views
+
+- id: lazy-list
+  area: ui
+  flutter: "ListView.builder"
+  android: "LazyColumn { items(…) }"
+  ios: "List / ScrollView + LazyVStack"
+  notes_en: Build only the rows that are on screen. Flutter builds visible children, `LazyColumn` composes and lays out only visible items, and SwiftUI `List` and `LazyVStack` create rows on demand.
+  notes_ar: بناء الصفوف الظاهرة على الشاشة فقط. Flutter يبني الأبناء الظاهرين، و`LazyColumn` يركّب ويخطّط العناصر الظاهرة فقط، و`List` و`LazyVStack` في SwiftUI تنشئان الصفوف عند الحاجة.
+  since: { ios: "List: iOS 13; LazyVStack: iOS 14" }
+  status: stable
+  lessonSlug: android/compose-lists-pagers
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/ListView/ListView.builder.html
+    - https://developer.android.com/develop/ui/compose/lists
+    - https://developer.apple.com/documentation/swiftui/list
+    - https://developer.apple.com/documentation/swiftui/lazyvstack
+
+- id: pager
+  area: ui
+  flutter: "PageView (reverse: true)"
+  android: "HorizontalPager"
+  ios: "TabView + .tabViewStyle(.page)"
+  notes_en: "Swipe between full pages. lnastaqim's Mushaf uses a reversed `PageView` over 604 pages; a native pager must also follow the layout direction."
+  notes_ar: "التقليب بين صفحات كاملة. مصحف lnastaqim يستخدم `PageView` معكوسًا على 604 صفحة، والـ pager الأصلي يجب أن يتبع اتجاه التخطيط أيضًا."
+  status: stable
+  lessonSlug: android/compose-lists-pagers
+  repo: "lib/features/quran/presentation/view/screens/moshaf_view.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/PageView-class.html
+    - https://developer.android.com/develop/ui/compose/layouts/pager
+    - https://developer.apple.com/documentation/swiftui/tabview
+    - https://developer.apple.com/documentation/swiftui/pagetabviewstyle
+
+- id: implicit-animation
+  area: ui
+  flutter: "AnimatedContainer / flutter_animate"
+  android: "animate*AsState / AnimatedVisibility"
+  ios: "withAnimation { } / .animation(_:value:)"
+  notes_en: "Change a value and let the framework animate between old and new. All three have an explicit, controller-based API too."
+  notes_ar: "غيّر قيمة ودع الإطار يحرّك الانتقال بين القديمة والجديدة. والثلاثة لديها أيضًا واجهة صريحة تعتمد على controller."
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/AnimatedContainer-class.html
+    - https://developer.android.com/develop/ui/compose/animation/value-based
+    - https://developer.android.com/develop/ui/compose/animation/composables-modifiers
+    - https://developer.apple.com/documentation/swiftui/withanimation(_:_:)
+    - https://developer.apple.com/documentation/swiftui/view/animation(_:value:)
+
+- id: custom-drawing
+  area: ui
+  flutter: "CustomPainter"
+  android: "Canvas / Modifier.drawBehind"
+  ios: "Canvas / Shape (Path)"
+  notes_en: "Draw shapes yourself when no widget fits, such as the Qibla dial. All three give you a canvas with paths, strokes and transforms."
+  notes_ar: "ارسم الأشكال بنفسك حين لا يوجد widget مناسب، مثل قرص القبلة. الثلاثة تعطيك canvas فيه مسارات وخطوط وتحويلات."
+  since: { ios: "Canvas: iOS 15" }
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  repo: "lib/features/qibla"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/rendering/CustomPainter-class.html
+    - https://developer.android.com/develop/ui/compose/graphics/draw/overview
+    - https://developer.apple.com/documentation/swiftui/canvas
+
+- id: effect-on-enter
+  area: ui
+  flutter: "initState()"
+  android: "LaunchedEffect(key)"
+  ios: ".task { }"
+  notes_en: "Start work when a piece of UI appears. `LaunchedEffect` and `.task` run a coroutine/async task that is cancelled automatically when the UI leaves."
+  notes_ar: "ابدأ عملًا عند ظهور قطعة الواجهة. `LaunchedEffect` و`.task` يشغّلان coroutine أو مهمة async تُلغى تلقائيًا عند اختفاء الواجهة."
+  since: { ios: ".task: iOS 15" }
+  status: stable
+  lessonSlug: android/compose-side-effects
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/State/initState.html
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://developer.apple.com/documentation/swiftui/view/task(name:priority:file:line:_:)
+
+- id: cleanup-on-leave
+  area: ui
+  flutter: "dispose()"
+  android: "DisposableEffect { onDispose { } }"
+  ios: ".onDisappear / task cancellation"
+  notes_en: "Release listeners and controllers when UI leaves. Forgetting this is a classic leak on every platform."
+  notes_ar: "حرّر المستمعين والـ controllers عند خروج الواجهة. نسيان ذلك تسريب ذاكرة كلاسيكي في كل المنصات."
+  status: stable
+  lessonSlug: android/compose-side-effects
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/State/dispose.html
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://developer.apple.com/documentation/swiftui/view/ondisappear(perform:)

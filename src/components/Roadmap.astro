@@ -1,0 +1,74 @@
+---
+// The whole curriculum as a path: Parts in order, every lesson (published ones
+// are links, planned ones are not), capstone milestones last. A script marks
+// completed lessons from localStorage.
+import { t } from '../i18n/ui';
+import { readCurriculum } from '../data/load';
+import { localeOf, pageUrl } from './context';
+
+const locale = localeOf(Astro);
+const parts = readCurriculum();
+---
+
+<na-roadmap class="na-roadmap">
+	<p class="legend">
+		<span class="dot published"></span> {t(locale, 'roadmap.published')}
+		<span class="dot planned"></span> {t(locale, 'roadmap.planned')}
+		<span class="dot done"></span> {t(locale, 'roadmap.done')}
+	</p>
+	<ol class="parts">
+		{parts.map((part) => (
+			<li class="part">
+				<div class="marker" aria-hidden="true"><bdi dir="ltr">{part.id}</bdi></div>
+				<details open={part.lessons.some((l) => l.status === 'done')}>
+					<summary>
+						<span class="title">{locale === 'ar' ? part.title_ar : part.title_en}</span>
+						<span class="na-chip">{t(locale, 'roadmap.lessons', { n: part.lessons.length })}</span>
+					</summary>
+					<ol class="lessons">
+						{part.lessons.map((lesson) => {
+							const id = `${part.folder}/${lesson.slug}`;
+							const title = locale === 'ar' ? lesson.title_ar : lesson.title_en;
+							return lesson.status === 'done' ? (
+								<li class="lesson published" data-lesson={id}><a href={pageUrl(locale, id)}>{title}</a></li>
+							) : (
+								<li class="lesson planned">{title}</li>
+							);
+						})}
+					</ol>
+				</details>
+			</li>
+		))}
+	</ol>
+</na-roadmap>
+
+<script>
+	import { keys, readJson } from '../scripts/storage';
+	class Roadmap extends HTMLElement {
+		connectedCallback() {
+			this.querySelectorAll<HTMLElement>('[data-lesson]').forEach((li) => {
+				if (readJson<boolean>(keys.lessonDone(li.dataset.lesson!), false)) li.classList.add('done');
+			});
+		}
+	}
+	if (!customElements.get('na-roadmap')) customElements.define('na-roadmap', Roadmap);
+</script>
+
+<style>
+	.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; font-size: 0.875rem; }
+	.dot { inline-size: 0.75rem; block-size: 0.75rem; border-radius: 50%; display: inline-block; border: 2px solid var(--sl-color-accent); }
+	.dot.planned { border-color: var(--sl-color-gray-4); border-style: dashed; }
+	.dot.done { background: var(--na-ok); border-color: var(--na-ok); }
+	.parts { list-style: none; padding: 0; margin: 0; position: relative; }
+	.parts::before { content: ''; position: absolute; inset-block: 1rem; inset-inline-start: 1.15rem; border-inline-start: 2px solid var(--na-border); }
+	.part { display: grid; grid-template-columns: 2.5rem 1fr; gap: 0.75rem; margin-block-end: 0.75rem; position: relative; }
+	.marker { inline-size: 2.4rem; block-size: 2.4rem; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--sl-color-accent); color: var(--sl-color-black); z-index: 1; }
+	details { background: var(--na-surface); border: 1px solid var(--na-border); border-radius: 0.75rem; padding: 0.5rem 0.75rem; }
+	summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; min-block-size: 2.4rem; }
+	.title { font-weight: 700; }
+	.lessons { margin: 0.5rem 0 0.25rem; padding-inline-start: 1.25rem; display: grid; gap: 0.2rem; font-size: 0.9375rem; }
+	.lesson.planned { color: var(--sl-color-gray-3); }
+	.lesson.planned::marker { color: var(--sl-color-gray-4); }
+	.lesson.published::marker { color: var(--sl-color-accent); }
+	.lesson.done::marker { color: var(--na-ok); content: '✓  '; }
+</style>

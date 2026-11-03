@@ -1,0 +1,62 @@
+---
+// Mermaid diagram rendered in the browser from the bundled npm package (no CDN).
+// The container is LTR so identifiers keep their order; Arabic labels still
+// shape correctly. The source stays in the HTML for search and no-JS readers.
+// Usage: <Mermaid caption="…" chart={`flowchart LR …`} />
+interface Props {
+	chart: string;
+	caption: string;
+}
+const { chart, caption } = Astro.props;
+---
+
+<figure class="na-mermaid">
+	<div class="canvas" dir="ltr" data-mermaid-canvas></div>
+	<pre class="source" dir="ltr" data-mermaid-source>{chart.trim()}</pre>
+	<figcaption>{caption}</figcaption>
+</figure>
+
+<script>
+	let counter = 0;
+
+	async function renderAll() {
+		const figures = document.querySelectorAll<HTMLElement>('.na-mermaid');
+		if (figures.length === 0) return;
+		const { default: mermaid } = await import('mermaid');
+		const dark = document.documentElement.dataset.theme !== 'light';
+		const font = getComputedStyle(document.documentElement).getPropertyValue('--sl-font');
+		mermaid.initialize({
+			startOnLoad: false,
+			securityLevel: 'strict',
+			theme: 'base',
+			fontFamily: font,
+			themeVariables: dark
+				? { background: '#10141f', primaryColor: '#1a2032', primaryTextColor: '#f7f8fa', primaryBorderColor: '#d4af37', lineColor: '#a2adc4', secondaryColor: '#262e45', tertiaryColor: '#161b2a', noteBkgColor: '#262e45', noteTextColor: '#f7f8fa', actorBkg: '#1a2032', actorTextColor: '#f7f8fa', actorBorder: '#d4af37', signalColor: '#c7cedd', signalTextColor: '#f7f8fa' }
+				: { background: '#fbf7ea', primaryColor: '#fffdf6', primaryTextColor: '#10141f', primaryBorderColor: '#82641a', lineColor: '#4a5577', secondaryColor: '#f6edcf', tertiaryColor: '#f2ecda', noteBkgColor: '#f6edcf', noteTextColor: '#10141f', actorBkg: '#fffdf6', actorTextColor: '#10141f', actorBorder: '#82641a', signalColor: '#333d5a', signalTextColor: '#10141f' },
+		});
+		for (const figure of figures) {
+			const source = figure.querySelector<HTMLElement>('[data-mermaid-source]')!;
+			const canvas = figure.querySelector<HTMLElement>('[data-mermaid-canvas]')!;
+			try {
+				const { svg } = await mermaid.render(`na-mermaid-${counter++}`, source.textContent ?? '');
+				canvas.innerHTML = svg;
+				figure.dataset.rendered = 'true';
+			} catch (error) {
+				figure.dataset.rendered = 'error';
+				console.error('Mermaid render failed', error);
+			}
+		}
+	}
+
+	renderAll();
+	new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+</script>
+
+<style>
+	.na-mermaid { margin-block: 1.5rem; }
+	.canvas { overflow-x: auto; display: flex; justify-content: center; }
+	.canvas :global(svg) { max-inline-size: 100%; block-size: auto; }
+	.source { display: block; font-size: 0.8rem; }
+	.na-mermaid[data-rendered='true'] .source { display: none; }
+	figcaption { margin-block-start: 0.5rem; font-size: 0.875rem; color: var(--sl-color-gray-3); text-align: center; }
+</style>

@@ -1,0 +1,65 @@
+---
+// Main-thread timeline widget. Strings live here so the TS stays data-free.
+import WidgetFrame from './WidgetFrame.astro';
+import { localeOf } from '../context';
+
+interface Props {
+	id: string;
+}
+const locale = localeOf(Astro);
+const strings =
+	locale === 'ar'
+		? {
+				title: 'الخيط الرئيسي والإطارات: لماذا يحدث التقطّع والـ ANR',
+				refresh: 'معدّل تحديث الشاشة',
+				task: 'مدة عمل يحجز الخيط:',
+				background: 'شغّله في خيط خلفي',
+				chartLabel: 'مخطط زمني للخيط الرئيسي والإطارات',
+				mainLane: 'الخيط الرئيسي (main)',
+				framesLane: 'الإطارات (أخضر = رُسم، أحمر = فات)',
+				bgLane: 'خيط خلفي',
+				smooth: 'كل إطار رُسم في موعده. ميزانية الإطار هنا {budget} ms.',
+				missed: 'فات {n} إطارًا: الواجهة متجمّدة {ms} ms، والميزانية {budget} ms لكل إطار.',
+				androidSlow: 'Android: إطارات بطيئة (أطول من 16 ms عند 60 Hz).',
+				androidFrozen: 'Android: إطار متجمّد (أطول من 700 ms).',
+				androidAnr: 'Android: لمسة لم تُعالَج خلال 5 ثوانٍ تعني ANR.',
+				iosHang: 'iOS: أدوات Apple تبلّغ عن "hang" من 250 ms فأكثر.',
+				iosOk: 'iOS: أقل من 250 ms، لا يُعدّ hang في أدوات Apple.',
+				flutter: 'Flutter: منذ 3.29 يعمل كود Dart للواجهة على الخيط الرئيسي نفسه في Android وiOS، فالنتيجة واحدة.',
+				allOk: 'لا تجمّد: العمل الثقيل في خيط خلفي، والخيط الرئيسي حرّ للرسم واللمس.',
+			}
+		: {
+				title: 'The main thread and frames: why jank and ANRs happen',
+				refresh: 'Display refresh rate',
+				task: 'Work that blocks the thread:',
+				background: 'Run it on a background thread',
+				chartLabel: 'Timeline of the main thread and frames',
+				mainLane: 'Main thread',
+				framesLane: 'Frames (green = drawn, red = missed)',
+				bgLane: 'Background thread',
+				smooth: 'Every frame was drawn on time. The frame budget here is {budget} ms.',
+				missed: '{n} frames missed: the UI froze for {ms} ms, with a budget of {budget} ms per frame.',
+				androidSlow: 'Android: slow frames (longer than 16 ms at 60 Hz).',
+				androidFrozen: 'Android: a frozen frame (longer than 700 ms).',
+				androidAnr: 'Android: input not handled within 5 seconds means an ANR.',
+				iosHang: 'iOS: Apple tools report a "hang" from 250 ms.',
+				iosOk: 'iOS: under 250 ms, not reported as a hang by Apple tools.',
+				flutter: 'Flutter: since 3.29 your UI Dart code runs on the same main thread on Android and iOS, so the result is the same.',
+				allOk: 'No freeze: the heavy work is on a background thread, so the main thread is free to draw and handle touches.',
+			};
+---
+
+<WidgetFrame tag="na-main-thread-timeline" id={Astro.props.id} title={strings.title} strings={strings}>
+	<p>{strings.androidSlow} {strings.androidFrozen} {strings.androidAnr} {strings.iosHang}</p>
+</WidgetFrame>
+
+<script>
+	import './main-thread-timeline';
+</script>
+
+<style>
+	:global(.na-widget .chart) { margin-block: 0.75rem; overflow-x: auto; }
+	:global(.na-widget .timeline) { inline-size: 100%; min-inline-size: 30rem; block-size: auto; }
+	:global(.na-widget .verdicts) { margin: 0.5rem 0 0; padding-inline-start: 1.2rem; display: grid; gap: 0.2rem; }
+	:global(.na-widget .toggle) { cursor: pointer; min-block-size: 2.5rem; }
+</style>

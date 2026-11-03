@@ -1,0 +1,122 @@
+---
+// Progress saved in this browser: lessons done per Part, tasks, quiz scores,
+// and a "continue" link. Only published lessons count.
+import { t } from '../i18n/ui';
+import { readCurriculum } from '../data/load';
+import { localeOf, pageUrl } from './context';
+
+const locale = localeOf(Astro);
+const parts = readCurriculum()
+	.map((p) => ({ ...p, published: p.lessons.filter((l) => l.status === 'done') }))
+	.filter((p) => p.published.length > 0);
+const lessons = parts.flatMap((p) =>
+	p.published.map((l) => ({ id: `${p.folder}/${l.slug}`, title: locale === 'ar' ? l.title_ar : l.title_en, url: pageUrl(locale, `${p.folder}/${l.slug}`) })),
+);
+const strings = {
+	lessons: t(locale, 'progress.lessons'),
+	tasks: t(locale, 'progress.tasks'),
+	quizzes: t(locale, 'progress.quizzes'),
+	continue: t(locale, 'progress.continue'),
+	start: t(locale, 'progress.start'),
+	allDone: t(locale, 'progress.allDone'),
+	confirm: t(locale, 'progress.resetConfirm'),
+	best: t(locale, 'quiz.best'),
+};
+---
+
+<na-progress class="na-progress" data-lessons={JSON.stringify(lessons)} data-strings={JSON.stringify(strings)}>
+	<p class="storage-off" hidden>{t(locale, 'progress.storageOff')}</p>
+	<div class="summary na-card">
+		<p class="total" role="status"></p>
+		<div class="bar" aria-hidden="true"><span></span></div>
+		<p class="stats"></p>
+		<p class="next"></p>
+	</div>
+	{parts.map((part) => (
+		<section class="part">
+			<h2>{t(locale, 'progress.part', { id: part.id })}: {locale === 'ar' ? part.title_ar : part.title_en}</h2>
+			<ul>
+				{part.published.map((l) => {
+					const id = `${part.folder}/${l.slug}`;
+					return (
+						<li data-lesson={id}>
+							<span class="state" aria-hidden="true">○</span>
+							<a href={pageUrl(locale, id)}>{locale === 'ar' ? l.title_ar : l.title_en}</a>
+							<span class="quiz"></span>
+						</li>
+					);
+				})}
+			</ul>
+		</section>
+	))}
+	<button type="button" class="na-button reset">{t(locale, 'progress.reset')}</button>
+</na-progress>
+
+<script>
+	import { keys, readJson, allKeys, remove, storageAvailable } from '../scripts/storage';
+
+	class ProgressDashboard extends HTMLElement {
+		connectedCallback() {
+			const lessons = JSON.parse(this.dataset.lessons!) as Array<{ id: string; title: string; url: string }>;
+			const s = JSON.parse(this.dataset.strings!) as Record<string, string>;
+			const fill = (text: string, vars: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, k) => String(vars[k]));
+			if (!storageAvailable()) this.querySelector<HTMLElement>('.storage-off')!.hidden = false;
+
+			const paint = () => {
+				const done = lessons.filter((l) => readJson<boolean>(keys.lessonDone(l.id), false));
+				const saved = allKeys();
+				const tasks = saved.filter((k) => k.includes(':task:') && readJson<boolean>(k, false)).length;
+				const quizzes = saved.filter((k) => k.includes(':quiz:')).length;
+				this.querySelector('.total')!.textContent = fill(s.lessons, { done: done.length, total: lessons.length });
+				this.querySelector<HTMLElement>('.bar span')!.style.inlineSize = `${lessons.length ? (done.length / lessons.length) * 100 : 0}%`;
+				this.querySelector('.stats')!.textContent = `${fill(s.tasks, { n: tasks })} · ${fill(s.quizzes, { n: quizzes })}`;
+
+				const last = readJson<string | null>(keys.lastLesson(), null);
+				const firstOpen = lessons.find((l) => !readJson<boolean>(keys.lessonDone(l.id), false));
+				const next = this.querySelector('.next')!;
+				next.textContent = '';
+				const target = lessons.find((l) => l.id === last && !done.includes(l)) ?? firstOpen;
+				if (!target) {
+					next.textContent = s.allDone;
+				} else {
+					const link = document.createElement('a');
+					link.href = target.url;
+					link.textContent = target.title;
+					next.append(`${done.length || last ? s.continue : s.start}: `, link);
+				}
+
+				this.querySelectorAll<HTMLElement>('li[data-lesson]').forEach((li) => {
+					const id = li.dataset.lesson!;
+					const isDone = readJson<boolean>(keys.lessonDone(id), false);
+					li.querySelector('.state')!.textContent = isDone ? '✓' : '○';
+					li.toggleAttribute('data-done', isDone);
+					const quiz = readJson<{ best: number; total: number } | null>(keys.quiz(id), null);
+					li.querySelector('.quiz')!.textContent = quiz ? fill(s.best, { best: quiz.best, total: quiz.total }) : '';
+				});
+			};
+
+			this.querySelector('.reset')!.addEventListener('click', () => {
+				if (!window.confirm(s.confirm)) return;
+				allKeys().filter((k) => k !== keys.lang()).forEach(remove);
+				paint();
+			});
+			paint();
+		}
+	}
+	if (!customElements.get('na-progress')) customElements.define('na-progress', ProgressDashboard);
+</script>
+
+<style>
+	.na-progress { display: grid; gap: 1rem; }
+	.summary p { margin: 0.25rem 0; }
+	.total { font-weight: 700; font-size: 1.1rem; }
+	.bar { block-size: 0.6rem; border-radius: 999px; background: var(--sl-color-gray-6); overflow: hidden; }
+	.bar span { display: block; block-size: 100%; inline-size: 0; background: var(--na-ok); transition: inline-size 0.3s; }
+	.stats { color: var(--sl-color-gray-3); font-size: 0.9rem; }
+	ul { list-style: none; padding: 0; display: grid; gap: 0.35rem; }
+	li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
+	li[data-done] .state { color: var(--na-ok); }
+	.quiz { font-size: 0.8125rem; color: var(--sl-color-gray-3); }
+	.part h2 { font-size: 1.15rem; }
+	.reset { justify-self: start; }
+</style>

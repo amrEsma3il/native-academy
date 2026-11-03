@@ -1,0 +1,99 @@
+---
+// Three columns, top to bottom: what runs from the tap to the first frame on
+// Android, iOS and a Flutter app on Android. Hand-made SVG; the drawing is
+// LTR (columns read Android → iOS → Flutter in both languages), labels are
+// localized, identifiers stay code.
+import { localeOf } from '../context';
+
+const locale = localeOf(Astro);
+const L = locale === 'ar';
+const cols = [
+	{
+		key: 'android',
+		title: 'Android',
+		color: 'var(--na-android)',
+		steps: [
+			{ code: 'Zygote → fork', text: L ? 'عملية جديدة' : 'new process' },
+			{ code: 'ContentProvider.onCreate()', text: L ? 'قبل Application' : 'before Application' },
+			{ code: 'Application.onCreate()', text: L ? 'أول كود عام لك' : 'your app-wide code' },
+			{ code: 'Activity.onCreate()', text: L ? 'الشاشة الأولى' : 'the first screen' },
+			{ code: 'onStart() → onResume()', text: L ? 'أول إطار (TTID)' : 'first frame (TTID)' },
+		],
+	},
+	{
+		key: 'ios',
+		title: 'iOS',
+		color: 'var(--na-ios)',
+		steps: [
+			{ code: 'process + dyld', text: L ? 'تحميل الكود والمكتبات' : 'load code and libraries' },
+			{ code: 'main() → UIApplicationMain', text: L ? 'أو App في SwiftUI' : 'or a SwiftUI App' },
+			{ code: 'didFinishLaunchingWithOptions', text: L ? 'الإطلاق شبه منتهٍ' : 'launch almost done' },
+			{ code: 'scene(_:willConnectTo:)', text: L ? 'النافذة والواجهة' : 'window and UI' },
+			{ code: 'first frame', text: L ? 'تختفي شاشة الإطلاق' : 'launch screen goes away' },
+		],
+	},
+	{
+		key: 'flutter',
+		title: L ? 'Flutter على Android' : 'Flutter on Android',
+		color: 'var(--na-flutter)',
+		steps: [
+			{ code: 'Application.onCreate()', text: L ? 'الجانب الأصلي أولًا' : 'the native side first' },
+			{ code: 'FlutterActivity.onCreate()', text: L ? 'LaunchTheme ظاهر' : 'LaunchTheme showing' },
+			{ code: 'FlutterEngine + Dart VM', text: L ? 'تحميل كود Dart' : 'load Dart code' },
+			{ code: 'main() → runApp()', text: L ? 'كودك في Dart' : 'your Dart code' },
+			{ code: 'first Flutter frame', text: L ? 'يزول LaunchTheme' : 'LaunchTheme removed' },
+		],
+	},
+];
+const colW = 220;
+const gap = 20;
+const boxH = 54;
+const stepGap = 18;
+const top = 44;
+const width = cols.length * colW + (cols.length - 1) * gap;
+const height = top + 5 * boxH + 4 * stepGap + 8;
+const caption = L
+	? 'من اللمسة إلى أول إطار. في تطبيق Flutter يعمل الجانب الأصلي كاملًا أولًا، ثم يشغّل المحرك دالة main() الخاصة بك.'
+	: 'From the tap to the first frame. In a Flutter app the whole native side runs first; only then does the engine call your main().';
+---
+
+<figure class="na-figure">
+	<div dir="ltr" class="na-figure-canvas">
+	<svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="startup-stacks-title">
+		<title id="startup-stacks-title">{caption}</title>
+		{cols.map((col, c) => {
+			const x = c * (colW + gap);
+			return (
+				<g>
+					<text x={x + colW / 2} y="22" text-anchor="middle" class="col-title" style={`fill:${col.color}`}>{col.title}</text>
+					{col.steps.map((step, i) => {
+						const y = top + i * (boxH + stepGap);
+						return (
+							<g>
+								<rect x={x} y={y} width={colW} height={boxH} rx="8" class="box" style={`stroke:${col.color}`} />
+								<text x={x + colW / 2} y={y + 22} text-anchor="middle" class="code">{step.code}</text>
+								<text x={x + colW / 2} y={y + 42} text-anchor="middle" class="label" direction={L ? 'rtl' : 'ltr'}>{step.text}</text>
+								{i < col.steps.length - 1 && (
+									<path d={`M ${x + colW / 2} ${y + boxH + 2} v ${stepGap - 6} l -4 -5 m 4 5 l 4 -5`} class="arrow" style={`stroke:${col.color}`} />
+								)}
+							</g>
+						);
+					})}
+				</g>
+			);
+		})}
+	</svg>
+	</div>
+	<figcaption>{caption}</figcaption>
+</figure>
+
+<style>
+	.na-figure { margin-block: 1.5rem; }
+	svg { inline-size: 100%; block-size: auto; max-inline-size: 44rem; display: block; margin-inline: auto; }
+	.col-title { font-weight: 700; font-size: 16px; font-family: var(--sl-font); }
+	.box { fill: var(--na-surface); stroke-width: 1.5; }
+	.code { font-family: var(--sl-font-mono); font-size: 12px; fill: var(--sl-color-white); }
+	.label { font-family: var(--sl-font); font-size: 12px; fill: var(--sl-color-gray-3); }
+	.arrow { fill: none; stroke-width: 1.5; }
+	figcaption { margin-block-start: 0.5rem; font-size: 0.875rem; color: var(--sl-color-gray-3); text-align: center; }
+</style>

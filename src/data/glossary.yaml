@@ -1,0 +1,86 @@
+# AR/EN glossary. `term` stays in English (as used in code and docs).
+# `lessonSlug` = where the term is taught first (published or planned).
+- term: Activity
+  ar: "شاشة في Android يديرها النظام، ولها دورة حياة (onCreate، onStart، onResume …)."
+  en: "An Android screen managed by the system, with its own lifecycle (onCreate, onStart, onResume …)."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: ANR
+  ar: "\"Application Not Responding\": رسالة يُظهرها Android عندما لا يستجيب الخيط الرئيسي للمس لمدة 5 ثوانٍ."
+  en: "\"Application Not Responding\": shown by Android when the main thread does not respond to input for 5 seconds."
+  lessonSlug: fundamentals/anr-and-watchdog
+- term: AOT
+  ar: "Ahead-of-time: ترجمة الكود إلى تعليمات الجهاز قبل التشغيل. Flutter يفعل ذلك في نسخ release."
+  en: "Ahead-of-time compilation to machine code before the app runs. Flutter release builds use it."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: Application (Android)
+  ar: "أول كائن من كودك يُنشأ في عملية Android، قبل أي Activity."
+  en: "The first object of your code created in an Android process, before any Activity."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: AppDelegate
+  ar: "الكائن الذي يستقبل أحداث التطبيق العامة في iOS، مثل انتهاء الإطلاق."
+  en: "The object that receives app-wide events on iOS, such as launch finishing."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: Cold start
+  ar: "تشغيل التطبيق وعمليته غير موجودة في الذاكرة، فيبنيها النظام من الصفر."
+  en: "Launching the app when its process does not exist, so the system builds it from scratch."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: Composable
+  ar: "دالة في Jetpack Compose عليها @Composable، تصف جزءًا من الواجهة."
+  en: "A Jetpack Compose function annotated with @Composable that describes part of the UI."
+  lessonSlug: android/compose-mental-model
+- term: Configuration change
+  ar: "تغيّر في إعدادات الجهاز (تدوير، لغة، وضع ليلي) يجعل Android يعيد إنشاء الـ Activity افتراضيًا."
+  en: "A change in device settings (rotation, language, dark mode) that makes Android recreate the Activity by default."
+  lessonSlug: android/activity-lifecycle
+- term: dyld
+  ar: "محمّل المكتبات الديناميكية في أنظمة Apple، يعمل قبل main()."
+  en: "Apple's dynamic linker/loader, which runs before main()."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: FlutterEngine
+  ar: "الكائن الأصلي الذي يحمل الـ Dart VM والـ renderer ويشغّل main() الخاصة بـ Dart."
+  en: "The native object that hosts the Dart VM and renderer and runs your Dart main()."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: Impeller
+  ar: "محرك الرسم الحالي في Flutter، الافتراضي في iOS وفي Android API 29 وما بعده منذ Flutter 3.27."
+  en: "Flutter's current renderer: the default on iOS and on Android API 29+ as of Flutter 3.27."
+  lessonSlug: fundamentals/flutter-engine-vs-native-ui
+- term: Main thread
+  ar: "الخيط الذي يعالج اللمس ويرسم الواجهة. يُسمّى أيضًا UI thread."
+  en: "The thread that handles input and draws the UI. Also called the UI thread."
+  lessonSlug: fundamentals/processes-and-threads
+- term: Process death
+  ar: "قتل النظام لعملية التطبيق وهو في الخلفية لاسترداد الذاكرة، دون أي استدعاء."
+  en: "The system killing the app's process in the background to reclaim memory, with no callback."
+  lessonSlug: fundamentals/app-lifecycle-process-death
+- term: Recomposition
+  ar: "إعادة تشغيل الـ composables التي تقرأ حالة تغيّرت، ليحدّث Compose الواجهة."
+  en: "Re-running the composables that read changed state, so Compose can update the UI."
+  lessonSlug: android/compose-state-recomposition
+- term: Scene (iOS)
+  ar: "نسخة واحدة من واجهة التطبيق في iOS، يديرها UISceneDelegate."
+  en: "One instance of the app's UI on iOS, managed by a UISceneDelegate."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: Splash screen
+  ar: "ما يعرضه النظام من موارد ثابتة إلى أن يرسم التطبيق أول إطار."
+  en: "What the system shows from static resources until the app draws its first frame."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: TTID
+  ar: "Time to initial display: الزمن حتى أول إطار في Android."
+  en: "Time to initial display: the time until the first frame on Android."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: TTFD
+  ar: "Time to full display: الزمن حتى يصبح المحتوى الحقيقي جاهزًا، ويُعلَن بـ reportFullyDrawn()."
+  en: "Time to full display: the time until the real content is ready, reported with reportFullyDrawn()."
+  lessonSlug: fundamentals/app-startup-first-frame
+- term: Vsync
+  ar: "إشارة من الشاشة مع كل تحديث، يبدأ عندها رسم الإطار التالي."
+  en: "A signal from the display at each refresh, which starts drawing the next frame."
+  lessonSlug: fundamentals/rendering-pipeline
+- term: Watchdog (iOS)
+  ar: "مراقب في iOS ينهي التطبيق إذا طال إطلاقه أو توقّف عن الاستجابة (رمز 0x8badf00d)."
+  en: "An iOS monitor that terminates an app that launches too slowly or stops responding (code 0x8badf00d)."
+  lessonSlug: fundamentals/anr-and-watchdog
+- term: Zygote
+  ar: "عملية في Android محمّلة مسبقًا بكود الإطار، تُستنسخ منها كل عملية تطبيق جديدة."
+  en: "An Android process preloaded with framework code; every new app process is forked from it."
+  lessonSlug: fundamentals/app-startup-first-frame

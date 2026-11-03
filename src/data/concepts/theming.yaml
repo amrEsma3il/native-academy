@@ -1,0 +1,114 @@
+# Concepts: theming, localization, RTL, fonts.
+- id: app-theme
+  area: theming
+  flutter: "ThemeData + ThemeExtension"
+  android: "MaterialTheme(colorScheme, typography)"
+  ios: "asset catalog colors + environment"
+  notes_en: "One place for colours and type. lnastaqim keeps raw colours in `app_palette.dart` and exposes tokens through an `AppColors` ThemeExtension."
+  notes_ar: "مكان واحد للألوان والخطوط. lnastaqim يحفظ الألوان الخام في `app_palette.dart` ويعرضها كـ tokens عبر ThemeExtension اسمه `AppColors`."
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  repo: "lib/config/theme/app_colors.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/material/ThemeData-class.html
+    - https://api.flutter.dev/flutter/material/ThemeExtension-class.html
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://developer.apple.com/documentation/xcode/asset-management
+
+- id: seed-color-scheme
+  area: theming
+  flutter: "ColorScheme.fromSeed"
+  android: "dynamicLightColorScheme / custom ColorScheme"
+  ios: "no built-in seed palette"
+  notes_en: "Derive a full palette from a few colours. Android 12+ can also derive one from the wallpaper (dynamic color); iOS has no equivalent."
+  notes_ar: "اشتقاق لوحة ألوان كاملة من ألوان قليلة. Android 12 وما بعده يستطيع اشتقاقها من خلفية الشاشة (dynamic color)، ولا يوجد ما يقابل ذلك في iOS."
+  since: { android: "Android 12 (API 31)" }
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  repo: "lib/config/theme/theme_derivation.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/material/ColorScheme/ColorScheme.fromSeed.html
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+
+- id: dark-mode
+  area: theming
+  flutter: "ThemeMode.system / .light / .dark"
+  android: "isSystemInDarkTheme()"
+  ios: "@Environment(\\.colorScheme) / .preferredColorScheme"
+  notes_en: "Follow the system or let the user choose. lnastaqim stores the choice in `ThemeCubit`."
+  notes_ar: "اتبع النظام أو دع المستخدم يختار. lnastaqim يحفظ الاختيار في `ThemeCubit`."
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/material/ThemeMode.html
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://developer.apple.com/documentation/swiftui/environmentvalues/colorscheme
+    - https://developer.apple.com/documentation/swiftui/view/preferredcolorscheme(_:)
+
+- id: localized-strings
+  area: theming
+  flutter: "gen-l10n AppLocalizations"
+  android: "strings.xml (values-ar)"
+  ios: "String Catalog (.xcstrings)"
+  notes_en: "Translated text looked up by key. lnastaqim generates `AppLocalizations` for `ar` and `en`, but fixes `locale` to Arabic and still has many hardcoded strings."
+  notes_ar: "نصوص مترجمة يُبحث عنها بمفتاح. lnastaqim يولّد `AppLocalizations` للعربية والإنجليزية، لكنه يثبّت `locale` على العربية وما زالت فيه نصوص كثيرة مكتوبة مباشرة في الكود."
+  since: { ios: "String Catalogs: Xcode 15" }
+  status: stable
+  lessonSlug: ios/string-catalogs-rtl
+  repo: "lib/config/localization/loclizationconfig/app_localization.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/ui/accessibility-and-internationalization/internationalization
+    - https://developer.android.com/guide/topics/resources/localization
+    - https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog
+
+- id: layout-direction
+  area: theming
+  flutter: "Directionality / EdgeInsetsDirectional"
+  android: "LocalLayoutDirection / start, end"
+  ios: "\\.layoutDirection / leading, trailing"
+  notes_en: "Mirror the layout for right-to-left languages. Use start/end (leading/trailing) instead of left/right everywhere."
+  notes_ar: "عكس التخطيط للغات التي تُكتب من اليمين إلى اليسار. استخدم start/end (أو leading/trailing) بدل left/right في كل مكان."
+  status: stable
+  lessonSlug: fundamentals/localization-and-rtl
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/widgets/Directionality-class.html
+    - https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html
+    - https://developer.android.com/reference/kotlin/androidx/compose/ui/platform/package-summary
+    - https://developer.apple.com/documentation/swiftui/environmentvalues/layoutdirection
+
+- id: runtime-fonts
+  area: theming
+  flutter: "FontLoader"
+  android: "Font(File) → FontFamily"
+  ios: "CTFontManagerRegisterFontsForURL"
+  notes_en: "Register a font file downloaded at run time. The Mushaf downloads one QCF font per page and registers it before drawing that page."
+  notes_ar: "تسجيل ملف خط تم تحميله أثناء التشغيل. المصحف يحمّل خط QCF لكل صفحة ويسجّله قبل رسمها."
+  status: stable
+  lessonSlug: capstone/m7b-mushaf-fonts
+  repo: "lib/core/utilits/services/font_registration_service.dart"
+  verified_on: 2026-11-03
+  sources:
+    - https://api.flutter.dev/flutter/services/FontLoader-class.html
+    - https://developer.android.com/reference/kotlin/androidx/compose/ui/text/font/package-summary
+    - https://developer.apple.com/documentation/coretext/ctfontmanagerregisterfontsforurl(_:_:_:)
+
+- id: bundled-assets
+  area: theming
+  flutter: "assets: in pubspec.yaml"
+  android: "res/ (R.drawable …) + assets/"
+  ios: "Assets.xcassets / Bundle.main"
+  notes_en: "Images, sounds and fonts shipped inside the app. Android picks density and night variants from resource folders; iOS from the asset catalog."
+  notes_ar: "صور وأصوات وخطوط تُشحن داخل التطبيق. Android يختار الكثافة والوضع الليلي من مجلدات الموارد، وiOS من الـ asset catalog."
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verified_on: 2026-11-03
+  sources:
+    - https://docs.flutter.dev/ui/assets/assets-and-images
+    - https://developer.android.com/guide/topics/resources/providing-resources
+    - https://developer.apple.com/documentation/xcode/managing-assets-with-asset-catalogs
+    - https://developer.apple.com/documentation/foundation/bundle/main
