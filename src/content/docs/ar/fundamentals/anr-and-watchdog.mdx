@@ -1,0 +1,435 @@
+---
+title: "لماذا يتجمّد التطبيق: ANR والـ watchdog"
+description: "ماذا يفعل النظام حين يبقى الخيط الرئيسي محجوبًا: نافذة Application Not Responding في Android، وإنهاء الـ watchdog في iOS، والأدوات التي تكشفهما، وما يرثه تطبيق Flutter."
+kind: lesson
+goal: "أن تميّز بين الإطار الساقط والـ hang والـ ANR وإنهاء الـ watchdog، وأن تسمّي الأسباب الشائعة، وأن تستعمل أدوات المنصات لتجد الخيط الرئيسي المحجوب قبل أن يجده المستخدمون."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/processes-and-threads]
+status: stable
+appliesTo:
+  flutter: "3.29+"
+  android: "API 21+ (ApplicationExitInfo: API 30+)"
+  ios: "15+ (Instruments hang detection: iOS 16+)"
+verified_on: 2026-11-07
+concepts: [app-not-responding, freeze-detection, main-thread]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import MainThreadTimeline from '../../../../components/widgets/MainThreadTimeline.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+تخيّل حَكَمًا يراقب النادل الوحيد: طبق متأخر مزعج (إطار ساقط)، وتوقف طويل يلاحظه الزبائن (hang)، وإن لم يجب النادل مدة كافية أوقف الحكم الخدمة وعرض على الزبائن إشعارًا (ANR في Android) أو أرسل النادل إلى بيته (الـ watchdog في iOS).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+رأيت في الدرس السابق أن خيطًا واحدًا يعالج كل لمسة وكل إطار. وإن انشغل هذا الخيط فالتطبيق ليس بطيئًا فقط: النظام لا يستطيع أن يفرّق بين تطبيق مشغول وتطبيق ميت. لذلك أضافت المنصتان قاعدة تحمي المستخدم من التطبيق العالق.
+
+- **Android** يطلق **ANR** (Application Not Responding) حين يُحجب خيط الواجهة مدة طويلة. وإن كان التطبيق في الواجهة يعرض النظام نافذة تتيح للمستخدم إغلاقه قسرًا.
+- **iOS** يشغّل **watchdog**: يراقب أزمنة الإطلاق واستجابة التطبيق، وينهي التطبيقات التي لا تستجيب. ويحمل تقرير الانهيار حينها رمز الإنهاء `0x8badf00d` (يُنطق "ate bad food").
+- **Flutter** ليس له قاعدة خاصة. ولأن كود Dart للواجهة يعمل على خيط المنصة الأصلي منذ Flutter 3.29، فإن حجب الـ isolate الرئيسي في Dart هو حجب للخيط الرئيسي، وتنطبق قواعد ANR والـ watchdog الخاصة بالتطبيق المضيف.
+
+## خطوة بخطوة
+
+أولًا، خمسة مصطلحات:
+- **Dropped frame (إطار ساقط، jank، hitch)**: إطار لم يكن جاهزًا عند تحديث الشاشة. يراه المستخدم تقطّعًا.
+- **Hang**: تأخّر ملحوظ في الاستجابة للمسة. تسمّيه Apple hang حين يصير التأخر ملحوظًا.
+- **ANR**: خطأ "Application Not Responding" في Android، مع نافذة.
+- **Watchdog**: مراقب في نظام iOS ينهي التطبيق الذي لا يستجيب.
+- **Termination reason (سبب الإنهاء)**: الحقل في تقرير انهيار iOS الذي يقول لماذا أنهى النظام التطبيق.
+
+### 1. سُلَّم البطء
+
+الخيط الرئيسي المحجوب نفسه يعطي أعراضًا مختلفة بحسب مدة الحجب:
+
+| مدة انشغال الخيط الرئيسي | ما يحدث |
+|---|---|
+| أكثر من نحو 16 ms عند 60 Hz | يسقط إطار. تقول وثائق Android إن الإطارات يجب أن تُرسم في أقل من 16 ms لتحقيق 60 fps، وتسمّي الإطارات التي تستغرق أكثر من 700 ms إطارات "متجمدة" (frozen). |
+| أكثر من نحو 100 ms | في iOS، تقول Apple إن التأخر في تفاعل منفصل إذا زاد على 100 ms يبدأ في أن يكون ملحوظًا ويسبب hang. |
+| أكثر من 250 ms | في iOS، معظم أدوات Apple للمطورين تبدأ في الإبلاغ عن الـ hang. |
+| 5 ثوانٍ دون معالجة حدث إدخال | في Android يُطلَق ANR. |
+| زمن لا توثّقه Apple | في iOS، قد ينهي الـ watchdog التطبيق. |
+
+### 2. متى يطلق Android الـ ANR
+
+يُطلَق ANR حين يحدث أحد هذه:
+- **انتهاء مهلة توزيع الإدخال (Input dispatching timed out)**: لم يستجب التطبيق لضغطة مفتاح أو لمسة خلال 5 ثوانٍ.
+- **تنفيذ خدمة (Executing service)**: خدمة لا تُنهي `Service.onCreate` و`Service.onStartCommand` / `Service.onBind` خلال بضع ثوانٍ.
+- **عدم استدعاء `startForeground`**: يبدأ التطبيق خدمة في المقدمة بـ `Context.startForegroundService` ولا تستدعي الخدمة `startForeground` خلال 5 ثوانٍ.
+- **بث نية (Broadcast of intent)**: `BroadcastReceiver` لم ينهِ عمله خلال مدة محددة. وإن كان للتطبيق Activity في المقدمة فالمدة 10 ثوانٍ.
+- **تعاملات JobScheduler**: `JobService` لا يعود من `onStartJob` أو `onStopJob` خلال بضع ثوانٍ.
+
+القاعدة الأولى وحدها تتعلق باللمس. والباقي يتعلق بمكوّنات يشغّلها النظام لك، ولهذا قد يحدث ANR لتطبيق شاشته مغلقة.
+
+### 3. متى يستعمل iOS الـ watchdog
+
+تقول صفحة Apple إن الـ watchdog يراقب أزمنة الإطلاق والاستجابة وينهي التطبيقات التي لا تستجيب، وإن رمز الإنهاء هو `0x8badf00d`. وهي **لا** توثّق عددًا من الثواني. وفي تقرير الانهيار، ظهور `scene-create` في وصف الإنهاء يعني أن التطبيق لم يرسم أول إطار لواجهته خلال زمن الساعة المسموح به، وظهور `scene-update` يعني أنه لم يحدّث واجهته بسرعة كافية لأن الخيط الرئيسي كان مشغولًا جدًا.
+
+### 4. المشتبه بهم المعتادون
+
+المنصتان تصفان أنواع الأسباب نفسها:
+- **I/O** بطيء على الخيط الرئيسي: القرص (قراءة قاعدة بيانات أو تفضيلات) أو الشبكة. وتذكر Apple الشبكة المتزامنة.
+- **حساب طويل** على الخيط الرئيسي، مثل معالجة ملف JSON كبير.
+- **نداء متزامن إلى عملية أخرى** يتأخر في العودة (نداءات binder في Android).
+- الخيط الرئيسي **ينتظر قفلًا** يحمله خيط بطيء، أو **deadlock**.
+- وتضيف Apple تشغيل ترحيل خفيف (lightweight migration) لمخزن كبير بشكل متزامن.
+
+### 5. كيف تجدها
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| أثناء التطوير | شغّل في **وضع profile** على جهاز حقيقي؛ عرض Performance في DevTools يُظهر jank الواجهة | **StrictMode** يسجّل أي استعمال عرَضي للقرص أو الشبكة على الخيط الرئيسي | Instruments (قوالب Time Profiler وCPU Profiler وHitches تتضمن أداة Hangs)؛ و**Settings → Developer → Hang Detection** على الجهاز |
+| بعد أن يحدث | تقارير المضيف | ملفات التتبع في `/data/anr/` (تُسحب بـ adb بصلاحية root)، و`adb bugreport`، و**ApplicationExitInfo** (API 30+) | حقل Termination Reason في تقرير الانهيار؛ و**Xcode Organizer** |
+
+## شاهدها
+
+<Mermaid
+	caption="الخيط الرئيسي المحجوب نفسه، من إطار ساقط إلى تدخل النظام. الأزمنة هي الموثّقة فقط؛ وApple لا تعطي رقمًا للـ watchdog."
+	chart={`flowchart TB
+    A["Main thread busy"] --> B{"How long?"}
+    B -- "> 16 ms at 60 Hz" --> C["Dropped frame (jank)"]
+    B -- "> 100 ms (iOS)" --> D["Noticeable delay: a hang"]
+    B -- "> 250 ms (iOS tools)" --> E["Apple tools report the hang"]
+    B -- "5 s with no input handled (Android)" --> F["ANR dialog"]
+    B -- "time not documented (iOS)" --> G["Watchdog termination 0x8badf00d"]`}
+/>
+
+استعمل المنزلق لترى الأثر نفسه على الإطارات. لاحظ رسائل Android وiOS عند القيم الأطول:
+
+<MainThreadTimeline id="anr-main-thread" />
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-not-responding', 'freeze-detection']} />
+
+المختبر نفسه على كل منصة: مؤشر دوّار، وزرّ يحجب الخيط الرئيسي 8 ثوانٍ، وزرّ ينتظر 8 ثوانٍ دون حجب. وفي Android أُضيف إعداد StrictMode وكتابة ملف على الخيط الرئيسي لترى مخالفة StrictMode في السجل.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: Scaffold(body: Center(child: FreezeLab()))));
+
+class FreezeLab extends StatefulWidget {
+  const FreezeLab({super.key});
+
+  @override
+  State<FreezeLab> createState() => _FreezeLabState();
+}
+
+class _FreezeLabState extends State<FreezeLab> {
+  String _status = 'idle';
+
+  // Blocks the main isolate for 8 seconds: no taps, no animation.
+  void _block() {
+    sleep(const Duration(seconds: 8));
+    setState(() => _status = 'woke up');
+  }
+
+  // Waits 8 seconds without blocking: the spinner keeps turning.
+  Future<void> _wait() async {
+    await Future<void>.delayed(const Duration(seconds: 8));
+    if (!mounted) return;
+    setState(() => _status = 'waited');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        Text(_status),
+        ElevatedButton(onPressed: _block, child: const Text('Block with sleep()')),
+        ElevatedButton(onPressed: _wait, child: const Text('Wait with await')),
+      ],
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="MainActivity.kt (add before setContent)"
+import android.os.StrictMode
+
+// Log accidental disk and network use on the main thread (development only).
+StrictMode.setThreadPolicy(
+    StrictMode.ThreadPolicy.Builder()
+        .detectAll()
+        .penaltyLog()
+        .build()
+)
+```
+
+```kotlin title="FreezeLab.kt"
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+
+@Composable
+fun FreezeLab() {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf("idle") }
+    Column {
+        CircularProgressIndicator()
+        Text(status)
+        // Blocks the main thread for 8 seconds: touch the screen meanwhile.
+        Button(onClick = {
+            Thread.sleep(8_000)
+            status = "woke up"
+        }) {
+            Text("Block the main thread for 8 s")
+        }
+        // A disk write on the main thread: StrictMode logs a violation.
+        Button(onClick = {
+            File(context.filesDir, "probe.txt").writeText("hello")
+            status = "wrote a file"
+        }) {
+            Text("Write a file on the main thread")
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="FreezeLab.swift"
+import SwiftUI
+
+struct FreezeLab: View {
+    @State private var status = "idle"
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            Text(status)
+            // Blocks the main thread for 8 seconds: no touches, no animation.
+            Button("Block the main thread for 8 s") {
+                Thread.sleep(forTimeInterval: 8)
+                status = "woke up"
+            }
+            // Waits 8 seconds without blocking: the spinner keeps turning.
+            Button("Wait without blocking") {
+                Task {
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    status = "waited"
+                }
+            }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="الدالة `sleep` في Dart تحجب؛ و`await Future.delayed` لا تحجب">
+تحذّر وثائق Dart الخاصة بـ `sleep` من أن أي عملية غير متزامنة لا يمكن معالجتها في الـ isolate وهو محجوب في نداء `sleep`. أما `Future.delayed` فتجدول مؤقّتًا فقط، فتبقى حلقة الأحداث حرّة. والفرق نفسه موجود في Kotlin (`Thread.sleep` تحجب، و`delay` تنتظر دون حجب خيط) وفي Swift (`Thread.sleep` تحجب الخيط، و`Task.sleep` تعلّق المهمة).
+</Callout>
+
+<Callout type="gotcha" title="`Task { }` في Swift ليست طريقًا للخروج من الـ main actor">
+يشرح دليل Apple للاستجابة أن `Task` جديدة تُنشأ من سياق الـ main actor ترث ذلك الـ actor. فلفّ دالة **متزامنة** طويلة بـ `Task { }` داخل إجراء زر في SwiftUI يبقى يحجب الخيط الرئيسي، لكن بعد لحظة. وللخروج من الـ actor الموروث استعمل مهمة منفصلة (detached task)، أو اجعل العمل دالة `async` غير مرتبطة بالـ main actor. ولهذا يبدأ مختبر الدرس A3 عمله الثقيل بـ `Task.detached`.
+</Callout>
+
+<Callout type="pitfall" title="الـ ANR يحدث أيضًا والشاشة مغلقة">
+للخدمات ومستقبِلات البث والمهام حدود زمنية خاصة بها. وقد تشغّلها لك مكتبة إضافية (plugin). انظر ما يسجّله lnastaqim في نظام Android:
+
+<RepoSnapshot keys={['android_system_entry_points']} />
+
+خدمة الصوت معلنة كخدمة مقدّمة لتشغيل الوسائط، والقاعدة التي تخص الخدمات المقدّمة هي "نادِ `startForeground` خلال 5 ثوانٍ". أما المستقبِلات فهي مستقبِلات بث: حدّ الـ 10 ثوانٍ ينطبق حين يكون للتطبيق Activity في المقدمة، والوثائق لا تعطي رقمًا لحالة الخلفية. هذا الكود يأتي من المكتبات فنادرًا ما تكتبه، لكن أي عمل بطيء تضيفه إلى كود يعمل داخلها يُحتسب ضمن تلك الحدود.
+</Callout>
+
+<Callout type="pitfall" title="البدء لحظة مراقَبة في iOS">
+الـ watchdog في Apple يغطي أول إطار أيضًا: ظهور `scene-create` في تقرير الانهيار يعني أن أول إطار لم يُرسم في الوقت المناسب. وكل ما تنتظره دالة `main()` في Flutter قبل `runApp()` يؤخّر ذلك الإطار. انظر خطوة الموقع في lnastaqim:
+
+<RepoSnapshot keys={['startup_location_limit', 'startup_network_wait']} />
+
+انتظار الموقع محدود، أما نافذة الإذن فلا، فالمستخدم الذي يترك نافذة أول تشغيل مفتوحة يؤخّر الشاشة الأولى بقدر ما يستغرق. وتحديث الإعدادات ينتظر الشبكة في كل تشغيل، ولا يحدّه إلا هذه المهلات. وهل يؤدي أي من هذا إلى إنهاء من الـ watchdog؟ هذا يتوقف على حدّ لا توثّقه Apple، فقِس على جهاز حقيقي بدل أن تفترض.
+</Callout>
+
+<Callout type="tip" title="استعمل StrictMode في نسخ debug فقط">
+StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ debug، واقرأ السجل، وأصلح ما تبلّغ عنه، ولا تشحنها مع `penaltyDeath` لأنه يُسقط التطبيق عند أي مخالفة.
+</Callout>
+
+## شغّلها بنفسك
+
+**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create freeze_lab && cd freeze_lab`
+2. ضع تبويب Flutter أعلاه مكان `lib/main.dart`، واحذف `test/widget_test.dart`.
+3. شغّل `flutter run` على جهاز أو محاكي Android. اضغط **Block with sleep()**، ثم المس الشاشة عدة مرات وهي محجوبة. وانتظر لترى كيف يتصرف النظام.
+4. ثم اضغط **Wait with await** ولاحظ أن المؤشر يواصل الدوران.
+
+**Android**، في Android Studio:
+1. **New Project → Empty Activity** (Kotlin وCompose). سمّه `FreezeLab`.
+2. أضف كتلة StrictMode قبل `setContent { }` في `MainActivity`، وأضف `FreezeLab.kt`، وناد `FreezeLab()` داخل `setContent { }`.
+3. شغّله. اضغط **Write a file on the main thread**، ثم ابحث في **Logcat** عن `StrictMode`.
+4. اضغط **Block the main thread for 8 s**، ثم المس الشاشة عدة مرات وهي محجوبة. وانتظر النافذة، ثم ابحث في Logcat عن `ANR`.
+
+**iOS**، في Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). سمّه `FreezeLab`. استعمل iOS 16 أو أحدث إن أردت كشف الـ hang في Instruments.
+2. أضف `FreezeLab.swift` واجعل `body` في `ContentView` يُرجع `FreezeLab()`.
+3. شغّله واضغط **Block the main thread for 8 s** وراقب توقف المؤشر.
+4. حلّله بـ **Product → Profile** وقالب **Time Profiler** الذي يتضمن أداة Hangs. أعد التجمّد وابحث عن الـ hang.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اقرأ السُّلَّم">
+دون تشغيل شيء، سمِّ كل حالة بـ "إطار ساقط" أو "hang" أو "ANR" أو "مرشّحة لإنهاء الـ watchdog"، وقل قاعدة أي منصة استعملت:
+1. قائمة تتحرك وفيها توقف مدته 40 ms مرة كل ثانية.
+2. لمسة لم تُعالَج 6 ثوانٍ في Android.
+3. نقرة تستغرق 300 ms حتى تستجيب في iOS.
+4. تطبيق iOS لم يرسم أول إطار في الوقت المناسب، وتقرير الانهيار يقول `scene-create`.
+
+<Criteria>
+- أربع تسميات مع قاعدة المنصة لكل منها.
+- لكل منها صفحة المصدر التي تعرّف القاعدة.
+</Criteria>
+<Hint>استعمل جدول السُّلَّم. وللحالة 4 اقرأ وصف `scene-create` في صفحة الـ watchdog.</Hint>
+<Solution>
+1. إطارات ساقطة: 40 ms أكثر من إطار مدته 16 ms عند 60 Hz (Android render vitals، وأزمنة الإطارات عند Apple تقول الشيء نفسه).
+2. ANR: إدخال لم يُعالَج خلال 5 ثوانٍ (صفحة ANR في Android).
+3. hang في iOS: التأخر فوق 100 ms يصير ملحوظًا، وأدوات Apple تبلّغ من 250 ms (understanding hangs وimproving app responsiveness).
+4. إنهاء من الـ watchdog: `scene-create` تعني أن أول إطار لم يُرسم في الزمن المسموح (addressing watchdog terminations).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="تسبّب في ANR ثم اعثر عليه">
+نفّذ خطوات Android في قسم **شغّلها بنفسك**. سجّل: نص النافذة، وسطر Logcat الذي يذكر الـ ANR، وسطر مخالفة StrictMode.
+
+<Criteria>
+- لقطة شاشة أو نص نافذة الـ ANR.
+- سطر Logcat الذي يذكر الـ ANR، ومعه اسم الحزمة عندك.
+- سطر StrictMode واحد، مع نوع المخالفة التي يبلّغ عنها (كتابة على القرص).
+- جملة واحدة عمّا تقول قاعدة الإدخال إنه يجب أن يكون في الانتظار حتى يُطلَق الـ ANR.
+</Criteria>
+<Hint>قاعدة الإدخال تقول "لم يستجب لحدث إدخال خلال 5 ثوانٍ". اسأل: ما الذي يجب أن يوجد لتكون هذه الجملة صحيحة؟</Hint>
+<Solution>
+قاعدة الإدخال تخص حدث إدخال لم يستجب له التطبيق خلال 5 ثوانٍ، فلا بد أن يوجد حدث في الانتظار. ولمس الشاشة أثناء الحجب ينشئ أحداثًا لا يستطيع الخيط المحجوب توزيعها. وستختلف النافذة وأسطر السجل بحسب الجهاز وإصدار Android، لذلك لا ننقلها هنا. أما سجل StrictMode فيُبلّغ عن الكتابة على القرص التي نفّذها الزر على الخيط الرئيسي.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="دقّق بدء lnastaqim بحثًا عن خطر الـ watchdog">
+اقرأ `lib/core/bootstrap/app_initializer.dart` و`LocationService.determinePosition` (للقراءة فقط). لكل `await` يحدث قبل `runApp()`، قدّر أسوأ حالة بالثواني في أول تشغيل، وقل هل قد تهم قاعدة `scene-create` من Apple أو قواعد Android.
+
+<Criteria>
+- جدول لكل خطوة منتظَرة مع أسوأ حالة وسببها، مع وسم "محدودة" أو "غير محدودة".
+- الخطوة الوحيدة التي ليس لها حدّ زمني، ولماذا.
+- توصية تزيل الخطر، وماذا يرى المستخدم في الأثناء.
+- سطر صادق عمّا لا تستطيع معرفته دون اختبار على جهاز.
+</Criteria>
+<Hint>تحقق أي الخطوات تنتظر المستخدم أو الشبكة أو مكتبة إضافية. خطوة الموقع لها `timeLimit`، لكن انظر ما يعمل قبلها.</Hint>
+<Solution>
+| الخطوة المنتظَرة | أسوأ حالة في أول تشغيل | محدودة؟ |
+|---|---|---|
+| `setupServiceLocator` و`AudioServices.initialize` وتنسيق التواريخ وFirebase وSharedPreferences | عمل محلي وتشغيل مكتبات؛ يتوقف على الجهاز | تُقاس |
+| `AppConfigService.init()` | قراءة مخزّنة، ثم طلب شبكة: مهلة اتصال 10 ثوانٍ ومهلة استقبال 8 ثوانٍ | محدودة بمهلات، لكن أكثر من 10 ثوانٍ في شبكة سيئة، وفي كل تشغيل |
+| صناديق Hive وWorkmanager | عمل محلي؛ يتوقف على الجهاز والبيانات | تُقاس |
+| `_initLocation` | نافذة إذن (بلا حدّ) مع انتظار موقع محدود بـ 4 ثوانٍ | **النافذة غير محدودة** |
+| `_initNotifications` | تهيئة مكتبة؛ وطلب الإذن لا يُنتظَر | تُقاس |
+
+الخطوة الوحيدة التي بلا حدّ زمني هي طلب إذن الموقع: `Geolocator.requestPermission()` تكتمل حين يجيب المستخدم على النافذة (وثائق geolocator)، و`determinePosition` تناديها في أول تشغيل حين يكون الإذن `denied`. بعد ذلك يُحدّ انتظار الموقع بـ 4 ثوانٍ، وأي خطأ يعيد موقعًا افتراضيًا. والخطوة الأغلى في كل تشغيل هي تحديث الإعدادات، وأول إطار لا يحتاجه. والخطة الأسلم: اقرأ الإعدادات المخزّنة، وارسم أول إطار بموقع احتياطي، ثم حدّث الإعدادات واطلب إذن الموقع وحدّث الشاشة حين تصل الإجابتان (الخطة نفسها في تحدي الدرس A5). وفي الأثناء تعرض الشاشة الرئيسية حالة "جارٍ تحديد الموقع". ما لا تستطيع معرفته دون جهاز: حدّ الـ watchdog في iOS (Apple لا توثّق حدًّا)، وكم يستغرق أبطأ هاتف تدعمه في الخطوات المحلية.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في Android، كم يستطيع تطبيقك ترك حدث لمس دون معالجة قبل أن يطلق النظام ANR؟"
+	options={['ثانية واحدة', '5 ثوانٍ', '10 ثوانٍ', '60 ثانية']}
+	answer={1}
+	explain="تنتهي مهلة توزيع الإدخال إذا لم يستجب التطبيق لضغطة مفتاح أو لمسة خلال 5 ثوانٍ."
+/>
+<Question
+	id="q2"
+	prompt="ما رمز الإنهاء الذي يستعمله الـ watchdog في iOS في تقارير الانهيار؟"
+	options={['0xdeadbeef', '0x8badf00d', '0xc0ffee', '0x0badc0de']}
+	answer={1}
+	explain="إنهاءات الـ watchdog تستعمل الرمز 0x8badf00d في Termination Reason داخل تقرير الانهيار."
+/>
+<Question
+	id="q3"
+	prompt="كم ثانية توثّق Apple لحدّ الإطلاق عند الـ watchdog؟"
+	options={['5', '20', '30', 'لا شيء: Apple لا توثّق رقمًا']}
+	answer={3}
+	explain="توثّق Apple أن الـ watchdog يراقب أزمنة الإطلاق والاستجابة وينهي التطبيقات التي لا تستجيب، لكنها لا تعطي عددًا من الثواني."
+/>
+<Question
+	id="q4"
+	prompt="أي أداة في Android تسجّل أي استعمال عرَضي للقرص أو الشبكة على الخيط الرئيسي أثناء التطوير؟"
+	options={['StrictMode', 'HealthStats', 'Layout Inspector', 'adb shell ls']}
+	answer={0}
+	explain="StrictMode تساعد في إيجاد عمليات I/O العرَضية على الخيط الرئيسي أثناء التطوير."
+/>
+<Question
+	id="q5"
+	prompt="في Dart، أي نداء يُبقي الواجهة متجمدة طوال المدة؟"
+	options={['await Future.delayed(const Duration(seconds: 8))', 'sleep(const Duration(seconds: 8))', 'Timer(const Duration(seconds: 8), () {})', 'await Isolate.run(() => 1)']}
+	answer={1}
+	explain="الدالة sleep تحجب الـ isolate فلا تُعالَج أي عمليات غير متزامنة. أما الخيارات الأخرى فتنتظر أو تعمل دون حجب الـ isolate الرئيسي."
+/>
+<Question
+	id="q6"
+	prompt="كم يجب أن ينتهي BroadcastReceiver في المقدمة في Android كي لا يحدث ANR؟"
+	options={['ثانية واحدة', '5 ثوانٍ', '10 ثوانٍ', 'لا حدّ له']}
+	answer={2}
+	explain="إن كان للتطبيق أي Activity في المقدمة فمهلة البث 10 ثوانٍ."
+/>
+<Question
+	id="q7"
+	prompt="في إجراء زر SwiftUI استُعملت `Task { heavySyncWork() }` لتفادي الحجب. ماذا يحدث؟"
+	options={['يعمل العمل على خيط خلفي', 'ترث المهمة الـ main actor، فيبقى الخيط الرئيسي محجوبًا لكن بعد لحظة', 'يرفضها المترجم', 'يتعطل الـ watchdog']}
+	answer={1}
+	explain="المهمة التي تُنشأ في سياق main actor ترثه. استعمل مهمة منفصلة (detached) أو دالة async غير مرتبطة بالـ main actor."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Application Not Responding (Android vitals)](https://developer.android.com/topic/performance/vitals/anr)
+- [Slow rendering (Android vitals)](https://developer.android.com/topic/performance/vitals/render)
+- [StrictMode (Android API reference)](https://developer.android.com/reference/android/os/StrictMode)
+- [Addressing watchdog terminations (Apple)](https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations)
+- [Understanding hangs in your app (Apple)](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app)
+- [Improving app responsiveness (Apple)](https://developer.apple.com/documentation/xcode/improving-app-responsiveness)
+- [Performance profiling and UI jank (Flutter)](https://docs.flutter.dev/perf/ui-performance)
+- [Flutter DevTools performance view](https://docs.flutter.dev/tools/devtools/performance)
+- [sleep function (dart:io)](https://api.dart.dev/stable/dart-io/sleep.html)
+- [Geolocator.requestPermission](https://pub.dev/documentation/geolocator/latest/geolocator/Geolocator/requestPermission.html)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تُبقي أول إطار خاليًا من أي شيء قد ينتظر مستخدمًا أو الشبكة. وفي **M11** تقيس الـ hangs على المنصتين وتراجع Android vitals وXcode Organizer قبل الإصدار.
+</FeedsInto>

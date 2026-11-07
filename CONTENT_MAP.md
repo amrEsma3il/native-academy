@@ -2,17 +2,17 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 171 · done: 1 · planned: 170.
+Lessons: 171 · done: 5 · planned: 166.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
-## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 1/21 done)
+## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 5/21 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
-| A1 | `history-of-mobile-os` | A short history of mobile operating systems | قصة أنظمة تشغيل الموبايل باختصار | beginner | 25 | – | planned |
-| A2 | `how-a-phone-runs-your-app` | How a phone runs your app: kernel, runtime, sandbox | كيف يشغّل الهاتف تطبيقك: النواة والـ runtime والـ sandbox | beginner | 30 | `fundamentals/history-of-mobile-os` | planned |
-| A3 | `processes-and-threads` | Processes, threads and the main thread | العمليات والخيوط والـ main thread | beginner | 30 | `fundamentals/how-a-phone-runs-your-app` | planned |
-| A4 | `anr-and-watchdog` | Why apps freeze: ANR and the watchdog | لماذا يتجمّد التطبيق: ANR والـ watchdog | beginner | 30 | `fundamentals/processes-and-threads` | planned |
+| A1 | `history-of-mobile-os` | A short history of mobile operating systems | قصة أنظمة تشغيل الموبايل باختصار | beginner | 25 | – | done |
+| A2 | `how-a-phone-runs-your-app` | How a phone runs your app: kernel, runtime, sandbox | كيف يشغّل الهاتف تطبيقك: النواة والـ runtime والـ sandbox | beginner | 30 | `fundamentals/history-of-mobile-os` | done |
+| A3 | `processes-and-threads` | Processes, threads and the main thread | العمليات والخيوط والـ main thread | beginner | 30 | `fundamentals/how-a-phone-runs-your-app` | done |
+| A4 | `anr-and-watchdog` | Why apps freeze: ANR and the watchdog | لماذا يتجمّد التطبيق: ANR والـ watchdog | beginner | 30 | `fundamentals/processes-and-threads` | done |
 | A5 | `app-startup-first-frame` | How Android, iOS and Flutter apps start and show the first screen | كيف تبدأ تطبيقات Android وiOS وFlutter وتعرض أول شاشة | beginner | 30 | – | done |
 | A6 | `app-lifecycle-process-death` | App lifecycle and process death | دورة حياة التطبيق وموت العملية | beginner | 30 | `fundamentals/app-startup-first-frame` | planned |
 | A7 | `rendering-pipeline` | The rendering pipeline: vsync, measure/layout/draw, 60/120Hz | خط الرسم: vsync والقياس والتخطيط والرسم | beginner | 30 | `fundamentals/app-lifecycle-process-death` | planned |

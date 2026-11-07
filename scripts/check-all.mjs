@@ -156,7 +156,8 @@ const checks = {
 
 	placeholders() {
 		const errs = [];
-		const bad = /\bTODO\b|\bFIXME\b|\bTBD\b|lorem ipsum|\blorem\b|coming soon|قريبًا|قريبا|سيُضاف لاحقًا/i;
+		// The Arabic words must stand alone: "تقريبًا" (approximately) contains "قريبًا" (soon) and is not a placeholder (D-022).
+		const bad = /\bTODO\b|\bFIXME\b|\bTBD\b|lorem ipsum|\blorem\b|coming soon|(?<![\u0600-\u06FF])(?:قريبًا|قريبا)(?![\u0600-\u06FF])|سيُضاف لاحقًا/i;
 		const files = [...walk(join(ROOT, 'src/content')), ...walk(join(ROOT, 'src/data'))];
 		for (const f of files) {
 			readFileSync(f, 'utf8')

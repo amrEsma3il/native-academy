@@ -97,3 +97,21 @@
     - https://developer.android.com/develop/ui/compose/testing
     - https://developer.apple.com/documentation/testing
     - https://developer.apple.com/documentation/xcuiautomation/xcuiapplication
+
+- id: app-language
+  area: build
+  flutter: "Dart"
+  android: "Kotlin (Java in older code)"
+  ios: "Swift (Objective-C in older code)"
+  notes_en: "The language your app code is written in. Google calls Android development Kotlin-first. A Flutter app still has a small native host written in Kotlin and Swift (in lnastaqim, `MainActivity.kt` and `AppDelegate.swift`). Release Flutter builds compile Dart ahead of time to machine code; Android apps ship DEX bytecode that ART compiles on the device."
+  notes_ar: "اللغة التي يُكتب بها كود تطبيقك. Google تصف تطوير Android بأنه Kotlin-first (Kotlin أولًا). وتطبيق Flutter له مع ذلك مضيف أصلي صغير مكتوب بـ Kotlin وSwift (في lnastaqim هما `MainActivity.kt` و`AppDelegate.swift`). نسخ Flutter النهائية (release) تترجم Dart مسبقًا إلى machine code (كود الآلة)، وتطبيقات Android تُشحن كـ DEX bytecode يترجمه ART على الجهاز."
+  since: { android: "Kotlin official on Android: 2017", ios: "Swift: 2014" }
+  status: stable
+  lessonSlug: fundamentals/history-of-mobile-os
+  repo: "android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt, ios/Runner/AppDelegate.swift"
+  verified_on: 2026-11-07
+  sources:
+    - https://dart.dev/overview
+    - https://developer.android.com/kotlin/first
+    - https://source.android.com/docs/core/runtime
+    - https://www.apple.com/newsroom/2014/06/02Apple-Releases-iOS-8-SDK-With-Over-4-000-New-APIs/

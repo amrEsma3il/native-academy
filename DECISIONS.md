@@ -27,6 +27,8 @@ The plan was approved with cutoff 2026-10-11. The install actually ran on 2026-1
 
 Resolved by the lock (not pinned directly): @astrojs/mdx 8.1.0, astro-expressive-code 0.44.2, pagefind 1.5.2, vite 8.3.4, sharp 0.35.5. The lock has 630 packages.
 
+Re-check 2026-11-07 (before Part A; 14-day line = 2026-10-24). Publish dates from `npm view <pkg> time`: astro 7.4.1 2026-10-19, @astrojs/check 0.9.11 2026-10-19, @astrojs/markdown-remark 7.3.3 2026-10-15, @playwright/test 1.64.1 2026-10-14, mermaid 12.2.0 2026-10-13, @astrojs/starlight 0.42.6 2026-10-08, yaml 2.9.1 2026-09-11, @fontsource/* 5.3.0 2026-07-19, typescript 6.0.3 2026-04-16, unist-util-visit 5.1.0 2026-01-22. Lock-resolved: @astrojs/mdx 8.1.0 2026-10-15, vite 8.3.4 2026-10-08, sharp 0.35.5 2026-09-27, astro-expressive-code 0.44.2 2026-08-31, pagefind 1.5.2 2026-04-12. All are at least 14 days old, so nothing changed. The approved plan's astro 7.3.8 (2026-10-08) was replaced by 7.4.1 for the reason above (cutoff moved with the real install date); 7.4.1 is what package.json, the lock and PROGRESS.md say.
+
 Install command: `npm install --before=2026-10-20T23:59:59Z`. Tooling at install: Node 24.21.0, npm 11.19.0.
 
 `fsevents@2.3.3` has an install script that npm 11 did not run (it was not approved through `npm install-scripts approve`). It is an optional macOS file-watcher dependency; the build, checks and tests work without it. Approve it only if `npm run dev` file watching misbehaves.
@@ -132,3 +134,13 @@ The planned light accent `#94741f` measured 4.10:1 on the paper background, belo
 ## D-021 Concept table layout
 
 Four columns (three platforms plus notes) were too narrow inside Starlight's content column. Each concept now has a row of three platform cells and a full-width notes row; under 50rem every concept becomes a card with labelled cells.
+
+## D-022 Placeholder check: Arabic words match only as whole words
+
+The `placeholders` check banned the substring "قريبًا" ("coming soon"). That substring is inside "تقريبًا" ("approximately"), a very common word, so A3 failed on a correct sentence. The two Arabic words now match only when no Arabic letter comes before or after them. English and the other banned words are unchanged. Verified on 2026-11-07 with a throwaway test: "قريبًا" and "قريبا" alone are still flagged, "تقريبًا" is not.
+
+## D-023 Correction to the reference lesson A5: the location wait is bounded
+
+The approved A5 said the location step "may take seconds outdoors and much longer indoors". Reading `LocationService.determinePosition` (`lib/core/utilits/services/location_service.dart`, `getCurrentPosition` with `timeLimit: Duration(seconds: 4)`; same limit at snapshot commit 418f026) showed the position wait is capped at 4 seconds. geolocator documents that `timeLimit` throws a `TimeoutException`, and the code catches errors and falls back to a default position. What has no limit is the permission dialog: `Geolocator.requestPermission()` completes when the user answers. The sentence now says exactly that, in both languages. Found while researching A4 (2026-11-07).
+
+A second addition to the same A5 plan: `AppConfigService.init()` also awaits `fetchLatestSettings()` (a network call, `receiveTimeout` 8 s, `connectTimeout` 10 s from `DioClient`) before `runApp()`, after reading the cached copy. The A5 challenge solution now says only the cached copy is needed for the first frame. Both facts were present at snapshot commit 418f026 and at HEAD 0518505. They are in `repo-snapshot.yaml` as `startup_location_limit` and `startup_network_wait`.

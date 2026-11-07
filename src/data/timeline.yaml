@@ -10,6 +10,16 @@
   source: https://www.apple.com/newsroom/2007/06/28iPhone-Premieres-This-Friday-Night-at-Apple-Retail-Stores/
   verified_on: 2026-11-03
 
+- id: iphone-sdk
+  date: 2008-03-06
+  platform: ios
+  title_en: "The iPhone SDK beta is released"
+  title_ar: "إصدار النسخة التجريبية من iPhone SDK"
+  text_en: "Anyone can download the SDK for free: Xcode, Interface Builder, Instruments and the iPhone Simulator, for native apps on iPhone and iPod touch."
+  text_ar: "يستطيع أي شخص تنزيل الـ SDK مجانًا: Xcode وInterface Builder وInstruments ومحاكي iPhone، لبناء تطبيقات أصلية على iPhone وiPod touch."
+  source: https://www.apple.com/newsroom/2008/03/06Apple-Announces-iPhone-2-0-Software-Beta/
+  verified_on: 2026-11-07
+
 - id: app-store
   date: 2008-07-10
   platform: ios

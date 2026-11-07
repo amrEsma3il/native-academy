@@ -14,28 +14,28 @@ parts:
         level: beginner
         timeMinutes: 25
         prerequisites: []
-        status: planned
+        status: done
       - slug: how-a-phone-runs-your-app
         title_en: "How a phone runs your app: kernel, runtime, sandbox"
         title_ar: "كيف يشغّل الهاتف تطبيقك: النواة والـ runtime والـ sandbox"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/history-of-mobile-os]
-        status: planned
+        status: done
       - slug: processes-and-threads
         title_en: "Processes, threads and the main thread"
         title_ar: "العمليات والخيوط والـ main thread"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/how-a-phone-runs-your-app]
-        status: planned
+        status: done
       - slug: anr-and-watchdog
         title_en: "Why apps freeze: ANR and the watchdog"
         title_ar: "لماذا يتجمّد التطبيق: ANR والـ watchdog"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/processes-and-threads]
-        status: planned
+        status: done
       - slug: app-startup-first-frame
         title_en: "How Android, iOS and Flutter apps start and show the first screen"
         title_ar: "كيف تبدأ تطبيقات Android وiOS وFlutter وتعرض أول شاشة"

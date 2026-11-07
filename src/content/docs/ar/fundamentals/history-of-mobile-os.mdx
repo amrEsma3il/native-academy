@@ -1,0 +1,377 @@
+---
+title: "قصة أنظمة تشغيل الموبايل باختصار"
+description: "من أول iPhone وAndroid 1.0 إلى Swift وKotlin وSwiftUI وCompose وFlutter: لماذا لكل منصة طريقة قديمة وطريقة حديثة لكتابة التطبيقات، وكيف تميّز بينهما في الكود الحقيقي."
+kind: lesson
+goal: "أن تروي القصة من 2007 إلى اليوم في دقائق، وأن تسمّي اللغة وأداة الواجهة القديمة والحديثة في كل منصة، وأن تتعرّف على كل منها في المجلدات الأصلية لمشروع lnastaqim."
+level: beginner
+timeMinutes: 25
+prerequisites: []
+status: stable
+appliesTo:
+  flutter: "any"
+  android: "API 21+ (ART)"
+  ios: "15+ (sample: SwiftUI, iOS 13+)"
+verified_on: 2026-11-07
+concepts: [app-language, ui-toolkit]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+منصات الموبايل تشبه المدن القديمة: الأحياء الجديدة (Swift وKotlin وSwiftUI وCompose) هي حيث يبني الناس اليوم، لكن البلدة القديمة (Objective-C وJava وUIKit وViews) ما زالت مسكونة، وكل مشروع حقيقي فيه شوارع من الاثنين.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+أنت تكتب بالفعل تطبيقات للمنصتين باستخدام Flutter، فلماذا تتعلّم التاريخ؟ لأن الكود الأصلي مليء بماضيه. قد تجد مثالًا على Stack Overflow مكتوبًا بـ Java سنة 2014، وقد تعرض مكتبةٌ واجهةً بـ Objective-C، ومجلد `ios/Runner` في مشروعك نفسه ما زال فيه storyboard. وحين تعرف من أي عصر جاءت قطعة الكود، تعرف هل ما زالت هي الطريقة الموصى بها أم لا.
+
+القصة في ست محطات:
+
+1. **2007: هاتف بلا متجر تطبيقات.** طُرح أول iPhone للبيع يوم 29 يونيو 2007. التطبيقات التي عليه كانت من Apple وحدها، ووُجِّه المطورون الآخرون إلى تطبيقات الويب.
+2. **2008: الـ SDK الأصلية والمتاجر.** أصدرت Apple النسخة التجريبية من iPhone SDK يوم 6 مارس 2008، ومعها Xcode وInterface Builder وInstruments ومحاكي iPhone. وافتُتح App Store يوم 10 يوليو 2008 بتطبيقات مكتوبة بـ Objective-C. ويوم 23 سبتمبر 2008 أصدرت Google حزمة Android 1.0 SDK، وكانت تطبيقات Android تُكتب بـ Java وتعمل فوق آلة افتراضية اسمها **Dalvik**.
+3. **2010: اسم "iOS".** مع iPhone 4 في يونيو 2010 سمّت Apple نظام هاتفها "iOS 4"، وكان اسمه قبل ذلك "iPhone OS".
+4. **2014 إلى 2017: لغات جديدة وruntime جديد.** أعلنت Apple عن **Swift** في يونيو 2014. وفي Android صار **ART** (Android Runtime) هو الـ runtime (بيئة التشغيل) الافتراضي منذ Android 5.0 (API 21) بدلًا من Dalvik. وأصدرت JetBrains لغة **Kotlin 1.0** في فبراير 2016، ثم أعلنت Google الدعم الرسمي لـ Kotlin في Android في مايو 2017.
+5. **2018 إلى 2021: الواجهات التصريحية.** أصدرت Google **Flutter 1.0** في ديسمبر 2018. وأعلنت Apple عن **SwiftUI** في يونيو 2019، وفي السنة نفسها وصفت Google تطوير Android بأنه "Kotlin-first". ثم جاء **Jetpack Compose 1.0** في يوليو 2021.
+6. **2023 إلى 2025: الأمان واللمسات الأخيرة.** جعل Dart 3 (مايو 2023) الـ sound null safety (الأمان الكامل من null) إلزاميًا. وأضاف Swift 6 (سبتمبر 2024) وضع لغة اختياريًا يُظهر احتمالات الـ data race (سباق البيانات) كأخطاء ترجمة. وقدّم iOS 26 (يونيو 2025) تصميم Liquid Glass.
+
+القائمة الكاملة للأحداث المؤرّخة، ولكل حدث مصدره، موجودة في [صفحة الخط الزمني](/ar/timeline/).
+
+## خطوة بخطوة: ثلاثة عصور وطبقتان
+
+أولًا، أربعة مصطلحات:
+- **Operating system (نظام التشغيل)**: البرنامج الذي يدير الهاتف ويشغّل تطبيقك. في هواتف Android هو Android، وفي iPhone هو iOS.
+- **SDK (حزمة تطوير البرمجيات)**: المكتبات والأدوات التي تحتاجها لكتابة تطبيقات لنظام واحد.
+- **Language (اللغة)**: ما تكتب به كود تطبيقك (Dart أو Kotlin أو Swift).
+- **UI toolkit (أداة بناء الواجهة)**: الجزء من الـ SDK الذي تبني به الشاشات (عناصر Flutter أو Compose أو SwiftUI).
+
+كل منصة تغيّرت على طبقتين وفي وقتين مختلفين: **اللغة** و**أداة الواجهة**. افصل بينهما، وسيصير التاريخ بسيطًا.
+
+### العصر الأول: أول SDK أصلية (2008 إلى 2013)
+
+| الطبقة | Android | iOS |
+|---|---|---|
+| اللغة | Java | Objective-C |
+| أداة الواجهة | Views، مع تخطيطات (layouts) بصيغة XML | UIKit، مع شاشات تُرسم في Interface Builder (ملفات nib، ثم storyboards لاحقًا) |
+| كيف تُبنى الشاشة | تصف التخطيط في XML، ثم تجد العناصر في الكود وتغيّر خصائصها | تسحب العناصر في Interface Builder وتربطها بالكود، ثم تغيّر خصائصها |
+
+في الحالتين **يملك كودك كائنات العرض** ويغيّرها خطوة خطوة: "غيّر نص هذا العنوان"، "أخفِ ذلك الزر". ويُسمّى هذا الأسلوب عادةً **imperative** (الأسلوب الأمري).
+
+### العصر الثاني: لغات جديدة (2014 إلى 2018)
+
+بقيت أدوات الواجهة كما هي، وتغيّرت اللغات:
+- **Swift** تعمل مع كود Objective-C، فصار ممكنًا أن يجمع التطبيق الواحد اللغتين.
+- **Kotlin** تتكامل بالكامل مع Java، فصار ممكنًا أيضًا أن يجمع تطبيق Android اللغتين.
+- وتحت التطبيقات انتقل Android من Dalvik إلى **ART**. كلاهما يشغّل الـ **DEX** bytecode نفسه، لكن ART يترجم التطبيق مسبقًا على الجهاز (عند التثبيت، بأداة `dex2oat`).
+
+وفي آخر هذا العصر ظهر Flutter بفكرة مختلفة: لغة واحدة (Dart) و**مجموعة عناصر خاصة به** يرسمها محرّكه الخاص، على المنصتين.
+
+### العصر الثالث: الواجهات التصريحية (من 2019 إلى اليوم)
+
+هنا تغيّرت أدوات الواجهة. في **SwiftUI** و**Jetpack Compose** و**Flutter** تصف كيف يجب أن تبدو الشاشة **للحالة الحالية**، والإطار يحدّث الشاشة حين تتغيّر الحالة. هذا هو الأسلوب **declarative** (التصريحي). وإن كنت تعرف `setState` و`build()` فأنت تعرف الفكرة التي وراء `@State` في SwiftUI ووراء `remember { mutableStateOf(…) }` في Compose.
+
+الأدوات القديمة لم تختفِ. تصف Google أداة Compose بأنها "الأداة الحديثة الموصى بها في Android لبناء واجهة أصلية"، لكن Views ما زالت تعمل وما زالت موجودة في تطبيقات ومكتبات كثيرة. وUIKit ما زالت مدعومة بالكامل في iOS، والاثنتان تجتمعان: `UIHostingController` هو view controller من UIKit يعرض واجهة SwiftUI داخل تطبيق UIKit.
+
+### لماذا يهمّ هذا مطوّر Flutter؟
+
+- **تطبيقك خليط بالفعل.** تطبيق Flutter تطبيق أصلي بداخله محرّك Flutter. المضيف الأصلي مكتوب بـ Kotlin وSwift، وشاشة الإطلاق في iOS عبارة عن storyboard (العصر الأول)، وخلفية الإطلاق في Android ملف drawable بصيغة XML (العصر الأول).
+- **الحد الأدنى للإصدار يحدّد أي واجهات برمجية تستطيع استعمالها.** يسمّي Android كل إصدار بـ **API level** (مستوى الواجهة البرمجية) إلى جانب رقمه: API 24 هو Android 7.0، وAPI 36 هو Android 16. وفي iOS تذكر صفحة كل واجهة برمجية أول إصدار من iOS يحتويها.
+- **نتائج البحث تأتي من كل العصور.** انظر إلى تاريخ المثال وأسلوبه قبل أن تنسخه.
+
+## شاهدها
+
+<Mermaid
+	caption="ثلاثة عصور على طبقتين: تغيّرت اللغة أولًا (العصر الثاني)، ثم أداة الواجهة (العصر الثالث). والكود القديم من كل عصر ما زال يعمل."
+	chart={`flowchart LR
+    subgraph E1["العصر 1 · 2008–2013 · أول SDK"]
+        A1["Android: Java + Views (XML) on Dalvik"]
+        I1["iOS: Objective-C + UIKit (Interface Builder)"]
+    end
+    subgraph E2["العصر 2 · 2014–2018 · لغات جديدة"]
+        I2["Swift (2014)"]
+        A2["ART default from Android 5.0"]
+        A3["Kotlin 1.0 (2016), official on Android (2017)"]
+        F2["Flutter 1.0 (2018): Dart + own widgets"]
+    end
+    subgraph E3["العصر 3 · 2019– · واجهات تصريحية"]
+        I3["SwiftUI (2019)"]
+        A4["Jetpack Compose 1.0 (2021)"]
+        F3["Dart 3 (2023), Swift 6 (2024)"]
+    end
+    E1 --> E2 --> E3`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-language', 'ui-toolkit']} />
+
+الشاشة الصغيرة نفسها، زرّ يعدّ مرات الضغط عليه، بكل أداة حديثة. لاحظ أين تُحفظ الحالة، وما الذي يجعل الشاشة تتحدّث:
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: Scaffold(body: Center(child: Counter()))));
+
+class Counter extends StatefulWidget {
+  const Counter({super.key});
+
+  @override
+  State<Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<Counter> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: () => setState(() => _count++),
+      child: Text('Tapped $_count times'),
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Counter.kt"
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+
+@Composable
+fun Counter() {
+    // State that survives recomposition. Changing it updates the screen.
+    var count by remember { mutableStateOf(0) }
+    Button(onClick = { count++ }) {
+        Text("Tapped $count times")
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="CounterView.swift"
+import SwiftUI
+
+struct CounterView: View {
+    @State private var count = 0
+
+    var body: some View {
+        Button("Tapped \(count) times") {
+            count += 1
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+في الثلاثة، الضغطة تغيّر قيمة، والإطار ينادي كود الواجهة من جديد ليرسم النص الجديد. أنت لا تكتب أبدًا "غيّر نص العنوان".
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="تطبيق Flutter فيه كود أصلي من كل العصور">
+جانب Dart حديث، لكن المضيف الأصلي ليس كله جديدًا. انظر على ماذا بُنيت المجلدات الأصلية في lnastaqim:
+
+<RepoSnapshot keys={['main_activity', 'ios_launch_screen', 'ios_lifecycle']} />
+
+`MainActivity` مكتوب بـ Kotlin، و`AppDelegate` بـ Swift، وشاشة الإطلاق storyboard من Interface Builder: واجهة من العصر الأول بجوار لغات من العصر الثاني.
+</Callout>
+
+<Callout type="pitfall" title="نسخ مثال من العصر الخطأ">
+المثال الذي ينادي `findViewById` (من Views في Android) أو يستعمل `@IBOutlet` (من storyboards في UIKit) كود صحيح، لكنه ليس الطريقة التي تُبنى بها الشاشات الجديدة اليوم. للشاشة الجديدة ابحث عن أمثلة Compose أو SwiftUI. وللشاشة الموجودة التزم بالأسلوب الذي يستعمله المشروع.
+</Callout>
+
+<Callout type="tip" title="اقرأ الحد الأدنى للإصدار كأنه تاريخ">
+الحد الأدنى لإصدار النظام يحدّد واجهات أي عصر تستطيع مناداتها بلا فحص:
+
+<RepoSnapshot keys={['min_sdk', 'ios_deployment_target']} />
+
+API 24 هو Android 7.0، وiOS 15 صدر يوم 20 سبتمبر 2021. وأي واجهة برمجية أحدث من الحد الأدنى تحتاج فحصًا للتوفّر (`Build.VERSION.SDK_INT` في Android، و`if #available` في Swift).
+</Callout>
+
+<Callout type="history" title="لماذا ما زالت Java وObjective-C مهمّتين">
+صُمّمت Kotlin وSwift لتعملا مع الكود الذي سبقهما، فلم يكن الكود القديم مضطرًا لإعادة الكتابة. ومكتبات كثيرة وأمثلة كثيرة من أنظمة التشغيل ما زالت بـ Java أو Objective-C. وفي الجزء B تتعلّم من الاثنتين ما يكفي لقراءتهما.
+</Callout>
+
+## شغّلها بنفسك
+
+**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create counter_lab && cd counter_lab`
+2. ضع تبويب Flutter أعلاه مكان `lib/main.dart`، واحذف `test/widget_test.dart` (لأنه يشير إلى `MyApp` من القالب).
+3. شغّل `flutter run` واضغط الزر عدة مرات.
+
+**Android**، في Android Studio:
+1. **New Project → Empty Activity** (Kotlin وCompose). سمّه `CounterLab`.
+2. أضف `Counter.kt` من تبويب Android بجوار `MainActivity.kt`.
+3. في `MainActivity`، داخل `setContent { }`، ضع `Counter()` مكان نداء `Greeting(…)` الذي في القالب، واترك غلاف الثيم حوله.
+4. شغّله على محاكي واضغط الزر.
+
+**iOS**، في Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). سمّه `CounterLab`.
+2. أضف `CounterView.swift` من تبويب iOS.
+3. في `ContentView.swift` اجعل `body` يُرجع `CounterView()`.
+4. شغّله على محاكي واضغط الزر.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أرِّخ الملفات الأصلية في lnastaqim">
+افتح هذه الملفات في مستودعك (للقراءة فقط). واكتب لكل ملف لغته أو صيغته، والعصر الذي جاء منه:
+`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` و`android/app/src/main/res/drawable/launch_background.xml` و`ios/Runner/AppDelegate.swift` و`ios/Runner/Base.lproj/LaunchScreen.storyboard`.
+
+<Criteria>
+- أربعة صفوف: الملف، اللغة أو الصيغة، العصر (1 أو 2 أو 3)، وسبب في سطر واحد.
+- تستطيع أن تقول أيّ الأربعة ستكتبه بالطريقة نفسها في تطبيق أصلي جديد.
+</Criteria>
+<Hint>اللغة وأداة الواجهة قد تأتيان من عصرين مختلفين. ملف Kotlin من العصر الثاني حتى لو لم يكن فيه كود Compose.</Hint>
+<Solution>
+| الملف | اللغة / الصيغة | العصر | السبب |
+|---|---|---|---|
+| `MainActivity.kt` | Kotlin | 2 | صارت Kotlin رسمية في Android سنة 2017. والصنف يستضيف Flutter، لا Compose. |
+| `launch_background.xml` | drawable بصيغة XML | 1 | موارد XML جاءت من أداة Views الأصلية. |
+| `AppDelegate.swift` | Swift | 2 | جاءت Swift سنة 2014، أما نمط الـ app delegate فأقدم (UIKit). |
+| `LaunchScreen.storyboard` | storyboard من Interface Builder | 1 | ملفات storyboard وnib تأتي من Interface Builder. |
+
+في تطبيق أصلي جديد ستكتب `MainActivity` بـ Kotlin والـ app delegate بـ Swift كما هما. أما شاشة الإطلاق في iOS فيمكن ضبطها بمفتاح `UILaunchScreen` في Info.plist بدل الـ storyboard، وAndroid 12 فما بعده يرسم شاشة البداية بنفسه من الثيم.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="عدّاد واحد بثلاث أدوات">
+ابنِ العدّادات الثلاثة من قسم **شغّلها بنفسك**. ثم أجب لكل منصة: أين يُحفظ العدد؟ وما الذي يجعل الشاشة تعرض الرقم الجديد؟
+
+<Criteria>
+- ثلاثة تطبيقات تعمل (لقطة شاشة أو ملاحظة قصيرة لكل منصة تكفي).
+- لكل منصة: السطر الذي يحفظ الحالة، والسطر الذي يغيّرها.
+- جملة واحدة عمّا يجمع الثلاثة.
+</Criteria>
+<Hint>ابحث عن الكلمة التي تميّز الحالة: `setState` في Flutter، و`mutableStateOf` في Compose، و`@State` في SwiftUI.</Hint>
+<Solution>
+- **Flutter**: `int _count` داخل كائن الـ `State`؛ و`setState(() => _count++)` يعلّم العنصر بأنه يحتاج إعادة بناء، فتعمل `build()` من جديد.
+- **Compose**: `var count by remember { mutableStateOf(0) }`؛ و`count++` يكتب في الحالة، فيعيد Compose تكوين (recompose) الدوال التي تقرأها.
+- **SwiftUI**: `@State private var count`؛ و`count += 1` يغيّر الحالة، فيعيد SwiftUI حساب `body`.
+
+ما يجمعها: أنت تغيّر قيمة، والإطار ينادي كود الواجهة من جديد. كودك لا يعدّل العنوان مباشرة أبدًا.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أي واجهات حديثة يستطيع lnastaqim مناداتها بلا فحص؟">
+الحد الأدنى في lnastaqim هو API 24 في Android وiOS 15 في iOS (انظر النصيحة أعلاه). لكل واجهة برمجية أدناه، ابحث في الوثائق الرسمية عن أول إصدار يحتويها، ثم قرّر: هل يستطيع lnastaqim مناداتها مباشرة، أم تحتاج فحصًا للتوفّر؟
+- `NavigationStack` في SwiftUI
+- `onChange(of:initial:_:)` في SwiftUI
+- الماكرو `@Observable` (إطار Observation)
+- واجهة `SplashScreen` في Android 12، ومكتبة `androidx.core:core-splashscreen`
+
+<Criteria>
+- جدول: الواجهة، أول إصدار، "مباشرة" أو "تحتاج فحصًا".
+- صفحة المصدر لكل أول إصدار.
+- لصف واحد من نوع "تحتاج فحصًا"، السطر الذي ستكتبه بـ Swift أو Kotlin لحمايته.
+</Criteria>
+<Hint>في صفحات وثائق Apple يُذكر أول إصدار قرب العنوان (مثلًا "iOS 16.0+"). وفي Android يذكر دليل شاشة البداية مستوى الـ API للمنصة والحد الأدنى للمكتبة معًا.</Hint>
+<Solution>
+| الواجهة | أول إصدار | lnastaqim (API 24 / iOS 15) |
+|---|---|---|
+| `NavigationStack` | iOS 16.0 | تحتاج فحصًا |
+| `onChange(of:initial:_:)` | iOS 17.0 | تحتاج فحصًا |
+| `@Observable` | iOS 17.0 | تحتاج فحصًا |
+| واجهة `SplashScreen` في المنصة | Android 12 (API 31) | تحتاج فحصًا، أو استعمل المكتبة |
+| `core-splashscreen` | API 23 | مباشرة |
+
+الحماية في Swift:
+
+```swift
+if #available(iOS 16.0, *) {
+    // NavigationStack { … }
+} else {
+    // NavigationView { … }
+}
+```
+
+وفي Android تكون المكتبة هي الحل المعتاد: `installSplashScreen()` تعطي سلوك Android 12 على الأجهزة الأحدث، وشاشة بداية متوافقة على الأقدم.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="حين طُرح أول iPhone للبيع سنة 2007، كيف كان المطورون الآخرون يضعون تطبيقاتهم عليه؟"
+	options={['عبر App Store', 'كتطبيقات ويب فقط', 'بحزمة Android SDK', 'بلغة Swift']}
+	answer={1}
+	explain="التطبيقات عند الإطلاق كانت من Apple وحدها، ووُجِّه المطورون الآخرون إلى تطبيقات الويب. الـ SDK جاءت في مارس 2008، وApp Store في يوليو 2008."
+/>
+<Question
+	id="q2"
+	prompt="ما الـ runtime الافتراضي في Android 5.0 (API 21) وما بعده؟"
+	options={['Dalvik', 'الـ JVM', 'ART', 'Dart VM']}
+	answer={2}
+	explain="حلّ ART محلّ Dalvik كبيئة افتراضية منذ Android 5.0. كلاهما يشغّل DEX bytecode، لكن ART يترجم التطبيقات مسبقًا على الجهاز."
+/>
+<Question
+	id="q3"
+	prompt="أي زوج تغيّر في العصر الثاني (2014 إلى 2018)؟"
+	options={['أدوات الواجهة: Compose وSwiftUI', 'اللغات: Kotlin وSwift', 'متاجر التطبيقات', 'الأنوية (kernels)']}
+	answer={1}
+	explain="العصر الثاني جاء بلغات جديدة تعمل مع الكود القديم. أما الأدوات التصريحية فجاءت في العصر الثالث."
+/>
+<Question
+	id="q4"
+	prompt="ما معنى الواجهة التصريحية (declarative UI)؟"
+	options={['الواجهة تُكتب بصيغة XML', 'تصف الواجهة للحالة الحالية، والإطار يحدّث الشاشة', 'نظام التشغيل هو الذي يرسم الواجهة', 'تنشئ كائنات العرض وتغيّر خصائصها بنفسك']}
+	answer={1}
+	explain="في Flutter وCompose وSwiftUI تعيد بناء الوصف من الحالة. أما الخيار الأخير فيصف الأسلوب الأمري الأقدم في Views وUIKit."
+/>
+<Question
+	id="q5"
+	prompt="قيمة minSdk في lnastaqim هي 24. أي إصدار من Android هذا؟"
+	options={['Android 5.0', 'Android 7.0', 'Android 12', 'Android 16']}
+	answer={1}
+	explain="جدول مستويات الـ API في وثائق Android يربط API 24 بـ Android 7.0. وAPI 21 هو 5.0، وAPI 31 هو 12، وAPI 36 هو 16."
+/>
+<Question
+	id="q6"
+	prompt="كيف يرسم Flutter زرًّا، مقارنةً بـ Compose أو SwiftUI؟"
+	options={['يطلب من المنصة زرًّا أصليًا', 'يرسم مجموعة عناصره الخاصة بمحرّكه الخاص', 'يحوّل Dart إلى Kotlin وSwift', 'يستعمل web view']}
+	answer={1}
+	explain="Flutter يتجاوز مكتبات عناصر الواجهة في النظام ويرسم عناصره بنفسه. ولهذا يبدو زر Flutter متطابقًا على المنصتين ما لم تختر أنماط المنصة."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Announcing the Android 1.0 SDK (Android Developers Blog)](https://android-developers.googleblog.com/2008/09/announcing-android-10-sdk-release-1.html)
+- [Apple تعلن النسخة التجريبية من iPhone 2.0 والـ SDK (Apple Newsroom)](https://www.apple.com/newsroom/2008/03/06Apple-Announces-iPhone-2-0-Software-Beta/)
+- [Android runtime and Dalvik (AOSP)](https://source.android.com/docs/core/runtime)
+- [نهج Kotlin-first في Android](https://developer.android.com/kotlin/first)
+- [Jetpack Compose (Android)](https://developer.android.com/compose)
+- [SwiftUI (Apple)](https://developer.apple.com/documentation/swiftui)
+- [Start thinking declaratively (Flutter)](https://docs.flutter.dev/data-and-backend/state-mgmt/declarative)
+- [`<uses-sdk>` وجدول مستويات الـ API (Android)](https://developer.android.com/guide/topics/manifest/uses-sdk-element)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تنشئ الهيكل الأصلي للتطبيق بـ Kotlin وCompose وبـ Swift وSwiftUI، أي بأدوات العصر الثالث، بينما تبقى شاشات الإطلاق على موارد المنصتين الأقدم.
+</FeedsInto>

@@ -1,0 +1,420 @@
+---
+title: "Processes, threads and the main thread"
+description: "What a process and a thread are, why every UI toolkit has one special main thread, and how to move slow work off it in Flutter, Android and iOS."
+kind: lesson
+goal: "Explain the difference between a process, a thread and an isolate, state the main-thread rule on each platform, and move a slow computation off the main thread in Dart, Kotlin and Swift."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/how-a-phone-runs-your-app]
+status: stable
+appliesTo:
+  flutter: "3.29+ (thread merge); Dart 2.19+ for Isolate.run"
+  android: "API 21+"
+  ios: "15+"
+verified_on: 2026-11-07
+concepts: [main-thread, event-loop, worker-thread]
+feedsInto: [M1, M6]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import MainThreadTimeline from '../../../../components/widgets/MainThreadTimeline.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A process is a restaurant, a thread is a worker inside it, and the main thread is the one waiter at the front who takes every order (touches) and brings every plate (frames): if he stops to cook, nobody gets served until he comes back.
+
+## Why it exists, and a short history
+
+A phone screen must answer a touch and redraw many times per second. If many threads changed the same buttons and labels at once, they would corrupt each other. So UI toolkits chose a simple rule: **one thread owns the UI**, and everything else sends it messages.
+
+- **Android**: when an app launches, the system creates a thread of execution called the **main thread** (also called the UI thread). It dispatches events to the UI widgets, including drawing events. Android's documentation gives two rules: don't block the UI thread, and don't access the Android UI toolkit from outside it, because the toolkit is not thread-safe.
+- **iOS**: some system frameworks have APIs you must call only from the main thread. Xcode's **Main Thread Checker** verifies this, and Apple warns that doing these operations elsewhere may cause visual defects, data corruption or crashes.
+- **Dart and Flutter**: Dart avoids shared-memory threads. All Dart code runs in **isolates**, each with its own memory and its own event loop. Since Flutter 3.29 on Android and iOS, the UI thread and the platform thread are merged: your Dart UI code runs on the native platform thread, which is the main thread.
+
+## Step by step
+
+First, six terms:
+- **Process**: a running program with its own memory. Your app gets one from the system.
+- **Thread**: a line of execution inside a process. Threads of one process share its memory.
+- **Main thread**: the thread that handles input and drawing.
+- **Event loop / queue**: a loop that takes the next event (a tap, a redraw request, a timer) and runs its code, one at a time.
+- **Worker (background) thread**: any other thread, used for slow work.
+- **Isolate**: Dart's unit of concurrency: its own memory and its own event loop, no shared memory with other isolates.
+
+### 1. Process vs thread
+
+When an Android app component starts and the app has no running component, the system starts a new Linux process for it with a single thread of execution. By default, all components of the app run in that same process and thread, the main thread. You can ask for other processes in the manifest with `android:process`, but the documentation notes most apps don't change this. The system can also shut a process down when other processes serving the user need resources; lesson A6 covers that.
+
+### 2. The main thread and its queue
+
+The main thread works like a queue at a counter. Android's documentation gives this example: when the user touches a button, the UI thread dispatches the touch event to the widget, which sets its pressed state and posts an invalidate request to the event queue; the UI thread dequeues that request and tells the widget to redraw. Every event, in every platform, waits behind the ones before it.
+
+On Android, a message loop for a thread is a `Looper`, and the application's main looper lives in the main thread. On iOS, the system creates a run loop as needed for each thread, including the main thread, and the main dispatch queue represents the main thread. Dart's event loop processes events in the order they were queued, one at a time.
+
+### 3. What blocking looks like
+
+Long work on the main thread, such as a network call or a database query on Android, blocks the whole UI: no events can be dispatched, including drawing events. The app appears to stop responding. At 60 Hz the screen needs a new frame about every 16 ms, so even a 50 ms handler drops frames. If Android's main thread is blocked for more than a few seconds, the user sees the "application not responding" dialog (ANR, lesson A4).
+
+### 4. Moving work to a worker
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| Where the slow code runs | a new isolate: `Isolate.run` | a coroutine on `Dispatchers.Default`, backed by a shared pool of threads | `Task.detached` (a new top-level task), or a background dispatch queue |
+| How the result returns | the future completes in the calling isolate | `withContext` returns to the caller | `await` returns to the caller |
+| Shared memory with the main thread? | **No**: an isolate has its own memory | **Yes**: threads share memory | **Yes** |
+
+Because Dart isolates share no memory, they can't corrupt your widget state. Android and iOS threads can touch the same objects, so you must keep UI changes on the main thread yourself.
+
+### 5. `async` is not a thread
+
+A Dart `Future`, a Kotlin `suspend` function and a Swift `async` function schedule work; they do not create a thread by themselves. An `await` lets the event loop run other events while the awaited operation is pending. But a heavy synchronous loop inside an `async` function still runs on whatever thread called it, and blocks that thread.
+
+### 6. Talking between isolates and threads
+
+When code runs somewhere else, it needs a way to send results back. Dart uses **ports**: a `ReceivePort` listens, and a `SendPort` sends messages to it. Flutter's `IsolateNameServer` is a global name-to-port map, so one isolate can register a port under a name and another can look it up and send to it. The documentation recommends keeping such a protocol to a single message unless you set up a dedicated channel.
+
+## See it
+
+<Mermaid
+	caption="One process, one main thread with a queue, and workers off to the side. Slow work runs on a worker and posts its result back to the queue."
+	chart={`flowchart LR
+    subgraph PROC["App process"]
+        direction LR
+        Q["Event queue<br/>tap · redraw · timer · result"]
+        M(["Main thread<br/>takes one event at a time"])
+        W1(["Worker: Dispatchers.Default / Task.detached"])
+        W2(["Worker isolate: Isolate.run"])
+        Q --> M
+        M -- "start slow work" --> W1
+        M -- "start slow work" --> W2
+        W1 -- "result" --> Q
+        W2 -- "result" --> Q
+    end
+    U["User touch / vsync"] --> Q`}
+/>
+
+Drag the slider: what does one long task on the main thread do to the frames, and what changes when you move it to a background thread?
+
+<MainThreadTimeline id="threads-main-thread" />
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['main-thread', 'event-loop', 'worker-thread']} />
+
+The same lab on each platform: a spinner, and two buttons that run the same loop, one on the main thread and one off it. If the spinner freezes, the main thread is blocked.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:isolate';
+
+import 'package:flutter/material.dart';
+
+int sum(int n) {
+  var total = 0;
+  for (var i = 0; i < n; i++) {
+    total += i;
+  }
+  return total;
+}
+
+void main() => runApp(const MaterialApp(home: Scaffold(body: Center(child: HeavyWork()))));
+
+class HeavyWork extends StatefulWidget {
+  const HeavyWork({super.key});
+
+  @override
+  State<HeavyWork> createState() => _HeavyWorkState();
+}
+
+class _HeavyWorkState extends State<HeavyWork> {
+  static const _n = 300000000;
+  String _result = '-';
+
+  // Runs on the main isolate: the spinner stops while this loop runs.
+  void _onMain() => setState(() => _result = sum(_n).toString());
+
+  // Runs in a new isolate: the spinner keeps turning.
+  Future<void> _offMain() async {
+    final value = await Isolate.run(() => sum(_n));
+    if (!mounted) return;
+    setState(() => _result = value.toString());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        Text(_result),
+        ElevatedButton(onPressed: _onMain, child: const Text('Compute on the main isolate')),
+        ElevatedButton(onPressed: _offMain, child: const Text('Compute in another isolate')),
+      ],
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="HeavyWork.kt"
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+fun sum(n: Long): Long {
+    var total = 0L
+    for (i in 0 until n) total += i
+    return total
+}
+
+@Composable
+fun HeavyWork() {
+    val scope = rememberCoroutineScope()
+    var result by remember { mutableStateOf("-") }
+    Column {
+        CircularProgressIndicator()
+        Text(result)
+        // Runs on the main thread: the spinner stops while this loop runs.
+        Button(onClick = { result = sum(300_000_000L).toString() }) {
+            Text("Compute on the main thread")
+        }
+        // Runs on a worker thread: the spinner keeps turning.
+        Button(onClick = {
+            scope.launch {
+                result = withContext(Dispatchers.Default) { sum(300_000_000L) }.toString()
+            }
+        }) {
+            Text("Compute on Dispatchers.Default")
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="HeavyView.swift"
+import SwiftUI
+
+func sum(to n: Int) -> Int {
+    var total = 0
+    for i in 0..<n { total &+= i }
+    return total
+}
+
+struct HeavyView: View {
+    @State private var result = "-"
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            Text(result)
+            // Runs on the main thread: the spinner stops while this loop runs.
+            Button("Compute on the main thread") {
+                result = String(sum(to: 300_000_000))
+            }
+            // Runs on a background thread: the spinner keeps turning.
+            Button("Compute on a background thread") {
+                Task {
+                    let value = await Task.detached { sum(to: 300_000_000) }.value
+                    result = String(value)
+                }
+            }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="`await` does not mean 'on another thread'">
+`await sum(_n)` on a plain Dart function that loops 300 million times still blocks the main isolate, because nothing moved it. Only `Isolate.run` (or a plugin whose native side works on its own thread) moves work. The same is true for a Kotlin `suspend` function that doesn't switch dispatcher, and for a Swift `async` function running on the main actor.
+</Callout>
+
+<Callout type="gotcha" title="Since Flutter 3.29, your Dart UI code runs on the platform thread">
+The UI and platform threads are merged on Android and iOS: the Dart code runs on the native platform thread. Slow Dart code on the main isolate therefore blocks the same thread the system watches for freezes. Flutter's documentation says almost all performance debugging should be done on a physical device in profile mode, because debug mode and emulators are generally not indicative of the final performance.
+</Callout>
+
+<Callout type="pitfall" title="Don't touch the UI from a worker">
+Keep the worker's job to computing a value, and apply the value to the UI from the main thread. In the Kotlin lab, `withContext(Dispatchers.Default) { … }` returns the value to the caller, and only then is `result` assigned. Changing UI from a raw background thread is what Android's rule and Apple's Main Thread Checker exist to prevent.
+</Callout>
+
+<Callout type="pitfall" title="Never run a work item synchronously on the main queue from the main thread">
+Apple's documentation for dispatch queues says that attempting to synchronously execute a work item on the main queue results in deadlock. If you ever write `DispatchQueue.main.sync` while already on the main thread, the app freezes forever.
+</Callout>
+
+<Callout type="tip" title="What lnastaqim does today">
+Look at how lnastaqim uses isolates:
+
+<RepoSnapshot keys={['isolate_usage']} />
+
+It does not move any computation to another isolate. It uses ports for something else: notification buttons call into a handler that looks up a registered port by name and sends it a message (`'play'`, `'pause'`, `'stop'`), and the radio and ibtihal cubits listen on that port.
+</Callout>
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create thread_lab && cd thread_lab`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
+3. `flutter run --profile` on a device or emulator. Tap **main isolate** and watch the spinner stop. Tap **another isolate** and watch it keep turning.
+4. If nothing visibly freezes, raise `_n`.
+
+**Android**, in Android Studio:
+1. **New Project → Empty Activity** (Kotlin, Compose). Name it `ThreadLab`.
+2. Add `HeavyWork.kt` from the Android tab, and call `HeavyWork()` inside `setContent { }`, replacing the template's greeting.
+3. Run it. If the freeze is too short to notice, raise the number.
+
+**iOS**, in Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). Name it `ThreadLab`. Use iOS 15 or later.
+2. Add `HeavyView.swift` and make `ContentView`'s body return `HeavyView()`.
+3. Run it on a simulator. Compare the two buttons.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict, then watch">
+Before you run the labs, write down which button will freeze the spinner on each platform. Then run them.
+
+<Criteria>
+- A prediction per platform, written first.
+- The observed result per platform.
+- If a prediction was wrong, one sentence on why.
+</Criteria>
+<Hint>The spinner is drawn by the main thread. Ask: does the button's work run on that thread?</Hint>
+<Solution>
+On all three platforms the "main thread / main isolate" button should freeze the spinner while the loop runs, and the other button should not. If your loop was too short to notice, increase the count. Run Flutter in profile mode on a device if you can: Flutter's documentation says debug mode and emulators are generally not indicative of final performance.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Find out what the isolate cannot see">
+In the Flutter lab, add a top-level variable `int counter = 0;`. In `_offMain`, make the isolate's function do `counter++` and print `counter` inside and outside the isolate.
+
+<Criteria>
+- The two printed values.
+- One sentence on why they differ.
+- One sentence on what Android and iOS threads would do in the same situation.
+</Criteria>
+<Hint>The Dart docs say an isolate has its own memory and doesn't share any state with the main isolate.</Hint>
+<Solution>
+The isolate starts with its own fresh copy of the program state, so inside it prints 1 (0 plus the increment) and outside it prints 0. We ran the same experiment as a Dart script and got `inside: 1, outside: 0`. This is what "isolated memory" means. With Kotlin or Swift threads, both threads would see and change the same variable, which is why you need locks or other protection there (lessons A11 and the language parts).
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Trace a notification button into the cubit">
+Open `lib/core/notifications/notification_media_handler.dart` and `lib/features/radio_stream_channels/business_logic/radio_cubit.dart` (read only). Write the path of a "pause radio" tap from the notification to the cubit, naming each port, name and message.
+
+<Criteria>
+- An ordered list: who registers the port, under which name, who looks it up, what message is sent, who receives it.
+- The line where the cubit stops listening (so it doesn't leak).
+- One sentence on why a name-to-port map is needed at all.
+</Criteria>
+<Hint>Search for `registerPortWithName`, `lookupPortByName` and `removePortNameMapping`. The name is a constant on `NotificationKeys`.</Hint>
+<Solution>
+1. When the radio cubit starts listening, it creates a `ReceivePort` and registers its `SendPort` with `IsolateNameServer.registerPortWithName` under `NotificationKeys.radio` (around line 203 of `radio_cubit.dart`), then listens for messages on the receive port.
+2. The user taps pause in the notification. The notification code calls `handleMediaAction` in `notification_media_handler.dart`.
+3. For the radio's pause action, `handleMediaAction` calls `IsolateNameServer.lookupPortByName(NotificationKeys.radio)?.send('pause')`.
+4. The radio cubit's receive port gets `'pause'` and handles it.
+5. When the cubit closes, it calls `IsolateNameServer.removePortNameMapping(NotificationKeys.radio)` (around line 546).
+
+A name-to-port map is needed because the code that handles the notification tap and the cubit can't hold direct references to each other: the handler might run in a different isolate, and isolates share no memory. The documentation describes `IsolateNameServer` as the way to share `SendPort`s across isolates. Exact line numbers may drift as the code changes: search for the three method names.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What do threads of the same process share?"
+	options={['Nothing', 'The process memory', 'Only the CPU registers', 'The screen']}
+	answer={1}
+	explain="Threads inside one process share its memory. That is why two threads can corrupt the same object, and why UI toolkits restrict who may touch the UI."
+/>
+<Question
+	id="q2"
+	prompt="Which is one of Android's two rules for the single-thread UI model?"
+	options={['Never use more than one thread', 'Do not block the UI thread', 'Always run network calls on the UI thread', 'Update the UI only from a Service']}
+	answer={1}
+	explain="The rules are: don't block the UI thread, and don't access the Android UI toolkit from outside it."
+/>
+<Question
+	id="q3"
+	prompt="You call `await slowSyncFunction()` in Dart, where `slowSyncFunction` is an ordinary function that loops for two seconds. What happens to the UI?"
+	options={['It stays smooth because of await', 'It freezes for about two seconds', 'The loop runs in a new isolate automatically', 'Dart throws an exception']}
+	answer={1}
+	explain="`await` only waits for a result; it does not move synchronous work to another thread. Use Isolate.run for that."
+/>
+<Question
+	id="q4"
+	prompt="What does a Dart isolate NOT share with the main isolate?"
+	options={['The screen', 'Memory', 'The process', 'The device CPU']}
+	answer={1}
+	explain="Each isolate has its own memory and its own event loop, and doesn't share state with other isolates. They run in the same app process."
+/>
+<Question
+	id="q5"
+	prompt="Since Flutter 3.29 on Android and iOS, on which thread does your Dart UI code run?"
+	options={['A separate Flutter UI thread', 'The native platform (main) thread', 'The raster thread', 'A new thread per widget']}
+	answer={1}
+	explain="The separate UI thread was removed and the Dart code runs on the native platform thread."
+/>
+<Question
+	id="q6"
+	prompt="What does Apple's documentation say happens when you synchronously execute a work item on the main queue from the main thread?"
+	options={['It runs faster', 'It results in deadlock', 'It is automatically moved to a background queue', 'Nothing special']}
+	answer={1}
+	explain="Dispatch queue documentation: attempting to synchronously execute a work item on the main queue results in deadlock."
+/>
+<Question
+	id="q7"
+	prompt="Which tool does Xcode provide to verify that main-thread-only APIs are called from the main thread?"
+	options={['Memory Graph', 'Main Thread Checker', 'Network Link Conditioner', 'Instruments Energy Log']}
+	answer={1}
+	explain="Main Thread Checker verifies that system APIs that must run on the main thread actually do."
+/>
+</Quiz>
+
+## Further reading
+
+- [Processes and threads overview (Android)](https://developer.android.com/guide/components/processes-and-threads)
+- [Looper (Android API reference)](https://developer.android.com/reference/android/os/Looper)
+- [Kotlin coroutines on Android](https://developer.android.com/kotlin/coroutines)
+- [Dispatchers.Default (kotlinx.coroutines)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-default.html)
+- [Diagnosing memory, thread, and crash issues early (Apple)](https://developer.apple.com/documentation/xcode/diagnosing-memory-thread-and-crash-issues-early)
+- [DispatchQueue (Apple)](https://developer.apple.com/documentation/dispatch/dispatchqueue)
+- [Concurrency in Dart](https://dart.dev/language/concurrency)
+- [Isolates (Dart)](https://dart.dev/language/isolates)
+- [IsolateNameServer (Flutter API)](https://api.flutter.dev/flutter/dart-ui/IsolateNameServer-class.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you keep the first frame free of slow work. In **M6** you load content over the network without freezing the screen, which is the same rule applied to downloads.
+</FeedsInto>

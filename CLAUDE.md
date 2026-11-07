@@ -4,6 +4,7 @@ Read this, then PROGRESS.md and CONTENT_MAP.md, at the start of every session.
 
 ## Hard rules
 1. Write only inside `_study/native-academy/`. Never touch the Flutter app: lib/, android/, ios/, test/, pubspec.* or anything else outside this folder. Reading the repo is fine.
+   Exception (approved 2026-11-07): you may append a session entry to `~/Documents/PROJECT_CONTEXT.md`. Nothing else outside `_study/native-academy/` may be written.
 2. Git is read-only: status, diff, log. Never commit, checkout, branch, stash, reset or push. The user handles git.
 3. Before every gate, run `git status --porcelain` in the repo root and compare with the baseline in PROGRESS.md. Report explicitly whether anything outside `_study/native-academy/` changed; if something did, stop and report it.
 4. Do not build the native apps for the user. The site teaches, specifies and gives tasks; the user writes the code.

@@ -165,3 +165,39 @@
     - https://pub.dev/packages/camera_android_camerax
     - https://developer.android.com/media/camera/camerax/preview
     - https://developer.apple.com/documentation/avfoundation/avcapturesession
+
+- id: app-sandbox
+  area: platform
+  flutter: "inherits the host app's sandbox; paths through path_provider"
+  android: "one Linux UID per app + private app directories"
+  ios: "container directory per app + entitlements"
+  notes_en: "The wall around your app. Android gives each app its own user ID and process, and the kernel enforces it. On iOS all third-party apps are sandboxed, with their own randomly assigned home directory. A Flutter app has no sandbox of its own: it runs in the sandbox of its native host, and `path_provider` returns paths inside it."
+  notes_ar: "الجدار الذي يحيط بتطبيقك. Android يعطي كل تطبيق معرّف مستخدم (UID) وعملية خاصين به، والنواة هي التي تفرض ذلك. وفي iOS كل التطبيقات الخارجية تعمل داخل sandbox، ولكل تطبيق مجلد رئيسي يُحدَّد عشوائيًا. أما تطبيق Flutter فليس له sandbox خاص: هو يعمل داخل sandbox مضيفه الأصلي، و`path_provider` يرجع مسارات داخله."
+  since: { android: "SELinux separation: Android 5.0" }
+  status: stable
+  lessonSlug: fundamentals/how-a-phone-runs-your-app
+  repo: "lib/core/bootstrap/app_initializer.dart"
+  verified_on: 2026-11-07
+  sources:
+    - https://source.android.com/docs/security/app-sandbox
+    - https://developer.android.com/training/data-storage/app-specific
+    - https://support.apple.com/guide/security/runtime-process-security-sec15bfe098e/web
+    - https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html
+    - https://pub.dev/documentation/path_provider/latest/path_provider/getApplicationSupportDirectory.html
+
+- id: app-runtime
+  area: platform
+  flutter: "Dart (AOT machine code in release) + Flutter engine"
+  android: "ART running DEX bytecode, one instance per app process"
+  ios: "native machine code compiled from Swift / Objective-C"
+  notes_en: "The code layer that runs your program inside the process. On Android 5.0+ each app runs in its own process with its own ART instance. A release Flutter app is compiled to machine code, and its engine lives in the same process as the native host."
+  notes_ar: "طبقة الكود التي تشغّل برنامجك داخل العملية. في Android 5.0 فما بعده يعمل كل تطبيق في عملية خاصة به ومعه نسخة خاصة من ART. وتطبيق Flutter النهائي (release) يُترجم إلى machine code (كود الآلة)، ومحرّكه يعيش في العملية نفسها مع المضيف الأصلي."
+  since: { android: "ART default: API 21" }
+  status: stable
+  lessonSlug: fundamentals/how-a-phone-runs-your-app
+  verified_on: 2026-11-07
+  sources:
+    - https://developer.android.com/guide/platform
+    - https://source.android.com/docs/core/runtime
+    - https://docs.flutter.dev/resources/architectural-overview
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/aboutswift/

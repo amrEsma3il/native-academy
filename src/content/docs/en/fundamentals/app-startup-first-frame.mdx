@@ -261,7 +261,7 @@ In Flutter, `main()` feels like "my app has started". To the user, it has not: t
 
 <RepoSnapshot keys={['startup_awaits_before_runapp']} />
 
-The location step can wait for a GPS fix, which may take seconds outdoors and much longer indoors.
+The location step first waits for the user to answer the permission dialog, then for a position. The code limits the position wait to 4 seconds (`timeLimit`), so the position adds at most four seconds, but the time the user takes to answer the dialog has no limit.
 </Callout>
 
 <Callout type="gotcha" title="Since Flutter 3.29, Dart runs on the main thread">
@@ -373,7 +373,7 @@ Read `lib/core/bootstrap/app_initializer.dart` (do not edit it). For each awaite
 <Hint>Remember the merged thread. Moving work later does not help if it then blocks the main thread synchronously. Keep it asynchronous.</Hint>
 <Solution>
 One reasonable plan:
-- **Before:** `ensureInitialized`, SharedPreferences and the app config (the theme mode and colours of the first frame), and the Hive boxes the home screen reads.
+- **Before:** `ensureInitialized`, SharedPreferences and the **cached** app config (the theme mode and colours of the first frame), and the Hive boxes the home screen reads. Note that `AppConfigService.init()` also awaits a network refresh of the settings before `runApp()` (an 8-second receive timeout, on top of the 10-second connect timeout in `DioClient`). The first frame only needs the cached copy, so that refresh belongs in the "after" group.
 - **After:** the location lookup (the home screen shows "locating…" and fills in the prayer times when it arrives), Workmanager registration, and notification plugin setup. The API prefetch is already fire-and-forget, and the notification permission request is already non-blocking.
 - **Risks:** Cubits that read a Hive box in their constructor need the box opened first, so keep those boxes before `runApp()` or open them lazily in the repository. Firebase is needed before any Firebase call. If the theme is loaded late, the first frame flashes the wrong theme.
 - **How to check:** compare the `Displayed` time in logcat before and after the change, on a cold start, in profile mode.

@@ -1,0 +1,435 @@
+---
+title: "Why apps freeze: ANR and the watchdog"
+description: "What the system does when your main thread stays blocked: Android's Application Not Responding dialog, iOS's watchdog termination, the tools that find them, and what a Flutter app inherits."
+kind: lesson
+goal: "Tell a dropped frame, a hang, an ANR and a watchdog termination apart, name the common causes, and use the platform tools to find a blocked main thread before users do."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/processes-and-threads]
+status: stable
+appliesTo:
+  flutter: "3.29+"
+  android: "API 21+ (ApplicationExitInfo: API 30+)"
+  ios: "15+ (Instruments hang detection: iOS 16+)"
+verified_on: 2026-11-07
+concepts: [app-not-responding, freeze-detection, main-thread]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import MainThreadTimeline from '../../../../components/widgets/MainThreadTimeline.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Think of a referee watching the one waiter: a late plate is annoying (a dropped frame), a long pause is noticed (a hang), and if the waiter does not answer for long enough, the referee stops the service and shows the customers a notice (an ANR on Android) or sends the waiter home (the watchdog on iOS).
+
+## Why it exists, and a short history
+
+In the last lesson you saw that one thread handles every touch and every frame. If that thread is busy, the app is not just slow: the system cannot tell a busy app from a dead one. So both platforms added a rule that protects the user from a stuck app.
+
+- **Android** triggers an **ANR** (Application Not Responding) when the UI thread is blocked for too long. If the app is in the foreground, the system shows a dialog that lets the user force quit.
+- **iOS** runs a **watchdog**: it monitors launch times and app responsiveness and terminates unresponsive apps. The crash report then carries the termination code `0x8badf00d` (pronounced "ate bad food").
+- **Flutter** has no rule of its own. Because Dart UI code runs on the native platform thread since Flutter 3.29, a blocked Dart `main` isolate is a blocked main thread, and the host app's ANR and watchdog rules apply.
+
+## Step by step
+
+First, five terms:
+- **Dropped frame (jank, hitch)**: a frame that was not ready for the screen refresh. The user sees a stutter.
+- **Hang**: a noticeable delay in reacting to a touch. Apple calls it a hang when the delay becomes noticeable.
+- **ANR**: Android's "Application Not Responding" error, with a dialog.
+- **Watchdog**: an iOS system monitor that terminates an unresponsive app.
+- **Termination reason**: the field in an iOS crash report that says why the system ended the app.
+
+### 1. A ladder of slowness
+
+The same blocked main thread produces different symptoms depending on how long it lasts:
+
+| How long the main thread is busy | What happens |
+|---|---|
+| over about 16 ms at 60 Hz | a frame is dropped. Android's vitals say frames should render in under 16 ms for 60 fps, and call frames that take longer than 700 ms "frozen". |
+| over about 100 ms | on iOS, Apple says a delay in a discrete interaction longer than 100 ms starts to become noticeable and causes a hang. |
+| over 250 ms | on iOS, most of Apple's developer tools start reporting a hang. |
+| 5 s without handling an input event | on Android, an ANR is triggered. |
+| a time Apple does not document | on iOS, the watchdog may terminate the app. |
+
+### 2. When Android raises an ANR
+
+An ANR is triggered when one of these happens:
+- **Input dispatching timed out**: the app has not responded to a key press or a touch within 5 seconds.
+- **Executing service**: a service does not finish `Service.onCreate` and `Service.onStartCommand` / `Service.onBind` within a few seconds.
+- **`startForeground` not called**: the app starts a foreground service with `Context.startForegroundService`, and the service does not call `startForeground` within 5 seconds.
+- **Broadcast of intent**: a `BroadcastReceiver` has not finished within a set time. If the app has an activity in the foreground, that time is 10 seconds.
+- **JobScheduler interactions**: a `JobService` does not return from `onStartJob` or `onStopJob` within a few seconds.
+
+Only the first rule is about touches. The others are about components that the system starts for you, which is why an app can get an ANR with its screen closed.
+
+### 3. When iOS uses the watchdog
+
+Apple's page says the watchdog monitors launch times and responsiveness and terminates unresponsive apps, and that the termination code is `0x8badf00d`. It does **not** document a number of seconds. In the crash report, `scene-create` in the termination description means the app did not render the first frame of its UI within the allowed wall clock time, and `scene-update` means it did not update its UI fast enough because the main thread was too busy.
+
+### 4. The usual suspects
+
+Both platforms describe the same kinds of causes:
+- Slow **I/O** on the main thread: disk (a database or preferences read) or network. Apple lists synchronous networking.
+- A **long calculation** on the main thread, for example processing a large JSON file.
+- A **synchronous call to another process** that takes long to return (Android binder calls).
+- The main thread **waiting for a lock** held by a slow thread, or a **deadlock**.
+- Apple adds triggering a lightweight migration of a large store synchronously.
+
+### 5. How to find them
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| While developing | run in **profile mode** on a real device; DevTools Performance view shows UI jank | **StrictMode** logs accidental disk or network use on the main thread | Instruments (the Time Profiler, CPU Profiler and Hitches templates include the Hangs instrument); **Settings → Developer → Hang Detection** on a device |
+| After it happened | the host's reports | traces in `/data/anr/` (pull with adb as root), `adb bugreport`, **ApplicationExitInfo** (API 30+) | the crash report's Termination Reason; **Xcode Organizer** |
+
+## See it
+
+<Mermaid
+	caption="The same blocked main thread, from a dropped frame to the system stepping in. Thresholds are the documented ones; Apple gives no watchdog number."
+	chart={`flowchart TB
+    A["Main thread busy"] --> B{"How long?"}
+    B -- "> 16 ms at 60 Hz" --> C["Dropped frame (jank)"]
+    B -- "> 100 ms (iOS)" --> D["Noticeable delay: a hang"]
+    B -- "> 250 ms (iOS tools)" --> E["Apple tools report the hang"]
+    B -- "5 s with no input handled (Android)" --> F["ANR dialog"]
+    B -- "time not documented (iOS)" --> G["Watchdog termination 0x8badf00d"]`}
+/>
+
+Use the slider to see the same effect on frames. Notice the labels for Android and iOS at the longer settings:
+
+<MainThreadTimeline id="anr-main-thread" />
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-not-responding', 'freeze-detection']} />
+
+The same lab on each platform: a spinner, a button that blocks the main thread for 8 seconds, and a button that waits 8 seconds without blocking. On Android, the StrictMode setup and a main-thread disk write are added so you can see a StrictMode violation in the log.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: Scaffold(body: Center(child: FreezeLab()))));
+
+class FreezeLab extends StatefulWidget {
+  const FreezeLab({super.key});
+
+  @override
+  State<FreezeLab> createState() => _FreezeLabState();
+}
+
+class _FreezeLabState extends State<FreezeLab> {
+  String _status = 'idle';
+
+  // Blocks the main isolate for 8 seconds: no taps, no animation.
+  void _block() {
+    sleep(const Duration(seconds: 8));
+    setState(() => _status = 'woke up');
+  }
+
+  // Waits 8 seconds without blocking: the spinner keeps turning.
+  Future<void> _wait() async {
+    await Future<void>.delayed(const Duration(seconds: 8));
+    if (!mounted) return;
+    setState(() => _status = 'waited');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        Text(_status),
+        ElevatedButton(onPressed: _block, child: const Text('Block with sleep()')),
+        ElevatedButton(onPressed: _wait, child: const Text('Wait with await')),
+      ],
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="MainActivity.kt (add before setContent)"
+import android.os.StrictMode
+
+// Log accidental disk and network use on the main thread (development only).
+StrictMode.setThreadPolicy(
+    StrictMode.ThreadPolicy.Builder()
+        .detectAll()
+        .penaltyLog()
+        .build()
+)
+```
+
+```kotlin title="FreezeLab.kt"
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import java.io.File
+
+@Composable
+fun FreezeLab() {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf("idle") }
+    Column {
+        CircularProgressIndicator()
+        Text(status)
+        // Blocks the main thread for 8 seconds: touch the screen meanwhile.
+        Button(onClick = {
+            Thread.sleep(8_000)
+            status = "woke up"
+        }) {
+            Text("Block the main thread for 8 s")
+        }
+        // A disk write on the main thread: StrictMode logs a violation.
+        Button(onClick = {
+            File(context.filesDir, "probe.txt").writeText("hello")
+            status = "wrote a file"
+        }) {
+            Text("Write a file on the main thread")
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="FreezeLab.swift"
+import SwiftUI
+
+struct FreezeLab: View {
+    @State private var status = "idle"
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            Text(status)
+            // Blocks the main thread for 8 seconds: no touches, no animation.
+            Button("Block the main thread for 8 s") {
+                Thread.sleep(forTimeInterval: 8)
+                status = "woke up"
+            }
+            // Waits 8 seconds without blocking: the spinner keeps turning.
+            Button("Wait without blocking") {
+                Task {
+                    try? await Task.sleep(nanoseconds: 8_000_000_000)
+                    status = "waited"
+                }
+            }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Dart's `sleep` blocks; `await Future.delayed` does not">
+Dart's documentation for `sleep` warns that no asynchronous operations can be processed in the isolate while it is blocked in a `sleep` call. A `Future.delayed` only schedules a timer, so the event loop stays free. The same difference exists in Kotlin (`Thread.sleep` blocks; `delay` waits without blocking a thread) and in Swift (`Thread.sleep` blocks the thread; `Task.sleep` suspends the task).
+</Callout>
+
+<Callout type="gotcha" title="A Swift `Task { }` is not a way off the main actor">
+Apple's responsiveness guide explains that a new `Task` created from a main-actor context inherits that actor. So wrapping a long **synchronous** function in `Task { }` inside a SwiftUI button action still blocks the main thread, just a moment later. To opt out of the inherited actor, use a detached task, or make the work an `async` function that is not tied to the main actor. This is why the lab in lesson A3 starts its heavy work with `Task.detached`.
+</Callout>
+
+<Callout type="pitfall" title="ANRs also happen with the screen closed">
+Services, broadcast receivers and jobs have their own time limits. A Flutter plugin can start them for you. Look at what lnastaqim registers with the Android system:
+
+<RepoSnapshot keys={['android_system_entry_points']} />
+
+The audio service is declared as a media-playback foreground service, and the "call `startForeground` within 5 seconds" rule is the one that concerns foreground services. The receivers are broadcast receivers: the 10-second limit applies when the app has an activity in the foreground, and the documentation gives no number for the background case. These come from plugins, so you rarely write that code, but any slow work you add to code that runs in them counts against those limits.
+</Callout>
+
+<Callout type="pitfall" title="Startup is a watched moment on iOS">
+Apple's watchdog also covers the first frame: `scene-create` in a crash report means the first frame was not rendered in time. Everything your Flutter `main()` awaits before `runApp()` delays that frame. Look at lnastaqim's location step:
+
+<RepoSnapshot keys={['startup_location_limit', 'startup_network_wait']} />
+
+The position wait is capped, but the permission dialog is not, so a user who leaves the first-run dialog open delays the first screen for as long as they take. The settings refresh waits on the network on every start, bounded only by those timeouts. Whether any of this leads to a watchdog termination depends on a limit Apple does not document, so measure on a real device rather than assume.
+</Callout>
+
+<Callout type="tip" title="Use StrictMode in debug builds only">
+StrictMode is a development tool that logs problems. Enable it for debug builds, read the log, fix what it reports, and do not ship it with `penaltyDeath`, which crashes the app on a violation.
+</Callout>
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create freeze_lab && cd freeze_lab`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
+3. `flutter run` on an Android device or emulator. Tap **Block with sleep()**, then tap the screen a few times while it is blocked. Wait for the system to react.
+4. Then tap **Wait with await** and notice that the spinner keeps turning.
+
+**Android**, in Android Studio:
+1. **New Project → Empty Activity** (Kotlin, Compose). Name it `FreezeLab`.
+2. Add the StrictMode block before `setContent { }` in `MainActivity`, add `FreezeLab.kt`, and call `FreezeLab()` inside `setContent { }`.
+3. Run it. Tap **Write a file on the main thread**, then in **Logcat** search for `StrictMode`.
+4. Tap **Block the main thread for 8 s**, and tap the screen a few more times while it is blocked. Wait for the dialog, then search Logcat for `ANR`.
+
+**iOS**, in Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). Name it `FreezeLab`. Use iOS 16 or later if you want Instruments hang detection.
+2. Add `FreezeLab.swift` and make `ContentView`'s body return `FreezeLab()`.
+3. Run it, tap **Block the main thread for 8 s**, and watch the spinner stop.
+4. Profile it with **Product → Profile** and the **Time Profiler** template, which includes the Hangs instrument. Reproduce the freeze and look for the hang.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the ladder">
+Without running anything, label each situation as "dropped frame", "hang", "ANR" or "watchdog candidate", and say which platform's rule you used:
+1. A list scrolls with a 40 ms stall once per second.
+2. A touch is not handled for 6 seconds on Android.
+3. A tap takes 300 ms to react on iOS.
+4. An iOS app does not render its first frame in time and the crash report says `scene-create`.
+
+<Criteria>
+- Four labels with the platform rule for each.
+- For each, the source page that defines the rule.
+</Criteria>
+<Hint>Use the ladder table. For item 4, read the watchdog page's description of `scene-create`.</Hint>
+<Solution>
+1. Dropped frames: 40 ms is more than a 16 ms frame at 60 Hz (Android render vitals; Apple's frame budgets say the same).
+2. ANR: input not handled within 5 seconds (Android ANR page).
+3. A hang on iOS: delays over 100 ms are noticeable, and Apple's tools report from 250 ms (understanding hangs; improving app responsiveness).
+4. A watchdog termination: `scene-create` means the first frame was not rendered within the allowed time (addressing watchdog terminations).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Cause an ANR, then find it">
+Do the Android steps in **Run it yourself**. Record: the dialog text, the Logcat line that mentions `ANR`, and the StrictMode violation line.
+
+<Criteria>
+- A screenshot or the text of the ANR dialog.
+- The Logcat line that mentions the ANR, with your package name.
+- One StrictMode line, with the kind of violation it reports (disk write).
+- One sentence on what the input rule says must be waiting for an ANR to be raised.
+</Criteria>
+<Hint>The input rule says "has not responded to an input event within 5 seconds". Ask what has to exist for that sentence to be true.</Hint>
+<Solution>
+The input rule is about an input event that the app has not responded to within 5 seconds, so there has to be an event waiting. Touching the screen during the block creates events that the blocked thread cannot dispatch. Your exact log lines and dialog depend on the device and Android version, so we do not quote them. The StrictMode log reports the disk write that the button performed on the main thread.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Audit lnastaqim's startup for watchdog risk">
+Read `lib/core/bootstrap/app_initializer.dart` and `LocationService.determinePosition` (read only). For each `await` that happens before `runApp()`, estimate the worst case in seconds on a first run, and say whether Apple's `scene-create` rule or Android's rules could matter.
+
+<Criteria>
+- A table of every awaited step with its worst case and the reason, flagged "bounded" or "unbounded".
+- The single step that has no time limit, and why.
+- A recommendation that would remove the risk, and what the user sees meanwhile.
+- An honest line about what you cannot know without testing on a device.
+</Criteria>
+<Hint>Check which steps wait for the user, the network or a plugin. The location step has a `timeLimit`, but look at what runs before it.</Hint>
+<Solution>
+| Awaited step | Worst case on a first run | Bounded? |
+|---|---|---|
+| `setupServiceLocator`, `AudioServices.initialize`, date formatting, Firebase, SharedPreferences | local work and plugin start-up; depends on the device | measure |
+| `AppConfigService.init()` | cached read, then a network request: 10 s connect timeout plus 8 s receive timeout | bounded by timeouts, but more than 10 s on a bad network, on every start |
+| Hive boxes and Workmanager | local work; depends on the device and the data | measure |
+| `_initLocation` | permission dialog (no limit) plus a position wait capped at 4 s | **the dialog is unbounded** |
+| `_initNotifications` | plugin initialisation; the permission request is not awaited | measure |
+
+The only step with no time limit is the location permission request: `Geolocator.requestPermission()` completes when the user answers the dialog (geolocator's documentation), and `determinePosition` calls it on a first run when the permission is `denied`. After that, the position wait is capped at 4 seconds, and any error falls back to a default position. The most expensive step on every start is the settings refresh, which the first frame does not need. A safer plan is to read the cached settings, draw the first frame with a fallback position, then refresh the settings and ask for the location permission, updating the screen when the answers arrive (the plan from the lesson A5 challenge). While waiting, the home screen shows a "locating" state. What you cannot know without a device: the iOS watchdog limit (Apple documents none) and how long your slowest supported phone takes for the local steps.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="On Android, how long can your app leave a touch event unhandled before the system triggers an ANR?"
+	options={['1 second', '5 seconds', '10 seconds', '60 seconds']}
+	answer={1}
+	explain="Input dispatching times out if the app has not responded to a key press or a touch within 5 seconds."
+/>
+<Question
+	id="q2"
+	prompt="What termination code does the iOS watchdog use in crash reports?"
+	options={['0xdeadbeef', '0x8badf00d', '0xc0ffee', '0x0badc0de']}
+	answer={1}
+	explain="Watchdog terminations use the code 0x8badf00d in the Termination Reason of a crash report."
+/>
+<Question
+	id="q3"
+	prompt="How many seconds does Apple document for the watchdog launch limit?"
+	options={['5', '20', '30', 'None: Apple does not document a number']}
+	answer={3}
+	explain="Apple documents that the watchdog monitors launch times and responsiveness and terminates unresponsive apps, but gives no number of seconds."
+/>
+<Question
+	id="q4"
+	prompt="Which Android tool logs accidental disk or network use on the main thread during development?"
+	options={['StrictMode', 'HealthStats', 'Layout Inspector', 'adb shell ls']}
+	answer={0}
+	explain="StrictMode helps find accidental I/O operations on the main thread while you develop."
+/>
+<Question
+	id="q5"
+	prompt="In Dart, which call keeps the UI frozen for the whole duration?"
+	options={['await Future.delayed(const Duration(seconds: 8))', 'sleep(const Duration(seconds: 8))', 'Timer(const Duration(seconds: 8), () {})', 'await Isolate.run(() => 1)']}
+	answer={1}
+	explain="sleep blocks the isolate, so no asynchronous operations can be processed. The other options wait or work without blocking the main isolate."
+/>
+<Question
+	id="q6"
+	prompt="A foreground BroadcastReceiver on Android must finish within how long to avoid an ANR?"
+	options={['1 second', '5 seconds', '10 seconds', 'It has no limit']}
+	answer={2}
+	explain="If the app has any activity in the foreground, the broadcast timeout is 10 seconds."
+/>
+<Question
+	id="q7"
+	prompt="In a SwiftUI button action, `Task { heavySyncWork() }` is used to avoid blocking. What happens?"
+	options={['The work runs on a background thread', 'The task inherits the main actor, so the main thread is still blocked, just later', 'The compiler rejects it', 'The watchdog is disabled']}
+	answer={1}
+	explain="A task created in a main-actor context inherits the actor. Use a detached task or an async function that is not tied to the main actor."
+/>
+</Quiz>
+
+## Further reading
+
+- [Application Not Responding (Android vitals)](https://developer.android.com/topic/performance/vitals/anr)
+- [Slow rendering (Android vitals)](https://developer.android.com/topic/performance/vitals/render)
+- [StrictMode (Android API reference)](https://developer.android.com/reference/android/os/StrictMode)
+- [Addressing watchdog terminations (Apple)](https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations)
+- [Understanding hangs in your app (Apple)](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app)
+- [Improving app responsiveness (Apple)](https://developer.apple.com/documentation/xcode/improving-app-responsiveness)
+- [Performance profiling and UI jank (Flutter)](https://docs.flutter.dev/perf/ui-performance)
+- [Flutter DevTools performance view](https://docs.flutter.dev/tools/devtools/performance)
+- [sleep function (dart:io)](https://api.dart.dev/stable/dart-io/sleep.html)
+- [Geolocator.requestPermission](https://pub.dev/documentation/geolocator/latest/geolocator/Geolocator/requestPermission.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you keep the first frame free of anything that can wait for a user or the network. In **M11** you profile hangs on both platforms and check Android vitals and Xcode Organizer before release.
+</FeedsInto>

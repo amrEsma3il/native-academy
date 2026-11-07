@@ -1,0 +1,310 @@
+---
+title: "كيف يشغّل الهاتف تطبيقك: النواة والـ runtime والـ sandbox"
+description: "الطبقات التي بين كودك والعتاد في Android وiOS، ولماذا يعيش كل تطبيق داخل sandbox، وأين يقع تطبيق Flutter منها."
+kind: lesson
+goal: "أن ترسم الطبقات من العتاد حتى كودك في Android وiOS وFlutter، وأن تشرح ما يسمح به الـ sandbox وما يمنعه، وأن تجد أين يحفظ lnastaqim ملفاته داخله."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/history-of-mobile-os]
+status: stable
+appliesTo:
+  flutter: "any"
+  android: "API 21+ (one ART instance per app)"
+  ios: "15+"
+verified_on: 2026-11-07
+concepts: [app-sandbox, app-runtime]
+feedsInto: [M1, M2]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الهاتف عمارة سكنية: **النواة (kernel)** هي إدارة العمارة (الأقفال والكهرباء ومن يدخل أين)، وكل تطبيق شقة لها مفتاحها الخاص، والـ **runtime** هو المطبخ داخل شقتك الذي يحوّل وصفتك (كودك) إلى وجبة تقبلها العمارة.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+الحاسوب الذي تملكه يشغّل برامج اخترتَها بنفسك. أما الهاتف فيشغّل مئات البرامج من غرباء، بجوار رسائلك وصورك وتطبيق البنك. لذلك تنطلق المنصتان من فكرة قديمة في Unix: **المستخدمون المختلفون لا يقرؤون ملفات بعضهم**، و**النواة** هي التي تفرض ذلك. ثم يعطي الهاتف كل *تطبيق* "مستخدمًا" خاصًا به.
+
+- **Android** مبني على نواة Linux. وثائقه تصف أساس المنصة بأنه نواة Linux، وتقول إن Android يعطي كل تطبيق معرّف مستخدم فريدًا (UID) ويشغّله في عملية خاصة به. وتفصل النواة بين التطبيقات بصلاحيات المستخدمين والملفات المعتادة في Linux. وتذكر الصفحة نفسها أن هذه الحماية قويت مع الزمن: أضاف Android 5.0 فصل SELinux بين النظام والتطبيقات، ووسّعه Android 6.0 ليشمل المستخدمين المختلفين على الجهاز.
+- **iOS** ينص على أن كل التطبيقات الخارجية تعمل داخل sandbox، وأن لكل تطبيق مجلدًا رئيسيًا يُحدَّد عشوائيًا، وأن معظم عمليات النظام وكل التطبيقات الخارجية تعمل باسم المستخدم غير المميَّز `mobile`. ويصف دليل Apple القديم لبرمجة النواة (وثيقة مؤرشفة) نظام Darwin، الأساس المفتوح المصدر لأنظمتها، بأنه مبني على BSD وMach وتقنيات من Apple.
+- **Flutter** لا يضيف sandbox جديدًا. تطبيق Flutter تطبيق أصلي، فيعيش في sandbox مضيفه الأصلي، ومحرك Flutter يعمل داخل العملية نفسها.
+
+## خطوة بخطوة: الطبقات من الأسفل إلى الأعلى
+
+أولًا، أربعة مصطلحات:
+- **Kernel (النواة)**: قلب نظام التشغيل. تملك العتاد، وتجدول العمليات، وتفحص كل وصول إلى ملف أو جهاز.
+- **Process (العملية)**: برنامج واحد يعمل وله ذاكرته الخاصة (المزيد في الدرس A3).
+- **Runtime (بيئة التشغيل)**: طبقة الكود داخل عمليتك التي تشغّل برنامجك (ART في Android، ومحرك Flutter لكود Dart، ولا شيء إضافي لـ Swift الأصلية).
+- **Sandbox (صندوق الرمل)**: القاعدة التي تقول إن التطبيق يلمس بياناته وحدها، وكل ما عداها عبر خدمات النظام.
+
+### 1. النواة في القاع
+
+كل ما فوقها يكلّم العتاد عبر النواة. في Android هي Linux، ويعتمد عليها Android Runtime (ART) في الخيوط وإدارة الذاكرة منخفضة المستوى. وبين النواة والإطار توجد في Android طبقة **HAL** (طبقة تجريد العتاد): واجهات قياسية تعرض الكاميرا والبلوتوث وغيرهما للإطار الذي فوقها. أنت لا تنادي النواة مباشرة من Flutter ولا Kotlin ولا Swift. أنت تنادي واجهات الإطار، والإطار هو الذي ينادي ما تحته.
+
+### 2. خدمات النظام والإطار
+
+فوق النواة خدمات النظام نفسه والإطار الذي تنادي واجهاته: الموقع والإشعارات والكاميرا والصوت. في Android يسمّي دليل المنصة هذه الطبقة "Java API framework" وهي التي ينادي كودُ Kotlin واجهاتِها. وفي iOS الأُطر هي UIKit وSwiftUI وFoundation وغيرها. وحين يحتاج تطبيقك شيئًا خارج الـ sandbox، مثل موقع المستخدم، يطلبه من إحدى هذه الخدمات، والخدمة هي التي تقرّر.
+
+### 3. عمليتك وبيئة تشغيلها
+
+حين يبدأ تطبيقك ينشئ النظام عملية له.
+- **Android**: من Android 5.0 (API 21) فما بعد، يعمل كل تطبيق في عملية خاصة به ومعه نسخة خاصة من ART. وينفّذ ART ملفات **DEX**، وهي صيغة bytecode صُمّمت لـ Android. وأدوات البناء تحوّل Kotlin وJava إلى DEX.
+- **iOS**: Swift وObjective-C تُترجمان قبل الشحن. تقول وثائق Swift إن كود Swift يُترجَم ويُحسَّن ليستفيد أقصى ما يمكن من العتاد الحديث.
+- **Flutter**: في النسخة النهائية (release) تُترجم Dart مباشرة إلى machine code (كود الآلة). ويُشحن محرك Flutter ومعه الرسم مع التطبيق، ويُحمَّل داخل المضيف الأصلي (في Android يُحمَّل Flutter افتراضيًا على أنه `Activity`). فـ Dart والمحرك والمضيف الأصلي تشترك في عملية واحدة.
+
+### 4. الـ sandbox حولها
+
+النواة (في Android) والنظام (في iOS) يفحصان كل وصول تقوم به عمليتك:
+- **ملفاتك ملكك.** التخزين الخاص بالتطبيق في Android مجموعة من المجلدات الداخلية يمنع النظام التطبيقات الأخرى من دخولها. وفي iOS يقتصر وصول التطبيق إلى الملفات على المجلدات داخل مجلد الـ sandbox الخاص به، وفيه أماكن معيارية مثل `Documents/` و`Library/` و`tmp/`.
+- **كل ما عدا ذلك يمر عبر خدمة.** قراءة بيانات تطبيق آخر، أو الاتصال بالهاتف بلا إذن، ممنوعان افتراضيًا. وفي iOS مفتاح فتح قدرة من قدرات النظام هو **entitlement** موقَّع، وفي Android هو **إذن (permission)** يُعلَن في الـ manifest. (الدرس A14 يشرح الاثنين.)
+- **حذف التطبيق يحذف الـ sandbox.** في Android تُحذف الملفات المحفوظة في التخزين الخاص بالتطبيق عند حذفه.
+
+### 5. أين تقع مسارات Flutter
+
+`path_provider` يخفي فروق المنصات. وثائقه تقول إن مجلد **support** للملفات التي لا تريد أن تظهر للمستخدم، وهو يقابل `NSApplicationSupportDirectory` في iOS و`PathUtils.getFilesDir` في المحرك على Android. أما مجلد **documents** فللبيانات التي أنشأها المستخدم أو التي لا يستطيع التطبيق إعادة إنشائها، وهو يقابل `NSDocumentDirectory` في iOS و`PathUtils.getDataDirectory` في Android.
+
+## شاهدها
+
+<Mermaid
+	caption="الطبقات على الهاتف. تطبيق Flutter تطبيق أصلي: Dart والمحرك والمضيف تشترك في عملية واحدة وsandbox واحد."
+	chart={`flowchart TB
+    HW["Hardware: CPU, memory, storage, radios, sensors"]
+    K["Kernel: Linux (Android) / Darwin (iOS)<br/>enforces the sandbox"]
+    SVC["System services and frameworks<br/>location, notifications, camera, audio"]
+    subgraph P["Your app: one process, one sandbox"]
+        direction TB
+        RT["Runtime: ART (Android) / compiled Swift (iOS)"]
+        HOST["Native host: MainActivity / AppDelegate"]
+        FE["Flutter engine + your Dart code (machine code in release)"]
+        FILES[("Private files: internal storage / container")]
+        RT --> HOST --> FE
+        FE -.-> FILES
+    end
+    HW --> K --> SVC
+    K --> P
+    P -- "asks for anything outside the sandbox" --> SVC`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-sandbox', 'app-runtime']} />
+
+برنامج صغير يطبع رقم العملية ومسارات المجلدات الخاصة على كل منصة:
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final support = await getApplicationSupportDirectory();
+  final cache = await getApplicationCacheDirectory();
+  debugPrint('pid: $pid');
+  debugPrint('support: ${support.path}');
+  debugPrint('cache: ${cache.path}');
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Sandbox lab')))));
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="MainActivity.kt (add to the Empty Activity template)"
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    // The process and the kernel user ID this app runs under.
+    Log.d("Sandbox", "pid=${android.os.Process.myPid()} uid=${android.os.Process.myUid()}")
+    // Private directories: other apps cannot read them.
+    Log.d("Sandbox", "files=${filesDir.absolutePath}")
+    Log.d("Sandbox", "cache=${cacheDir.absolutePath}")
+    // The template's enableEdgeToEdge() and setContent { … } stay as they are.
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SandboxLabApp.swift"
+import Foundation
+import SwiftUI
+
+func logSandbox() {
+    print("pid:", ProcessInfo.processInfo.processIdentifier, "uid:", getuid())
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    print("support:", support.path)
+    print("home:", NSHomeDirectory())
+}
+
+@main
+struct SandboxLabApp: App {
+    init() { logSandbox() }
+    var body: some Scene {
+        WindowGroup { Text("Sandbox lab") }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="Flutter ليس له sandbox خاص">
+المكتبة الإضافية (plugin) أو كود Dart عندك لا يستطيعان فعل إلا ما يُسمح للتطبيق المضيف بفعله. إن فتح كود Dart الكاميرا أو قرأ الموقع، فعلى الطبقة الأصلية التي تحته أن تعلن الإذن أو وصف الاستخدام في `AndroidManifest.xml` أو `Info.plist`. وفحصٌ في جانب Dart لا يمنح ما لم يمنحه الـ manifest أو الـ entitlements في المضيف.
+</Callout>
+
+<Callout type="pitfall" title="اختيار المجلد الخطأ">
+مجلد documents موصوف في الوثائق للبيانات التي أنشأها المستخدم أو التي لا يمكن إعادة إنشائها. أما الملفات التي تستطيع تنزيلها أو توليدها من جديد فمكانها مجلد support أو cache. وفي iOS يقول دليل نظام الملفات من Apple إن ملفات `Documents/` و`Application Support/` تدخل النسخ الاحتياطي افتراضيًا، فوضع ملفات مؤقتة أو قابلة لإعادة الإنشاء فيها يكبّر نسخة المستخدم الاحتياطية.
+</Callout>
+
+<Callout type="pitfall" title="تخزين التطبيق يموت مع التطبيق">
+يحذف Android التخزين الخاص بالتطبيق عندما يحذف المستخدم التطبيق، فهو مكان خاطئ لأي شيء يتوقع المستخدم بقاءه مستقلًا عن تطبيقك، مثل صوره.
+</Callout>
+
+<Callout type="history" title="الـ sandbox قوي مع الزمن">
+بدأ sandbox في Android قائمًا على معرّفات المستخدمين. وأُضيف SELinux في Android 5.0، لكن كل التطبيقات الخارجية شاركت في البداية سياق SELinux واحدًا، فبقي العزل بين التطبيقات معتمدًا أساسًا على الـ UID. ثم وسّع Android 6.0 الـ sandbox ليشمل المستخدمين المختلفين. النموذج نفسه، لكن الجدران صارت أسمك.
+</Callout>
+
+## شغّلها بنفسك
+
+**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create sandbox_lab && cd sandbox_lab && flutter pub add path_provider`
+2. ضع تبويب Flutter أعلاه مكان `lib/main.dart`، واحذف `test/widget_test.dart`.
+3. شغّل `flutter run` على محاكي Android ثم على محاكي iOS. انسخ الأسطر المطبوعة.
+
+**Android**، في Android Studio:
+1. **New Project → Empty Activity** (Kotlin وCompose). سمّه `SandboxLab`.
+2. أضف أسطر `Log.d` الأربعة من تبويب Android داخل `onCreate` الموجودة في القالب.
+3. شغّله. في **Logcat** صفِّ بالكلمة `Sandbox`.
+
+**iOS**، في Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). سمّه `SandboxLab`. اجعل الحد الأدنى iOS 15 أو أحدث.
+2. ضع تبويب iOS أعلاه مكان ملف التطبيق المولَّد.
+3. شغّله على محاكي واقرأ الـ console.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اقرأ مخرجاتك الثلاثة">
+شغّل المختبرات الثلاثة، واكتب لكل منصة رقم العملية والمجلدات الخاصة التي طُبعت.
+
+<Criteria>
+- ثلاث مخرجات قصيرة، واحدة لكل منصة.
+- تستطيع أن تقول أي مسار مطبوع هو "support" وأيها "cache" في Flutter.
+- تستطيع أن تقول أي مسار هو جذر المنطقة الخاصة بالتطبيق في iOS (`home`) وفي Android (`files`).
+</Criteria>
+<Hint>الـ `pid` يتغيّر في كل مرة تشغّل التطبيق. ومسارات المجلدات تحتوي معرّف التطبيق.</Hint>
+<Solution>
+أرقامك ستختلف، لكن الشكل واحد. في Android، `files` و`cache` مجلدان داخل منطقة التخزين الخاصة بالتطبيق، وتوثّق path_provider أن `PathUtils.getFilesDir` في المحرك هو مصدر مجلد `support` في Flutter على Android. وفي iOS، `home` هو حاوية التطبيق (container)، و`support` تحت `Library/Application Support`. والـ `pid` جديد في كل تشغيل لأن كل تشغيل ينشئ عملية جديدة.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="التطبيق نفسه، تشغيلان">
+في مختبر Android، شغّل التطبيق وسجّل `pid` و`uid`، ثم أزل التطبيق من قائمة التطبيقات الحديثة (Recents) وشغّله مرة ثانية. ثم ثبّت تطبيقًا ثانيًا مختلفًا (مختبر Flutter يكفي) واقرأ `uid` الخاص به.
+
+<Criteria>
+- تشغيلان للتطبيق نفسه: أي رقم تغيّر وأيهما لم يتغيّر؟
+- تطبيقان مختلفان: هل يتطابق الـ UID؟
+- جملة واحدة عن استعمال الـ UID.
+</Criteria>
+<Hint>صفحة الـ sandbox تقول إن Android يعطي كل تطبيق UID ويشغّله في عملية خاصة. اسأل: أي الرقمين يخص التطبيق، وأيهما يخص تشغيلة واحدة منه؟</Hint>
+<Solution>
+الـ `pid` يعرّف عملية واحدة، فيتغيّر في كل تشغيل. والـ `uid` يعرّف التطبيق، فيبقى ثابتًا للتطبيق نفسه، ويختلف بين التطبيقات المختلفة. تستعمل النواة الـ UID لتقرّر أي الملفات والموارد يحق للعملية الوصول إليها: وهذا هو Application Sandbox.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أين يضع lnastaqim ملفاته؟">
+اقرأ مواضع النداء الثلاثة هذه في مستودعك (للقراءة فقط):
+`lib/core/widgets/share/share_fun.dart` (قرب السطر 42) و`lib/features/7adis/data/service/dio.dart` (قرب السطر 15) و`lib/core/utilits/services/audio_service/unified_audio_handler.dart` (قرب السطر 668).
+لكل موضع قل: أي مجلد من `path_provider` يستعمل؟ وماذا يخزّن؟ وهل هو أفضل مجلد حسب وثائق `path_provider`؟
+
+<Criteria>
+- ثلاثة صفوف: الملف، المجلد المستعمل، ما يخزّنه، "مكان صحيح" أو "الأفضل غيره"، مع جملة الوثائق التي تدعم إجابتك.
+- لكل "الأفضل غيره": اسم المجلد الذي ستستعمله وما الذي يتغيّر للمستخدم.
+</Criteria>
+<Hint>اقتبس وصف مجلد documents: "user-generated, or that cannot otherwise be recreated". ثم اسأل لكل ملف: هل يستطيع التطبيق إعادة إنشائه؟</Hint>
+<Solution>
+- `share_fun.dart`: يستعمل `getApplicationDocumentsDirectory()`؛ ويحفظ فيه صورة لقطة الشاشة التي تُشارَك. التطبيق يستطيع صنعها من جديد، والمستخدم لم ينشئها، فمجلد cache (أو مجلد مؤقت) أنسب. وفي iOS يقول دليل Apple إن `Library/Caches` لا يدخل النسخ الاحتياطي وقد يحذفه النظام حين يحتاج مساحة، فعلى التطبيق أن يستطيع إعادة إنشاء تلك الملفات.
+- `dio.dart`: يستعمل `getApplicationDocumentsDirectory()`؛ وينزّل ملفات أحاديث من رابط. يمكن تنزيلها من جديد، فهي بحسب الوثائق ليست "documents". مجلد support يناسب ملفات يحتاجها التطبيق ويديرها بنفسه، ومجلد cache يناسب ملفات يجوز للنظام مسحها. والمفاضلة بينهما تتوقف على: هل يجب أن يستعمل المستخدم المحتوى دون إنترنت بلا إعادة تنزيل؟ وهذا قرار منتج، لا قرار تقني.
+- `unified_audio_handler.dart`: يستعمل `getApplicationSupportDirectory()`؛ ويكتب صورة إشعار مأخوذة من asset مضمَّن في التطبيق. الملف يديره التطبيق، ويمكن إعادة إنشائه، وليس للمستخدم. ومجلد support موصوف للملفات التي لا تريد أن تظهر للمستخدم، فهذا هو المكان الصحيح.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="كيف يمنع Android التطبيق A من قراءة الملفات الخاصة بالتطبيق B؟"
+	options={['لكل تطبيق آلة افتراضية خاصة فقط', 'النواة تفرض UID خاصًا بكل تطبيق', 'متجر Play يفحص كل وصول إلى ملف', 'تطبيقات Flutter مستثناة']}
+	answer={1}
+	explain="يعطي Android كل تطبيق UID فريدًا، وتفرض نواة Linux الـ Application Sandbox عبر معرّفات المستخدمين والمجموعات."
+/>
+<Question
+	id="q2"
+	prompt="أي جملة عن Flutter والـ sandbox صحيحة؟"
+	options={['تطبيق Flutter يعمل في sandbox منفصل وأقوى', 'تطبيق Flutter يعمل في sandbox مضيفه الأصلي', 'تطبيق Flutter بلا sandbox', 'كود Dart وحده هو المعزول']}
+	answer={1}
+	explain="تطبيقات Flutter تطبيقات أصلية يُحمَّل المحرك داخل مضيفها في عملية واحدة. فهي مقيَّدة بـ sandbox المضيف وبالـ manifest والـ entitlements فيه."
+/>
+<Question
+	id="q3"
+	prompt="في Android 5.0 فما بعد، كم نسخة من ART تعمل لتطبيقك؟"
+	options={['واحدة مشتركة بين كل التطبيقات', 'واحدة لكل تطبيق، في عملية خاصة به', 'واحدة لكل Activity', 'لا شيء: التطبيقات تُترجم إلى machine code قبل التثبيت']}
+	answer={1}
+	explain="كل تطبيق يعمل في عملية خاصة به ومعه نسخة خاصة من ART."
+/>
+<Question
+	id="q4"
+	prompt="بحسب Apple، باسم أي مستخدم تعمل التطبيقات الخارجية في iOS؟"
+	options={['root', 'المستخدم غير المميَّز mobile', 'مستخدم جديد لكل تطبيق يسمّيه المطوّر', 'admin']}
+	answer={1}
+	explain="تقول صفحة Apple عن أمان عمليات التشغيل إن معظم ملفات النظام ومواردَه تعمل باسم المستخدم غير المميَّز mobile، وكذلك كل التطبيقات الخارجية."
+/>
+<Question
+	id="q5"
+	prompt="أي مجلد توصي به وثائق path_provider للبيانات التي أنشأها المستخدم أو لا يمكن إعادة إنشائها؟"
+	options={['getApplicationCacheDirectory', 'getApplicationDocumentsDirectory', 'getApplicationSupportDirectory', 'getTemporaryDirectory']}
+	answer={1}
+	explain="مجلد documents للبيانات التي أنشأها المستخدم أو لا يمكن إعادة إنشائها. وللباقي تشير الوثائق إلى support أو cache أو التخزين الخارجي."
+/>
+<Question
+	id="q6"
+	prompt="ماذا يحدث للتخزين الخاص بالتطبيق في Android حين يحذف المستخدم التطبيق؟"
+	options={['يبقى على الجهاز لإعادة التثبيت', 'يُحذف', 'ينتقل إلى مجلد التنزيلات', 'يُرفع إلى Google Drive']}
+	answer={1}
+	explain="يحذف Android الملفات المحفوظة في التخزين الخاص بالتطبيق عند حذفه، فلا تحفظ فيه ما يتوقع المستخدم بقاءه."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Platform architecture (Android)](https://developer.android.com/guide/platform)
+- [Application Sandbox (AOSP)](https://source.android.com/docs/security/app-sandbox)
+- [Access app-specific files (Android)](https://developer.android.com/training/data-storage/app-specific)
+- [Security of runtime process in iOS (Apple Platform Security)](https://support.apple.com/guide/security/runtime-process-security-sec15bfe098e/web)
+- [File System Programming Guide: File System Basics (Apple, archived)](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html)
+- [Kernel Programming Guide: Architecture (Apple, archived)](https://developer.apple.com/library/archive/documentation/Darwin/Conceptual/KernelProgramming/Architecture/Architecture.html)
+- [getApplicationDocumentsDirectory (path_provider)](https://pub.dev/documentation/path_provider/latest/path_provider/getApplicationDocumentsDirectory.html)
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تبني الهيكل الأصلي وترى أول مجلداتك الخاصة. وفي **M2** تختار أين تعيش الإعدادات والبيانات المخزّنة مؤقتًا، ولماذا لا يتساوى الـ cache مع المستند (document).
+</FeedsInto>

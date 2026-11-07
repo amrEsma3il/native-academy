@@ -1,0 +1,310 @@
+---
+title: "How a phone runs your app: kernel, runtime, sandbox"
+description: "The layers between your code and the hardware on Android and iOS, why every app lives inside a sandbox, and where a Flutter app fits in."
+kind: lesson
+goal: "Draw the layers from the hardware up to your code on Android, iOS and Flutter, explain what the sandbox allows and forbids, and find where lnastaqim keeps its files inside it."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/history-of-mobile-os]
+status: stable
+appliesTo:
+  flutter: "any"
+  android: "API 21+ (one ART instance per app)"
+  ios: "15+"
+verified_on: 2026-11-07
+concepts: [app-sandbox, app-runtime]
+feedsInto: [M1, M2]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A phone is an apartment building: the **kernel** is the building's management (locks, electricity, who may enter where), each app is a flat with its own key, and the **runtime** is the kitchen inside your flat that turns your recipe (your code) into a meal the building can serve.
+
+## Why it exists, and a short history
+
+A computer you own runs programs you chose. A phone runs hundreds of programs from strangers, next to your messages, photos and bank app. So both platforms start from an old idea from Unix: **different users must not read each other's files**, and the **kernel** enforces it. A phone then gives each *app* its own "user".
+
+- **Android** is built on the Linux kernel. Its documentation describes the foundation of the platform as the Linux kernel, and says Android assigns a unique user ID (UID) to each app and runs it in its own process. The kernel then keeps apps apart through ordinary Linux user and file permissions. The same page says this protection was strengthened over time: Android 5.0 added SELinux separation between the system and apps, and Android 6.0 extended it across users.
+- **iOS** states that all third-party apps are sandboxed, that each app has its own randomly assigned home directory, and that most system processes and all third-party apps run as the unprivileged user `mobile`. Apple's older Kernel Programming Guide (an archived document) describes Darwin, the open source base of its systems, as built on BSD, Mach and Apple technologies.
+- **Flutter** adds no new sandbox. A Flutter app is a native app, so it lives in the sandbox of its native host. Flutter's engine runs inside the same process.
+
+## Step by step: the layers, bottom to top
+
+First, four terms:
+- **Kernel**: the core of the OS. It owns the hardware, schedules processes, and checks every file or device access.
+- **Process**: one running program with its own memory (more in lesson A3).
+- **Runtime**: the code layer inside your process that runs your program (ART on Android, the Flutter engine for Dart, none extra for native Swift).
+- **Sandbox**: the rule that an app can touch only its own data, and everything else only through system services.
+
+### 1. The kernel at the bottom
+
+Everything above talks to the hardware through the kernel. On Android that is Linux; the Android Runtime (ART) relies on it for threading and low-level memory management. Between the kernel and the framework, Android has a **hardware abstraction layer (HAL)**: standard interfaces that expose the camera, Bluetooth and other hardware to the framework above. You never call the kernel directly from Flutter, Kotlin or Swift. You call framework APIs, and the framework calls down.
+
+### 2. System services and the framework
+
+Above the kernel sit the system's own services and the framework you call: location, notifications, camera, audio. On Android the "Java API framework" is the layer your Kotlin code calls. On iOS, the frameworks are UIKit, SwiftUI, Foundation and others. When your app needs something outside its sandbox, such as the user's location, it asks one of these services, and the service decides.
+
+### 3. Your process and its runtime
+
+When your app starts, the system creates a process for it.
+- **Android**: on Android 5.0 (API 21) and later, each app runs in its own process with its own instance of ART. ART runs **DEX** files, a bytecode format designed for Android. Build tools turn your Kotlin and Java into DEX.
+- **iOS**: Swift and Objective-C are compiled before you ship. The Swift documentation says Swift code is compiled and optimised to get the most out of modern hardware.
+- **Flutter**: in a release build, Dart is compiled directly to machine code. The Flutter engine, with its renderer, is shipped with the app and loaded into the native host (on Android, Flutter is by default loaded as an `Activity`). Dart, the engine and the native host share one process.
+
+### 4. The sandbox around it
+
+The kernel (Android) and the system (iOS) check each access your process makes:
+- **Your own files are yours.** Android's app-specific storage is a set of internal directories that the system keeps other apps out of. On iOS, an app's file access is limited to the directories inside its sandbox directory, with standard places such as `Documents/`, `Library/` and `tmp/`.
+- **Everything else goes through a service.** Reading another app's data, or dialling the phone without permission, is blocked by default. On iOS, the way to unlock a system capability is a signed **entitlement**; on Android it is a **permission** declared in the manifest. (Lesson A14 covers both.)
+- **Uninstalling deletes the sandbox.** On Android, files in app-specific storage are removed with the app.
+
+### 5. Where Flutter's paths land
+
+`path_provider` hides the platform differences. Its documentation says the **support** directory is for files you don't want exposed to the user, and maps to `NSApplicationSupportDirectory` on iOS and the engine's `PathUtils.getFilesDir` on Android. The **documents** directory is for data that is user-generated or cannot otherwise be recreated; it maps to `NSDocumentDirectory` on iOS and `PathUtils.getDataDirectory` on Android.
+
+## See it
+
+<Mermaid
+	caption="The layers on a phone. A Flutter app is a native app: Dart, the engine and the host share one process and one sandbox."
+	chart={`flowchart TB
+    HW["Hardware: CPU, memory, storage, radios, sensors"]
+    K["Kernel: Linux (Android) / Darwin (iOS)<br/>enforces the sandbox"]
+    SVC["System services and frameworks<br/>location, notifications, camera, audio"]
+    subgraph P["Your app: one process, one sandbox"]
+        direction TB
+        RT["Runtime: ART (Android) / compiled Swift (iOS)"]
+        HOST["Native host: MainActivity / AppDelegate"]
+        FE["Flutter engine + your Dart code (machine code in release)"]
+        FILES[("Private files: internal storage / container")]
+        RT --> HOST --> FE
+        FE -.-> FILES
+    end
+    HW --> K --> SVC
+    K --> P
+    P -- "asks for anything outside the sandbox" --> SVC`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-sandbox', 'app-runtime']} />
+
+A tiny program that prints its process ID and the paths of its private folders on each platform:
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final support = await getApplicationSupportDirectory();
+  final cache = await getApplicationCacheDirectory();
+  debugPrint('pid: $pid');
+  debugPrint('support: ${support.path}');
+  debugPrint('cache: ${cache.path}');
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Sandbox lab')))));
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="MainActivity.kt (add to the Empty Activity template)"
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    // The process and the kernel user ID this app runs under.
+    Log.d("Sandbox", "pid=${android.os.Process.myPid()} uid=${android.os.Process.myUid()}")
+    // Private directories: other apps cannot read them.
+    Log.d("Sandbox", "files=${filesDir.absolutePath}")
+    Log.d("Sandbox", "cache=${cacheDir.absolutePath}")
+    // The template's enableEdgeToEdge() and setContent { … } stay as they are.
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SandboxLabApp.swift"
+import Foundation
+import SwiftUI
+
+func logSandbox() {
+    print("pid:", ProcessInfo.processInfo.processIdentifier, "uid:", getuid())
+    let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    print("support:", support.path)
+    print("home:", NSHomeDirectory())
+}
+
+@main
+struct SandboxLabApp: App {
+    init() { logSandbox() }
+    var body: some Scene {
+        WindowGroup { Text("Sandbox lab") }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Flutter has no sandbox of its own">
+A plugin or your Dart code can only do what the host app is allowed to do. If Dart code opens the camera or reads the location, the native layer under it must declare the permission or usage description, in `AndroidManifest.xml` or `Info.plist`. A Dart-side check cannot grant what the host app's manifest or entitlements do not.
+</Callout>
+
+<Callout type="pitfall" title="Choosing the wrong directory">
+The documents directory is documented for data that is user-generated or cannot be recreated. Files you can download or generate again belong in the support or cache directory. On iOS, Apple's file system guide says files in `Documents/` and `Application Support/` are backed up by default, so temporary or re-creatable files there add to the user's backup.
+</Callout>
+
+<Callout type="pitfall" title="App storage dies with the app">
+Android removes app-specific storage when the user uninstalls the app, so it is the wrong place for anything the user expects to keep independently of your app, such as their photos.
+</Callout>
+
+<Callout type="history" title="The sandbox got stronger over time">
+Android's original sandbox was based on user IDs. SELinux was added in Android 5.0, but all third-party apps shared one SELinux context at first, so isolation between apps still depended mainly on UIDs. Android 6.0 extended the SELinux sandbox across users. The model is the same; the walls got thicker.
+</Callout>
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create sandbox_lab && cd sandbox_lab && flutter pub add path_provider`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
+3. `flutter run` on the Android emulator, then on the iOS simulator. Copy the printed lines.
+
+**Android**, in Android Studio:
+1. **New Project → Empty Activity** (Kotlin, Compose). Name it `SandboxLab`.
+2. Add the four `Log.d` lines from the Android tab into the template's `onCreate`.
+3. Run it. In **Logcat**, filter by `Sandbox`.
+
+**iOS**, in Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). Name it `SandboxLab`. Use a deployment target of iOS 15 or later.
+2. Replace the generated app file with the iOS tab above.
+3. Run it on a simulator and read the console.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read your three printouts">
+Run the three labs and write down, per platform, the process ID and the private directories that were printed.
+
+<Criteria>
+- Three short printouts, one per platform.
+- You can say which printed path is "support" and which is "cache" on Flutter.
+- You can say which path is the root of the app's private area on iOS (`home`) and on Android (`files`).
+</Criteria>
+<Hint>The `pid` changes every time you start the app. The directory paths contain the app's identifier.</Hint>
+<Solution>
+Your numbers differ, but the shape is the same. On Android, `files` and `cache` are two directories inside the app's own storage area, and path_provider documents the engine's `PathUtils.getFilesDir` as the Android source of the Flutter `support` directory. On iOS, `home` is the app's container, and `support` is under its `Library/Application Support`. The `pid` is new on every launch because each launch creates a new process.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="The same app, two launches">
+On the Android lab, start the app, note `pid` and `uid`, then swipe the app away from Recents and start it again. Then install a second, different app (the Flutter lab will do) and read its `uid`.
+
+<Criteria>
+- Two launches of the same app: which number changed and which did not?
+- Two different apps: do their UIDs match?
+- One sentence on what the UID is used for.
+</Criteria>
+<Hint>The sandbox page says Android assigns a UID to each app and runs it in its own process. Ask which of the two numbers belongs to the app, and which to one run of it.</Hint>
+<Solution>
+The `pid` identifies one process, so it changes on every launch. The `uid` identifies the app, so it stays the same for the same app, and it differs between different apps. The kernel uses the UID to decide which files and resources a process may access: that is the Application Sandbox.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Where does lnastaqim put its files?">
+Read these three call sites in your repo (read only):
+`lib/core/widgets/share/share_fun.dart` (around line 42), `lib/features/7adis/data/service/dio.dart` (around line 15), and `lib/core/utilits/services/audio_service/unified_audio_handler.dart` (around line 668).
+For each, say which `path_provider` directory it uses, what it stores, and whether that is the best directory according to the `path_provider` documentation.
+
+<Criteria>
+- Three rows: file, directory used, what it stores, "right place" or "better elsewhere", with the documentation sentence that supports your answer.
+- For each "better elsewhere", name the directory you would use and what changes for the user.
+</Criteria>
+<Hint>Quote the documents directory description: "user-generated, or that cannot otherwise be recreated". Then ask, for each file, whether the app could recreate it.</Hint>
+<Solution>
+- `share_fun.dart`: `getApplicationDocumentsDirectory()`; it saves the screenshot image that is being shared. The app can make it again, and the user did not create it, so the cache directory (or a temporary directory) fits better. On iOS, Apple's guide says `Library/Caches` is not backed up and may be deleted by the system when it needs space, so the app must be able to re-create those files.
+- `dio.dart`: `getApplicationDocumentsDirectory()`; it downloads hadith files from a URL. They can be downloaded again, so by the documentation they are not documents. The support directory suits files the app needs and manages itself, and the cache directory suits files the system may clear. Choosing between them depends on whether the user must be able to use the content offline without re-downloading, which is a product decision, not a technical one.
+- `unified_audio_handler.dart`: `getApplicationSupportDirectory()`; it writes the notification artwork image from a bundled asset. It is app-managed and re-creatable and not for the user, and the support directory is documented for files you don't want exposed to the user, so this is the right place.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="How does Android keep app A from reading app B's private files?"
+	options={['Each app runs on its own virtual machine only', 'The kernel enforces a per-app user ID (UID)', 'The Play Store checks every file access', 'Flutter apps are exempt']}
+	answer={1}
+	explain="Android assigns a unique UID to each app and the Linux kernel enforces the Application Sandbox through user and group IDs."
+/>
+<Question
+	id="q2"
+	prompt="Which sentence about Flutter and the sandbox is correct?"
+	options={['A Flutter app runs in a separate, stronger sandbox', 'A Flutter app runs in the sandbox of its native host app', 'A Flutter app has no sandbox', 'Only the Dart code is sandboxed']}
+	answer={1}
+	explain="Flutter apps are native apps with the engine loaded into the host, in one process. They are limited by the host app's sandbox, manifest and entitlements."
+/>
+<Question
+	id="q3"
+	prompt="On Android 5.0 and later, how many ART instances run for your app?"
+	options={['One shared by all apps', 'One per app, in its own process', 'One per Activity', 'None: apps are compiled to machine code before install']}
+	answer={1}
+	explain="Each app runs in its own process with its own instance of ART."
+/>
+<Question
+	id="q4"
+	prompt="According to Apple, which user do third-party apps run as on iOS?"
+	options={['root', 'The unprivileged user mobile', 'A new user per app, named by the developer', 'admin']}
+	answer={1}
+	explain="Apple's runtime security page says most system files and resources run as the nonprivileged user mobile, as do all third-party apps."
+/>
+<Question
+	id="q5"
+	prompt="Which directory does path_provider's documentation recommend for data that is user-generated or cannot be recreated?"
+	options={['getApplicationCacheDirectory', 'getApplicationDocumentsDirectory', 'getApplicationSupportDirectory', 'getTemporaryDirectory']}
+	answer={1}
+	explain="The documents directory is for user-generated or non-recreatable data. For anything else the docs point to the support, cache or external storage directories."
+/>
+<Question
+	id="q6"
+	prompt="What happens to app-specific storage when the user uninstalls an Android app?"
+	options={['It stays on the device for a reinstall', 'It is removed', 'It moves to the Downloads folder', 'It is uploaded to Google Drive']}
+	answer={1}
+	explain="Android removes files saved in app-specific storage when the app is uninstalled, so do not keep anything the user expects to persist there."
+/>
+</Quiz>
+
+## Further reading
+
+- [Platform architecture (Android)](https://developer.android.com/guide/platform)
+- [Application Sandbox (AOSP)](https://source.android.com/docs/security/app-sandbox)
+- [Access app-specific files (Android)](https://developer.android.com/training/data-storage/app-specific)
+- [Security of runtime process in iOS (Apple Platform Security)](https://support.apple.com/guide/security/runtime-process-security-sec15bfe098e/web)
+- [File System Programming Guide: File System Basics (Apple, archived)](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html)
+- [Kernel Programming Guide: Architecture (Apple, archived)](https://developer.apple.com/library/archive/documentation/Darwin/Conceptual/KernelProgramming/Architecture/Architecture.html)
+- [getApplicationDocumentsDirectory (path_provider)](https://pub.dev/documentation/path_provider/latest/path_provider/getApplicationDocumentsDirectory.html)
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you build the native skeleton and see your first private directories. In **M2** you choose where settings and cached data live, and why a cache and a document are not the same thing.
+</FeedsInto>

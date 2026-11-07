@@ -31,3 +31,9 @@ facts:
   startup_awaits_before_runapp: { value: "DI, audio_service, date formats, Firebase, SharedPreferences + app config, Hive + Workmanager, location, notifications", source: "lib/core/bootstrap/app_initializer.dart" }
   state_management: { value: "Cubit only (51 files)", source: "grep 'extends Cubit<' lib" }
   navigation: { value: "Navigator + onGenerateRoute (go_router declared, unused)", source: "lib/config/routing" }
+  # Added 2026-11-07 for lesson A3; checked with `git grep` at 418f026 and at HEAD 0518505 (same result).
+  isolate_usage: { value: "no Isolate.run, Isolate.spawn or compute() in lib/; dart:isolate is used only for ReceivePort + IsolateNameServer ports (radio_cubit, ibtihal_player_cubit, font_download_notification_coordinator)", source: "git grep -E 'Isolate\\.(run|spawn)|compute\\(|dart:isolate' lib" }
+  # Added 2026-11-07 for lesson A4; manifest unchanged between 418f026 and HEAD 0518505 except <queries>.
+  android_system_entry_points: { value: "AudioService (foreground service, mediaPlayback) + MediaButtonReceiver; flutter_local_notifications ActionBroadcastReceiver, ScheduledNotificationReceiver, ScheduledNotificationBootReceiver (BOOT_COMPLETED)", source: "android/app/src/main/AndroidManifest.xml" }
+  startup_location_limit: { value: "position wait capped at 4 s (timeLimit); the permission dialog wait is not capped; errors fall back to a default position", source: "lib/core/utilits/services/location_service.dart (determinePosition), lib/core/bootstrap/app_initializer.dart (_initLocation)" }
+  startup_network_wait: { value: "AppConfigService.init() awaits fetchLatestSettings() before runApp(): receiveTimeout 8 s for that call, base connectTimeout 10 s (DioClient); the cached settings are read first", source: "lib/core/utilits/services/app_config_service.dart (init, fetchLatestSettings), lib/core/network/dio_client.dart, lib/core/network/network_service.dart" }

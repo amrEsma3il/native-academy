@@ -1,8 +1,25 @@
 # Progress
 
-Last updated: 2026-11-03. State: **Phase 1 complete, waiting at the gate for the user's approval.** Do not start Part A lessons until approved.
+Last updated: 2026-11-07. State: **Part A, batch 1 (A1–A4) complete, waiting at the batch gate for the user's approval.** Next batch: A6–A9 (A5 is already done).
 
 ## Git baseline (use for every gate report)
+
+**Current baseline**, retaken 2026-11-07 before Part A with `git status --porcelain` in `/Users/amresmail/work/lnastaqim`, HEAD `0518505` on `fixes/batch-1` ("fix(audio): the media notification acts on the current owner only"):
+
+```
+ M ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+ M ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved
+ M macos/Flutter/GeneratedPluginRegistrant.swift
+ M macos/Podfile
+ M macos/Runner.xcodeproj/project.pbxproj
+ M pubspec.lock
+?? docs/fixes_plan.md
+?? test/features/audio_players/
+```
+
+Every gate report from now on compares against this list and this HEAD. The 2026-11-03 baseline below is kept as history only.
+
+### Old baseline (history, 2026-11-03)
 
 Taken 2026-11-03 with `git status --porcelain` in `/Users/amresmail/work/lnastaqim`, HEAD `418f026` on `improve/calendar-rework`, after the Flutter 3.44.9 upgrade and before writing Phase 1:
 
@@ -40,6 +57,36 @@ Gate check, 2026-11-03 (end of Phase 1): HEAD is now `6b06809` ("feat(calendar):
  M pubspec.lock
 ?? docs/calendar_plan.md
 ```
+
+## Part A, batch 1 (A1–A4)
+
+| lesson | state | fast checks |
+|---|---|---|
+| A1 `history-of-mobile-os` | done (ar + en), 2026-11-07 | parity, content, placeholders, links pass |
+| A2 `how-a-phone-runs-your-app` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links pass |
+| A3 `processes-and-threads` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi pass |
+| A4 `anr-and-watchdog` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi pass |
+
+A1 added: concepts `app-language`, `ui-toolkit`; timeline event `iphone-sdk` (2008-03-06). Snippets checked: Swift counter and `#available` guard (`swiftc -typecheck`, iOS 15 target), Dart counter (`flutter analyze`, fresh project in the scratchpad). The Compose counter is verified against the docs only.
+
+A2 added: concepts `app-sandbox`, `app-runtime`. Snippets checked: Swift `SandboxLabApp` (`swiftc -typecheck`, iOS 15 target), Dart `lib/main.dart` with path_provider (`flutter analyze`, scratch project). The Android `Log.d` lines use `Process.myPid()/myUid()` and `filesDir/cacheDir`, verified against the Process reference and the app-specific storage page only. Repo lines cited in the challenge task checked at HEAD 0518505 (share_fun.dart:42, dio.dart:15, unified_audio_handler.dart:668).
+
+A3 added: concepts `event-loop`, `worker-thread`; repo-snapshot fact `isolate_usage` (checked with `git grep` at 418f026 and HEAD 0518505). Snippets checked: Dart HeavyWork (`flutter analyze`, scratch project), Swift HeavyView (`swiftc -typecheck`, Swift 5 and 6 modes, iOS 15 target), Dart isolate counter experiment (`dart run`: `inside: 1, outside: 0`). The Compose HeavyWork snippet is verified against the docs only. The `placeholders` check was narrowed so "تقريبًا" is no longer a false positive (DECISIONS D-022).
+
+A4 added: concepts `app-not-responding`, `freeze-detection`; repo-snapshot facts `android_system_entry_points`, `startup_location_limit`, `startup_network_wait`. Snippets checked: Dart FreezeLab (`flutter analyze`, scratch project), Swift FreezeLab (`swiftc -typecheck`, Swift 5 and 6 modes, iOS 15 target). The Android StrictMode block and Compose FreezeLab are verified against the docs only (StrictMode.ThreadPolicy.Builder reference: detectAll, penaltyLog, penaltyDeath exist).
+Corrections to the approved reference lesson A5 (both languages, DECISIONS D-023): the location wait is capped at 4 s (the permission dialog is not), and `AppConfigService.init()` awaits a network refresh before `runApp()`.
+
+### Batch 1 gate report (2026-11-07)
+
+- `npm run check`: exit 0. `astro check` 0 errors, 0 warnings (53 files); build 24 pages; `check-all` 9/9 (parity, frontmatter, content, placeholders, links, rtl, data, contentmap, bidi); Playwright 43 passed, 24 skipped (the screenshot project, run at the end of the Part).
+- Published lessons: A1–A5 (5 of 21 in Part A), ar + en.
+- Git comparison with the baseline (taken at HEAD `0518505`), checked at 02:35 with HEAD now `8a17339`:
+  - Nothing in the app repo was written by this work. All my writes are under `_study/native-academy/` (plus scratch files in the session scratchpad, outside the repo).
+  - The status differs from the baseline because the owner kept working: commit `8a17339` ("refactor(audio): a shared layout for the player screens", 02:34:13) committed `lib/core/utilits/widgets/player_body_layout.dart` and two files in `test/features/audio_players/`; `test/features/audio_players/player_layout_test.dart` was edited afterwards (02:34:35, now ` M`); `macos/Flutter/GeneratedPluginRegistrant.swift` is no longer modified (equal to HEAD).
+  - Status now: ` M` ios/Runner.xcodeproj/.../Package.resolved, ` M` ios/Runner.xcworkspace/.../Package.resolved, ` M` macos/Podfile, ` M` macos/Runner.xcodeproj/project.pbxproj, ` M` pubspec.lock, ` M` test/features/audio_players/player_layout_test.dart, `??` docs/fixes_plan.md. The first five and `docs/fixes_plan.md` are identical to the baseline.
+  - New baseline for the next batch: the list above at HEAD `8a17339`.
+- Findings outside the lessons' own scope (details in DECISIONS D-022, D-023): the placeholder check no longer flags "تقريبًا"; the reference lesson A5 said the location wait could be unbounded, but the code caps it at 4 s (the permission dialog is the unbounded part); `AppConfigService.init()` awaits a network call (8 s receive, 10 s connect) before `runApp()` on every start.
+- Not done on purpose: the independent fact-check subagent (once per Part, at the end of Part A); screenshots (end of Part).
 
 ## Done
 

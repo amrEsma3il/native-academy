@@ -1,0 +1,377 @@
+---
+title: "A short history of mobile operating systems"
+description: "From the first iPhone and Android 1.0 to Swift, Kotlin, SwiftUI, Compose and Flutter: why every platform has an old way and a new way to write apps, and how to tell them apart in real code."
+kind: lesson
+goal: "Tell the story from 2007 to today in a few minutes, name the old and the new language and UI toolkit on each platform, and recognise each of them in lnastaqim's native folders."
+level: beginner
+timeMinutes: 25
+prerequisites: []
+status: stable
+appliesTo:
+  flutter: "any"
+  android: "API 21+ (ART)"
+  ios: "15+ (sample: SwiftUI, iOS 13+)"
+verified_on: 2026-11-07
+concepts: [app-language, ui-toolkit]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Mobile platforms are like old cities: the new districts (Swift, Kotlin, SwiftUI, Compose) are where people build today, but the old town (Objective-C, Java, UIKit, Views) is still inhabited, and every real project has streets in both.
+
+## Why it exists, and a short history
+
+You already write apps for both platforms with Flutter. So why learn history? Because native code is full of its past. A sample on Stack Overflow may be Java from 2014, a library may expose an Objective-C API, and your own `ios/Runner` folder still has a storyboard. If you know which era a piece of code comes from, you know how much of it is still the recommended way.
+
+The story in six steps:
+
+1. **2007: a phone without an app store.** The first iPhone went on sale on 29 June 2007. The apps on it were Apple's own; other developers were pointed to web apps.
+2. **2008: native SDKs and stores.** Apple released the iPhone SDK beta on 6 March 2008, with Xcode, Interface Builder, Instruments and the iPhone Simulator. The App Store opened on 10 July 2008, with apps written in Objective-C. On 23 September 2008 Google released the Android 1.0 SDK; Android apps were written in Java and ran on a virtual machine called **Dalvik**.
+3. **2010: the name "iOS".** With iPhone 4 in June 2010, Apple called its phone system "iOS 4". Before that it was "iPhone OS".
+4. **2014–2017: new languages and a new runtime.** Apple announced **Swift** in June 2014. On Android, **ART** (Android Runtime) became the default runtime from Android 5.0 (API 21), replacing Dalvik. JetBrains released **Kotlin 1.0** in February 2016, and Google announced official Kotlin support for Android in May 2017.
+5. **2018–2021: declarative UI.** Google released **Flutter 1.0** in December 2018. Apple announced **SwiftUI** in June 2019, and Google called Android development "Kotlin-first" the same year. **Jetpack Compose 1.0** followed in July 2021.
+6. **2023–2025: safety and polish.** Dart 3 (May 2023) made sound null safety mandatory. Swift 6 (September 2024) added an opt-in language mode that reports possible data races as compiler errors. iOS 26 (June 2025) introduced the Liquid Glass design.
+
+The full list of dated events, each with its source, is on the [timeline page](/en/timeline/).
+
+## Step by step: three eras, two layers
+
+First, four terms:
+- **Operating system (OS)**: the software that runs the phone and starts your app. On Android it is Android; on iPhone it is iOS.
+- **SDK** (software development kit): the libraries and tools you need to write apps for one OS.
+- **Language**: what you write your app code in (Dart, Kotlin, Swift).
+- **UI toolkit**: the part of the SDK you build screens with (Flutter widgets, Compose, SwiftUI).
+
+Every platform changed on two layers at different times: the **language** and the **UI toolkit**. Keep them apart and the history becomes simple.
+
+### Era 1: the first native SDKs (2008–2013)
+
+| Layer | Android | iOS |
+|---|---|---|
+| Language | Java | Objective-C |
+| UI toolkit | Views, with layouts in XML | UIKit, with screens drawn in Interface Builder (nib files, later storyboards) |
+| How you build a screen | Declare a layout in XML, then find views in code and change their properties | Drag views in Interface Builder, connect them to code, then change their properties |
+
+In both, your code **owns view objects** and changes them step by step: "set this label's text", "hide that button". This is often called the **imperative** style.
+
+### Era 2: new languages (2014–2018)
+
+The toolkits stayed the same; the languages changed.
+- **Swift** works with Objective-C code, so apps could mix both in one project.
+- **Kotlin** is fully interoperable with Java, so Android apps could mix both as well.
+- Under the apps, Android moved from Dalvik to **ART**. Both run the same **DEX** bytecode, but ART compiles apps ahead of time on the device (at install time, with the `dex2oat` tool).
+
+Flutter appeared at the end of this era with a different idea: one language (Dart) and **its own widget set**, drawn by its own engine, on both platforms.
+
+### Era 3: declarative UI (2019 to today)
+
+Now the toolkits changed. In **SwiftUI**, **Jetpack Compose** and **Flutter** you describe what the screen should look like **for the current state**, and the framework updates the screen when the state changes. This is the **declarative** style. If you know `setState` and `build()`, you already know the idea behind `@State` in SwiftUI and `remember { mutableStateOf(…) }` in Compose.
+
+The old toolkits did not disappear. Google calls Compose "Android's recommended modern toolkit for building native UI", but Views still work and still appear in many apps and libraries. UIKit is still fully supported on iOS, and the two mix: `UIHostingController` is a UIKit view controller that shows a SwiftUI view inside a UIKit app.
+
+### Why this matters to a Flutter developer
+
+- **Your app is already a mix.** A Flutter app is a native app with a Flutter engine inside. Its native host is written in Kotlin and Swift; its launch screen on iOS is a storyboard (era 1), and its Android launch background is an XML drawable (era 1).
+- **Minimum versions decide which APIs you can use.** Android names each version by an **API level** as well as a number: API 24 is Android 7.0, API 36 is Android 16. On iOS, an API's documentation lists the first iOS version that has it.
+- **Search results come from every era.** Check the date and the style of a sample before you copy it.
+
+## See it
+
+<Mermaid
+	caption="Three eras on two layers. The language changed first (era 2), then the UI toolkit (era 3). Old code from every era still runs."
+	chart={`flowchart LR
+    subgraph E1["Era 1 · 2008–2013 · first SDKs"]
+        A1["Android: Java + Views (XML) on Dalvik"]
+        I1["iOS: Objective-C + UIKit (Interface Builder)"]
+    end
+    subgraph E2["Era 2 · 2014–2018 · new languages"]
+        I2["Swift (2014)"]
+        A2["ART default from Android 5.0"]
+        A3["Kotlin 1.0 (2016), official on Android (2017)"]
+        F2["Flutter 1.0 (2018): Dart + own widgets"]
+    end
+    subgraph E3["Era 3 · 2019– · declarative UI"]
+        I3["SwiftUI (2019)"]
+        A4["Jetpack Compose 1.0 (2021)"]
+        F3["Dart 3 (2023), Swift 6 (2024)"]
+    end
+    E1 --> E2 --> E3`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-language', 'ui-toolkit']} />
+
+The same small screen, a button that counts its taps, in each modern toolkit. Look at where the state lives and what makes the screen update:
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: Scaffold(body: Center(child: Counter()))));
+
+class Counter extends StatefulWidget {
+  const Counter({super.key});
+
+  @override
+  State<Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<Counter> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: () => setState(() => _count++),
+      child: Text('Tapped $_count times'),
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Counter.kt"
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+
+@Composable
+fun Counter() {
+    // State that survives recomposition. Changing it updates the screen.
+    var count by remember { mutableStateOf(0) }
+    Button(onClick = { count++ }) {
+        Text("Tapped $count times")
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="CounterView.swift"
+import SwiftUI
+
+struct CounterView: View {
+    @State private var count = 0
+
+    var body: some View {
+        Button("Tapped \(count) times") {
+            count += 1
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+In all three, the tap changes a value, and the framework calls your UI code again to draw the new text. You never write "set the label's text".
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Your Flutter app has native code from every era">
+The Dart side is modern, but the native host is not all new. Look at what lnastaqim's native folders are built on:
+
+<RepoSnapshot keys={['main_activity', 'ios_launch_screen', 'ios_lifecycle']} />
+
+`MainActivity` is Kotlin, `AppDelegate` is Swift, and the launch screen is a storyboard from Interface Builder: era 1 UI next to era 2 languages.
+</Callout>
+
+<Callout type="pitfall" title="Copying a sample from the wrong era">
+A sample that calls `findViewById` (Android Views) or uses `@IBOutlet` (UIKit storyboards) is valid code, but it is not how new screens are built today. For a new screen, look for Compose or SwiftUI samples. For an existing screen, match the style the project already uses.
+</Callout>
+
+<Callout type="tip" title="Read minimum versions as history">
+Your minimum OS version decides which era's APIs you may call without a check:
+
+<RepoSnapshot keys={['min_sdk', 'ios_deployment_target']} />
+
+API 24 is Android 7.0. iOS 15 was released on 20 September 2021. An API that is newer than your minimum needs an availability check (`Build.VERSION.SDK_INT` on Android, `if #available` in Swift).
+</Callout>
+
+<Callout type="history" title="Why Java and Objective-C still matter">
+Kotlin and Swift were designed to work with the code that came before them, so the old code never had to be rewritten. Many libraries and system samples are still in Java or Objective-C. In Part B you learn just enough of both to read them.
+</Callout>
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create counter_lab && cd counter_lab`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart` (it refers to the template's `MyApp`).
+3. `flutter run`, tap the button a few times.
+
+**Android**, in Android Studio:
+1. **New Project → Empty Activity** (Kotlin, Compose). Name it `CounterLab`.
+2. Add `Counter.kt` from the Android tab next to `MainActivity.kt`.
+3. In `MainActivity`, inside `setContent { }`, replace the template's `Greeting(…)` call with `Counter()`. Keep the theme wrapper around it.
+4. Run it on an emulator and tap the button.
+
+**iOS**, in Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). Name it `CounterLab`.
+2. Add `CounterView.swift` from the iOS tab.
+3. In `ContentView.swift`, make `body` return `CounterView()`.
+4. Run it on a simulator and tap the button.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Date the native files in lnastaqim">
+Open these files in your repo (read them only). For each one, write down its language or format and the era it comes from:
+`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt`, `android/app/src/main/res/drawable/launch_background.xml`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Base.lproj/LaunchScreen.storyboard`.
+
+<Criteria>
+- Four rows: file, language or format, era (1, 2 or 3), one-line reason.
+- You can say which of the four you would still write the same way in a new native app.
+</Criteria>
+<Hint>The language and the UI toolkit can come from different eras. A Kotlin file is era 2 even if it hosts no Compose code.</Hint>
+<Solution>
+| File | Language / format | Era | Why |
+|---|---|---|---|
+| `MainActivity.kt` | Kotlin | 2 | Kotlin became official on Android in 2017. The class hosts Flutter, not Compose. |
+| `launch_background.xml` | Android XML drawable | 1 | XML resources come from the original Views toolkit. |
+| `AppDelegate.swift` | Swift | 2 | Swift arrived in 2014; the app delegate pattern is older (UIKit). |
+| `LaunchScreen.storyboard` | Interface Builder storyboard | 1 | Storyboards and nib files come from Interface Builder. |
+
+In a new native app you would still write `MainActivity` in Kotlin and the app delegate in Swift. The launch screen on iOS can also be set with the `UILaunchScreen` Info.plist key instead of a storyboard, and Android 12+ draws its own splash from the theme.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="One counter, three toolkits">
+Build the three counters from **Run it yourself**. Then answer, for each platform: where is the count stored, and what makes the screen show the new number?
+
+<Criteria>
+- Three running apps (a screenshot or a short note per platform is enough).
+- For each: the line that stores the state, and the line that changes it.
+- One sentence on what the three have in common.
+</Criteria>
+<Hint>Look for the keyword that marks state: `setState` in Flutter, `mutableStateOf` in Compose, `@State` in SwiftUI.</Hint>
+<Solution>
+- **Flutter**: `int _count` in the `State` object; `setState(() => _count++)` marks the widget dirty, and `build()` runs again.
+- **Compose**: `var count by remember { mutableStateOf(0) }`; `count++` writes the state, and Compose recomposes the composables that read it.
+- **SwiftUI**: `@State private var count`; `count += 1` changes the state, and SwiftUI recomputes `body`.
+
+In common: you change a value, and the framework calls your UI code again. Your code never edits the label directly.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Which modern APIs can lnastaqim call without a check?">
+lnastaqim's minimums are API 24 on Android and iOS 15 on iOS (see the tip above). For each API below, find its first version in the official docs, then decide: can lnastaqim call it directly, or does it need an availability check?
+- SwiftUI `NavigationStack`
+- SwiftUI `onChange(of:initial:_:)`
+- The `@Observable` macro (Observation framework)
+- Android 12's `SplashScreen` API, and the `androidx.core:core-splashscreen` library
+
+<Criteria>
+- A table: API, first version, "direct" or "needs a check".
+- The source page for each first version.
+- For one "needs a check" row, the Swift or Kotlin line you would write to guard it.
+</Criteria>
+<Hint>On Apple's documentation pages, the first version is listed near the title (for example "iOS 16.0+"). On Android, the splash screen guide names both the platform API level and the library's minimum.</Hint>
+<Solution>
+| API | First version | lnastaqim (API 24 / iOS 15) |
+|---|---|---|
+| `NavigationStack` | iOS 16.0 | needs a check |
+| `onChange(of:initial:_:)` | iOS 17.0 | needs a check |
+| `@Observable` | iOS 17.0 | needs a check |
+| `SplashScreen` platform API | Android 12 (API 31) | needs a check, or use the library |
+| `core-splashscreen` | API 23 | direct |
+
+A guard in Swift:
+
+```swift
+if #available(iOS 16.0, *) {
+    // NavigationStack { … }
+} else {
+    // NavigationView { … }
+}
+```
+
+On Android, the library is the usual answer: `installSplashScreen()` gives the Android 12 behaviour on newer devices and a compatible splash on older ones.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="When the first iPhone went on sale in 2007, how could other developers put their apps on it?"
+	options={['Through the App Store', 'Only as web apps', 'With the Android SDK', 'With Swift']}
+	answer={1}
+	explain="The apps at launch were Apple's own, and other developers were pointed to web apps. The SDK came in March 2008 and the App Store in July 2008."
+/>
+<Question
+	id="q2"
+	prompt="Which runtime is the default on Android 5.0 (API 21) and later?"
+	options={['Dalvik', 'The JVM', 'ART', 'The Dart VM']}
+	answer={2}
+	explain="ART replaced Dalvik as the default from Android 5.0. Both run DEX bytecode, but ART compiles apps ahead of time on the device."
+/>
+<Question
+	id="q3"
+	prompt="Which pair changed in era 2 (2014–2018)?"
+	options={['The UI toolkits: Compose and SwiftUI', 'The languages: Kotlin and Swift', 'The app stores', 'The kernels']}
+	answer={1}
+	explain="Era 2 brought new languages that work with the old code. The declarative toolkits came in era 3."
+/>
+<Question
+	id="q4"
+	prompt="What does 'declarative UI' mean?"
+	options={['The UI is written in XML', 'You describe the UI for the current state, and the framework updates the screen', 'The UI is drawn by the operating system', 'You create view objects and change their properties yourself']}
+	answer={1}
+	explain="In Flutter, Compose and SwiftUI you rebuild the description from state. The last option describes the older imperative style of Views and UIKit."
+/>
+<Question
+	id="q5"
+	prompt="lnastaqim's minSdk is 24. Which Android version is that?"
+	options={['Android 5.0', 'Android 7.0', 'Android 12', 'Android 16']}
+	answer={1}
+	explain="The API level table in the Android docs maps API 24 to Android 7.0. API 21 is 5.0, API 31 is 12 and API 36 is 16."
+/>
+<Question
+	id="q6"
+	prompt="How does Flutter draw a button, compared with Compose or SwiftUI?"
+	options={['It asks the platform for a native button', 'It paints its own widget set with its own engine', 'It converts Dart to Kotlin and Swift', 'It uses a web view']}
+	answer={1}
+	explain="Flutter bypasses the system UI widget libraries and draws its own widgets. That is why a Flutter button looks the same on both platforms unless you choose platform styles."
+/>
+</Quiz>
+
+## Further reading
+
+- [Announcing the Android 1.0 SDK (Android Developers Blog)](https://android-developers.googleblog.com/2008/09/announcing-android-10-sdk-release-1.html)
+- [Apple announces the iPhone 2.0 software beta and SDK (Apple Newsroom)](https://www.apple.com/newsroom/2008/03/06Apple-Announces-iPhone-2-0-Software-Beta/)
+- [Android runtime and Dalvik (AOSP)](https://source.android.com/docs/core/runtime)
+- [Android's Kotlin-first approach (Android)](https://developer.android.com/kotlin/first)
+- [Jetpack Compose (Android)](https://developer.android.com/compose)
+- [SwiftUI (Apple)](https://developer.apple.com/documentation/swiftui)
+- [Start thinking declaratively (Flutter)](https://docs.flutter.dev/data-and-backend/state-mgmt/declarative)
+- [`<uses-sdk>` and the API level table (Android)](https://developer.android.com/guide/topics/manifest/uses-sdk-element)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you create the native skeleton of the app with Kotlin + Compose and Swift + SwiftUI, the era 3 tools, while the launch screens still use the platforms' older resources.
+</FeedsInto>
