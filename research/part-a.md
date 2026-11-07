@@ -163,3 +163,96 @@ Items the Part-level fact-check should look at again: the core-splashscreen API 
 | A4 `FreezeLab.swift` | `swiftc -typecheck`, Swift 5 and 6 | PASS both |
 | A4 Flutter FreezeLab | `flutter analyze` | PASS |
 | A1–A4 Compose / Android framework snippets | none (framework code, rule 5 of the workflow): checked against the docs listed above only | not compiled |
+
+## A1 independent fact-check (2026-11-07, subagent, read-only)
+
+Scope: `history-of-mobile-os` (EN, AR spot-check), timeline `iphone-sdk`, concepts `app-language` and `ui-toolkit`. About 45 claims checked against pages the agent opened.
+
+**Confirmed (official source opened):** iPhone sale 29 Jun 2007 and web-apps-only at launch; iPhone SDK beta 6 Mar 2008 with Xcode, Interface Builder, Instruments, Simulator; App Store 10 Jul 2008; Android 1.0 SDK 23 Sep 2008 and the first phone the same day; iPhone OS to iOS 4 naming (Apr and Jun 2010); Swift Jun 2014 and Objective-C coexistence; ART exclusive from 5.0 (API 21); Kotlin 1.0 Feb 2016 (kotlinlang.org timeline; JetBrains post returned 403); Kotlin on Android May 2017; Flutter 1.0 Dec 2018; SwiftUI Jun 2019; Kotlin-first 2019; Compose 1.0 Jul 2021; Dart 3 May 2023; Swift 6 Sep 2024; iOS 26 and Liquid Glass Jun 2025; DEX shared by Dalvik and ART; Compose quote; UIHostingController; API-level table; core-splashscreen API 23; NavigationStack iOS 16, onChange(of:initial:) iOS 17, @Observable iOS 17; UILaunchScreen key; SwiftUI iOS 13; Flutter AOT; Flutter paints its own widgets. Arabic dates and numbers match English.
+
+**Must fix (done):**
+1. "iOS 15 released 20 Sep 2021": no official page opened. Date removed (EN tip callout, AR line 212).
+2. "App Store apps written in Objective-C": the cited Apple page does not say it. Clause removed in EN step 2, AR step 2 and the `app-store` timeline entry.
+
+**Softened (done):**
+1. "Java on a VM called Dalvik" now says Java, and that before Android 5.0 the runtime was Dalvik (EN + AR).
+2. "ART compiles ahead of time" now "ART can compile ahead of time" (EN Era 2, quiz explain; AR the same).
+3. ART "became the default" now "the only runtime" (matches the Lollipop page).
+4. `iphone-sdk`: added that iPod touch needed a paid software update.
+
+**Left as is:** the Kotlin 1.0 date rests on kotlinlang.org's timeline page, not the JetBrains post. The diagram label "Java + Views on Dalvik" matches the official "before 5.0" statement.
+
+
+## Part A, batch 2 source log (A6–A11), 2026-11-07
+
+Written by the lesson author while drafting. Every URL was fetched (HTTP 200) and the quoted wording was read. Apple pages through DocC JSON (D-009). Not the independent fact-check; that runs once at the end of Part A.
+
+| lesson | claim | result | source |
+|---|---|---|---|
+| A6 | An app's process lifetime is determined by the system, not by the app; importance order foreground, visible, service, cached | CONFIRMED | https://developer.android.com/guide/components/activities/process-lifecycle |
+| A6 | `onDestroy()` is not guaranteed when the system kills a process; from Android 13 a cached process may get limited or no execution time | CONFIRMED | same page |
+| A6 | Saved state survives process death; ViewModel does not; neither survives the user dismissing the app | CONFIRMED (table) | https://developer.android.com/topic/libraries/architecture/saving-states |
+| A6 | Flutter lifecycle states and their Android and iOS mappings; `hidden` is synthesised; no notification if killed | CONFIRMED | https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html |
+| A6 | AppLifecycleListener added in Flutter 3.13 | CONFIRMED (release notes line "Add AppLifecycleListener") | https://docs.flutter.dev/release/release-notes/release-notes-3.13.0 |
+| A6 | Restoration: restorationScopeId, restorationId, RestorableProperty, restorablePush; 1 MB Android limit with TransactionTooLargeException | CONFIRMED | https://docs.flutter.dev/platform-integration/android/restore-state-android |
+| A6 | Testing restoration: Android "Don't keep activities"; iOS profile/release build, Stop in Xcode | CONFIRMED | https://api.flutter.dev/flutter/services/RestorationManager-class.html |
+| A6 | ScenePhase and SceneStorage are iOS 14.0+; SceneStorage must be light, not for sensitive data, destroyed when the scene is destroyed | CONFIRMED | DocC JSON swiftui/scenephase, swiftui/scenestorage |
+| A6 | UIKit can disconnect a background or suspended scene at any time | CONFIRMED | https://developer.apple.com/documentation/uikit/managing-your-app-s-life-cycle |
+| A7 | Choreographer coordinates animation, input and drawing from display pulses; API 16 | CONFIRMED | https://developer.android.com/reference/android/view/Choreographer |
+| A7 | Budgets 16, 11 and 8 ms; overrunning by 1 ms drops the frame | CONFIRMED | https://developer.android.com/topic/performance/vitals/render |
+| A7 | Flutter drawFrame order: animation, build, layout, compositing bits, paint, compositing, semantics, finalization, post-frame | CONFIRMED | https://api.flutter.dev/flutter/widgets/WidgetsBinding/drawFrame.html |
+| A7 | FrameTiming.buildDuration (UI thread), rasterDuration (raster thread), totalSpan (vsync start to raster finish) | CONFIRMED | https://api.flutter.dev/flutter/dart-ui/FrameTiming-class.html |
+| A7 | Views: measure and layout passes top-down, draw pre-order; Compose: composition, layout, drawing | CONFIRMED | https://developer.android.com/guide/topics/ui/how-android-draws , https://developer.android.com/develop/ui/compose/phases |
+| A7 | CADisplayLink syncs drawing to refresh rate; preferredFrameRateRange is a best attempt, affected by Low Power Mode, thermal state and accessibility; iOS 15.0 | CONFIRMED | DocC JSON quartzcore/cadisplaylink and /preferredframeraterange |
+| A7 | CADisableMinimumFrameDurationOnPhone lets the app request any rate the display supports | CONFIRMED | DocC JSON bundleresources/information-property-list/cadisableminimumframedurationonphone |
+| A7 | setNeedsLayout batches into the next update cycle; do not call layoutSubviews directly | CONFIRMED | DocC JSON uikit/uiview/setneedslayout(), layoutsubviews() |
+| A7 | Impeller default on iOS and Android API 29+ | CONFIRMED ("As of the 3.27 release") | https://docs.flutter.dev/perf/impeller |
+
+### Batch 2 compile checks
+
+| lesson | snippet | tool | result |
+|---|---|---|---|
+| A6 | `lib/main.dart` CounterPage (RestorationMixin + observer) | `flutter analyze`, scratch project | PASS |
+| A6 | `LifecycleLab.swift` (@SceneStorage, scenePhase onChange) | `swiftc -typecheck`, Swift 5 and 6, iOS 17 | PASS |
+| A6 | `LifecycleLab.kt` (remember vs rememberSaveable) | none (docs only) | not compiled |
+| A7 | `lib/main.dart` FrameLab (addTimingsCallback) | `flutter analyze`, scratch project | PASS |
+| A7 | `FrameLab.swift` (CADisplayLink, CAFrameRateRange) | `swiftc -typecheck`, Swift 5 and 6, iOS 15 | PASS |
+| A7 | `FrameProbe.kt`, `FrameLab.kt` | none (docs only) | not compiled |
+
+| A8 | Framework, engine, embedder, runner roles; embedder languages (Java/C++ Android, Swift/ObjC iOS) | CONFIRMED | https://docs.flutter.dev/resources/architectural-overview |
+| A8 | Flutter bypasses system UI widget libraries; Impeller ships with the app | CONFIRMED (quoted) | same page |
+| A8 | Android loads Flutter as an Activity with a FlutterView (view or texture); iOS uses FlutterViewController + FlutterEngine (Metal or OpenGL) | CONFIRMED | same page |
+| A8 | UI and platform threads merged on Android and iOS as of 3.29 | CONFIRMED | same page |
+| A8 | Android platform-view modes: texture layer (default; janky quick scrolling; SurfaceView accessibility loss) and hybrid composition (thread merging degrades FPS); HCPP experimental, API 34+, Vulkan, Impeller | CONFIRMED | https://docs.flutter.dev/platform-integration/platform-views |
+| A8 | iOS uses only hybrid composition; ShaderMask and ColorFiltered unsupported; BackdropFilter with limits; screenshot-as-texture suggestion | CONFIRMED | https://docs.flutter.dev/platform-integration/ios/platform-views |
+| A8 | Test with TalkBack and VoiceOver; showSemanticsDebugger overlays framework accessibility information | CONFIRMED | https://docs.flutter.dev/ui/accessibility , https://api.flutter.dev/flutter/material/MaterialApp/showSemanticsDebugger.html |
+| A8 | Material and Cupertino are Flutter's own implementations of those design languages | CONFIRMED (overview: composition primitives to implement the Material or iOS design languages) | architectural overview |
+| A8 | `webview_flutter` Android mode | NOT VERIFIED; the lesson says so | none |
+| A8 compile | `lib/main.dart` EngineLab | `flutter analyze` PASS | scratch project |
+| A8 compile | `ViewDump.swift` | `swiftc -typecheck` Swift 5 and 6, iOS 15: PASS | |
+| A8 compile | `ViewDump.kt`, `MainActivity.kt` | none (View/ViewGroup API; not compiled) | |
+| A9 | Android heap is generational; GC frees unreachable objects; app does not control when; GC during animation can pass 16 ms; releasing references is the only way to release memory | CONFIRMED | https://developer.android.com/topic/performance/memory-overview |
+| A9 | ART GC: mostly concurrent with a single pause, concurrent copying, pause independent of heap size | CONFIRMED (AOSP wording) | https://source.android.com/docs/core/runtime |
+| A9 | Dart VM allocates at creation and releases when unused; root object, reachability, retaining path; disposable objects | CONFIRMED | https://docs.flutter.dev/tools/devtools/memory |
+| A9 | Finalizer callback "may" be called when a value becomes inaccessible | CONFIRMED | https://api.dart.dev/stable/dart-core/Finalizer-class.html |
+| A9 | ARC: frees class instances when no longer needed; only classes; cycles fixed with weak or unowned; weak when the other has a shorter lifetime | CONFIRMED (DocC JSON of the Swift book) | https://docs.swift.org/swift-book/data/documentation/the-swift-programming-language/automaticreferencecounting.json |
+| A9 | GC events can be seen in Logcat | CONFIRMED (profiler page wording) | https://developer.android.com/studio/profile/memory-profiler |
+| A9 compile | `gc_lab.dart` | `dart analyze` PASS; run twice | |
+| A9 compile | `main.swift` Resource, `a9_cycle.swift` | `swiftc` Swift 5 run, Swift 6 typecheck: PASS | |
+| A9 compile | `GcLab.kt` | none (docs only) | |
+| A10 | GC cannot prevent leaks: unneeded objects still referenced from globals, statics or long-lived objects; closures and BuildContext pitfalls; leak vs bloat; Diff Snapshots, Trace Instances, retaining path | CONFIRMED | https://docs.flutter.dev/tools/devtools/memory |
+| A10 | Leaked memory is retained in the background, forces GC events, the system eventually kills the process | CONFIRMED | https://developer.android.com/studio/profile/memory-profiler |
+| A10 | Heap dump class filter "Show activity/fragment leaks"; Depth = shortest hops from any GC root | CONFIRMED | same page |
+| A10 | LeakCanary is a memory leak detection library for Android | CONFIRMED (self-description) | https://square.github.io/leakcanary/ |
+| A10 | Timer.cancel can be called more than once; StreamSubscription.cancel returns a Future for cleanup; State.dispose releases retained resources and unsubscribes; AnimationController.dispose releases resources | CONFIRMED | api.dart.dev Timer/cancel, StreamSubscription/cancel; api.flutter.dev State/dispose, AnimationController/dispose |
+| A10 | Memory graph shows how regions refer to each other; Malloc Stack for allocation traces; Allocations Generations view; `leaks` CLI on exported graph | CONFIRMED | DocC JSON xcode/gathering-information-about-memory-use |
+| A10 | Swift strong reference cycle through a closure capturing self; capture list fixes it | CONFIRMED and run locally | Swift book DocC JSON |
+| A10 repo | DateCubit, PrayersTimesCubit, QiblaCubit cancel timers and subscriptions in close() paths | READ, HEAD d02b349 | repo files (read only) |
+| A11 | Dart: event loop, isolates with own memory and event loop, closure captured values copied, messages between isolates | CONFIRMED | https://dart.dev/language/concurrency , https://api.dart.dev/stable/dart-isolate/Isolate/run.html |
+| A11 | Kotlin: coroutines run on OS-managed threads; 100 coroutines x 1000 increments on Dispatchers.Default "highly unlikely to ever print the expected total"; volatile does not fix it; AtomicInteger / Mutex / confinement; structured concurrency cancels children | CONFIRMED | https://kotlinlang.org/docs/shared-mutable-state-and-concurrency.html , https://kotlinlang.org/docs/coroutines-basics.html |
+| A11 | Swift: await marks suspension points; actors allow one task at a time; most data races are compile-time errors with language concurrency support | CONFIRMED (DocC JSON of the Swift book) | https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/ |
+| A11 | Swift 5 mode compiles unsafe captured-var counter (994-998 of 1000 in 5 runs); Swift 6 mode rejects it | OBSERVED locally, swiftc 6.2.4, `swiftc -c` (D-025) | scratch |
+| A11 compile | `conc_lab.dart` | `dart analyze` PASS, run | |
+| A11 compile | Counter actor Swift | `swiftc -c` Swift 5 and 6 PASS, run prints 1000 | |
+| A11 compile | `CounterLab.kt` | none (docs only) | |
+| A11 repo | notification_media_handler.dart / font_download_notification_coordinator.dart use IsolateNameServer ports | READ; isolate separation of the two sides NOT VERIFIED | repo files (read only) |

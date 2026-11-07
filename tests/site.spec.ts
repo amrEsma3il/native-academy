@@ -1,7 +1,25 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
+// The reference lesson used by the interaction tests (7 quiz questions, a core-1 task, both widgets).
 const LESSON = 'fundamentals/app-startup-first-frame/';
-const PAGES = ['', LESSON, 'compare/', 'roadmap/', 'progress/', 'glossary/', 'timeline/'];
+
+/** Every published lesson, read from CONTENT_MAP.md (generated from curriculum.yaml), as "folder/slug/". */
+function publishedLessons(): string[] {
+	const lessons: string[] = [];
+	let folder = '';
+	for (const line of readFileSync('CONTENT_MAP.md', 'utf8').split('\n')) {
+		const part = /^## .*\(`([^`/]+)\/`/.exec(line);
+		if (part) folder = part[1];
+		const row = /^\| [A-Z]\d+ \| `([^`]+)` \|.*\| done \|$/.exec(line);
+		if (row && folder) lessons.push(`${folder}/${row[1]}/`);
+	}
+	return lessons;
+}
+const LESSONS = publishedLessons();
+if (LESSONS.length === 0) throw new Error('CONTENT_MAP.md lists no published lessons');
+if (!LESSONS.includes(LESSON)) throw new Error('CONTENT_MAP.md does not list the reference lesson');
+const PAGES = ['', ...LESSONS, 'compare/', 'roadmap/', 'progress/', 'glossary/', 'timeline/'];
 
 function collectErrors(page: Page): string[] {
 	const errors: string[] = [];
@@ -25,23 +43,25 @@ for (const locale of ['ar', 'en'] as const) {
 	}
 }
 
-test('code, diagrams and identifiers stay LTR on Arabic pages', async ({ page }) => {
-	await page.goto(`/ar/${LESSON}`);
-	await page.waitForSelector('.na-mermaid[data-rendered="true"]');
-	const dirs = await page.evaluate(() => {
-		const pick = (sel: string) => [...document.querySelectorAll(sel)].map((el) => getComputedStyle(el).direction);
-		return {
-			pre: pick('.sl-markdown-content pre'),
-			code: pick('.sl-markdown-content code'),
-			mermaid: pick('.na-mermaid [data-mermaid-canvas]'),
-			svg: pick('.na-figure-canvas'),
-		};
+for (const lesson of LESSONS) {
+	test(`code, diagrams and identifiers stay LTR on ar/${lesson}`, async ({ page }) => {
+		await page.goto(`/ar/${lesson}`);
+		if (await page.locator('.na-mermaid').count()) await page.waitForSelector('.na-mermaid[data-rendered="true"]');
+		const dirs = await page.evaluate(() => {
+			const pick = (sel: string) => [...document.querySelectorAll(sel)].map((el) => getComputedStyle(el).direction);
+			return {
+				pre: pick('.sl-markdown-content pre'),
+				code: pick('.sl-markdown-content code'),
+				mermaid: pick('.na-mermaid [data-mermaid-canvas]'),
+				svg: pick('.na-figure-canvas'),
+			};
+		});
+		// Every lesson has code blocks; diagrams and figures are checked wherever a lesson has them.
+		expect(dirs.pre.length, 'pre elements found').toBeGreaterThan(0);
+		expect(dirs.code.length, 'code elements found').toBeGreaterThan(0);
+		for (const [kind, list] of Object.entries(dirs)) expect(new Set(list), `${kind} direction`).toEqual(new Set(list.map(() => 'ltr')));
 	});
-	for (const [kind, list] of Object.entries(dirs)) {
-		expect(list.length, `${kind} elements found`).toBeGreaterThan(0);
-		expect(new Set(list), `${kind} direction`).toEqual(new Set(['ltr']));
-	}
-});
+}
 
 test('language switcher keeps the same page and the choice is remembered', async ({ page }) => {
 	await page.goto(`/en/${LESSON}`);
@@ -90,16 +110,16 @@ test('widgets respond to input', async ({ page }) => {
 
 for (const width of [390, 1280]) {
 	for (const locale of ['ar', 'en']) {
-		test(`no horizontal page scroll at ${width}px (${locale})`, async ({ page }) => {
-			await page.setViewportSize({ width, height: 900 });
-			for (const path of PAGES) {
+		for (const path of PAGES) {
+			test(`no horizontal page scroll at ${width}px: ${locale}/${path}`, async ({ page }) => {
+				await page.setViewportSize({ width, height: 900 });
 				await page.goto(`/${locale}/${path}`);
 				await page.waitForLoadState('networkidle');
 				// Mermaid briefly adds a measuring element to <body> while it renders.
 				if (await page.locator('.na-mermaid').count()) await page.waitForSelector('.na-mermaid[data-rendered="true"]');
 				const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
 				expect(scroll, `/${locale}/${path}`).toBeLessThanOrEqual(client);
-			}
-		});
+			});
+		}
 	}
 }

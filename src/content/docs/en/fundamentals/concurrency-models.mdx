@@ -1,0 +1,350 @@
+---
+title: "Concurrency models: threads, event loops, coroutines, actors, isolates"
+description: "The five ways Flutter, Android and iOS let code run at the same time, what each does about shared data, and how to pick the right one for a task."
+kind: lesson
+goal: "Name the five concurrency models, say what each one does about shared mutable state, predict what a shared counter does under each, and choose a model for a given task."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/memory-leaks]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Dart isolates)"
+  android: "API 21+ (Kotlin coroutines)"
+  ios: "15+ (Swift concurrency; data-race checks need Swift 6 language mode)"
+verified_on: 2026-11-07
+concepts: [shared-mutable-state, background-compute, async-await, event-loop]
+feedsInto: [M1, M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A kitchen with several cooks can work in three ways: everyone shares one chopping board and needs rules about who may cut (threads and locks), each cook has their own board and passes plates through a hatch (isolates), or there is one cook per board and others queue to ask (actors); the event loop and coroutines decide when each cook is busy and when they wait.
+
+## Why it exists, and a short history
+
+Phones do many things at once: scroll, download, play audio, read a file. Lesson A3 showed that the main thread must stay free. This lesson is about what you do instead, and about the hard part: two pieces of code changing the same data at the same time, which is called a **data race**.
+
+Each platform has settled on a main model plus a way to avoid races:
+
+- **Dart** runs all code in **isolates**. Each isolate has its own isolated memory and its own event loop, so there is no shared memory to race on.
+- **Kotlin** uses **coroutines**, "suspendable computations" that "run on threads managed by the operating system". Threads share memory, so the Kotlin guide teaches synchronisation tools.
+- **Swift** builds its concurrency model "on top of threads", but "you don't interact with them directly". It adds **actors** and the `Sendable` protocol, and in Swift 6 language mode the compiler reports data races as errors.
+
+## Step by step
+
+First, seven terms:
+- **Concurrency**: several tasks making progress during the same period, not necessarily at the same instant.
+- **Parallelism**: tasks actually running at the same instant on different cores.
+- **Data race**: two pieces of code access the same mutable data at once and at least one writes.
+- **Event loop**: a loop that takes one queued event at a time and runs it.
+- **Coroutine / task**: a computation that can suspend and resume without holding a thread while it waits.
+- **Actor**: a type that lets only one task at a time touch its mutable state.
+- **Isolate**: Dart's unit of concurrency, with its own memory and event loop.
+
+### 1. The five models
+
+| Model | Idea | Where you meet it |
+|---|---|---|
+| **Threads and locks** | several threads share memory; you protect shared data yourself | Android and iOS underneath everything; Kotlin `Mutex`, atomics; Swift threads |
+| **Event loop** | one thread processes a queue of events, one at a time | Dart's isolates; Android's main thread; iOS's main thread |
+| **Coroutines / async-await** | a function can suspend at marked points without blocking a thread | Dart `async`/`await`, Kotlin `suspend`, Swift `async`/`await` |
+| **Actors** | state is owned by one actor; others ask by message and wait | Swift `actor` and `@MainActor` |
+| **Isolates** | separate memory, communication by messages | Dart `Isolate.run`, ports |
+
+### 2. Dart: event loop plus isolates
+
+Dart's concurrency page says the runtime model is based on an event loop that processes events in the order they are queued, one at a time. All Dart code runs in isolates, starting with the main isolate. A new isolate has its own isolated memory and its own event loop. Because memory is not shared, isolates talk by sending messages, and a closure you send to `Isolate.run` is copied: changing a captured variable inside it does not change the original.
+
+### 3. Kotlin: coroutines on threads
+
+A coroutine can suspend instead of blocking a thread, so one thread can serve many coroutines. `Dispatchers.Default` runs them on a shared thread pool. Coroutines are launched in a **scope**; Kotlin calls this structured concurrency: a parent waits for its children, and if the parent fails or is cancelled, all its children are cancelled too. Android's `viewModelScope` is such a scope, and its coroutines are cancelled when the `ViewModel` is destroyed. But coroutines on `Dispatchers.Default` run in parallel on several threads, so the data-race problem is back. Kotlin's guide shows a hundred coroutines each incrementing a counter a thousand times without synchronisation, and says it is highly unlikely to ever print the expected total.
+
+### 4. Swift: async/await and actors
+
+Swift marks every possible suspension with `await`, and suspension is "never implicit or preemptive". Child tasks form a tree (a task group), and cancelling a parent cancels its children; cancellation is **cooperative**: a task checks whether it was cancelled. An **actor** is a reference type that "allows only one task to access its mutable state at a time". From outside an actor you `await` to touch it. `@MainActor` marks code that must run on the main actor. Swift's book says that with the language's concurrency support "most data races produce a compile-time error"; in our check that error appeared in Swift 6 language mode and not in Swift 5 mode (see the pitfall below).
+
+### 5. Ways to protect shared data
+
+| Strategy | Dart | Kotlin | Swift |
+|---|---|---|---|
+| Do not share | isolates copy messages | confine the state to one thread (`withContext` to a single thread) | value types; `Sendable` |
+| One owner at a time | one isolate owns its objects | `Mutex` (suspends instead of blocking a thread) | `actor`, `@MainActor` |
+| Atomic operations | not needed across isolates | `AtomicInteger` | not covered here |
+| Check at compile time | the isolate boundary | no | Swift 6 language mode |
+
+Kotlin's guide also says that `volatile` does not solve the counter problem.
+
+## See it
+
+<Mermaid
+	caption="Who may touch the data. In the shared-memory models you must protect it; in the message-passing models there is nothing shared to protect."
+	chart={`flowchart LR
+    subgraph T["Threads / coroutines on a pool"]
+        C1["Worker 1"] --> M["Shared counter"]
+        C2["Worker 2"] --> M
+        L["Lock or atomic: you protect it"]
+    end
+    subgraph I["Isolates"]
+        A["Isolate A: own memory"] -- "message" --> B["Isolate B: own memory"]
+    end
+    subgraph X["Actor"]
+        Q["Tasks queue up"] --> O["Actor: one at a time"]
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['shared-mutable-state', 'background-compute', 'async-await', 'event-loop']} />
+
+The lab on each platform: increase a counter from many concurrent workers, and see what each model does with the shared data.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="conc_lab.dart (run with dart run conc_lab.dart)"
+import 'dart:isolate';
+
+Future<void> main() async {
+  // 1. A captured variable is copied into the new isolate: no shared memory.
+  var counter = 0;
+  await Isolate.run(() {
+    counter++; // changes the isolate's own copy
+    return counter;
+  });
+  print('counter in the main isolate: $counter');
+
+  // 2. Four isolates each sum a quarter of 0..999 and send the result back.
+  final parts = await Future.wait(
+    List.generate(4, (i) => Isolate.run(() {
+          var sum = 0;
+          for (var n = i * 250; n < (i + 1) * 250; n++) {
+            sum += n;
+          }
+          return sum;
+        })),
+  );
+  print('total: ${parts.reduce((a, b) => a + b)}');
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="CounterLab.kt"
+import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicInteger
+
+// Launches 100 coroutines that each run `action` 1000 times.
+suspend fun massiveRun(action: suspend () -> Unit) = coroutineScope {
+    repeat(100) {
+        launch { repeat(1000) { action() } }
+    }
+}
+
+var unsafeCounter = 0                 // shared and unprotected
+val safeCounter = AtomicInteger()     // atomic increments
+
+fun main() = runBlocking {
+    withContext(Dispatchers.Default) {   // a shared pool of threads
+        massiveRun { unsafeCounter++ }
+        massiveRun { safeCounter.incrementAndGet() }
+    }
+    println("unsafe = $unsafeCounter, safe = ${safeCounter.get()}")
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool)"
+actor Counter {
+    private(set) var value = 0
+    func increment() { value += 1 }
+}
+
+func safeCount() async {
+    let counter = Counter()
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<1000 {
+            group.addTask { await counter.increment() }   // one task at a time inside the actor
+        }
+    }
+    print("safe: \(await counter.value)")
+}
+
+await safeCount()
+```
+
+```swift title="UnsafeCount.swift (add this too and read the compiler)"
+func unsafeCount() async {
+    var counter = 0
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<1000 {
+            group.addTask { counter += 1 }   // many tasks mutate one variable
+        }
+    }
+    print("unsafe: \(counter)")
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="An isolate is not a thread you can share memory with">
+In Kotlin and Swift you can capture a variable in a background closure and change it. In Dart, `Isolate.run` copies the captured values into the new isolate, so the change happens to a copy and the original stays 0, as the lab shows. To get a result out, return it: the isolate sends it back as a message.
+</Callout>
+
+<Callout type="gotcha" title="`async` is not parallel">
+Dart's `Future` and `async` run on the same isolate's event loop; they interleave, they do not run at the same instant. Lesson A3 made the same point for the main thread. Use an isolate when the work is heavy computation, not just waiting.
+</Callout>
+
+<Callout type="pitfall" title="Swift 5 mode compiles the race; Swift 6 mode rejects it">
+We compiled the unsafe Swift counter in both modes with Swift 6.2.4. In Swift 5 language mode it compiled, and five runs printed 994 to 998 instead of 1000: updates were lost. In Swift 6 mode it failed with "passing closure as a 'sending' parameter risks causing data races between code in the current task and concurrent execution of the closure". The message wording may differ in other compiler versions. lnastaqim's iOS project uses Swift 5.0 language mode (see the snapshot below), so it would get the first behaviour. Also note that `swiftc -typecheck` does not show this error: compile with `swiftc -c` (D-025).
+</Callout>
+
+<Callout type="pitfall" title="`volatile` and atomics do not make a whole operation safe">
+Kotlin's guide shows that marking the counter `volatile` does not fix the problem. An atomic counter works for one increment; a larger critical section needs a `Mutex` or confinement to a single thread. Choosing the strategy is part of the design, not a keyword.
+</Callout>
+
+How does lnastaqim talk between isolates?
+
+<RepoSnapshot keys={['isolate_usage', 'ios_swift_version']} />
+
+The code uses `ReceivePort` and `IsolateNameServer` (for example in `notification_media_handler.dart`, which looks up a named port and sends `'play'`, `'pause'`, `'stop'` strings). That is the isolate model's way: a message to a named port, not a shared variable. Whether the sender and the receiver run in different isolates depends on how the notification callback is delivered, which this lesson did not verify.
+
+## Run it yourself
+
+**Flutter**: in any folder **outside** your lnastaqim repo, save the Dart tab as `conc_lab.dart` and run `dart run conc_lab.dart`. Read both lines.
+
+**Android**, in Android Studio: add the `kotlinx-coroutines-core` dependency to a Kotlin project (or use the Kotlin Playground), put `CounterLab.kt` in it, and run `main`. Run it several times and compare `unsafe` with `safe`.
+
+**iOS**, in Xcode: **New Project → macOS → Command Line Tool** (Swift). Paste the first Swift tab into `main.swift` and run it. Then add the second file, set **Build Settings → Swift Language Version** to Swift 5 and run, then to Swift 6 and build, and read the compiler error.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Pick the model">
+For each job, name the model you would use on each platform and say why: 1) parse a 5 MB JSON file without freezing the UI, 2) wait for a network response, 3) keep a download counter that three screens update, 4) animate a progress bar.
+
+<Criteria>
+- A model per platform per job.
+- A reason that mentions shared data or the main thread.
+</Criteria>
+<Hint>Is it heavy computation, waiting, shared state, or UI work? The main thread is for UI and short work only.</Hint>
+<Solution>
+1) Heavy computation: a Dart isolate (`Isolate.run`), a coroutine on `Dispatchers.Default`, a Swift task off the main actor. 2) Waiting: `await` on a `Future`, a `suspend` function, an `async` call; no extra thread is needed. 3) Shared state: in Dart, one owner (a cubit) updated by messages; in Kotlin a `StateFlow` or a `Mutex`/confinement; in Swift an `actor`. 4) UI work stays on the main thread/event loop and uses the frame pipeline (lesson A7).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Count to the total">
+Do **Run it yourself** on the Dart lab and one of the other two. Record the outputs, and for Kotlin or Swift run at least five times.
+
+<Criteria>
+- Dart: both lines.
+- Kotlin: the `unsafe` and `safe` values from five runs, or Swift: the safe result and the compiler message for Swift 6.
+- A sentence explaining why the unsafe number is below the total (or is rejected), using the term "data race".
+</Criteria>
+<Hint>The expected total is 100,000 in Kotlin and 1,000 in Swift.</Hint>
+<Solution>
+Dart prints `counter in the main isolate: 0` and `total: 499500`: the closure changed a copy, and the sum of four partial sums equals the sum of 0 to 999. On Kotlin, `safe` is always 100000, while `unsafe` is unlikely to ever reach it, because 100 coroutines increment one variable on several threads without synchronisation: a data race. On Swift, the actor version prints 1000; the unsafe version builds in Swift 5 mode and can print less than 1000, and in Swift 6 mode the compiler rejects it. Exact unsafe numbers vary per run and machine, so we do not quote them.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Trace a message in lnastaqim">
+Read `lib/core/notifications/notification_media_handler.dart` and `font_download_notification_coordinator.dart` (read only). Describe how a notification action reaches the code that acts on it, what is sent, and what would go wrong if the sender and receiver shared a mutable variable instead. Then say which of the five models this is, and what you could not verify by reading.
+
+<Criteria>
+- The path: who registers the port, who looks it up, what the message is.
+- The model name and one sentence on why it avoids data races.
+- A concrete hazard if the same job used a shared variable between threads.
+- What you could not tell from the code (for example, whether the two sides run in different isolates).
+</Criteria>
+<Hint>Look for `registerPortWithName`, `lookupPortByName`, `send`, and what the receiving `listen` does with a message.</Hint>
+<Solution>
+The coordinator registers a `ReceivePort`'s send port under a name with `IsolateNameServer.registerPortWithName` and listens on the port; the handler calls `lookupPortByName` for the same name and `send`s a string such as `'play'`. This is message passing over ports, the isolate model: the receiver handles one message at a time on its own event loop, and nothing is shared. If both sides instead wrote a shared `isPlaying` flag from different threads without protection, one could overwrite the other's change or one could read a half-updated state; Kotlin's counter example shows the same kind of lost update. What you cannot tell from the code alone is whether the two sides really live in different isolates (that depends on how the notification callback is delivered), and the lesson does not claim it.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does each Dart isolate have?"
+	options={['Shared memory with all others', 'Its own isolated memory and its own event loop', 'Only a thread, no memory', 'The UI thread of the platform']}
+	answer={1}
+	explain="Dart's concurrency page says a new isolate has its own isolated memory, and its own event loop."
+/>
+<Question
+	id="q2"
+	prompt="You send a closure that does counter++ to Isolate.run. What is the main isolate's counter afterwards?"
+	options={['1', '0', 'It throws', 'It depends on timing']}
+	answer={1}
+	explain="The captured value is copied into the new isolate, so the main isolate's variable is unchanged."
+/>
+<Question
+	id="q3"
+	prompt="What does Kotlin's guide say about 100 coroutines incrementing one unprotected counter on Dispatchers.Default?"
+	options={['It always prints 100000', 'It is highly unlikely to ever print the expected total', 'It crashes', 'It deadlocks']}
+	answer={1}
+	explain="The guide says it is highly unlikely to ever print the expected total because the increments happen concurrently without synchronisation."
+/>
+<Question
+	id="q4"
+	prompt="What does a Swift actor allow?"
+	options={['Any number of tasks to change its state at once', 'Only one task at a time to access its mutable state', 'Only the main thread to call it', 'No async calls']}
+	answer={1}
+	explain="Unlike classes, actors allow only one task to access their mutable state at a time."
+/>
+<Question
+	id="q5"
+	prompt="With Swift's language-level concurrency support, what happens to most data races?"
+	options={['They are ignored', 'They produce a compile-time error', 'They are fixed at runtime', 'They only warn in Debug']}
+	answer={1}
+	explain="Swift's book says that with language-level concurrency, most data races produce a compile-time error."
+/>
+<Question
+	id="q6"
+	prompt="What happens to the child coroutines when a parent coroutine is cancelled?"
+	options={['They keep running', 'They are cancelled recursively', 'They restart', 'They move to the main thread']}
+	answer={1}
+	explain="Kotlin's guide says that if the parent fails or is cancelled, all its children are recursively cancelled."
+/>
+<Question
+	id="q7"
+	prompt="Why is `swiftc -typecheck` not enough to check Swift concurrency snippets?"
+	options={['It is slow', 'It does not run the later compiler passes that report Swift 6 data-race errors', 'It only supports Objective-C', 'It needs a device']}
+	answer={1}
+	explain="In our check the same file passed -typecheck in Swift 6 mode and failed a full compile with a data-race error (D-025)."
+/>
+</Quiz>
+
+## Further reading
+
+- [Concurrency in Dart](https://dart.dev/language/concurrency)
+- [Isolate.run (Dart)](https://api.dart.dev/stable/dart-isolate/Isolate/run.html)
+- [Coroutines basics (Kotlin)](https://kotlinlang.org/docs/coroutines-basics.html)
+- [Shared mutable state and concurrency (Kotlin)](https://kotlinlang.org/docs/shared-mutable-state-and-concurrency.html)
+- [Kotlin coroutines on Android](https://developer.android.com/kotlin/coroutines)
+- [Concurrency (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/)
+- [Task (Swift)](https://developer.apple.com/documentation/swift/task)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you keep startup work off the first frame. In **M6** you choose where networking and parsing run. In **M8** audio playback and notification actions cross the boundary between the app and the system, and the message-passing pattern in this lesson is how they do it.
+</FeedsInto>

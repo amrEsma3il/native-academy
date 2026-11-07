@@ -2,10 +2,10 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 171 · done: 5 · planned: 166.
+Lessons: 171 · done: 11 · planned: 160.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
-## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 5/21 done)
+## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 11/21 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -14,12 +14,12 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A3 | `processes-and-threads` | Processes, threads and the main thread | العمليات والخيوط والـ main thread | beginner | 30 | `fundamentals/how-a-phone-runs-your-app` | done |
 | A4 | `anr-and-watchdog` | Why apps freeze: ANR and the watchdog | لماذا يتجمّد التطبيق: ANR والـ watchdog | beginner | 30 | `fundamentals/processes-and-threads` | done |
 | A5 | `app-startup-first-frame` | How Android, iOS and Flutter apps start and show the first screen | كيف تبدأ تطبيقات Android وiOS وFlutter وتعرض أول شاشة | beginner | 30 | – | done |
-| A6 | `app-lifecycle-process-death` | App lifecycle and process death | دورة حياة التطبيق وموت العملية | beginner | 30 | `fundamentals/app-startup-first-frame` | planned |
-| A7 | `rendering-pipeline` | The rendering pipeline: vsync, measure/layout/draw, 60/120Hz | خط الرسم: vsync والقياس والتخطيط والرسم | beginner | 30 | `fundamentals/app-lifecycle-process-death` | planned |
-| A8 | `flutter-engine-vs-native-ui` | Flutter's engine vs native UI toolkits | محرك Flutter مقابل أدوات الواجهة الأصلية | beginner | 30 | `fundamentals/rendering-pipeline` | planned |
-| A9 | `memory-gc-vs-arc` | Memory: ART garbage collection vs Swift ARC | الذاكرة: جامع القمامة في ART مقابل ARC في Swift | beginner | 30 | `fundamentals/flutter-engine-vs-native-ui` | planned |
-| A10 | `memory-leaks` | Memory leaks: how they happen and how to find them | تسريبات الذاكرة: كيف تحدث وكيف تكتشفها | beginner | 30 | `fundamentals/memory-gc-vs-arc` | planned |
-| A11 | `concurrency-models` | Concurrency models: threads, event loops, coroutines, actors, isolates | نماذج التزامن | beginner | 30 | `fundamentals/memory-leaks` | planned |
+| A6 | `app-lifecycle-process-death` | App lifecycle and process death | دورة حياة التطبيق وموت العملية | beginner | 30 | `fundamentals/app-startup-first-frame` | done |
+| A7 | `rendering-pipeline` | The rendering pipeline: vsync, measure/layout/draw, 60/120Hz | خط الرسم: vsync والقياس والتخطيط والرسم | beginner | 30 | `fundamentals/app-lifecycle-process-death` | done |
+| A8 | `flutter-engine-vs-native-ui` | Flutter's engine vs native UI toolkits | محرك Flutter مقابل أدوات الواجهة الأصلية | beginner | 30 | `fundamentals/rendering-pipeline` | done |
+| A9 | `memory-gc-vs-arc` | Memory: ART garbage collection vs Swift ARC | الذاكرة: جامع القمامة في ART مقابل ARC في Swift | beginner | 30 | `fundamentals/flutter-engine-vs-native-ui` | done |
+| A10 | `memory-leaks` | Memory leaks: how they happen and how to find them | تسريبات الذاكرة: كيف تحدث وكيف تكتشفها | beginner | 30 | `fundamentals/memory-gc-vs-arc` | done |
+| A11 | `concurrency-models` | Concurrency models: threads, event loops, coroutines, actors, isolates | نماذج التزامن | beginner | 30 | `fundamentals/memory-leaks` | done |
 | A12 | `networking-http-json` | Networking from zero: HTTP, TLS, JSON | الشبكات من الصفر | beginner | 30 | `fundamentals/concurrency-models` | planned |
 | A13 | `persistence-kinds` | Kinds of persistence: key-value, files, SQL, object stores | أنواع التخزين المحلي | beginner | 30 | `fundamentals/networking-http-json` | planned |
 | A14 | `permissions-privacy` | Permissions and privacy | الأذونات والخصوصية | beginner | 30 | `fundamentals/persistence-kinds` | planned |

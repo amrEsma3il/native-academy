@@ -1,0 +1,380 @@
+---
+title: "محرك Flutter مقابل أدوات الواجهة الأصلية"
+description: "ما الذي تأتي به Flutter معها (عناصرها الخاصة ومحرك الرسم والـ engine)، وما الذي تستعيره من المنصة (نافذة وإدخال وإمكانية وصول)، وماذا يحدث حين تحتاج إلى عنصر أصلي حقيقي داخل شاشة Flutter."
+kind: lesson
+goal: "أن تسمّي الطبقات بين widgets بلغة Dart والشاشة، وأن تقول ما ترسمه Flutter وما يرسمه النظام، وأن تحكم متى يستحق الـ platform view كلفته."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/rendering-pipeline]
+status: stable
+appliesTo:
+  flutter: "3.29+ (thread merge); Impeller default as of 3.27"
+  android: "API 21+ (Impeller default on API 29+)"
+  ios: "15+"
+verified_on: 2026-11-07
+concepts: [flutter-engine-layers, platform-view, ui-toolkit]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+التطبيق الأصلي مطعم يطبخ في مطبخ المبنى نفسه؛ أما Flutter فتأتي بمطبخها الخاص، ولا تستعمل من المبنى إلا الطاولة (سطح للرسم) والأبواب (الإدخال وإمكانية الوصول ودورة حياة التطبيق).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+سلكت أدوات تعدد المنصات طريقين. الأول يُبقي طبقة رقيقة تطلب من المنصة أن تنشئ أزرارها وقوائمها الحقيقية. والثاني يرسم كل شيء بنفسه.
+
+تصف النظرة المعمارية العامة في Flutter الطريق الأول بأنه "طبقة تجريد فوق مكتبات واجهة Android وiOS الأصلية"، وغالبًا يكون كود التطبيق فيها بلغة مفسَّرة تضطر إلى التخاطب مع مكتبات النظام المبنية على Java في Android أو Objective-C في iOS، وهذا "يضيف كلفة". أما Flutter فهي "تقلّل هذه التجريدات، وتتجاوز مكتبات عناصر واجهة النظام لصالح مجموعة عناصرها الخاصة". كود الرسم عندها يُترجم إلى كود أصلي ويستعمل **Impeller** في الرسم، وImpeller يُشحن مع التطبيق، فيتحدّث محرك الرسم بتحديث التطبيق لا بتحديث الهاتف.
+
+لهذا تبدو شاشة Flutter واحدة على المنصتين، ولهذا أيضًا ليست مبنية من عناصر أصلية.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Framework**: طبقة Dart التي تستدعيها: الـ widgets والإيماءات والحركة، وواجهات إمكانية الوصول وإدخال النص.
+- **Engine**: طبقة C/C++ التي تحوّل المشاهد المركَّبة إلى بكسلات، وتوفّر الرسوميات وتخطيط النص وبيئة تشغيل Dart. وتعرض نفسها للـ framework عبر `dart:ui`.
+- **Embedder**: الكود الخاص بالمنصة الذي يستضيف Flutter: يوفّر نقطة الدخول، وينسّق مع النظام أسطح الرسم وإمكانية الوصول والإدخال، ويدير حلقة الأحداث.
+- **Runner**: التطبيق الأصلي الصغير الذي ينشئه `flutter create`. وأنت تملكه.
+- **Platform view**: عنصر أصلي حقيقي يظهر داخل شاشة Flutter.
+- **Semantics tree (شجرة الدلالات)**: وصف إمكانية الوصول لشاشتك، تبنيه Flutter وتسلّمه لقارئ الشاشة في المنصة.
+
+### 1. الطبقات
+
+تسردها النظرة العامة في Flutter من الأعلى إلى الأسفل:
+
+| الطبقة | تُكتب بـ | يملكها | ماذا تفعل |
+|---|---|---|---|
+| Framework | Dart | Flutter (وكودك يستعملها) | واجهات الـ widgets والإيماءات وإمكانية الوصول وإدخال النص؛ وتركّب شجرة الـ widgets في scene |
+| Engine | C/C++ | Flutter | تحوّل الـ scene إلى بكسلات؛ الرسوميات وتخطيط النص وبيئة Dart |
+| Embedder | Java وC++ (Android)، وSwift وObjective-C (iOS) | Flutter | نقطة الدخول وأسطح الرسم وإمكانية الوصول والإدخال وحلقة الأحداث |
+| Runner | كود تطبيق أصلي (في lnastaqim: Kotlin وSwift) | **أنت** | يحزم الـ embedder في تطبيق تستطيع تثبيته |
+
+وتقول النظرة العامة إن تطبيق Flutter يُحزَّم بالنسبة لنظام التشغيل كأي تطبيق أصلي آخر.
+
+### 2. ماذا يرى الجانب الأصلي
+
+- **Android**: افتراضيًا تُحمَّل Flutter كـ `Activity`. والـ view هو `FlutterView`، الذي يرسم محتوى Flutter إما كـ view أو كـ texture بحسب حاجات التركيب وترتيب الطبقات (z-ordering).
+- **iOS**: تُحمَّل Flutter في `UIViewController`. ينشئ الـ embedder `FlutterEngine` الذي يستضيف Dart VM وبيئة التشغيل، و`FlutterViewController` الذي يرتبط به ويمرّر أحداث إدخال UIKit إلى Flutter ويعرض الإطارات التي يرسمها المحرك باستعمال Metal أو OpenGL.
+
+هذا هو الجزء الأصلي من تطبيقك: شاشة مضيفة واحدة ترسم Flutter داخلها. ولا يوجد زر أصلي لكل زر في Flutter.
+
+### 3. ماذا يغيّر هذا
+
+- **البكسلات نفسها وجدولك الخاص.** لأن محرك الرسم يُشحن مع تطبيقك، يستطيع تطبيق Flutter تحديث رسمه دون انتظار إصدار جديد من نظام التشغيل (تقول ذلك النظرة العامة في Flutter). وعناصر Material وCupertino هي تنفيذات Flutter الخاصة للغتي التصميم هاتين، مبنية من لبنات التركيب في Flutter.
+- **المنصة ما زالت تشارك عبر الـ embedder.** إمكانية الوصول والإدخال تمر عبر الـ embedder. تبني Flutter شجرة دلالات (والخاصية `MaterialApp.showSemanticsDebugger` ترسم "معلومات إمكانية الوصول التي يبلّغ عنها الـ framework")، وتقرؤها قارئات الشاشة في المنصة: وتطلب وثائق Flutter أن تختبر بـ TalkBack في Android وVoiceOver في iOS.
+- **الخيوط.** منذ Flutter 3.29 اندمج خيط الواجهة وخيط المنصة في Android وiOS: يعمل كود Dart على خيط المنصة الأصلي. فالـ "UI thread" في أسماء توقيت الإطارات في Flutter هو الخيط نفسه الذي تسميه المنصة الخيط الرئيسي (انظر الدرس A3).
+
+### 4. الـ platform views: عنصر أصلي حقيقي داخل Flutter
+
+أحيانًا تحتاج إلى عنصر أصلي، مثل web view. تسميه Flutter platform view، وله كلفة حقيقية:
+
+| الوضع | الفوائد | الاعتبارات |
+|---|---|---|
+| Android، texture layer (الافتراضي) | أداء جيد لـ Flutter، وتعمل تحويلات الـ widgets | قد يتقطّع أثناء التمرير السريع؛ وتفقد SurfaceViews إمكانية الوصول ويتعطل مكبّر النص |
+| Android، hybrid composition | وفاء كامل للعنصر الأصلي، وإمكانية وصول صحيحة، ودعم SurfaceView | يسبب دمج خيطي الـ raster والمنصة، فينخفض FPS في Flutter |
+| iOS | hybrid composition هو الوضع الوحيد | لا يُدعم `ShaderMask` ولا `ColorFiltered`؛ و`BackdropFilter` مدعوم بقيود |
+
+وتضيف وثائق Flutter وضعًا تجريبيًا في Android (HCPP) له متطلباته (Android API 34 فأعلى وVulkan وImpeller). اعتبره شيئًا تقرأ عنه حين تحتاجه، لا الوضع الافتراضي.
+
+## شاهدها
+
+<Mermaid
+	caption="الطبقات بين widgets والشاشة. الـ runner هو التطبيق الأصلي الذي تملكه؛ والـ embedder هو الجزء الذي يخاطب نظام التشغيل."
+	chart={`flowchart TB
+    A["Your Dart code: widgets"] --> B["Framework (Dart): build, layout, paint, scene"]
+    B --> C["Engine (C/C++): raster with Impeller, text layout, Dart runtime"]
+    C --> D["Embedder: surface, input, accessibility, event loop"]
+    D --> E["Runner: your native app (Activity or AppDelegate)"]
+    E --> F["Operating system and display"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['ui-toolkit', 'flutter-engine-layers', 'platform-view']} />
+
+المختبر: انظر ماذا ترى المنصة. في الجانب الأصلي نطبع شجرة العناصر الأصلية، ثم نفعل الشيء نفسه داخل تطبيق Flutter، وفي Flutter نشغّل مصحّح الدلالات لنرى شجرة إمكانية الوصول التي تحل محلها.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const EngineLab());
+
+class EngineLab extends StatefulWidget {
+  const EngineLab({super.key});
+
+  @override
+  State<EngineLab> createState() => _EngineLabState();
+}
+
+class _EngineLabState extends State<EngineLab> {
+  bool _showSemantics = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      // Draws the accessibility information the framework reports.
+      showSemanticsDebugger: _showSemantics,
+      home: Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Hello'),
+              ElevatedButton(onPressed: () {}, child: const Text('A Flutter button')),
+              Switch(value: _showSemantics, onChanged: (v) => setState(() => _showSemantics = v)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="ViewDump.kt"
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+
+// Logs the class name of every view under `view`, indented by depth.
+fun dumpViews(view: View, depth: Int = 0) {
+    Log.d("ViewDump", "  ".repeat(depth) + view.javaClass.name)
+    if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+            dumpViews(view.getChildAt(i), depth + 1)
+        }
+    }
+}
+```
+
+```kotlin title="MainActivity.kt (native comparison, Views only)"
+import android.app.Activity
+import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
+
+class MainActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(LinearLayout(this).apply {
+            addView(Button(this@MainActivity).apply { text = "A native Button" })
+        })
+        // Wait for the first layout, then print the tree.
+        window.decorView.postDelayed({ dumpViews(window.decorView) }, 1000)
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="ViewDump.swift"
+import UIKit
+
+// Prints the class name of every view under `view`, indented by depth.
+@MainActor
+func dumpViews(_ view: UIView, depth: Int = 0) {
+    print(String(repeating: "  ", count: depth) + String(describing: type(of: view)))
+    for child in view.subviews {
+        dumpViews(child, depth: depth + 1)
+    }
+}
+
+// A native screen with one real UIButton, for comparison.
+final class NativeLab: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let button = UIButton(type: .system)
+        button.setTitle("A UIKit button", for: .normal)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        dumpViews(view)
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="زر Flutter ليس view لزر">
+الـ `Button` أو `UIButton` الأصلي كائن view تنشئه المنصة وترسمه. أما `ElevatedButton` في Flutter فهو widget ترسمه Flutter داخل السطح الوحيد الذي تملكه. فالأدوات التي تمشي على شجرة العناصر الأصلية ترى المضيف الخاص بـ Flutter ولا ترى widgets الخاصة بك. وهذا أيضًا سبب بناء Flutter شجرة دلالات خاصة بها: المنصة لا تستطيع العثور على widgets بنفسها.
+</Callout>
+
+<Callout type="gotcha" title="الـ platform views هي الطريق المكلف">
+كل صف في جدول الـ platform view له كلفة: تقطّع في التمرير أو فقدان إمكانية وصول في الوضع الافتراضي على Android، ودمج خيوط يخفض معدل إطارات Flutter في hybrid composition، وتأثيرات غير مدعومة في iOS. وتضيف وثائق Flutter الخاصة بـ iOS أنه إذا كانت الحركة بطيئة والـ platform view معروض فيمكنك التفكير في أخذ لقطة شاشة للعنصر الأصلي وعرضها كـ texture. استعمل الـ platform view حين تحتاج العنصر الأصلي فعلًا، وأبعده عن الشاشات المتحركة أو المتمرّرة حيث تستطيع.
+</Callout>
+
+<Callout type="pitfall" title="المظهر الأصلي تقليد من Flutter لا عنصر النظام">
+ودجت Cupertino في Flutter هو تنفيذ Flutter الخاص للغة تصميم iOS. ترسمه Flutter بمحرك رسمها، ولا ينشئه UIKit. فإذا غيّر النظام لاحقًا مظهر عناصره الحقيقية فإن widgets في Flutter تتغير حين تتغير widgets Flutter لا حين يتغير النظام. راجع وثائق الـ widget قبل أن تعد مستخدمًا بالمظهر "الأصلي".
+</Callout>
+
+<Callout type="tip" title="الـ runner ملكك">
+ينشئ `flutter create` الـ runner (`MainActivity` في Android و`AppDelegate` في iOS). إنه كود أصلي عادي تستطيع تعديله، وهو المكان الذي يذهب إليه العمل على الجانب الأصلي. والـ runner في lnastaqim مخصّص أصلًا في الجانبين، كما تُظهر اللقطة أدناه.
+</Callout>
+
+ماذا يستعمل lnastaqim؟
+
+<RepoSnapshot keys={['platform_view_usage', 'main_activity', 'ios_lifecycle']} />
+
+أي أن التطبيق فيه platform view واحد، وكل ما عداه widgets الخاصة بـ Flutter. وهذا يجعل صفوف جدول الـ platform view ملموسة: الشاشة التي تعرض صفحة ويب تدفع تلك الكلفة وبقية التطبيق لا يدفعها.
+
+## شغّلها بنفسك
+
+**Android الأصلي**، في Android Studio: **New Project → Empty Views Activity** (أو أي مشروع Activity). أضف `ViewDump.kt`، واستبدل `MainActivity` المُنشأ بالنسخة أعلاه، وشغّله، واقرأ Logcat بحثًا عن `ViewDump`.
+
+**iOS الأصلي**، في Xcode: **New Project → App** (واجهة storyboard)، واجعل الـ root view controller هو `NativeLab` (أو اعرضه من `ViewController` الافتراضي)، وشغّله، واقرأ الـ console.
+
+**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create engine_lab && cd engine_lab`
+2. استبدل `lib/main.dart` بتبويب Flutter، واحذف `test/widget_test.dart`.
+3. شغّله وقلّب المفتاح لترى مصحّح الدلالات.
+4. في `android/app/src/main/kotlin/.../MainActivity.kt` أضف `dumpViews` (من `ViewDump.kt`) واستدعِها من `onCreate` كما سبق باستعمال `window.decorView.postDelayed`. وفي iOS أضف `dumpViews` واستدعِها من `didFinishLaunchingWithOptions` في `AppDelegate` بعد تأخير، مع تمرير view النافذة الرئيسية.
+5. قارن الشجرتين المطبوعتين.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="من يرسمه؟">
+لكل عنصر قل هل يرسمه محرك Flutter أم النظام، في تطبيق Flutter عادي (بلا platform views): 1) `ElevatedButton`، 2) شريط الحالة، 3) صفحة داخل `WebViewWidget`، 4) حروف `Text`.
+
+<Criteria>
+- أربع إجابات مع سبب لكل منها.
+- عبارة "platform view" في إجابة العنصر 3.
+</Criteria>
+<Hint>الـ embedder يخاطب النظام للأسطح والإدخال. والـ framework والـ engine يرسمان الـ widgets. والـ platform view عنصر أصلي مدمج في الشاشة.</Hint>
+<Solution>
+1. ترسم Flutter الـ `ElevatedButton`: هو widget ترسمه الـ framework والـ engine داخل سطح Flutter.
+2. يرسم النظام شريط الحالة. إنه خارج سطح Flutter.
+3. الصفحة داخل `WebViewWidget` يرسمها web view أصلي: هو platform view تستضيفه Flutter في الشاشة.
+4. ترسم Flutter حروف النص: يوفّر الـ engine تخطيط النص والرسوميات، ويرسمها محرك الرسم.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اطبع الشجرتين">
+نفّذ **شغّلها بنفسك** لمنصة أصلية واحدة ولـ Flutter على المنصة نفسها. سجّل الشجرة المطبوعة لكل منهما وعدد الأسطر.
+
+<Criteria>
+- شجرة التطبيق الأصلي، مع سطر الزر الحقيقي.
+- شجرة تطبيق Flutter، مع اسم الـ view المضيف الخاص بـ Flutter الذي تراه.
+- جملة عمّا ينقص شجرة Flutter ولماذا.
+- لقطة لمصحّح الدلالات أو وصف لها.
+</Criteria>
+<Hint>ابحث في شجرة Flutter عن نص زرك: العناصر الأصلية تحمل النص، أما الـ view المضيف في Flutter فلا يعرف widgets الخاصة بك.</Hint>
+<Solution>
+تحتوي الشجرة الأصلية على view للزر (`Button` أو `UIButton`). وتحتوي شجرة Flutter على views الحاويات الخاصة بالنظام وview المضيف الخاص بـ Flutter، ولا تحتوي على views لأزرارك، لأن Flutter ترسم widgets داخل ذلك السطح الواحد. أسماء الأصناف وعدد الأسطر بالضبط يتوقفان على إصدارات Flutter ونظام التشغيل، فلا ننقلها: اقرأ ما عندك. ويُظهر مصحّح الدلالات معلومات إمكانية الوصول التي يبلّغ عنها الـ framework، وبها تعرف قارئات الشاشة بـ widgets لا تراها المنصة.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="دقّق الـ platform view في lnastaqim">
+اقرأ `lib/features/web_pages/presentation/widgets/web_page_engine.dart` (قراءة فقط). صِف أين يظهر الـ web view، وما الذي يتمرّر أو يتحرك حوله، وأي صف من جدول الـ platform view ينطبق على كل منصة. ثم اقترح طريقة واحدة لتقليل الكلفة، مع مقايضتها.
+
+<Criteria>
+- الشاشة والـ widget المحيط بالـ web view، من الكود.
+- الوضع المعني في Android (بقدر ما يسمح الكود والوثائق) وفي iOS.
+- كلفة واحدة محددة من الجدول قد تؤثر في lnastaqim.
+- اقتراح واحد، مثل فتح الصفحة خارج التطبيق، مع مقايضته، وجملة صادقة عمّا لا تستطيع معرفته دون اختبار.
+</Criteria>
+<Hint>تقول وثائق Android إن الوضع الافتراضي هو texture layer مع السلوك الافتراضي أو `AndroidView` القياسي. تحقق هل يغيّر الـ plugin ذلك قبل أن تدّعي وضعًا.</Hint>
+<Solution>
+الإجابة الجيدة تذكر الملف والـ widget (`WebViewWidget(controller: _controller)`)، وتقول إن كلفة Android تتوقف على الوضع الذي يستعمله الـ plugin (تسرد الوثائق texture layer كالوضع الافتراضي لـ `AndroidView`، ولم نتحقق مما يختاره `webview_flutter`)، وإن iOS يستعمل hybrid composition لأن وثائق Flutter تقول إنه الوضع الوحيد هناك. والكلف الجديرة بالذكر هي التقطّع أثناء التمرير السريع وفقدان إمكانية الوصول في texture layer على Android، والتأثيرات التي لا تعمل فوق platform view في iOS (`ShaderMask` و`ColorFiltered`). واقتراح مثل فتح الصفحة في متصفح النظام يزيل الـ platform view وكلفته، لكن المستخدم يغادر التطبيق وتفقد التحكم في الصفحة داخله. وأي وضع ينطبق وكيف يبدو يحتاج اختبارًا على جهاز حقيقي، فقل ذلك.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="بحسب النظرة المعمارية العامة في Flutter، كيف ترسم Flutter widgets الخاصة بها؟"
+	options={['بإنشاء عناصر Android وiOS الأصلية', 'بتجاوز مكتبات عناصر واجهة النظام واستعمال مجموعة عناصرها الخاصة', 'بتشغيل web view', 'بأن تطلب من النظام أن يرسمها']}
+	answer={1}
+	explain="تقول النظرة العامة إن Flutter تتجاوز مكتبات عناصر واجهة النظام لصالح مجموعة عناصرها الخاصة، وتستعمل Impeller في الرسم."
+/>
+<Question
+	id="q2"
+	prompt="أي طبقة توفّر نقطة الدخول وتنسّق مع النظام أسطح الرسم وإمكانية الوصول والإدخال؟"
+	options={['Framework', 'Engine', 'Embedder', 'Dart VM']}
+	answer={2}
+	explain="الـ embedder كود خاص بالمنصة يوفّر نقطة الدخول وينسّق مع النظام الأسطح وإمكانية الوصول والإدخال ويدير حلقة الأحداث."
+/>
+<Question
+	id="q3"
+	prompt="من يملك الـ runner؟"
+	options={['فريق Flutter', 'أنت، مطوّر التطبيق', 'نظام التشغيل', 'مؤلف حزمة في pub.dev']}
+	answer={1}
+	explain="ينشئ flutter create الـ runner وهو جزء من قالب تطبيقك ويملكه مطوّر التطبيق."
+/>
+<Question
+	id="q4"
+	prompt="كم وضعًا للـ platform view تصف وثائق Flutter الخاصة بـ iOS؟"
+	options={['اثنان: texture layer وhybrid composition', 'واحد: hybrid composition', 'ثلاثة', 'لا شيء']}
+	answer={1}
+	explain="تقول وثائق الـ platform view في Flutter الخاصة بـ iOS إن iOS يستعمل hybrid composition فقط."
+/>
+<Question
+	id="q5"
+	prompt="أي مما يلي كلفة موثّقة لـ hybrid composition في Android؟"
+	options={['لا يستطيع عرض محتوى الويب', 'يسبب دمج خيطي الـ raster والمنصة فينخفض FPS في Flutter', 'يعطّل إمكانية الوصول', 'يحتاج API 34']}
+	answer={1}
+	explain="يسرد الجدول دمج خيطي الـ raster والمنصة، الذي يخفض FPS في Flutter، كاعتبار خاص بـ hybrid composition."
+/>
+<Question
+	id="q6"
+	prompt="ماذا تفعل MaterialApp.showSemanticsDebugger؟"
+	options={['تعرض شجرة الـ widgets في بيئة التطوير', 'تشغّل طبقة تُظهر معلومات إمكانية الوصول التي يبلّغ عنها الـ framework', 'تسجّل كل إطار', 'تفعّل Impeller']}
+	answer={1}
+	explain="تشغّل طبقة تُظهر معلومات إمكانية الوصول التي يبلّغ عنها الـ framework."
+/>
+<Question
+	id="q7"
+	prompt="منذ Flutter 3.29، ما الصحيح عن الخيوط في Android وiOS؟"
+	options={['أُزيل خيط الـ raster', 'اندمج خيط الواجهة وخيط المنصة: كود Dart يعمل على خيط المنصة الأصلي', 'Dart يعمل على خيط خلفي فقط', 'لم يتغير شيء']}
+	answer={1}
+	explain="تقول النظرة العامة إنه منذ Flutter 3.29 اندمج خيط الواجهة وخيط المنصة في iOS وAndroid، فيعمل كود Dart على خيط المنصة الأصلي."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+- [Impeller rendering engine (Flutter)](https://docs.flutter.dev/perf/impeller)
+- [Hosting native Android views (Flutter)](https://docs.flutter.dev/platform-integration/platform-views)
+- [Hosting native iOS views (Flutter)](https://docs.flutter.dev/platform-integration/ios/platform-views)
+- [Accessibility (Flutter)](https://docs.flutter.dev/ui/accessibility)
+- [MaterialApp.showSemanticsDebugger (Flutter)](https://api.flutter.dev/flutter/material/MaterialApp/showSemanticsDebugger.html)
+- [Jetpack Compose (Android)](https://developer.android.com/compose)
+- [SwiftUI (Apple)](https://developer.apple.com/documentation/swiftui)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تبني هيكل التبويبات الخمسة وأنت تعرف أي أجزائه widgets خاصة بـ Flutter وأيها يتبع المضيف الأصلي. وفي **M11** تختبر إمكانية الوصول بـ TalkBack وVoiceOver، وهما تقرآن شجرة الدلالات الموصوفة هنا.
+</FeedsInto>

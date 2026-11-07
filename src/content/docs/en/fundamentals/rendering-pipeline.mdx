@@ -1,0 +1,425 @@
+---
+title: "The rendering pipeline: vsync, measure/layout/draw, 60/120 Hz"
+description: "How a state change becomes pixels: the display's vsync beat, what Flutter, Android Views, Compose and iOS do inside each frame, and the time budget that decides whether the user sees smooth motion."
+kind: lesson
+goal: "Explain what happens between a state change and the pixels on screen on each platform, compute a frame budget for 60, 90 and 120 Hz, and measure a slow frame with each platform's own tool."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/app-lifecycle-process-death]
+status: stable
+appliesTo:
+  flutter: "3.29+ (FrameTiming and SchedulerBinding in current Flutter)"
+  android: "API 21+ (Choreographer: API 16)"
+  ios: "15+ (CAFrameRateRange: iOS 15)"
+verified_on: 2026-11-07
+concepts: [frame-pipeline, display-refresh-rate]
+feedsInto: [M1, M7, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+The screen is a flip-book that flips a page a fixed number of times per second; **vsync** is the flip, and your app must finish drawing the next page before the next flip, or the user sees the old page again.
+
+## Why it exists, and a short history
+
+If every part of an app drew whenever it liked, animations, touch handling and drawing would fight, and some of the work would be wasted on frames nobody sees. So each platform ties its work to a beat from the display:
+
+- **Android**'s `Choreographer` "coordinates the timing of animations, input and drawing". It receives timing pulses, such as vertical synchronization, from the display subsystem and schedules work as part of rendering the next display frame. It is available since API 16.
+- **iOS** gives you `CADisplayLink`, "a timer object that allows your app to synchronize its drawing to the refresh rate of the display".
+- **Flutter** receives the same beat from the engine through `PlatformDispatcher.onBeginFrame` and `onDrawFrame`, and runs its own pipeline inside them.
+
+Displays no longer run at one fixed rate, so the beat can be 60, 90 or 120 Hz, and an app is allowed to ask for a rate.
+
+## Step by step
+
+First, six terms:
+- **Vsync**: the signal that the display is about to refresh. It starts the next frame.
+- **Frame**: one picture that the display shows for one refresh.
+- **Frame budget**: the time you have to produce a frame, which is one over the refresh rate.
+- **Layout**: working out the size and position of every element.
+- **Paint / draw**: turning those elements into drawing commands.
+- **Raster**: turning drawing commands into the pixels the display shows.
+
+### 1. The budget
+
+| Refresh rate | Budget per frame |
+|---|---|
+| 60 Hz | about 16 ms |
+| 90 Hz | about 11 ms |
+| 120 Hz | about 8 ms |
+
+Android's vitals page gives these three numbers (16, 11 and 8 ms). It adds that overrunning the window by 1 ms does not show the frame 1 ms late: `Choreographer` drops the frame entirely, and the user perceives stuttering. Flutter's performance page says the same thing for 60 fps: each frame must render approximately every 16 ms.
+
+### 2. What Flutter does in a frame
+
+Flutter's `drawFrame` documentation lists the phases, in order:
+
+1. **Animation**: the transient frame callbacks run. Every `Ticker` that drives an `AnimationController` ticks here.
+2. **Build**: all dirty `Element`s are rebuilt (`State.build`).
+3. **Layout**: all dirty `RenderObject`s are laid out. The rule Flutter teaches: constraints go down, sizes go up, the parent sets the position.
+4. **Compositing bits**, then **Paint**: dirty render objects repaint, which generates a layer tree.
+5. **Compositing**: the layer tree becomes a `Scene` and is sent to the GPU.
+6. **Semantics**, **finalization**, then post-frame callbacks.
+
+Flutter times this for you. `FrameTiming.buildDuration` is the time to build the frame on the UI thread, and `rasterDuration` is the time to rasterize it on the raster thread. `totalSpan` runs from vsync start to raster finish.
+
+### 3. What Android does in a frame
+
+- **Views**: the framework measures and lays out the tree in a two-pass process, both passes top-down: a measure pass (each view pushes dimension specifications down and stores its measurements), then a layout pass (each parent positions its children). It then draws by walking the tree pre-order, so parents are drawn behind their children. `invalidate()` forces a view to draw.
+- **Compose** has three phases: **composition** (what to show), **layout** (measure children, decide own size, place children) and **drawing** (how it renders). Compose tracks state reads per phase, so a state change can skip phases it does not affect.
+
+### 4. What iOS does in a frame
+
+- **UIKit**: `setNeedsLayout()` invalidates a layout and triggers an update "during the next update cycle", and it consolidates many requests into one cycle. During that cycle `layoutSubviews()` positions the subviews, and `draw(_:)` is where a custom view draws its content. Apple says you should not call `layoutSubviews()` directly.
+- **SwiftUI**: your views only describe what to show; layout containers such as stacks and grids arrange them.
+
+### 5. Asking for a refresh rate
+
+Both platforms treat a requested rate as a hint. On iOS you set `preferredFrameRateRange` on a `CADisplayLink`; Apple says the system makes a best attempt and that Low Power Mode, a critical thermal state and accessibility settings can affect the rate. To let an iPhone app use rates above the default, Apple's `CADisableMinimumFrameDurationOnPhone` key set to `YES` lets the app request any frame rate the display supports. On Android, `Surface.setFrameRate()` is one of several equivalent APIs, and the docs say there is no guarantee that your app will get the rate it requests.
+
+## See it
+
+<Mermaid
+	caption="One frame, from the display's beat to the pixels. The middle steps are Flutter's; Android Views and Compose, and UIKit and SwiftUI, have their own steps in the same place."
+	chart={`flowchart TB
+    A["Display: vsync"] --> B["Platform callback: Choreographer, CADisplayLink, onBeginFrame"]
+    B --> C["Animation: tickers advance"]
+    C --> D["Build: dirty widgets rebuild"]
+    D --> E["Layout: constraints down, sizes up"]
+    E --> F["Paint: layer tree"]
+    F --> G["Raster: pixels"]
+    G --> H["Display shows the frame at the next refresh"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['frame-pipeline', 'display-refresh-rate']} />
+
+The same lab on each platform: a spinner so that you can see motion, a way to read the timing of each frame, and a way to make one frame too slow.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Reports how long each frame spent in build/layout/paint (UI) and in raster.
+  SchedulerBinding.instance.addTimingsCallback((List<FrameTiming> timings) {
+    for (final t in timings) {
+      debugPrint('build ${t.buildDuration.inMilliseconds} ms, '
+          'raster ${t.rasterDuration.inMilliseconds} ms, '
+          'total ${t.totalSpan.inMilliseconds} ms');
+    }
+  });
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: FrameLab()))));
+}
+
+class FrameLab extends StatefulWidget {
+  const FrameLab({super.key});
+
+  @override
+  State<FrameLab> createState() => _FrameLabState();
+}
+
+class _FrameLabState extends State<FrameLab> {
+  bool _slow = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_slow) {
+      // Burns 40 ms inside build(): this frame cannot meet a 16 ms budget.
+      final sw = Stopwatch()..start();
+      while (sw.elapsedMilliseconds < 40) {}
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        Switch(value: _slow, onChanged: (v) => setState(() => _slow = v)),
+        Text(_slow ? 'slow build() on' : 'slow build() off'),
+      ],
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="FrameProbe.kt"
+import android.util.Log
+import android.view.Choreographer
+
+// Logs the gap between frame callbacks. At 60 Hz it should be near 16.7 ms.
+class FrameProbe : Choreographer.FrameCallback {
+    private var lastNanos = 0L
+
+    fun start() {
+        lastNanos = 0L
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    fun stop() {
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (lastNanos != 0L) {
+            val gapMs = (frameTimeNanos - lastNanos) / 1_000_000.0
+            Log.d("FrameProbe", "frame gap: $gapMs ms")
+        }
+        lastNanos = frameTimeNanos
+        // The callback fires once; ask for the next frame.
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+}
+```
+
+```kotlin title="FrameLab.kt"
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+
+@Composable
+fun FrameLab() {
+    val probe = remember { FrameProbe() }
+    Column {
+        CircularProgressIndicator()
+        Button(onClick = { probe.start() }) { Text("Start probe") }
+        Button(onClick = { probe.stop() }) { Text("Stop probe") }
+        // Blocks the main thread for 40 ms: the spinner skips frames.
+        Button(onClick = { Thread.sleep(40) }) { Text("Block 40 ms") }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="FrameLab.swift"
+import SwiftUI
+import QuartzCore
+
+final class FrameProbe: NSObject {
+    private var link: CADisplayLink?
+
+    func start() {
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        // Ask for up to 120 Hz; the system decides what it grants.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let budgetMs = (link.targetTimestamp - link.timestamp) * 1000
+        print("frame budget: \(budgetMs) ms")
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+}
+
+struct FrameLab: View {
+    @State private var probe = FrameProbe()
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            Button("Start probe") { probe.start() }
+            Button("Stop probe") { probe.stop() }
+            // Blocks the main thread for 40 ms: the spinner skips frames.
+            Button("Block 40 ms") { Thread.sleep(forTimeInterval: 0.04) }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Build is only one of the Flutter phases">
+When a frame is slow, the problem may be in build, layout, paint or raster, and each has a different fix. `FrameTiming` separates the UI thread's `buildDuration` from the raster thread's `rasterDuration`, so check which one is large before you optimise. Flutter's performance page also says to profile in **profile mode** on a real device, because debug builds add checks that can be expensive.
+</Callout>
+
+<Callout type="gotcha" title="A slow frame is a dropped frame, not a late one">
+On Android, overrunning the window by 1 ms does not show the frame 1 ms late: the frame is dropped. So 17 ms of work at 60 Hz overruns the window, and a 120 Hz display gives you only about 8 ms.
+</Callout>
+
+<Callout type="pitfall" title="Asking for 120 Hz does not give you 120 Hz">
+Android's docs say nothing guarantees the requested rate. Apple lists Low Power Mode, a critical thermal state and accessibility settings as reasons the rate can change. Design the frame work to fit the lowest budget you can accept, and do not assume the best case.
+</Callout>
+
+<Callout type="pitfall" title="Do not call layout yourself in UIKit">
+Apple's documentation for `layoutSubviews()` says not to call it directly. Call `setNeedsLayout()` and let UIKit batch the request into the next update cycle.
+</Callout>
+
+Look at what lnastaqim already does about refresh rates and rendering:
+
+<RepoSnapshot keys={['ios_high_refresh_key', 'render_workarounds']} />
+
+The Info.plist key lets the iPhone app use frame rates above the system default, which matters on devices with ProMotion displays. The two code comments are the repo's own claims about Impeller, the renderer Flutter uses by default on iOS and on Android API 29+ (Flutter's Impeller page): the lesson does not test them, but they show a real pattern, which is that a rendering problem on one device family is often fixed by changing what is painted, not by changing the logic.
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create frame_lab && cd frame_lab`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
+3. `flutter run --profile` on a real device (profile mode, see the gotcha above).
+4. Watch the console. Turn the switch on and read the new `build` numbers. Turn it off again.
+
+**Android**, in Android Studio:
+1. Create an **Empty Activity** (Kotlin, Compose) project. Add `FrameProbe.kt` and `FrameLab.kt`, and call `FrameLab()` inside `setContent { }`.
+2. Run it on a device. Tap **Start probe** and search Logcat for `FrameProbe`. Tap **Block 40 ms** and read the large gap.
+
+**iOS**, in Xcode:
+1. Create an **App** project (SwiftUI) for iOS 15 or later. Add `FrameLab.swift` and show `FrameLab()` from `ContentView`.
+2. Run it on a device. Tap **Start probe** and read the `frame budget` lines in the console. Tap **Block 40 ms** and watch the spinner.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Compute budgets">
+Compute the frame budget in milliseconds for 30, 60, 90 and 144 Hz, to one decimal place. Then say which of them Android's vitals page lists.
+
+<Criteria>
+- Four numbers, each as 1000 divided by the rate.
+- The three rates (60, 90, 120 Hz) that the page lists with 16, 11 and 8 ms, and the observation that 30 and 144 are not listed.
+</Criteria>
+<Hint>Budget in ms = 1000 / Hz.</Hint>
+<Solution>
+30 Hz is 33.3 ms, 60 Hz is 16.7 ms, 90 Hz is 11.1 ms and 144 Hz is 6.9 ms. The vitals page gives the rounded numbers 16, 11 and 8 ms for 60, 90 and 120 Hz. It does not list 30 or 144 Hz, so for those you compute your own budget.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Make a frame slow and read it">
+Do **Run it yourself** on one platform. Record the normal numbers and the numbers while the slow switch or button is active.
+
+<Criteria>
+- The normal frame numbers from the console or Logcat.
+- The numbers during the slow frame.
+- On Flutter: whether the extra time appears in `build` or in `raster`, and why.
+- One sentence connecting the result to the budget table.
+</Criteria>
+<Hint>On Flutter, the slow work is inside `build()`, so check which column grows. On Android and iOS, a blocked main thread delays the next callback.</Hint>
+<Solution>
+On Flutter the `build` number grows by about the 40 ms of busy waiting while `raster` stays near its normal value, because the work happened on the UI thread's build phase. On Android the gap between `doFrame` callbacks grows well beyond 16.7 ms, and on iOS the spinner visibly stalls. Exact numbers depend on the device and the refresh rate, so we do not quote them. At 60 Hz, 40 ms is more than two budgets, so frames are skipped.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Budget a scrolling screen">
+Pick one lnastaqim screen that scrolls or animates (for example the Mushaf pages). Read its widget files (read only). List three things it does per frame that could be expensive, say in which Flutter phase (build, layout, paint, raster) each would cost, and propose one measurement for each using `FrameTiming` or DevTools.
+
+<Criteria>
+- Three concrete things from the code, with file names.
+- The phase for each, with a reason based on the `drawFrame` list.
+- One measurement per item and what number you would expect to see if the item were the problem.
+- A sentence on the budget at 60 Hz versus 120 Hz for that screen.
+</Criteria>
+<Hint>Look for deep widget trees rebuilt on every scroll tick, large text layout, and painting that changes position by fractions of a pixel. The repo's own comment in `pixel_snapped_page.dart` is about the last one.</Hint>
+<Solution>
+There is no single right answer, so we check your reasoning. A good answer ties each item to a phase: rebuilding a large subtree on every tick is **build**; large text or nested flex layouts that change size are **layout**; custom painting or many layers is **paint**; shader or glyph work on the GPU shows up in **raster**. Each measurement names the number to watch (`buildDuration` for the first, `rasterDuration` for the last) and a threshold: the frame budget from the table. At 120 Hz the same work has half the time that it had at 60 Hz, so a screen that passes at 60 Hz can fail at 120 Hz. You should say that the repo's glyph-atlas comment is the repo's own claim and that you did not test it.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="About how many milliseconds does an app have per frame at 120 Hz, according to Android's vitals page?"
+	options={['16 ms', '11 ms', '8 ms', '4 ms']}
+	answer={2}
+	explain="The page gives 16 ms for 60 fps, 11 ms for 90 fps and 8 ms for 120 fps."
+/>
+<Question
+	id="q2"
+	prompt="What does Android's Choreographer do when an app overruns the frame window by 1 ms?"
+	options={['Shows the frame 1 ms late', 'Drops the frame entirely', 'Doubles the refresh rate', 'Crashes the app']}
+	answer={1}
+	explain="Android's vitals page says overrunning the window by 1 ms does not show the frame 1 ms late: Choreographer drops the frame entirely."
+/>
+<Question
+	id="q3"
+	prompt="In Flutter's drawFrame phases, which comes first after the animation phase?"
+	options={['Layout', 'Paint', 'Build', 'Compositing']}
+	answer={2}
+	explain="The order is animation, build, layout, compositing bits, paint, compositing, semantics, finalization."
+/>
+<Question
+	id="q4"
+	prompt="Which Flutter field is the time to rasterize a frame on the raster thread?"
+	options={['buildDuration', 'rasterDuration', 'vsyncOverhead', 'frameNumber']}
+	answer={1}
+	explain="FrameTiming.rasterDuration is the duration to rasterize the frame on the raster thread. buildDuration is the UI-thread build."
+/>
+<Question
+	id="q5"
+	prompt="Which three phases does Jetpack Compose use for a frame?"
+	options={['Parse, execute, render', 'Composition, layout, drawing', 'Build, layout, paint', 'Measure, layout, draw only']}
+	answer={1}
+	explain="Compose has composition (what to show), layout (where to place it) and drawing (how it renders)."
+/>
+<Question
+	id="q6"
+	prompt="On iOS, what should you call to ask UIKit to update a view's layout?"
+	options={['layoutSubviews() directly', 'setNeedsLayout()', 'draw(_:)', 'viewDidLoad()']}
+	answer={1}
+	explain="Apple says not to call layoutSubviews() directly. setNeedsLayout() batches the request into the next update cycle."
+/>
+<Question
+	id="q7"
+	prompt="You request 120 Hz with preferredFrameRateRange. What do you get?"
+	options={['Exactly 120 Hz', 'A best attempt: the system may choose another rate', 'Nothing, the API does not exist', 'Always 60 Hz']}
+	answer={1}
+	explain="Apple says the system makes a best attempt and that Low Power Mode, thermal state and accessibility settings can affect the rate."
+/>
+</Quiz>
+
+## Further reading
+
+- [Slow rendering (Android vitals)](https://developer.android.com/topic/performance/vitals/render)
+- [Choreographer (Android API reference)](https://developer.android.com/reference/android/view/Choreographer)
+- [How Android draws views](https://developer.android.com/guide/topics/ui/how-android-draws)
+- [Jetpack Compose phases](https://developer.android.com/develop/ui/compose/phases)
+- [Frame rate (Android)](https://developer.android.com/media/optimize/performance/frame-rate)
+- [WidgetsBinding.drawFrame (Flutter)](https://api.flutter.dev/flutter/widgets/WidgetsBinding/drawFrame.html)
+- [SchedulerBinding (Flutter)](https://api.flutter.dev/flutter/scheduler/SchedulerBinding-mixin.html)
+- [FrameTiming (Flutter)](https://api.flutter.dev/flutter/dart-ui/FrameTiming-class.html)
+- [Performance profiling and UI jank (Flutter)](https://docs.flutter.dev/perf/ui-performance)
+- [Impeller rendering engine (Flutter)](https://docs.flutter.dev/perf/impeller)
+- [Understanding constraints (Flutter)](https://docs.flutter.dev/ui/layout/constraints)
+- [CADisplayLink (Apple)](https://developer.apple.com/documentation/quartzcore/cadisplaylink)
+- [preferredFrameRateRange (Apple)](https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange)
+- [CADisableMinimumFrameDurationOnPhone (Apple)](https://developer.apple.com/documentation/bundleresources/information-property-list/cadisableminimumframedurationonphone)
+- [layoutSubviews() (Apple)](https://developer.apple.com/documentation/uikit/uiview/layoutsubviews())
+- [setNeedsLayout() (Apple)](https://developer.apple.com/documentation/uikit/uiview/setneedslayout())
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you keep the shell's frames inside the budget. In **M7** you keep paged reading smooth with large text. In **M11** you profile frames on real devices at the refresh rates your users have.
+</FeedsInto>

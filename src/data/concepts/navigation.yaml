@@ -85,33 +85,38 @@
 
 - id: app-lifecycle-events
   area: lifecycle
-  flutter: "AppLifecycleListener"
-  android: "Activity lifecycle / ProcessLifecycleOwner"
-  ios: "ScenePhase / scene delegate"
-  notes_en: "Know when the app goes to the background or comes back. Flutter maps the native callbacks to `AppLifecycleState`."
-  notes_ar: "معرفة متى يذهب التطبيق إلى الخلفية أو يعود. Flutter يحوّل الاستدعاءات الأصلية إلى `AppLifecycleState`."
+  flutter: "AppLifecycleListener / AppLifecycleState (detached, resumed, inactive, hidden, paused)"
+  android: "Activity lifecycle callbacks (onResume, onPause, onStop) + process importance"
+  ios: "ScenePhase (active, inactive, background)"
+  notes_en: "Know when the app goes to the background or comes back. Flutter maps the native callbacks to `AppLifecycleState`. Flutter's own docs warn that an app should not rely on receiving every notification: if it is killed by a task manager or a kill signal, no notification is sent first."
+  notes_ar: "معرفة متى يذهب التطبيق إلى الخلفية أو يعود. Flutter يحوّل الاستدعاءات الأصلية إلى `AppLifecycleState`. وتحذّر وثائق Flutter من الاعتماد على وصول كل الإشعارات: إن قُتل التطبيق من مدير المهام أو بإشارة kill فلا يُرسَل أي إشعار قبل ذلك."
   since: { flutter: "AppLifecycleListener: 3.13", ios: "ScenePhase: iOS 14" }
   status: stable
   lessonSlug: fundamentals/app-lifecycle-process-death
-  verified_on: 2026-11-03
+  repo: "lib/features/notification/business_logic/notification_cubit.dart"
+  verified_on: 2026-11-07
   sources:
+    - https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html
     - https://api.flutter.dev/flutter/widgets/AppLifecycleListener-class.html
     - https://docs.flutter.dev/release/release-notes/release-notes-3.13.0
-    - https://developer.android.com/topic/libraries/architecture/lifecycle
+    - https://developer.android.com/guide/components/activities/activity-lifecycle
+    - https://developer.android.com/guide/components/activities/process-lifecycle
     - https://developer.apple.com/documentation/swiftui/scenephase
 
 - id: state-restoration
   area: lifecycle
-  flutter: "RestorationMixin"
-  android: "SavedStateHandle / rememberSaveable"
-  ios: "@SceneStorage / state restoration"
-  notes_en: "Bring the user back to where they were after the system killed the process in the background."
-  notes_ar: "إرجاع المستخدم إلى حيث كان بعد أن يقتل النظام العملية وهي في الخلفية."
+  flutter: "RestorationMixin + RestorableProperty (restorationScopeId on the app)"
+  android: "SavedStateHandle / rememberSaveable (saved state bundle)"
+  ios: "@SceneStorage"
+  notes_en: "Bring the user back to where they were after the system ended the process in the background. Use it for small, temporary UI state (a tab, a scroll position, an unsent form value). Real data belongs in persistent storage. On Android the saved state bundle is limited by storage and speed; Flutter's docs say instance state is limited to 1 MB on Android and a larger one crashes with `TransactionTooLargeException`."
+  notes_ar: "إرجاع المستخدم إلى حيث كان بعد أن ينهي النظام العملية وهي في الخلفية. يُستعمل لحالة الواجهة الصغيرة المؤقتة (تبويب، أو موضع تمرير، أو قيمة نموذج لم تُرسَل). أما البيانات الحقيقية فمكانها التخزين الدائم. في Android حزمة الحالة المحفوظة محدودة بالتخزين والسرعة، وتقول وثائق Flutter إن حالة النسخة (instance state) محدودة بـ 1 MB على Android، وإن تجاوزها يسبب انهيارًا بـ `TransactionTooLargeException`."
   since: { ios: "@SceneStorage: iOS 14" }
   status: stable
   lessonSlug: fundamentals/app-lifecycle-process-death
-  verified_on: 2026-11-03
+  verified_on: 2026-11-07
   sources:
     - https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html
-    - https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate
+    - https://docs.flutter.dev/platform-integration/android/restore-state-android
+    - https://api.flutter.dev/flutter/services/RestorationManager-class.html
+    - https://developer.android.com/topic/libraries/architecture/saving-states
     - https://developer.apple.com/documentation/swiftui/scenestorage

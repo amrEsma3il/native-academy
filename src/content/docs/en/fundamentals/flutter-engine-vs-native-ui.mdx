@@ -1,0 +1,380 @@
+---
+title: "Flutter's engine vs native UI toolkits"
+description: "What Flutter brings with it (its own widgets, renderer and engine), what it borrows from the platform (a window, input, accessibility), and what happens when you need a real native view inside a Flutter screen."
+kind: lesson
+goal: "Name the layers between your Dart widgets and the screen, say what is drawn by Flutter and what by the system, and judge when a platform view is worth its cost."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/rendering-pipeline]
+status: stable
+appliesTo:
+  flutter: "3.29+ (thread merge); Impeller default as of 3.27"
+  android: "API 21+ (Impeller default on API 29+)"
+  ios: "15+"
+verified_on: 2026-11-07
+concepts: [flutter-engine-layers, platform-view, ui-toolkit]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A native app is a restaurant that cooks in the building's own kitchen; Flutter brings its own kitchen and uses the building only for the table (a drawing surface) and the doors (input, accessibility, the app lifecycle).
+
+## Why it exists, and a short history
+
+Cross-platform tools have taken two routes. One keeps a thin layer that asks the platform to create its real buttons and lists. The other draws everything itself.
+
+Flutter's architectural overview describes the first route as "an abstraction layer over the underlying native Android and iOS UI libraries", often with app code in an interpreted language that must talk to the Java-based Android or Objective-C-based iOS system libraries, which "adds overhead". Flutter instead "minimizes those abstractions, bypassing the system UI widget libraries in favor of its own widget set". Its painting code is compiled to native code and uses **Impeller** for rendering, and Impeller is shipped with the application, so the renderer can be updated by updating the app, not the phone.
+
+This is why a Flutter screen looks the same on both platforms, and also why it is not made of native views.
+
+## Step by step
+
+First, six terms:
+- **Framework**: the Dart layer you call: widgets, gestures, animation, accessibility and text input at the API level.
+- **Engine**: the C/C++ layer that rasterizes composited scenes and provides graphics, text layout and the Dart runtime. It exposes itself to the framework through `dart:ui`.
+- **Embedder**: the platform-specific code that hosts Flutter: it provides the entry point, coordinates rendering surfaces, accessibility and input with the OS, and manages the event loop.
+- **Runner**: the small native app that `flutter create` generates. You own it.
+- **Platform view**: a real native view shown inside a Flutter screen.
+- **Semantics tree**: the accessibility description of your screen that Flutter builds and hands to the platform's screen reader.
+
+### 1. The layers
+
+Flutter's overview lists them top to bottom:
+
+| Layer | Written in | Owned by | What it does |
+|---|---|---|---|
+| Framework | Dart | Flutter (your code uses it) | widgets, gestures, accessibility and text input APIs; composites the widget tree into a scene |
+| Engine | C/C++ | Flutter | rasterizes the scene; graphics, text layout, Dart runtime |
+| Embedder | Java and C++ (Android), Swift and Objective-C (iOS) | Flutter | entry point, rendering surfaces, accessibility, input, event loop |
+| Runner | native app code (in lnastaqim: Kotlin and Swift) | **you** | packages the embedder as an app you can install |
+
+The overview says that to the operating system, a Flutter app is packaged like any other native application.
+
+### 2. What the native side sees
+
+- **Android**: by default Flutter is loaded as an `Activity`. The view is a `FlutterView`, which renders Flutter content either as a view or as a texture, depending on composition and z-ordering needs.
+- **iOS**: Flutter is loaded into a `UIViewController`. The embedder creates a `FlutterEngine` that hosts the Dart VM and the runtime, and a `FlutterViewController` that attaches to it, passes UIKit input events into Flutter and displays frames the engine renders using Metal or OpenGL.
+
+That is the native part of your app: one host screen that Flutter draws into. A native Button does not exist for each Flutter button.
+
+### 3. What this changes
+
+- **Same pixels, own schedule.** Because the renderer ships with your app, a Flutter app can update its rendering without waiting for a new OS version (Flutter's overview says so). The Material and Cupertino widgets are Flutter's own implementations of those design languages, built from Flutter's composition primitives.
+- **The platform still gets a say through the embedder.** Accessibility and input go through the embedder. Flutter builds a semantics tree (`MaterialApp.showSemanticsDebugger` draws "the accessibility information reported by the framework"), and the platform screen readers read it: Flutter's docs tell you to test with TalkBack on Android and VoiceOver on iOS.
+- **Threads.** As of Flutter 3.29 the UI and platform threads are merged on Android and iOS: Dart code runs on the native platform thread. So the "UI thread" in Flutter's frame-timing names is the same thread the platform calls its main thread (see lesson A3).
+
+### 4. Platform views: a real native view inside Flutter
+
+Sometimes you need a native view, for example a web view. Flutter calls this a platform view, and it has real costs:
+
+| Mode | Benefits | Considerations |
+|---|---|---|
+| Android, texture layer (default) | good Flutter performance, widget transforms work | janky during quick scrolling; SurfaceViews lose accessibility and the text magnifier breaks |
+| Android, hybrid composition | full native fidelity, correct accessibility, SurfaceView support | causes thread merging of raster and platform, which degrades Flutter FPS |
+| iOS | hybrid composition is the only mode | `ShaderMask` and `ColorFiltered` are not supported; `BackdropFilter` is supported with limitations |
+
+Flutter's docs add an experimental Android mode (HCPP) with its own requirements (Android API 34+, Vulkan, Impeller). Treat it as something to read about when you need it, not as the default.
+
+## See it
+
+<Mermaid
+	caption="The layers between your widgets and the screen. The runner is the native app you own; the embedder is the part that talks to the OS."
+	chart={`flowchart TB
+    A["Your Dart code: widgets"] --> B["Framework (Dart): build, layout, paint, scene"]
+    B --> C["Engine (C/C++): raster with Impeller, text layout, Dart runtime"]
+    C --> D["Embedder: surface, input, accessibility, event loop"]
+    D --> E["Runner: your native app (Activity or AppDelegate)"]
+    E --> F["Operating system and display"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['ui-toolkit', 'flutter-engine-layers', 'platform-view']} />
+
+The lab: look at what the platform sees. On the native side we print the tree of native views, then do the same inside a Flutter app, and in Flutter we turn on the semantics debugger to see the accessibility tree that replaces it.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const EngineLab());
+
+class EngineLab extends StatefulWidget {
+  const EngineLab({super.key});
+
+  @override
+  State<EngineLab> createState() => _EngineLabState();
+}
+
+class _EngineLabState extends State<EngineLab> {
+  bool _showSemantics = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      // Draws the accessibility information the framework reports.
+      showSemanticsDebugger: _showSemantics,
+      home: Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Hello'),
+              ElevatedButton(onPressed: () {}, child: const Text('A Flutter button')),
+              Switch(value: _showSemantics, onChanged: (v) => setState(() => _showSemantics = v)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="ViewDump.kt"
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+
+// Logs the class name of every view under `view`, indented by depth.
+fun dumpViews(view: View, depth: Int = 0) {
+    Log.d("ViewDump", "  ".repeat(depth) + view.javaClass.name)
+    if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+            dumpViews(view.getChildAt(i), depth + 1)
+        }
+    }
+}
+```
+
+```kotlin title="MainActivity.kt (native comparison, Views only)"
+import android.app.Activity
+import android.os.Bundle
+import android.widget.Button
+import android.widget.LinearLayout
+
+class MainActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(LinearLayout(this).apply {
+            addView(Button(this@MainActivity).apply { text = "A native Button" })
+        })
+        // Wait for the first layout, then print the tree.
+        window.decorView.postDelayed({ dumpViews(window.decorView) }, 1000)
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="ViewDump.swift"
+import UIKit
+
+// Prints the class name of every view under `view`, indented by depth.
+@MainActor
+func dumpViews(_ view: UIView, depth: Int = 0) {
+    print(String(repeating: "  ", count: depth) + String(describing: type(of: view)))
+    for child in view.subviews {
+        dumpViews(child, depth: depth + 1)
+    }
+}
+
+// A native screen with one real UIButton, for comparison.
+final class NativeLab: UIViewController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let button = UIButton(type: .system)
+        button.setTitle("A UIKit button", for: .normal)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            button.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        dumpViews(view)
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A Flutter button is not a button view">
+A native `Button` or `UIButton` is a view object that the platform creates and draws. A Flutter `ElevatedButton` is a widget that Flutter paints into the one surface it owns. So tools that walk the native view tree see the Flutter host, not your widgets. This is also why Flutter builds its own semantics tree: the platform cannot find your widgets itself.
+</Callout>
+
+<Callout type="gotcha" title="Platform views are the expensive path">
+Every row of the platform-view table has a cost: janky scrolling or lost accessibility on the default Android mode, a thread merge that lowers Flutter's frame rate on hybrid composition, and missing effects on iOS. Flutter's docs for iOS add that if an animation is slow while a platform view is rendered, you can consider taking a screenshot of the native view and rendering it as a texture. Use a platform view when you truly need the native view, and keep it away from animated, scrolling screens where you can.
+</Callout>
+
+<Callout type="pitfall" title="Native look is Flutter's imitation, not the system's control">
+A Cupertino widget in Flutter is Flutter's own implementation of the iOS design language. It is painted by Flutter's renderer, not created by UIKit. If the system later changes how its real controls look, your Flutter widgets change when Flutter's widgets change, not when the OS does. Check the widget's documentation before you promise a user the "native" look.
+</Callout>
+
+<Callout type="tip" title="You own the runner">
+`flutter create` generates the runner (`MainActivity` on Android, `AppDelegate` on iOS). It is ordinary native code that you can edit, and it is where native-side work goes. lnastaqim's runner already customises both sides, as the snapshot below shows.
+</Callout>
+
+What does lnastaqim use?
+
+<RepoSnapshot keys={['platform_view_usage', 'main_activity', 'ios_lifecycle']} />
+
+So the app has a single platform view, and everything else is Flutter's own widgets. That makes the rows of the platform-view table concrete: the screen that shows a web page pays those costs and the rest of the app does not.
+
+## Run it yourself
+
+**Android native**, in Android Studio: **New Project → Empty Views Activity** (or any Activity project). Add `ViewDump.kt`, replace the generated `MainActivity` with the one above, run it, and read Logcat for `ViewDump`.
+
+**iOS native**, in Xcode: **New Project → App** (storyboard interface), set the root view controller to `NativeLab` (or push it from the default `ViewController`), run it, and read the console.
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create engine_lab && cd engine_lab`
+2. Replace `lib/main.dart` with the Flutter tab, and delete `test/widget_test.dart`.
+3. Run it and flip the switch to see the semantics debugger.
+4. In `android/app/src/main/kotlin/.../MainActivity.kt` add `dumpViews` (from `ViewDump.kt`) and call it from `onCreate` as above, using `window.decorView.postDelayed`. On iOS add `dumpViews` and call it from `AppDelegate`'s `didFinishLaunchingWithOptions` after a delay, passing the key window's view.
+5. Compare the two printed trees.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Who draws it?">
+For each item, say whether Flutter's engine draws it, or the system does, in a normal Flutter app (no platform views): 1) an `ElevatedButton`, 2) the status bar, 3) a `WebViewWidget`'s page, 4) a `Text` widget's glyphs.
+
+<Criteria>
+- Four answers with a reason each.
+- The word "platform view" in the answer for item 3.
+</Criteria>
+<Hint>The embedder talks to the OS for surfaces and input. The framework and engine paint widgets. A platform view is a native view embedded in the screen.</Hint>
+<Solution>
+1. Flutter draws the `ElevatedButton`: it is a Flutter widget painted by the framework and engine into Flutter's surface.
+2. The system draws the status bar. It is outside Flutter's surface.
+3. The page inside a `WebViewWidget` is drawn by a native web view: it is a platform view that Flutter hosts in the screen.
+4. Flutter draws text glyphs: the engine provides text layout and graphics, and the renderer paints them.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Print both trees">
+Do **Run it yourself** for one native platform and for Flutter on the same platform. Record the printed tree for each and the number of lines.
+
+<Criteria>
+- The tree for the native app, with the line for the real button.
+- The tree for the Flutter app, with the name of the Flutter host view you see.
+- A sentence on what is missing from the Flutter tree and why.
+- The semantics debugger screenshot or a description of it.
+</Criteria>
+<Hint>Search the Flutter tree for your button's text: native views carry text, Flutter host views do not know about your widgets.</Hint>
+<Solution>
+The native tree contains a view for the button (a `Button` or `UIButton`). The Flutter tree contains the system's container views and Flutter's host view, and no views for your buttons, because Flutter paints its widgets into that one surface. The exact class names and line counts depend on the Flutter and OS versions, so we do not quote them: read yours. The semantics debugger shows the accessibility information the framework reports, which is how screen readers learn about widgets the platform cannot see.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Audit lnastaqim's platform view">
+Read `lib/features/web_pages/presentation/widgets/web_page_engine.dart` (read only). Describe where the web view is shown, what scrolls or animates around it, and which row of the platform-view table applies on each platform. Then propose one way to reduce the cost, with its trade-off.
+
+<Criteria>
+- The screen and widget around the web view, from the code.
+- The relevant mode on Android (as the code and the docs allow you to say) and on iOS.
+- One concrete cost, taken from the table, that could affect lnastaqim.
+- One proposal, for example opening the page outside the app, with its trade-off, and an honest statement of what you cannot know without testing.
+</Criteria>
+<Hint>The Android docs say the default mode is the texture layer, with a default behaviour or the standard `AndroidView`. Check whether the plugin changes it before you claim a mode.</Hint>
+<Solution>
+A good answer cites the file and the widget (`WebViewWidget(controller: _controller)`), says the Android costs depend on the mode the plugin uses (the docs list the texture layer as the default for `AndroidView`, and we have not checked what `webview_flutter` chooses), and that iOS uses hybrid composition because Flutter's docs say it is the only mode there. The costs worth naming are jank during quick scrolling and lost accessibility on the Android texture layer, and the effects that do not work over an iOS platform view (`ShaderMask`, `ColorFiltered`). A proposal such as opening the page in the system browser removes the platform view and its costs, but the user leaves the app and you lose in-app control of the page. Which mode applies and how it feels needs a real device test, so say that.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="According to Flutter's architectural overview, how does Flutter draw its widgets?"
+	options={['By creating native Android and iOS widgets', 'By bypassing the system UI widget libraries and using its own widget set', 'By running a web view', 'By asking the OS to draw them']}
+	answer={1}
+	explain="The overview says Flutter bypasses the system UI widget libraries in favor of its own widget set, and uses Impeller for rendering."
+/>
+<Question
+	id="q2"
+	prompt="Which layer provides the entry point and coordinates rendering surfaces, accessibility and input with the OS?"
+	options={['Framework', 'Engine', 'Embedder', 'Dart VM']}
+	answer={2}
+	explain="The embedder is platform-specific code that provides the entry point, coordinates with the OS for surfaces, accessibility and input, and manages the event loop."
+/>
+<Question
+	id="q3"
+	prompt="Who owns the runner?"
+	options={['Flutter team', 'You, the app developer', 'The OS', 'The pub.dev package author']}
+	answer={1}
+	explain="The runner is generated by flutter create, is part of your app template, and is owned by the app developer."
+/>
+<Question
+	id="q4"
+	prompt="How many platform-view modes do Flutter's iOS docs describe?"
+	options={['Two: texture layer and hybrid composition', 'One: hybrid composition', 'Three', 'None']}
+	answer={1}
+	explain="Flutter's iOS platform-view docs say iOS only uses hybrid composition."
+/>
+<Question
+	id="q5"
+	prompt="Which is a documented cost of Android hybrid composition?"
+	options={['It cannot show web content', 'It causes thread merging of raster and platform, which degrades Flutter FPS', 'It disables accessibility', 'It needs API 34']}
+	answer={1}
+	explain="The matrix lists thread merging of raster and platform, which degrades Flutter FPS, as the hybrid composition consideration."
+/>
+<Question
+	id="q6"
+	prompt="What does MaterialApp.showSemanticsDebugger do?"
+	options={['Shows the widget tree in the IDE', 'Turns on an overlay of the accessibility information reported by the framework', 'Logs every frame', 'Enables Impeller']}
+	answer={1}
+	explain="It turns on an overlay that shows the accessibility information reported by the framework."
+/>
+<Question
+	id="q7"
+	prompt="As of Flutter 3.29, what is true about threads on Android and iOS?"
+	options={['The raster thread is removed', 'The UI and platform threads are merged: Dart code runs on the native platform thread', 'Dart runs on a background thread only', 'Nothing changed']}
+	answer={1}
+	explain="The architectural overview says that as of Flutter 3.29 the UI and platform threads are merged on iOS and Android, so Dart code runs on the native platform thread."
+/>
+</Quiz>
+
+## Further reading
+
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+- [Impeller rendering engine (Flutter)](https://docs.flutter.dev/perf/impeller)
+- [Hosting native Android views (Flutter)](https://docs.flutter.dev/platform-integration/platform-views)
+- [Hosting native iOS views (Flutter)](https://docs.flutter.dev/platform-integration/ios/platform-views)
+- [Accessibility (Flutter)](https://docs.flutter.dev/ui/accessibility)
+- [MaterialApp.showSemanticsDebugger (Flutter)](https://api.flutter.dev/flutter/material/MaterialApp/showSemanticsDebugger.html)
+- [Jetpack Compose (Android)](https://developer.android.com/compose)
+- [SwiftUI (Apple)](https://developer.apple.com/documentation/swiftui)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you build the 5-tab shell knowing which parts are Flutter's own widgets and which belong to the native host. In **M11** you test accessibility with TalkBack and VoiceOver, which read the semantics tree described here.
+</FeedsInto>

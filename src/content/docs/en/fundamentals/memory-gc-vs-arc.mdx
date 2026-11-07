@@ -1,0 +1,354 @@
+---
+title: "Memory: ART garbage collection vs Swift ARC"
+description: "How Dart, Android's ART and Swift free memory without you calling free: tracing garbage collection that runs when it chooses, and reference counting that frees the instant the last owner lets go."
+kind: lesson
+goal: "Explain when and why memory is freed under garbage collection and under ARC, predict what a small program prints in Swift, and say what each model means for pauses and for leaks."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/flutter-engine-vs-native-ui]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Dart VM garbage collector)"
+  android: "API 21+ (ART)"
+  ios: "15+ (Swift ARC)"
+verified_on: 2026-11-07
+concepts: [automatic-memory]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Two ways to clean a shared office: a janitor who walks the whole floor every so often and throws away what nobody can reach (garbage collection), or a rule that the last person to stop using a desk clears it on the spot (ARC).
+
+## Why it exists, and a short history
+
+Writing `free` or `delete` by hand leads to two classic bugs: freeing too early, which crashes, and never freeing, which leaks. So all three platforms free memory for you, in two different ways:
+
+- **Dart (Flutter)** and **Android's ART** use a **garbage collector**. The Flutter docs say the Dart VM allocates memory when an object is created and releases it "when the object is no longer used". Android's overview says a managed environment "keeps track of each memory allocation", and once it determines that a piece of memory is no longer being used, it frees it back to the heap "without any intervention from the programmer".
+- **Swift (iOS)** uses **Automatic Reference Counting (ARC)**. Swift's book says ARC "automatically frees up the memory used by class instances when those instances are no longer needed", and that using it is very similar to ARC for Objective-C.
+
+The difference you will feel is timing: a collector decides **when**, ARC frees at a point you can read in the code.
+
+## Step by step
+
+First, six terms:
+- **Heap**: the area of memory where objects live.
+- **Reference**: a variable or field that points to an object.
+- **Reachable**: an object that the program can still get to by following references from a root.
+- **Garbage collection (GC)**: finding objects that can no longer be reached and freeing them.
+- **Reference count**: for each class instance, the number of strong references to it.
+- **Strong reference cycle**: two instances that hold strong references to each other, so each keeps the other alive.
+
+### 1. Tracing garbage collection (Dart and ART)
+
+- **Reachability decides.** In Dart, every application has a root object that references, directly or indirectly, all other objects. If the root stops referencing an object, the object becomes unreachable, which "is a signal for the garbage collector to deallocate the object's memory". Android describes GC as finding data objects "that cannot be accessed in the future" and reclaiming their resources.
+- **The only way to release memory is to let go.** Android's overview: the only way to release memory from an app is to release object references the app holds, making the memory available to the garbage collector.
+- **You do not control when it runs.** On Android the heap is generational: recent objects belong to the young generation and may be promoted to older ones. Each generation has an upper limit, and when one fills up the system runs a collection. The overview says you don't generally control when that happens, and that if it runs during an animation or music playback, it can increase processing time and push your code past the recommended 16 ms threshold for smooth frames.
+- **ART is built to limit the pause.** The AOSP runtime page lists ART's collector improvements: a mostly concurrent design with a single GC pause, concurrent copying, and a pause length that does not depend on heap size.
+- **Allocation churn costs.** Android's example: allocating many objects in the innermost part of a loop during every frame of an animation can make the collector run many times and degrade performance.
+
+### 2. ARC (Swift)
+
+- **Counting decides.** Every time you create a class instance, ARC allocates memory for it. It keeps a count of strong references. When the count reaches zero, the instance is deinitialized and its memory is freed, and the `deinit` method runs at that point.
+- **Only classes are counted.** Structures and enumerations are value types and are not stored and passed by reference, so reference counting does not apply to them.
+- **A cycle defeats counting.** If two instances hold strong references to each other, the count of each never reaches zero. You break the cycle by making one of the relationships `weak` or `unowned`. Swift's book: use a weak reference when the other instance has a shorter lifetime, that is, when it can be deallocated first.
+
+### 3. Side by side
+
+| | Dart VM | Android ART | Swift ARC |
+|---|---|---|---|
+| Frees when | the object is unreachable and the collector runs | the object is unreachable and the collector runs | the strong count reaches zero |
+| You can read when it happens | no | no | yes: at the last release |
+| Pause cost | not detailed in the pages this lesson uses; measure with DevTools | designed to be mostly concurrent with one short pause | no collector, but each release does work at that point |
+| A cycle of two unreachable objects | collected (reachability, not counts) | collected | **never freed** until you break it |
+| Your job | call `dispose()` on objects that hold resources | release references (listeners, statics) | break cycles with `weak` and `unowned` |
+
+The cycle row follows from the definitions: a collector asks "can the program still reach it?", so a cycle that nothing reaches is garbage; a counter asks "does anything still hold it?", and each member of a cycle does.
+
+### 4. The Dart convention
+
+Dart does not run code when an object is collected. DevTools' memory guide defines a **disposable object** as one that defines `dispose()`, and says to call it when the object is not needed anymore to avoid leaks. A `Finalizer` can attach a callback, but Dart's documentation only says the callback "may" be called when a value becomes inaccessible.
+
+## See it
+
+<Mermaid
+	caption="The same two objects that point at each other, once nothing else holds them. A collector asks whether the program can reach them. ARC asks whether anything still counts them."
+	chart={`flowchart TB
+    subgraph G["Garbage collection: reachability from the root"]
+        R["Root"] -.->|"no path"| A1["Object A"]
+        A1 <--> B1["Object B"]
+        X1["A and B are unreachable: collected"]
+    end
+    subgraph C["ARC: strong reference counts"]
+        A2["Owner (count 1)"] <--> B2["Pet (count 1)"]
+        X2["Counts never reach 0: not freed"]
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['automatic-memory']} />
+
+The lab on each platform: make an object become garbage and see when, or whether, you learn about it.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="gc_lab.dart (run with dart run gc_lab.dart)"
+final finalizer = Finalizer<String>((name) => print('finalized $name'));
+
+class Resource {
+  Resource(this.name);
+  final String name;
+}
+
+void useResource() {
+  final r = Resource('A');
+  finalizer.attach(r, r.name);
+  print('using ${r.name}');
+}
+
+void main() {
+  useResource();
+  print('after scope');
+  // The object is garbage now, but nothing says when (or whether)
+  // the finalizer runs. Allocate to give the collector a reason to run.
+  var keep = <List<int>>[];
+  for (var i = 0; i < 200; i++) {
+    keep.add(List<int>.filled(100000, i));
+    if (keep.length > 20) keep = <List<int>>[];
+  }
+  print('done allocating');
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="GcLab.kt"
+import android.util.Log
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+
+@Composable
+fun GcLab() {
+    Button(onClick = {
+        // About 20 MB of short-lived arrays: garbage as soon as this lambda returns.
+        val list = ArrayList<ByteArray>()
+        repeat(2_000) { list.add(ByteArray(10_000)) }
+        Log.d("GcLab", "allocated ${list.size} arrays")
+    }) {
+        Text("Allocate 20 MB of garbage")
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool)"
+final class Resource {
+    let name: String
+    init(_ name: String) {
+        self.name = name
+        print("init \(name)")
+    }
+    deinit {
+        print("deinit \(name)")
+    }
+}
+
+func useResource() {
+    let r = Resource("A")
+    print("using \(r.name)")
+}   // the last strong reference goes away here
+
+useResource()
+print("after scope")
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Dart has no deinit">
+In Swift, `deinit` runs at a predictable moment, so people put cleanup there. Dart has nothing like it: use `dispose()`. The framework calls `State.dispose` for you, and inside it you dispose the controllers and subscriptions that your `State` created. A `Finalizer` is a safety net, not a place for cleanup you depend on.
+</Callout>
+
+<Callout type="gotcha" title="Garbage collection does not stop leaks">
+A collector frees only what cannot be reached. An object that your code can still reach, through a listener list, a static field or a running timer, is not garbage, however much you want it gone. Android's guide says the way to release memory is to release the references. Lesson A10 covers how leaks happen under each model.
+</Callout>
+
+<Callout type="pitfall" title="Allocation in a hot path">
+Android's overview warns about allocating many objects inside a per-frame loop. The same habit is worth avoiding in a Flutter `build` method or painter, which run inside your 8 to 16 ms frame budget (lesson A7); measure in DevTools before you decide it matters.
+</Callout>
+
+<Callout type="pitfall" title="Structs do not leak the way classes do">
+Swift counts only class instances. A struct is copied or passed by value, so it cannot take part in a reference cycle by itself, though a struct that holds a reference to a class instance still holds that instance.
+</Callout>
+
+## Run it yourself
+
+**Flutter**: no app needed. In any folder **outside** your lnastaqim repo, save the Dart tab as `gc_lab.dart` and run `dart run gc_lab.dart`. Run it a few times. Note the order of the lines and whether `finalized A` appears at all.
+
+**Android**, in Android Studio: create an **Empty Activity** (Kotlin, Compose) project, add `GcLab.kt`, call `GcLab()` inside `setContent { }`, run it on a device, tap the button several times, and watch Logcat. Android's profiler guide says GC events appear in Logcat, so filter for `GC` or watch the **Memory Profiler** while you tap.
+
+**iOS**, in Xcode: **File → New → Project → macOS → Command Line Tool**, language Swift. Replace `main.swift` with the iOS tab, and run it. Read the order of the four lines.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Who frees it, and when?">
+For each case, say whether it is freed and what decides it:
+1. A Dart object whose last reference was a local variable in a function that returned.
+2. A Swift class instance whose last strong reference was a local `let` in a function that returned.
+3. A Swift `struct` value stored in a local variable.
+4. An Android object that is referenced from a `static` field.
+
+<Criteria>
+- Four answers.
+- The words "reachable" or "reference count" used correctly in each.
+</Criteria>
+<Hint>Ask: does a collector or a counter decide here, and is there still a reference?</Hint>
+<Solution>
+1. Eligible for collection: it is unreachable. The collector frees it at a time of its choosing.
+2. Freed at once: the count reaches zero when the function returns, and `deinit` runs.
+3. A struct is a value type, not reference counted. It goes away with its storage.
+4. Not freed while the static field refers to it: it is still reachable, so it is not garbage.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Watch both models">
+Do **Run it yourself** on at least the Dart and Swift labs. Record the order of the printed lines, three runs each for Dart.
+
+<Criteria>
+- The Swift output with the four lines in order.
+- The Dart output of three runs.
+- One sentence on which output you could predict from reading the code, and which you could not.
+</Criteria>
+<Hint>In Swift, find the end of `useResource`. In Dart, ask what in the code forces a collection.</Hint>
+<Solution>
+Swift prints `init A`, `using A`, `deinit A`, `after scope`: `deinit` runs when `useResource` returns, before the next line. Dart prints `using A` and `after scope` first, and `finalized A` only later, if at all: nothing in the code forces a collection, and the documentation only says the callback may be called. Our own runs printed `finalized A` after `done allocating`, but that is an observation on one machine, not a promise. You can predict the Swift order; you cannot predict the Dart finalizer.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Predict the cycle">
+Read this Swift program, and predict its output before running it. Then run it. Then say what a Dart or Kotlin version of the same two classes would do, and why.
+
+```swift
+final class Owner {
+    var pet: Pet?
+    deinit { print("deinit Owner") }
+}
+
+final class Pet {
+    var owner: Owner?
+    deinit { print("deinit Pet") }
+}
+
+func make() {
+    let owner = Owner()
+    let pet = Pet()
+    owner.pet = pet
+    pet.owner = owner
+}
+
+make()
+print("after make")
+```
+
+<Criteria>
+- A prediction written down before the run.
+- The real output.
+- An explanation using reference counts.
+- The behavior of the Dart or Kotlin equivalent and the reason (reachability).
+- The one-word fix in Swift, and which property it goes on.
+</Criteria>
+<Hint>After `make` returns, who holds `owner`? Count the strong references.</Hint>
+<Solution>
+It prints only `after make`; neither `deinit` runs. After `make` returns, the two local variables are gone, but each instance is still held strongly by the other, so both counts stay at 1. In Dart or Kotlin the same two classes become unreachable from the roots, and a reachability-based collector can free them both, at a time of its choosing. In Swift, make one side `weak`: for example `weak var owner: Owner?` in `Pet`, because a pet does not need to keep its owner alive. Lesson A10 builds on this.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does Swift's ARC do when the strong reference count of a class instance reaches zero?"
+	options={['Nothing until the next collection', 'Deinitializes the instance and frees its memory', 'Copies the instance', 'Moves it to the old generation']}
+	answer={1}
+	explain="ARC frees up the memory used by class instances when they are no longer needed, and deinit runs at that point."
+/>
+<Question
+	id="q2"
+	prompt="Which of these is reference counted in Swift?"
+	options={['A struct value', 'An enum value', 'A class instance', 'An Int']}
+	answer={2}
+	explain="Reference counting applies only to instances of classes. Structures and enumerations are value types."
+/>
+<Question
+	id="q3"
+	prompt="According to Android's overview, what is the only way an app can release memory?"
+	options={['Calling free()', 'Releasing the object references it holds, making the memory available to the garbage collector', 'Restarting the process', 'Calling System.exit']}
+	answer={1}
+	explain="The overview says the only way to release memory from an app is to release object references that the app holds."
+/>
+<Question
+	id="q4"
+	prompt="Two objects reference each other and nothing else references either. What happens under a reachability-based collector?"
+	options={['They are never freed', 'They can be collected because they are unreachable', 'The app crashes', 'They are moved to disk']}
+	answer={1}
+	explain="A collector frees what the program can no longer reach. The cycle does not matter. Under ARC the same cycle would not be freed."
+/>
+<Question
+	id="q5"
+	prompt="What does Dart's documentation say about a Finalizer callback?"
+	options={['It always runs immediately', 'It may be called when a value becomes inaccessible', 'It runs only in debug mode', 'It replaces dispose()']}
+	answer={1}
+	explain="The Finalizer documentation says that when a value becomes inaccessible, any attached finalizer may have its callback called."
+/>
+<Question
+	id="q6"
+	prompt="Why can garbage collection hurt smooth animation on Android?"
+	options={['It always takes one second', 'If it runs during an animation it can increase processing time past the 16 ms threshold', 'It disables vsync', 'It only runs at night']}
+	answer={1}
+	explain="Android's overview says a collection in the middle of an intensive loop like an animation can push code execution past the recommended 16 ms threshold."
+/>
+<Question
+	id="q7"
+	prompt="You want predictable cleanup in Dart for an object that holds a resource. What do you use?"
+	options={['A deinit method', 'A dispose() method that you call', 'A Finalizer only', 'Nothing, the collector closes it']}
+	answer={1}
+	explain="Dart has no deinit. DevTools defines disposable objects as ones with dispose(), which you call when they are no longer needed."
+/>
+</Quiz>
+
+## Further reading
+
+- [Overview of memory management (Android)](https://developer.android.com/topic/performance/memory-overview)
+- [Android Runtime (ART) and Dalvik (AOSP)](https://source.android.com/docs/core/runtime)
+- [Capture a heap dump (Android Studio)](https://developer.android.com/studio/profile/memory-profiler)
+- [Automatic Reference Counting (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/)
+- [Use the Memory view (Flutter DevTools)](https://docs.flutter.dev/tools/devtools/memory)
+- [Finalizer class (Dart)](https://api.dart.dev/stable/dart-core/Finalizer-class.html)
+- [Gathering information about memory use (Apple)](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you start the habit of disposing what you create. In **M11** you profile memory on real devices with the DevTools memory view, Android Studio's profiler and Xcode's memory graph.
+</FeedsInto>

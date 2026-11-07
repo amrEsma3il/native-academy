@@ -210,3 +210,41 @@
     - https://developer.android.com/develop/ui/views/layout/declaring-layout
     - https://developer.apple.com/documentation/swiftui
     - https://developer.apple.com/documentation/uikit
+
+- id: frame-pipeline
+  area: ui
+  flutter: "build → layout → paint on the UI thread, then raster (SchedulerBinding frame callbacks)"
+  android: "Views: measure → layout → draw. Compose: composition → layout → drawing"
+  ios: "UIKit: layout (layoutSubviews) then draw (draw(_:)); SwiftUI: layout negotiation"
+  notes_en: "The steps that turn a state change into pixels. Each frame has a time budget set by the display: about 16 ms at 60 Hz, 11 ms at 90 Hz and 8 ms at 120 Hz (Android vitals). Flutter measures it with `FrameTiming`: `buildDuration` on the UI thread and `rasterDuration` on the raster thread."
+  notes_ar: "الخطوات التي تحوّل تغيّر الحالة إلى بكسلات. لكل إطار ميزانية زمنية تحددها الشاشة: نحو 16 ms عند 60 Hz و11 ms عند 90 Hz و8 ms عند 120 Hz (Android vitals). وتقيسها Flutter بـ `FrameTiming`: الحقل `buildDuration` على خيط الواجهة و`rasterDuration` على خيط الـ raster."
+  since: { android: "Choreographer: API 16", ios: "CAFrameRateRange: iOS 15" }
+  status: stable
+  lessonSlug: fundamentals/rendering-pipeline
+  verified_on: 2026-11-07
+  sources:
+    - https://api.flutter.dev/flutter/scheduler/SchedulerBinding-mixin.html
+    - https://api.flutter.dev/flutter/dart-ui/FrameTiming-class.html
+    - https://developer.android.com/guide/topics/ui/how-android-draws
+    - https://developer.android.com/develop/ui/compose/phases
+    - https://developer.android.com/topic/performance/vitals/render
+    - https://developer.apple.com/documentation/uikit/uiview/layoutsubviews()
+
+- id: display-refresh-rate
+  area: ui
+  flutter: "frames follow the display's vsync; no app-level frame-rate API in this lesson"
+  android: "Choreographer vsync callbacks; Surface.setFrameRate() as a hint"
+  ios: "CADisplayLink + preferredFrameRateRange; Info.plist CADisableMinimumFrameDurationOnPhone for rates above the default on iPhone"
+  notes_en: "The display refreshes at a fixed or variable rate (60, 90, 120 Hz) and signals each refresh with vsync. Apps ask for a rate; the system decides, and Apple and Android both say the request is a hint that low power mode, heat or other policy can override."
+  notes_ar: "الشاشة تتحدث بمعدل ثابت أو متغير (60 أو 90 أو 120 Hz) وتعلن كل تحديث بإشارة vsync. التطبيق يطلب معدلًا والنظام هو الذي يقرر، وتقول Android وApple إن الطلب مجرد تلميح قد يتجاوزه وضع توفير الطاقة أو الحرارة أو سياسات أخرى."
+  since: { ios: "CAFrameRateRange: iOS 15" }
+  status: stable
+  lessonSlug: fundamentals/rendering-pipeline
+  repo: "ios/Runner/Info.plist"
+  verified_on: 2026-11-07
+  sources:
+    - https://developer.android.com/reference/android/view/Choreographer
+    - https://developer.android.com/media/optimize/performance/frame-rate
+    - https://developer.apple.com/documentation/quartzcore/cadisplaylink
+    - https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/cadisableminimumframedurationonphone

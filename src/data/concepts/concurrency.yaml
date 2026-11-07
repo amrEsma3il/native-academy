@@ -133,3 +133,21 @@
     - https://developer.android.com/reference/android/os/StrictMode
     - https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app
     - https://developer.apple.com/documentation/xcode/improving-app-responsiveness
+
+- id: shared-mutable-state
+  area: concurrency
+  flutter: "isolates: no shared memory, message passing"
+  android: "Mutex, atomics or thread confinement (coroutines)"
+  ios: "actors + Sendable (Swift 6 language mode checks data races at compile time)"
+  notes_en: "What happens when two pieces of code change the same data at once. Kotlin's guide says a hundred coroutines incrementing one counter without synchronisation are highly unlikely to ever reach the expected total. Dart avoids the problem by not sharing memory between isolates. Swift lets only one task at a time touch an actor's mutable state, and Swift's book says most data races are compile-time errors with its concurrency support (in our check, in Swift 6 language mode)."
+  notes_ar: "ما يحدث حين يغيّر جزءان من الكود البيانات نفسها في وقت واحد. يقول دليل Kotlin إن مئة coroutine تزيد عدّادًا واحدًا دون مزامنة يكاد يستحيل أن تصل إلى المجموع المتوقع. وDart تتجنب المشكلة بألّا تتشارك الـ isolates الذاكرة. أما Swift فتسمح لمهمة واحدة فقط في كل مرة بلمس الحالة القابلة للتغيير داخل actor، ويقول كتاب Swift إن معظم سباقات البيانات أخطاء وقت ترجمة مع دعم التزامن في اللغة (وفي فحصنا ظهرت في وضع Swift 6)."
+  since: { ios: "Swift 6 data-race safety: Swift 6 (Sep 2024)" }
+  status: stable
+  lessonSlug: fundamentals/concurrency-models
+  repo: "lib/features/radio_stream_channels/business_logic/radio_cubit.dart"
+  verified_on: 2026-11-07
+  sources:
+    - https://dart.dev/language/concurrency
+    - https://kotlinlang.org/docs/shared-mutable-state-and-concurrency.html
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/
+

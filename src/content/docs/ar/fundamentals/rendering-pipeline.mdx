@@ -1,0 +1,425 @@
+---
+title: "خط الرسم: vsync والقياس والتخطيط والرسم و60/120 Hz"
+description: "كيف يتحول تغيّر الحالة إلى بكسلات: نبضة vsync من الشاشة، وما تفعله Flutter وViews في Android وCompose وiOS داخل كل إطار، والميزانية الزمنية التي تحدد هل يرى المستخدم حركة سلسة."
+kind: lesson
+goal: "أن تشرح ما يحدث بين تغيّر الحالة والبكسلات على الشاشة في كل منصة، وأن تحسب ميزانية الإطار عند 60 و90 و120 Hz، وأن تقيس إطارًا بطيئًا بأداة كل منصة."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/app-lifecycle-process-death]
+status: stable
+appliesTo:
+  flutter: "3.29+ (FrameTiming and SchedulerBinding in current Flutter)"
+  android: "API 21+ (Choreographer: API 16)"
+  ios: "15+ (CAFrameRateRange: iOS 15)"
+verified_on: 2026-11-07
+concepts: [frame-pipeline, display-refresh-rate]
+feedsInto: [M1, M7, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الشاشة كتاب صور متحرك يقلّب صفحة عددًا ثابتًا من المرات كل ثانية؛ الـ **vsync** هو التقليب، وعلى تطبيقك أن ينهي رسم الصفحة التالية قبل التقليب التالي، وإلا رأى المستخدم الصفحة القديمة من جديد.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+لو رسم كل جزء من التطبيق متى شاء لتصارعت الحركة ومعالجة اللمس والرسم، وضاع جزء من العمل على إطارات لا يراها أحد. لذلك ربطت كل منصة عملها بنبضة من الشاشة:
+
+- في **Android** يقوم `Choreographer` بـ "تنسيق توقيت الحركات والإدخال والرسم". يستقبل نبضات توقيت، مثل vertical synchronization، من نظام العرض، ويجدول العمل ضمن رسم إطار العرض التالي. وهو متاح منذ API 16.
+- في **iOS** تعطيك `CADisplayLink`، وهي "كائن مؤقّت يتيح لتطبيقك مزامنة رسمه مع معدل تحديث الشاشة".
+- **Flutter** تستقبل النبضة نفسها من المحرك عبر `PlatformDispatcher.onBeginFrame` و`onDrawFrame`، وتشغّل خط الرسم الخاص بها داخلهما.
+
+لم تعد الشاشات تعمل بمعدل ثابت واحد، فقد تكون النبضة 60 أو 90 أو 120 Hz، ويحق للتطبيق أن يطلب معدلًا.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Vsync**: الإشارة بأن الشاشة توشك على التحديث. تبدأ الإطار التالي.
+- **Frame (الإطار)**: صورة واحدة تعرضها الشاشة في تحديث واحد.
+- **Frame budget (ميزانية الإطار)**: الزمن المتاح لإنتاج الإطار، وهو واحد على معدل التحديث.
+- **Layout (التخطيط)**: حساب حجم كل عنصر وموضعه.
+- **Paint / draw (الرسم)**: تحويل العناصر إلى أوامر رسم.
+- **Raster**: تحويل أوامر الرسم إلى البكسلات التي تعرضها الشاشة.
+
+### 1. الميزانية
+
+| معدل التحديث | الميزانية لكل إطار |
+|---|---|
+| 60 Hz | نحو 16 ms |
+| 90 Hz | نحو 11 ms |
+| 120 Hz | نحو 8 ms |
+
+تعطي صفحة Android vitals هذه الأرقام الثلاثة (16 و11 و8 ms). وتضيف أن تجاوز النافذة بـ 1 ms لا يعني عرض الإطار متأخرًا 1 ms: فالـ `Choreographer` يُسقط الإطار كله، ويلاحظ المستخدم تقطّعًا. وتقول صفحة الأداء في Flutter الشيء نفسه عن 60 fps: على كل إطار أن يُرسم تقريبًا كل 16 ms.
+
+### 2. ماذا تفعل Flutter في الإطار
+
+توثيق `drawFrame` في Flutter يسرد المراحل بالترتيب:
+
+1. **Animation**: تعمل الـ transient frame callbacks. كل `Ticker` يحرّك `AnimationController` يتحرك هنا.
+2. **Build**: يُعاد بناء كل `Element` متسخ (`State.build`).
+3. **Layout**: يُخطَّط كل `RenderObject` متسخ. والقاعدة التي تعلّمها Flutter: القيود تنزل، والأحجام تصعد، والأب يحدد الموضع.
+4. **Compositing bits** ثم **Paint**: تُعاد رسم الـ render objects المتسخة، فتنتج شجرة الطبقات (layer tree).
+5. **Compositing**: تتحول شجرة الطبقات إلى `Scene` وتُرسل إلى الـ GPU.
+6. **Semantics** ثم **finalization** ثم ردود ما بعد الإطار.
+
+وFlutter تقيس هذا لك. الحقل `FrameTiming.buildDuration` هو زمن بناء الإطار على خيط الواجهة، و`rasterDuration` هو زمن تحويله إلى بكسلات على خيط الـ raster. و`totalSpan` يمتد من بداية vsync إلى نهاية الـ raster.
+
+### 3. ماذا يفعل Android في الإطار
+
+- **Views**: يقيس الـ framework الشجرة ويخطّطها في عملية من تمريرتين، كلتاهما من الأعلى إلى الأسفل: تمريرة قياس (كل view يدفع مواصفات الأبعاد إلى الأسفل ويخزّن قياساته)، ثم تمريرة تخطيط (كل أب يضع أبناءه). ثم يرسم بالمرور على الشجرة pre-order، فيُرسم الآباء خلف أبنائهم. والاستدعاء `invalidate()` يجبر الـ view على الرسم.
+- **Compose** فيه ثلاث مراحل: **composition** (ماذا يُعرض)، و**layout** (يقيس الأبناء، ويقرر حجمه، ويضع الأبناء)، و**drawing** (كيف يُرسم). وCompose تتتبع قراءات الحالة في كل مرحلة، فقد يتجاوز تغيّر الحالة مراحل لا يمسّها.
+
+### 4. ماذا يفعل iOS في الإطار
+
+- **UIKit**: `setNeedsLayout()` تُبطل التخطيط وتطلب تحديثًا "في دورة التحديث التالية"، وتجمع طلبات كثيرة في دورة واحدة. وفي تلك الدورة تضع `layoutSubviews()` الـ subviews، وتكون `draw(_:)` مكان رسم الـ view المخصّص. وتقول Apple ألّا تستدعي `layoutSubviews()` مباشرة.
+- **SwiftUI**: الـ views تصف ما يُعرض فقط؛ وحاويات التخطيط مثل stacks وgrids هي التي ترتّبها.
+
+### 5. طلب معدل تحديث
+
+تتعامل المنصتان مع المعدل المطلوب كتلميح. في iOS تضبط `preferredFrameRateRange` على `CADisplayLink`؛ وتقول Apple إن النظام يبذل أفضل جهد، وإن Low Power Mode وحالة الحرارة الحرجة وإعدادات إمكانية الوصول قد تؤثر في المعدل. ولكي يستعمل تطبيق iPhone معدلات أعلى من الافتراضي، فإن المفتاح `CADisableMinimumFrameDurationOnPhone` بقيمة `YES` يتيح للتطبيق طلب أي معدل تدعمه الشاشة. وفي Android تكون `Surface.setFrameRate()` واحدة من عدة واجهات متكافئة، وتقول الوثائق إنه لا ضمان بأن يحصل تطبيقك على المعدل الذي يطلبه.
+
+## شاهدها
+
+<Mermaid
+	caption="إطار واحد، من نبضة الشاشة إلى البكسلات. الخطوات الوسطى هي خطوات Flutter؛ ولـ Views وCompose في Android، ولـ UIKit وSwiftUI في iOS، خطواتها الخاصة في المكان نفسه."
+	chart={`flowchart TB
+    A["Display: vsync"] --> B["Platform callback: Choreographer, CADisplayLink, onBeginFrame"]
+    B --> C["Animation: tickers advance"]
+    C --> D["Build: dirty widgets rebuild"]
+    D --> E["Layout: constraints down, sizes up"]
+    E --> F["Paint: layer tree"]
+    F --> G["Raster: pixels"]
+    G --> H["Display shows the frame at the next refresh"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['frame-pipeline', 'display-refresh-rate']} />
+
+المختبر نفسه على كل منصة: مؤشر دوّار لترى الحركة، وطريقة لقراءة زمن كل إطار، وطريقة لجعل إطار واحد بطيئًا جدًا.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Reports how long each frame spent in build/layout/paint (UI) and in raster.
+  SchedulerBinding.instance.addTimingsCallback((List<FrameTiming> timings) {
+    for (final t in timings) {
+      debugPrint('build ${t.buildDuration.inMilliseconds} ms, '
+          'raster ${t.rasterDuration.inMilliseconds} ms, '
+          'total ${t.totalSpan.inMilliseconds} ms');
+    }
+  });
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: FrameLab()))));
+}
+
+class FrameLab extends StatefulWidget {
+  const FrameLab({super.key});
+
+  @override
+  State<FrameLab> createState() => _FrameLabState();
+}
+
+class _FrameLabState extends State<FrameLab> {
+  bool _slow = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_slow) {
+      // Burns 40 ms inside build(): this frame cannot meet a 16 ms budget.
+      final sw = Stopwatch()..start();
+      while (sw.elapsedMilliseconds < 40) {}
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        Switch(value: _slow, onChanged: (v) => setState(() => _slow = v)),
+        Text(_slow ? 'slow build() on' : 'slow build() off'),
+      ],
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="FrameProbe.kt"
+import android.util.Log
+import android.view.Choreographer
+
+// Logs the gap between frame callbacks. At 60 Hz it should be near 16.7 ms.
+class FrameProbe : Choreographer.FrameCallback {
+    private var lastNanos = 0L
+
+    fun start() {
+        lastNanos = 0L
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+
+    fun stop() {
+        Choreographer.getInstance().removeFrameCallback(this)
+    }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (lastNanos != 0L) {
+            val gapMs = (frameTimeNanos - lastNanos) / 1_000_000.0
+            Log.d("FrameProbe", "frame gap: $gapMs ms")
+        }
+        lastNanos = frameTimeNanos
+        // The callback fires once; ask for the next frame.
+        Choreographer.getInstance().postFrameCallback(this)
+    }
+}
+```
+
+```kotlin title="FrameLab.kt"
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+
+@Composable
+fun FrameLab() {
+    val probe = remember { FrameProbe() }
+    Column {
+        CircularProgressIndicator()
+        Button(onClick = { probe.start() }) { Text("Start probe") }
+        Button(onClick = { probe.stop() }) { Text("Stop probe") }
+        // Blocks the main thread for 40 ms: the spinner skips frames.
+        Button(onClick = { Thread.sleep(40) }) { Text("Block 40 ms") }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="FrameLab.swift"
+import SwiftUI
+import QuartzCore
+
+final class FrameProbe: NSObject {
+    private var link: CADisplayLink?
+
+    func start() {
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        // Ask for up to 120 Hz; the system decides what it grants.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let budgetMs = (link.targetTimestamp - link.timestamp) * 1000
+        print("frame budget: \(budgetMs) ms")
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+}
+
+struct FrameLab: View {
+    @State private var probe = FrameProbe()
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            Button("Start probe") { probe.start() }
+            Button("Stop probe") { probe.stop() }
+            // Blocks the main thread for 40 ms: the spinner skips frames.
+            Button("Block 40 ms") { Thread.sleep(forTimeInterval: 0.04) }
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="الـ build مرحلة واحدة فقط من مراحل Flutter">
+حين يكون الإطار بطيئًا قد تكون المشكلة في build أو layout أو paint أو raster، ولكل منها علاج مختلف. يفصل `FrameTiming` بين `buildDuration` على خيط الواجهة و`rasterDuration` على خيط الـ raster، فانظر أيهما كبير قبل أن تحسّن. وتقول صفحة الأداء في Flutter أيضًا أن تقيس في **profile mode** على جهاز حقيقي، لأن بناءات debug تضيف فحوصات قد تكون مكلفة.
+</Callout>
+
+<Callout type="gotcha" title="الإطار البطيء يسقط ولا يتأخر">
+في Android تجاوز النافذة بـ 1 ms لا يعرض الإطار متأخرًا 1 ms: يُسقَط الإطار. فعمل مدته 17 ms عند 60 Hz يتجاوز النافذة، وشاشة 120 Hz تعطيك نحو 8 ms فقط.
+</Callout>
+
+<Callout type="pitfall" title="طلب 120 Hz لا يعني الحصول عليها">
+تقول وثائق Android إنه لا شيء يضمن المعدل المطلوب. وتذكر Apple أن Low Power Mode وحالة الحرارة الحرجة وإعدادات إمكانية الوصول أسباب قد تغيّر المعدل. صمّم عمل الإطار ليناسب أصغر ميزانية تقبلها، ولا تفترض أفضل حالة.
+</Callout>
+
+<Callout type="pitfall" title="لا تستدعِ التخطيط بنفسك في UIKit">
+توثيق Apple لـ `layoutSubviews()` يقول ألّا تستدعيها مباشرة. استدعِ `setNeedsLayout()` ودع UIKit يجمع الطلب في دورة التحديث التالية.
+</Callout>
+
+انظر ماذا يفعل lnastaqim أصلًا بشأن معدل التحديث والرسم:
+
+<RepoSnapshot keys={['ios_high_refresh_key', 'render_workarounds']} />
+
+المفتاح في Info.plist يتيح لتطبيق iPhone استعمال معدلات أعلى من الافتراضي في النظام، وهذا يهم الأجهزة ذات شاشات ProMotion. أما تعليقا الكود فهما ادعاءان من المستودع نفسه عن Impeller، وهو المحرك الذي تستعمله Flutter افتراضيًا في iOS وفي Android API 29+ (بحسب صفحة Impeller في Flutter): الدرس لا يختبرهما، لكنهما يُظهران نمطًا حقيقيًا، وهو أن مشكلة الرسم على عائلة أجهزة واحدة تُحل غالبًا بتغيير ما يُرسم لا بتغيير المنطق.
+
+## شغّلها بنفسك
+
+**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create frame_lab && cd frame_lab`
+2. استبدل `lib/main.dart` بتبويب Flutter أعلاه، واحذف `test/widget_test.dart`.
+3. `flutter run --profile` على جهاز حقيقي (وضع profile، انظر المطب أعلاه).
+4. راقب الـ console. شغّل المفتاح واقرأ أرقام `build` الجديدة. ثم أطفئه.
+
+**Android**، في Android Studio:
+1. أنشئ مشروع **Empty Activity** (Kotlin وCompose). أضف `FrameProbe.kt` و`FrameLab.kt`، واستدعِ `FrameLab()` داخل `setContent { }`.
+2. شغّله على جهاز. اضغط **Start probe** وابحث في Logcat عن `FrameProbe`. ثم اضغط **Block 40 ms** واقرأ الفجوة الكبيرة.
+
+**iOS**، في Xcode:
+1. أنشئ مشروع **App** (SwiftUI) لـ iOS 15 أو أحدث. أضف `FrameLab.swift` واعرض `FrameLab()` من `ContentView`.
+2. شغّله على جهاز. اضغط **Start probe** واقرأ سطور `frame budget` في الـ console. ثم اضغط **Block 40 ms** وراقب المؤشر.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="احسب الميزانيات">
+احسب ميزانية الإطار بالميلي ثانية عند 30 و60 و90 و144 Hz، بخانة عشرية واحدة. ثم قل أيها تسرده صفحة Android vitals.
+
+<Criteria>
+- أربعة أرقام، كل منها 1000 مقسومة على المعدل.
+- المعدلات الثلاثة (60 و90 و120 Hz) التي تسردها الصفحة مع 16 و11 و8 ms، وملاحظة أن 30 و144 غير مذكورين.
+</Criteria>
+<Hint>الميزانية بالميلي ثانية = 1000 / Hz.</Hint>
+<Solution>
+30 Hz تساوي 33.3 ms، و60 Hz تساوي 16.7 ms، و90 Hz تساوي 11.1 ms، و144 Hz تساوي 6.9 ms. وتعطي الصفحة الأرقام المقرّبة 16 و11 و8 ms عند 60 و90 و120 Hz. ولا تسرد 30 ولا 144 Hz، فتحسب ميزانيتك بنفسك لهما.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اجعل إطارًا بطيئًا واقرأه">
+نفّذ **شغّلها بنفسك** على منصة واحدة. سجّل الأرقام العادية والأرقام أثناء تفعيل المفتاح أو الزر البطيء.
+
+<Criteria>
+- أرقام الإطار العادية من الـ console أو Logcat.
+- الأرقام أثناء الإطار البطيء.
+- في Flutter: هل يظهر الزمن الإضافي في `build` أم في `raster`، ولماذا.
+- جملة تربط النتيجة بجدول الميزانية.
+</Criteria>
+<Hint>في Flutter العمل البطيء داخل `build()`، فانظر أي عمود يكبر. وفي Android وiOS، الخيط الرئيسي المحجوب يؤخر الاستدعاء التالي.</Hint>
+<Solution>
+في Flutter يكبر رقم `build` بنحو 40 ms من الانتظار المشغول بينما تبقى قيمة `raster` شبه ثابتة، لأن العمل حدث في مرحلة build على خيط الواجهة. وفي Android تكبر الفجوة بين استدعاءات `doFrame` كثيرًا عن 16.7 ms، وفي iOS يتوقف المؤشر بوضوح. الأرقام الدقيقة تتوقف على الجهاز ومعدل التحديث، فلا ننقل أرقامًا محددة. عند 60 Hz تزيد 40 ms على ميزانيتين، فتُتجاوز إطارات.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ضع ميزانية لشاشة تتمرّر">
+اختر شاشة من lnastaqim تتمرّر أو تتحرك (مثل صفحات المصحف). اقرأ ملفات الـ widgets الخاصة بها (قراءة فقط). اذكر ثلاثة أشياء تفعلها في كل إطار وقد تكون مكلفة، وقل في أي مرحلة من مراحل Flutter (build أو layout أو paint أو raster) تكلّف كل منها، واقترح قياسًا لكل منها باستعمال `FrameTiming` أو DevTools.
+
+<Criteria>
+- ثلاثة أشياء محددة من الكود، مع أسماء الملفات.
+- المرحلة لكل منها، مع سبب مبني على قائمة `drawFrame`.
+- قياس لكل عنصر، والرقم الذي تتوقع رؤيته لو كان هو المشكلة.
+- جملة عن الميزانية عند 60 Hz مقابل 120 Hz لتلك الشاشة.
+</Criteria>
+<Hint>ابحث عن أشجار widgets عميقة تُعاد بناؤها مع كل نبضة تمرير، وعن تخطيط نصوص كبيرة، وعن رسم يغيّر موضعه بكسور من البكسل. وتعليق المستودع في `pixel_snapped_page.dart` عن النوع الأخير.</Hint>
+<Solution>
+لا توجد إجابة صحيحة واحدة، لذلك نفحص تعليلك. الإجابة الجيدة تربط كل عنصر بمرحلة: إعادة بناء شجرة كبيرة مع كل نبضة هي **build**؛ والنصوص الكبيرة أو تخطيطات flex المتداخلة التي يتغير حجمها هي **layout**؛ والرسم المخصص أو الطبقات الكثيرة هي **paint**؛ والعمل على الـ shaders أو الـ glyphs في الـ GPU يظهر في **raster**. وكل قياس يسمّي الرقم المراقَب (`buildDuration` للأول و`rasterDuration` للأخير) وعتبة: ميزانية الإطار من الجدول. وعند 120 Hz يكون للعمل نفسه نصف الزمن الذي كان عند 60 Hz، فقد تنجح شاشة عند 60 Hz وتفشل عند 120 Hz. وعليك أن تذكر أن تعليق glyph atlas في المستودع هو ادعاء المستودع نفسه وأنك لم تختبره.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="كم ميلي ثانية تقريبًا يملك التطبيق لكل إطار عند 120 Hz بحسب صفحة Android vitals؟"
+	options={['16 ms', '11 ms', '8 ms', '4 ms']}
+	answer={2}
+	explain="تعطي الصفحة 16 ms لـ 60 fps و11 ms لـ 90 fps و8 ms لـ 120 fps."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يفعل Choreographer في Android حين يتجاوز التطبيق نافذة الإطار بـ 1 ms؟"
+	options={['يعرض الإطار متأخرًا 1 ms', 'يُسقط الإطار كله', 'يضاعف معدل التحديث', 'يُنهي التطبيق']}
+	answer={1}
+	explain="تقول صفحة Android vitals إن تجاوز النافذة بـ 1 ms لا يعرض الإطار متأخرًا 1 ms: يُسقط Choreographer الإطار كله."
+/>
+<Question
+	id="q3"
+	prompt="في مراحل drawFrame في Flutter، أي مرحلة تأتي بعد مرحلة الحركة (animation)؟"
+	options={['Layout', 'Paint', 'Build', 'Compositing']}
+	answer={2}
+	explain="الترتيب: animation ثم build ثم layout ثم compositing bits ثم paint ثم compositing ثم semantics ثم finalization."
+/>
+<Question
+	id="q4"
+	prompt="أي حقل في Flutter هو زمن تحويل الإطار إلى بكسلات على خيط الـ raster؟"
+	options={['buildDuration', 'rasterDuration', 'vsyncOverhead', 'frameNumber']}
+	answer={1}
+	explain="الحقل FrameTiming.rasterDuration هو مدة تحويل الإطار إلى بكسلات على خيط الـ raster. أما buildDuration فهو البناء على خيط الواجهة."
+/>
+<Question
+	id="q5"
+	prompt="ما المراحل الثلاث التي يستعملها Jetpack Compose للإطار؟"
+	options={['Parse وexecute وrender', 'Composition وlayout وdrawing', 'Build وlayout وpaint', 'Measure وlayout وdraw فقط']}
+	answer={1}
+	explain="في Compose: composition (ماذا يُعرض) وlayout (أين يوضع) وdrawing (كيف يُرسم)."
+/>
+<Question
+	id="q6"
+	prompt="في iOS، ماذا تستدعي لتطلب من UIKit تحديث تخطيط view؟"
+	options={['layoutSubviews() مباشرة', 'setNeedsLayout()', 'draw(_:)', 'viewDidLoad()']}
+	answer={1}
+	explain="تقول Apple ألّا تستدعي layoutSubviews() مباشرة. أما setNeedsLayout() فتجمع الطلب في دورة التحديث التالية."
+/>
+<Question
+	id="q7"
+	prompt="طلبت 120 Hz بـ preferredFrameRateRange. ماذا تحصل؟"
+	options={['120 Hz بالضبط', 'أفضل جهد: قد يختار النظام معدلًا آخر', 'لا شيء، الواجهة غير موجودة', '60 Hz دائمًا']}
+	answer={1}
+	explain="تقول Apple إن النظام يبذل أفضل جهد، وإن Low Power Mode والحالة الحرارية وإعدادات إمكانية الوصول قد تؤثر في المعدل."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Slow rendering (Android vitals)](https://developer.android.com/topic/performance/vitals/render)
+- [Choreographer (Android API reference)](https://developer.android.com/reference/android/view/Choreographer)
+- [How Android draws views](https://developer.android.com/guide/topics/ui/how-android-draws)
+- [Jetpack Compose phases](https://developer.android.com/develop/ui/compose/phases)
+- [Frame rate (Android)](https://developer.android.com/media/optimize/performance/frame-rate)
+- [WidgetsBinding.drawFrame (Flutter)](https://api.flutter.dev/flutter/widgets/WidgetsBinding/drawFrame.html)
+- [SchedulerBinding (Flutter)](https://api.flutter.dev/flutter/scheduler/SchedulerBinding-mixin.html)
+- [FrameTiming (Flutter)](https://api.flutter.dev/flutter/dart-ui/FrameTiming-class.html)
+- [Performance profiling and UI jank (Flutter)](https://docs.flutter.dev/perf/ui-performance)
+- [Impeller rendering engine (Flutter)](https://docs.flutter.dev/perf/impeller)
+- [Understanding constraints (Flutter)](https://docs.flutter.dev/ui/layout/constraints)
+- [CADisplayLink (Apple)](https://developer.apple.com/documentation/quartzcore/cadisplaylink)
+- [preferredFrameRateRange (Apple)](https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange)
+- [CADisableMinimumFrameDurationOnPhone (Apple)](https://developer.apple.com/documentation/bundleresources/information-property-list/cadisableminimumframedurationonphone)
+- [layoutSubviews() (Apple)](https://developer.apple.com/documentation/uikit/uiview/layoutsubviews())
+- [setNeedsLayout() (Apple)](https://developer.apple.com/documentation/uikit/uiview/setneedslayout())
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تُبقي إطارات الهيكل داخل الميزانية. وفي **M7** تُبقي القراءة المتصفّحة بالصفحات سلسة مع النصوص الكبيرة. وفي **M11** تقيس الإطارات على أجهزة حقيقية وبمعدلات التحديث التي يملكها مستخدموك.
+</FeedsInto>

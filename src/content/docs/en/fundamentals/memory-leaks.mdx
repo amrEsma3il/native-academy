@@ -1,0 +1,401 @@
+---
+title: "Memory leaks: how they happen and how to find them"
+description: "Why a garbage collector and ARC still leak, the few patterns behind most leaks in Flutter, Android and iOS, and the tools that show you what is holding an object."
+kind: lesson
+goal: "Recognise the usual leak patterns on each platform, fix a timer leak and a Swift closure cycle, and use each platform's memory tool to find what holds an object."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/memory-gc-vs-arc]
+status: stable
+appliesTo:
+  flutter: "3.29+ (DevTools memory view)"
+  android: "API 21+ (Android Studio heap dump)"
+  ios: "15+ (Xcode memory graph)"
+verified_on: 2026-11-07
+concepts: [memory-leak, cleanup-on-leave]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A leak is a library book that you returned in your head, but your name is still on the loan card, so the library can never put it back on the shelf.
+
+## Why it exists, and a short history
+
+Automatic memory management removes the "forgot to free" bug, but not the "forgot to let go" bug. The previous lesson showed two definitions of "still in use": the collector's (reachable from a root) and ARC's (still counted). A leak is an object that fits that definition while nothing needs it.
+
+- **Dart**: DevTools' guide says the garbage collector "takes care of all unreachable objects", but it is the application's responsibility to make sure unneeded objects are no longer reachable. If they stay referenced from a global or static variable, or as a field of a long-living object, the collector can't recognise them, memory grows progressively, and the app eventually crashes with an out-of-memory error.
+- **Android**: Android Studio's profiler guide says that if your app leaks memory, it can retain that memory even in the background, which can force unnecessary garbage collection events, and eventually the system kills the process, so the user finds a full restart when they return.
+- **iOS**: Swift's book names the strong reference cycle as the case ARC cannot resolve, and the closure that captures `self` as the usual way to create one.
+
+## Step by step
+
+First, five terms:
+- **Leak**: memory that is still held although nothing needs it, so it only grows.
+- **Retaining path**: the chain of references from a root that keeps an object alive.
+- **Disposable object**: an object with a `dispose()` method that you must call when you are done with it.
+- **Capture list**: Swift's `[weak self]` syntax that tells a closure how to hold the things it uses.
+- **Memory bloat**: using more memory than needed (for example huge images), which is different from a leak.
+
+### 1. The usual suspects
+
+| Platform | Pattern | Why it is held |
+|---|---|---|
+| Flutter | a `Timer.periodic` that is never cancelled | the timer's callback holds the `State`, and the timer keeps running |
+| Flutter | a `StreamSubscription` that is never cancelled, a listener never removed | the stream or notifier holds the callback |
+| Flutter | a closure that captures `BuildContext`, stored in a long-living object | the context is short-lived; the closure outlives it |
+| Flutter | a `State` field that holds a `BuildContext` | the state is long-living and can significantly outlive the widget |
+| Android | an `Activity` or `Fragment` referenced from a static field or a long-lived object | the activity is destroyed on configuration change, but the reference keeps the old instance reachable |
+| iOS | a closure stored on an object that captures that object strongly | two strong references keep each other alive |
+
+The Flutter rows on closures and `BuildContext` come from DevTools' guide: a reference to a short-lived object is "implicitly stored in the closure context", so the object is kept as long as the closure is reachable. The guide's rule: if the closure doesn't outlive the widget, it's fine to pass the context to the closure.
+
+### 2. Leak versus bloat
+
+The DevTools guide separates the two. In a **leak**, an application progressively uses memory, for example by repeatedly creating a listener but not disposing it. **Bloat** uses more than necessary, for example overly large images or streams kept open for their whole lifetime. Both can end in an out-of-memory crash, but even a small leak, repeated many times, leads to one.
+
+### 3. How to find a leak
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| See what is allocated | DevTools Memory: **Profile Memory** tab | Android Studio **heap dump** (allocations, shallow size, retained size) | Xcode **memory report**; Instruments **Allocations** |
+| Compare before and after a feature | **Diff Snapshots**: take snapshots before and after the interaction and diff them | take a heap dump after an extended user session | the **Generations** view of Allocations, for one feature |
+| Find what holds an object | the **retaining path** | the **Instance** pane: depth is the shortest number of hops from any GC root | **Debug Memory Graph**: arrows show which region refers to which; allocation stack traces with *Malloc Stack* |
+| Ready-made leak finder | none in these docs | **Show activity/fragment leaks** filter; **LeakCanary**, a library for detecting leaks | `leaks` command line tool on an exported memory graph |
+
+Android Studio's heap dump class filter has an entry "Show activity/fragment leaks" that shows classes causing memory leaks. LeakCanary describes itself as a memory leak detection library for Android.
+
+### 4. How to fix the usual suspects
+
+- **Flutter**: in `State.dispose`, stop what you started in `initState`. The framework's own documentation says to release resources retained by the object, and to unsubscribe in `dispose` from whatever you subscribed to. Call `Timer.cancel()` (calling it more than once is allowed), and `StreamSubscription.cancel()`. Dispose controllers, such as `AnimationController`, which releases its ticker and listeners.
+- **Android**: do not store an `Activity` in anything that outlives it. Clear references when the owner goes away.
+- **iOS**: break the cycle with a capture list, `[weak self]`, so the closure does not keep `self` alive.
+
+## See it
+
+<Mermaid
+	caption="A leak is a retaining path from a long-lived root to an object that nobody needs. Cut the path (cancel, dispose, weak) and the object becomes garbage."
+	chart={`flowchart TB
+    R["Root: static field, running timer, global"] --> T["Timer callback"]
+    T --> S["State of a closed screen"]
+    S --> W["Widgets, controllers, data it holds"]
+    X["Fix: cancel the timer in dispose"] -.->|"cuts the path"| T`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['memory-leak', 'cleanup-on-leave']} />
+
+The lab on each platform: reproduce the classic leak, observe it, then apply the fix.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+// Set to true to apply the fix, then run the app again and repeat.
+const bool cancelOnDispose = false;
+
+void main() => runApp(const LeakLab());
+
+class LeakLab extends StatelessWidget {
+  const LeakLab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const LeakyPage()),
+              ),
+              child: const Text('Open the page, then go back'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class LeakyPage extends StatefulWidget {
+  const LeakyPage({super.key});
+
+  @override
+  State<LeakyPage> createState() => _LeakyPageState();
+}
+
+class _LeakyPageState extends State<LeakyPage> {
+  Timer? _timer;
+  int _ticks = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // The timer's callback holds this State, and the timer keeps running.
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      debugPrint('tick ${++_ticks}, mounted: $mounted');
+    });
+  }
+
+  @override
+  void dispose() {
+    if (cancelOnDispose) _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(appBar: AppBar(), body: Center(child: Text('ticks: $_ticks')));
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="LeakActivity.kt"
+import android.app.Activity
+import android.os.Bundle
+import android.widget.TextView
+
+// A long-lived holder: a static-like singleton that outlives every Activity.
+object LeakyHolder {
+    var activity: Activity? = null
+}
+
+class LeakActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(TextView(this).apply { text = "Rotate the device a few times" })
+        // The leak: the holder keeps this instance reachable after it is destroyed.
+        LeakyHolder.activity = this
+    }
+
+    // Fix: drop the reference when this instance is destroyed.
+    // override fun onDestroy() {
+    //     if (LeakyHolder.activity === this) LeakyHolder.activity = null
+    //     super.onDestroy()
+    // }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool)"
+final class Screen {
+    let name: String
+    var onTap: (() -> Void)?
+
+    init(name: String) { self.name = name }
+    deinit { print("deinit \(name)") }
+
+    // The closure captures self strongly, and self stores the closure: a cycle.
+    func installLeakyHandler() {
+        onTap = { print("tapped \(self.name)") }
+    }
+
+    // A capture list makes the closure's reference to self weak.
+    func installSafeHandler() {
+        onTap = { [weak self] in print("tapped \(self?.name ?? "gone")") }
+    }
+}
+
+func run(safe: Bool) {
+    let screen = Screen(name: safe ? "safe" : "leaky")
+    if safe { screen.installSafeHandler() } else { screen.installLeakyHandler() }
+    screen.onTap?()
+}
+
+run(safe: false)
+print("after leaky")
+run(safe: true)
+print("after safe")
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A closed screen can still be alive">
+After you pop a page, its `State` is only garbage if nothing reachable points to it. A running `Timer.periodic` points to its callback, and the callback points to the `State`. The lab prints `mounted: false` while the timer keeps ticking. The framework's documentation for `State.dispose` states the rule: release the resources the object retains, and unsubscribe from anything you subscribed to.
+</Callout>
+
+<Callout type="gotcha" title="Cancel is async for streams">
+`StreamSubscription.cancel()` returns a `Future` that completes when the stream has finished its cleanup. In a `close()`, `await` it when you can (`DateCubit` does); where you cannot, calling `cancel()` is still required.
+</Callout>
+
+<Callout type="pitfall" title="Do not store a BuildContext in a State field">
+DevTools' guide: a build context, owned by the widget, should never be referenced from the state's fields, because the state is not garbage-collected together with the widget and can significantly outlive it.
+</Callout>
+
+<Callout type="pitfall" title="Most iOS closure leaks are about the owner, not the closure">
+A closure that captures `self` is only a problem when `self` also holds the closure, directly or through other objects. A closure passed to a function that runs it once and forgets it does not create a cycle. Use the memory graph to see whether a cycle actually exists before you add `[weak self]` everywhere.
+</Callout>
+
+<Callout type="tip" title="Read how your own cubits clean up">
+lnastaqim's cubits create timers and subscriptions, so their `close()` methods are the right place to look:
+
+<RepoSnapshot keys={['cleanup_in_close']} />
+
+That is the habit this lesson teaches. Reading `close()` methods does not prove the app is leak-free, which is why the challenge asks you to look beyond cubits, at widgets with controllers and at listeners on notifiers.
+</Callout>
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create leak_lab && cd leak_lab`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
+3. `flutter run` on a device or emulator (debug mode is fine for this part). Tap the button, wait five seconds, go back. Watch the console: ticks continue and say `mounted: false`.
+4. Set `cancelOnDispose` to `true`, restart, and repeat. The ticks stop when you go back.
+5. Optional: run with `flutter run --profile` on a real device, open DevTools **Memory → Diff Snapshots**, take a snapshot, open and close the page several times, take another, and diff. Look for `_LeakyPageState`.
+
+**Android**, in Android Studio:
+1. Create an **Empty Views Activity** project, add `LeakActivity.kt`, and make it the launcher activity in the manifest (or start it from your `MainActivity`).
+2. Run it, rotate the device (or emulator) several times, then capture a heap dump in the Profiler (**Analyze Memory Usage (Heap Dump)**) and use the class filter **Show activity/fragment leaks**.
+3. Uncomment the `onDestroy` fix and repeat.
+
+**iOS**, in Xcode: **New Project → macOS → Command Line Tool** (Swift). Replace `main.swift` with the iOS tab and run it. Read which `deinit` lines print.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Spot the holder">
+For each case, name what holds the object and the one-line fix:
+1. A `State` starts `Timer.periodic` in `initState` and never cancels it.
+2. A `State` stores `BuildContext` in a field that a singleton later uses.
+3. A Swift view model stores a closure that calls `self.reload()`.
+4. An Android `Activity` is stored in a singleton.
+
+<Criteria>
+- The holder named for each.
+- One-line fix for each.
+</Criteria>
+<Hint>Ask: what is the root, and what is the chain from it to the object?</Hint>
+<Solution>
+1. The running timer holds its callback, which holds the `State`. Cancel the timer in `dispose`.
+2. The singleton holds the context, which keeps the element tree around it reachable. Do not store the context; extract the value you need first.
+3. The view model holds the closure, and the closure holds the view model strongly. Use `[weak self]`.
+4. The singleton holds the Activity after it is destroyed. Clear the reference in `onDestroy`, or do not store the Activity (use what you actually need, such as an application-scoped value).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce and fix">
+Do **Run it yourself** on at least the Flutter and Swift labs. Show the evidence of the leak and the evidence after the fix.
+
+<Criteria>
+- Flutter: the console lines after the page is closed, before and after the fix.
+- Swift: which `deinit` printed and which did not.
+- One sentence explaining each in terms of a retaining path or a reference count.
+</Criteria>
+<Hint>Before the fix, look for output that should have stopped. In Swift, count `deinit` lines.</Hint>
+<Solution>
+In Flutter the unfixed page keeps printing `tick N, mounted: false` after you go back, because the timer holds the callback and the callback holds the `State`. With the fix the ticks stop. In Swift only `deinit safe` prints: the leaky screen is kept alive by its own closure, so its count never reaches zero, and the capture list removes that strong reference. The exact tick numbers and timing depend on how long you wait, so we do not quote them.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Audit lnastaqim's cleanup">
+Read (do not change) the three cubits named in the snapshot. For each timer or subscription they create, find where it is cancelled, and say whether every path that creates it has a matching cancel. Then find one thing in `lib/` that is not a cubit (a widget with a controller, a listener on a notifier) and judge whether it disposes correctly.
+
+<Criteria>
+- A table: object created, where, where cancelled, verdict.
+- At least one place where the answer is "cancelled elsewhere than `close()`" and why that is fine or risky.
+- One non-cubit example and your verdict, with the line numbers you read.
+- A statement of what you could not verify by reading alone and how DevTools would settle it.
+</Criteria>
+<Hint>`QiblaCubit` has several subscriptions and a helper that stops the sensors. Follow every call to it. For the non-cubit example, search for `AnimationController` or `addListener`.</Hint>
+<Solution>
+Answers depend on the code at the time you read it, so we check your method. At the time of writing: `DateCubit` cancels its timer and subscription in `close()`. `PrayersTimesCubit` cancels its timer and its location subscription in `close()`. `QiblaCubit` cancels the sensor subscriptions and timers in `_stopSensors()` and the sun timer in `_stopSun()`, both called from `close()`, and `_stopSensors()` is also called from other paths (for example when the phase is not the compass), and whether starting again re-creates what it cancelled is something to check in the code. A good answer says that reading proves the cancel exists and is reachable, not that nothing else leaks; a Diff Snapshots run while opening and closing the screen several times would show whether instance counts grow. The non-cubit example is your own finding.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Why can't a garbage collector prevent all leaks?"
+	options={['It is too slow', 'It only frees unreachable objects; an unneeded object still referenced from a long-lived place is not garbage', 'It cannot free large objects', 'It only runs in release mode']}
+	answer={1}
+	explain="DevTools' guide: the collector takes care of unreachable objects, but the application must make sure unneeded objects are no longer reachable."
+/>
+<Question
+	id="q2"
+	prompt="Which call should a State make in dispose() for a Timer.periodic it started in initState()?"
+	options={['timer.pause()', 'timer.cancel()', 'timer.dispose()', 'Nothing, timers stop with the widget']}
+	answer={1}
+	explain="Timer.cancel stops the callback from being called, and can be called more than once."
+/>
+<Question
+	id="q3"
+	prompt="In Swift, which syntax breaks the cycle between an object and a closure it stores?"
+	options={['@escaping', '[weak self] in the closure capture list', 'lazy var', 'inout']}
+	answer={1}
+	explain="A closure capture list such as [weak self] makes the closure's reference to self weak."
+/>
+<Question
+	id="q4"
+	prompt="What does the Android Studio heap dump class filter 'Show activity/fragment leaks' do?"
+	options={['Shows only classes from the Zygote heap', 'Shows classes that are causing memory leaks', 'Deletes leaked activities', 'Forces a GC']}
+	answer={1}
+	explain="The filter shows classes that are causing memory leaks, per the profiler guide."
+/>
+<Question
+	id="q5"
+	prompt="What does the Diff Snapshots tab in DevTools help you do?"
+	options={['Compare two Dart files', 'Take snapshots before and after an interaction and diff them to investigate a feature', 'Record a video', 'Build faster']}
+	answer={1}
+	explain="DevTools' guide says to take snapshots before and after interaction with the application and diff them."
+/>
+<Question
+	id="q6"
+	prompt="DevTools says a BuildContext should never be referenced from a State field because:"
+	options={['It is slow to access', 'The state is long-living and can significantly outlive the widget', 'Contexts cannot be copied', 'It breaks hot reload']}
+	answer={1}
+	explain="The guide says the state won't be garbage collected together with the widget, and can significantly outlive it."
+/>
+<Question
+	id="q7"
+	prompt="What is the difference between a leak and memory bloat, per DevTools?"
+	options={['None', 'A leak progressively grows, for example by repeatedly creating a listener without disposing; bloat uses more than necessary, for example overly large images', 'Bloat only happens on iOS', 'A leak only happens in debug']}
+	answer={1}
+	explain="The guide gives exactly these two examples: not disposing a repeatedly created listener is a leak; overly large images or streams kept open is bloat."
+/>
+</Quiz>
+
+## Further reading
+
+- [Use the Memory view (Flutter DevTools)](https://docs.flutter.dev/tools/devtools/memory)
+- [State.dispose (Flutter)](https://api.flutter.dev/flutter/widgets/State/dispose.html)
+- [Timer.cancel (Dart)](https://api.dart.dev/stable/dart-async/Timer/cancel.html)
+- [StreamSubscription.cancel (Dart)](https://api.dart.dev/stable/dart-async/StreamSubscription/cancel.html)
+- [AnimationController.dispose (Flutter)](https://api.flutter.dev/flutter/animation/AnimationController/dispose.html)
+- [Capture a heap dump (Android Studio)](https://developer.android.com/studio/profile/memory-profiler)
+- [LeakCanary](https://square.github.io/leakcanary/)
+- [Automatic Reference Counting (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/)
+- [Gathering information about memory use (Apple)](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** and every milestone after it, you write `dispose()` and `close()` as you write `initState()`. In **M11** you run Diff Snapshots, a heap dump and the memory graph on the screens you built, looking for objects that should be gone.
+</FeedsInto>

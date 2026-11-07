@@ -1,0 +1,354 @@
+---
+title: "الذاكرة: جامع القمامة في ART مقابل ARC في Swift"
+description: "كيف تحرّر Dart وART في Android وSwift الذاكرة دون أن تستدعي free: جمع قمامة تتبّعي يعمل حين يختار، وعدّ مراجع يحرّر في اللحظة التي يترك فيها آخر مالك الكائن."
+kind: lesson
+goal: "أن تشرح متى ولماذا تُحرَّر الذاكرة في جمع القمامة وفي ARC، وأن تتوقع ما يطبعه برنامج Swift صغير، وأن تقول ما يعنيه كل نموذج للتوقفات وللتسريبات."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/flutter-engine-vs-native-ui]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Dart VM garbage collector)"
+  android: "API 21+ (ART)"
+  ios: "15+ (Swift ARC)"
+verified_on: 2026-11-07
+concepts: [automatic-memory]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+طريقتان لتنظيف مكتب مشترك: عامل نظافة يمرّ على الطابق كله من حين إلى آخر ويرمي ما لا يستطيع أحد الوصول إليه (جمع القمامة)، أو قاعدة تقول إن آخر من يتوقف عن استعمال مكتب يفرغه في الحال (ARC).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+كتابة `free` أو `delete` بيدك تقود إلى خطأين كلاسيكيين: التحرير المبكر الذي يسبب انهيارًا، وعدم التحرير أبدًا الذي يسبب تسريبًا. لذلك تحرّر المنصات الثلاث الذاكرة عنك، بطريقتين مختلفتين:
+
+- **Dart (Flutter)** و**ART في Android** يستعملان **garbage collector** (جامع القمامة). تقول وثائق Flutter إن Dart VM يحجز الذاكرة لحظة إنشاء الكائن ويحرّرها "حين لا يعود الكائن مستعملًا". وتقول نظرة Android العامة إن البيئة المُدارة "تتتبع كل حجز في الذاكرة"، فإذا قررت أن قطعة ذاكرة لم تعد مستعملة حرّرتها إلى الـ heap "دون أي تدخل من المبرمج".
+- **Swift (iOS)** تستعمل **Automatic Reference Counting (ARC)** أي العدّ التلقائي للمراجع. يقول كتاب Swift إن ARC "يحرّر تلقائيًا الذاكرة التي تستعملها نسخ الـ class حين لا تعود مطلوبة"، وإن استعماله يشبه كثيرًا ARC في Objective-C.
+
+الفرق الذي ستشعر به هو التوقيت: الجامع يقرر **متى**، أما ARC فيحرّر عند نقطة تستطيع قراءتها في الكود.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Heap**: منطقة الذاكرة التي تعيش فيها الكائنات.
+- **Reference (مرجع)**: متغير أو حقل يشير إلى كائن.
+- **Reachable (قابل للوصول)**: كائن ما زال البرنامج يستطيع بلوغه باتباع المراجع من جذر (root).
+- **Garbage collection (GC)**: إيجاد الكائنات التي لم يعد الوصول إليها ممكنًا وتحرير ذاكرتها.
+- **Reference count (عدّاد المراجع)**: لكل نسخة class، عدد المراجع القوية إليها.
+- **Strong reference cycle (دورة مراجع قوية)**: نسختان تمسك كل منهما الأخرى بمرجع قوي، فتبقي كل منهما الأخرى حية.
+
+### 1. جمع القمامة التتبّعي (Dart وART)
+
+- **قابلية الوصول هي الحَكَم.** في Dart لكل تطبيق كائن جذر يشير، مباشرة أو بصورة غير مباشرة، إلى كل الكائنات الأخرى. فإذا توقف الجذر عن الإشارة إلى كائن صار غير قابل للوصول، وهذا "إشارة للجامع ليحرّر ذاكرة الكائن". وتصف Android الـ GC بأنه إيجاد كائنات البيانات "التي لا يمكن الوصول إليها في المستقبل" واستعادة مواردها.
+- **الطريقة الوحيدة لتحرير الذاكرة هي أن تترك المراجع.** تقول نظرة Android العامة: الطريقة الوحيدة لتحرير ذاكرة من التطبيق هي أن يحرّر مراجع الكائنات التي يمسكها، فتصبح الذاكرة متاحة للجامع.
+- **أنت لا تتحكم بوقت عمله.** في Android الـ heap مقسّم إلى أجيال (generational): الكائنات الحديثة تنتمي إلى الجيل الشاب وقد تُرقّى إلى أجيال أقدم. لكل جيل حد أعلى، وحين يمتلئ جيل ينفّذ النظام عملية جمع. وتقول النظرة العامة إنك لا تتحكم عمومًا في وقت حدوثها، وإنها لو حدثت أثناء حركة أو تشغيل موسيقى فقد تزيد زمن المعالجة وتدفع كودك فوق عتبة الـ 16 ms الموصى بها لإطارات سلسة.
+- **ART مصمَّم ليحدّ من التوقف.** تسرد صفحة وقت التشغيل في AOSP تحسينات جامع ART: تصميم متزامن في معظمه مع توقف GC واحد، ونسخ متزامن (concurrent copying)، ومدة توقف لا تعتمد على حجم الـ heap.
+- **كثرة الحجز تكلّف.** مثال Android: حجز كائنات كثيرة في أعمق جزء من حلقة أثناء كل إطار من حركة قد يجعل الجامع يعمل مرات كثيرة ويضر الأداء.
+
+### 2. ARC (في Swift)
+
+- **العدّ هو الحَكَم.** كلما أنشأت نسخة class حجز ARC لها ذاكرة. ويحتفظ بعدّاد للمراجع القوية. فإذا بلغ العدّاد صفرًا فُكّكت النسخة وحُرّرت ذاكرتها، وتعمل دالة `deinit` عند تلك النقطة.
+- **الـ classes وحدها تُعدّ.** الـ structures والـ enumerations قيم (value types) لا تُخزَّن ولا تُمرَّر بالمرجع، فلا ينطبق عليها عدّ المراجع.
+- **الدورة تهزم العدّ.** إذا أمسكت نسختان إحداهما بالأخرى بمرجع قوي فلن يبلغ عدّاد أي منهما صفرًا. تكسر الدورة بجعل إحدى العلاقتين `weak` أو `unowned`. يقول كتاب Swift: استعمل مرجعًا ضعيفًا حين تكون مدة حياة النسخة الأخرى أقصر، أي حين يمكن أن تُحرَّر هي أولًا.
+
+### 3. جنبًا إلى جنب
+
+| | Dart VM | ART في Android | ARC في Swift |
+|---|---|---|---|
+| يحرّر حين | يصبح الكائن غير قابل للوصول ويعمل الجامع | يصبح الكائن غير قابل للوصول ويعمل الجامع | يبلغ العدّاد القوي صفرًا |
+| هل تقرأ متى يحدث | لا | لا | نعم: عند آخر تحرير |
+| كلفة التوقف | غير مفصّلة في الصفحات التي يعتمد عليها هذا الدرس؛ قِس بـ DevTools | مصمَّم ليكون متزامنًا في معظمه مع توقف قصير واحد | لا جامع، لكن كل تحرير يؤدي عملًا عند تلك النقطة |
+| دورة من كائنين غير قابلين للوصول | تُجمع (قابلية الوصول لا العدّ) | تُجمع | **لا تُحرَّر أبدًا** حتى تكسرها |
+| مهمتك | استدعِ `dispose()` للكائنات التي تمسك موارد | حرّر المراجع (المستمعين والمتغيرات الساكنة) | اكسر الدورات بـ `weak` و`unowned` |
+
+صف الدورة ينتج من التعريفات: الجامع يسأل "هل ما زال البرنامج يصل إليه؟"، فالدورة التي لا يصل إليها شيء قمامة؛ أما العدّاد فيسأل "هل ما زال شيء يمسكه؟"، وكل عضو في الدورة يمسكه الآخر.
+
+### 4. عرف Dart
+
+لا ينفّذ Dart كودًا حين يُجمع الكائن. يعرّف دليل الذاكرة في DevTools **disposable object** بأنه كائن يعرّف `dispose()`، ويقول أن تستدعيها حين لا يعود الكائن مطلوبًا لتجنب التسريبات. ويمكن لـ `Finalizer` أن يربط دالة رد، لكن وثائق Dart تقول فقط إن الدالة "قد" تُستدعى حين تصير القيمة غير قابلة للوصول.
+
+## شاهدها
+
+<Mermaid
+	caption="الكائنان نفسهما يشير كل منهما إلى الآخر، ولا يمسكهما شيء غيرهما. الجامع يسأل هل يستطيع البرنامج الوصول إليهما. وARC يسأل هل ما زال شيء يعدّهما."
+	chart={`flowchart TB
+    subgraph G["Garbage collection: reachability from the root"]
+        R["Root"] -.->|"no path"| A1["Object A"]
+        A1 <--> B1["Object B"]
+        X1["A and B are unreachable: collected"]
+    end
+    subgraph C["ARC: strong reference counts"]
+        A2["Owner (count 1)"] <--> B2["Pet (count 1)"]
+        X2["Counts never reach 0: not freed"]
+    end`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['automatic-memory']} />
+
+المختبر على كل منصة: اجعل كائنًا يصير قمامة وانظر متى، أو هل، تعرف بذلك.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="gc_lab.dart (run with dart run gc_lab.dart)"
+final finalizer = Finalizer<String>((name) => print('finalized $name'));
+
+class Resource {
+  Resource(this.name);
+  final String name;
+}
+
+void useResource() {
+  final r = Resource('A');
+  finalizer.attach(r, r.name);
+  print('using ${r.name}');
+}
+
+void main() {
+  useResource();
+  print('after scope');
+  // The object is garbage now, but nothing says when (or whether)
+  // the finalizer runs. Allocate to give the collector a reason to run.
+  var keep = <List<int>>[];
+  for (var i = 0; i < 200; i++) {
+    keep.add(List<int>.filled(100000, i));
+    if (keep.length > 20) keep = <List<int>>[];
+  }
+  print('done allocating');
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="GcLab.kt"
+import android.util.Log
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+
+@Composable
+fun GcLab() {
+    Button(onClick = {
+        // About 20 MB of short-lived arrays: garbage as soon as this lambda returns.
+        val list = ArrayList<ByteArray>()
+        repeat(2_000) { list.add(ByteArray(10_000)) }
+        Log.d("GcLab", "allocated ${list.size} arrays")
+    }) {
+        Text("Allocate 20 MB of garbage")
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool)"
+final class Resource {
+    let name: String
+    init(_ name: String) {
+        self.name = name
+        print("init \(name)")
+    }
+    deinit {
+        print("deinit \(name)")
+    }
+}
+
+func useResource() {
+    let r = Resource("A")
+    print("using \(r.name)")
+}   // the last strong reference goes away here
+
+useResource()
+print("after scope")
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="Dart ليس فيها deinit">
+في Swift تعمل `deinit` في لحظة يمكن توقعها، فيضع الناس التنظيف فيها. وDart ليس فيها شيء كهذا: استعمل `dispose()`. الـ framework يستدعي `State.dispose` عنك، وفيها تُحرّر أنت الـ controllers والاشتراكات التي أنشأتها `State`. أما `Finalizer` فشبكة أمان، وليس مكانًا لتنظيف تعتمد عليه.
+</Callout>
+
+<Callout type="gotcha" title="جمع القمامة لا يمنع التسريبات">
+الجامع يحرّر ما لا يمكن الوصول إليه فقط. وكائن ما زال كودك قادرًا على بلوغه، عبر قائمة مستمعين أو حقل ساكن أو مؤقّت يعمل، ليس قمامة مهما أردت زواله. يقول دليل Android إن طريقة تحرير الذاكرة هي ترك المراجع. والدرس A10 يشرح كيف تحدث التسريبات في كل نموذج.
+</Callout>
+
+<Callout type="pitfall" title="الحجز في مسار ساخن">
+تحذّر نظرة Android العامة من حجز كائنات كثيرة داخل حلقة تعمل مع كل إطار. والعادة نفسها تستحق التجنب في دالة `build` أو في painter في Flutter، فهما يعملان ضمن ميزانية إطار تبلغ 8 إلى 16 ms (الدرس A7)؛ فقِس في DevTools قبل أن تقرر أنها مهمة.
+</Callout>
+
+<Callout type="pitfall" title="الـ structs لا تسرّب مثل الـ classes">
+Swift تعدّ نسخ الـ classes فقط. والـ struct يُنسخ أو يُمرَّر بالقيمة، فلا يستطيع أن يشارك وحده في دورة مراجع، لكن struct يمسك مرجعًا إلى نسخة class ما زال يمسك تلك النسخة.
+</Callout>
+
+## شغّلها بنفسك
+
+**Flutter**: لا تحتاج تطبيقًا. في أي مجلد **خارج** مستودع lnastaqim احفظ تبويب Dart باسم `gc_lab.dart` ونفّذ `dart run gc_lab.dart`. شغّله عدة مرات. لاحظ ترتيب السطور وهل يظهر `finalized A` أصلًا.
+
+**Android**، في Android Studio: أنشئ مشروع **Empty Activity** (Kotlin وCompose)، وأضف `GcLab.kt`، واستدعِ `GcLab()` داخل `setContent { }`، وشغّله على جهاز، واضغط الزر عدة مرات، وراقب Logcat. يقول دليل المحلل في Android إن أحداث GC تظهر في Logcat، فصفِّ بـ `GC` أو راقب **Memory Profiler** وأنت تضغط.
+
+**iOS**، في Xcode: **File → New → Project → macOS → Command Line Tool**، واللغة Swift. استبدل `main.swift` بتبويب iOS وشغّله. اقرأ ترتيب السطور الأربعة.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="من يحرّره ومتى؟">
+لكل حالة قل هل يُحرَّر الكائن وما الذي يقرر ذلك:
+1. كائن Dart كان مرجعه الأخير متغيرًا محليًا في دالة انتهت.
+2. نسخة class في Swift كان مرجعها القوي الأخير `let` محليًا في دالة انتهت.
+3. قيمة `struct` في Swift مخزّنة في متغير محلي.
+4. كائن في Android يشير إليه حقل `static`.
+
+<Criteria>
+- أربع إجابات.
+- استعمال كلمتي "قابل للوصول" أو "عدّاد المراجع" استعمالًا صحيحًا في كل إجابة.
+</Criteria>
+<Hint>اسأل: هل الجامع أم العدّاد هو من يقرر هنا، وهل ما زال هناك مرجع؟</Hint>
+<Solution>
+1. مؤهَّل للجمع: هو غير قابل للوصول. والجامع يحرّره في وقت يختاره.
+2. يُحرَّر في الحال: يبلغ العدّاد صفرًا عند انتهاء الدالة، وتعمل `deinit`.
+3. الـ struct قيمة (value type) لا تُعدّ مراجعها. يزول مع مكان تخزينه.
+4. لا يُحرَّر ما دام الحقل الساكن يشير إليه: هو ما زال قابلًا للوصول، فليس قمامة.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="راقب النموذجين">
+نفّذ **شغّلها بنفسك** على مختبري Dart وSwift على الأقل. سجّل ترتيب السطور المطبوعة، وثلاث تشغيلات لـ Dart.
+
+<Criteria>
+- مخرجات Swift بالسطور الأربعة مرتبة.
+- مخرجات Dart في ثلاث تشغيلات.
+- جملة عن المخرجات التي تستطيع توقعها من قراءة الكود وتلك التي لا تستطيع.
+</Criteria>
+<Hint>في Swift ابحث عن نهاية `useResource`. وفي Dart اسأل ما الذي في الكود يجبر الجمع على العمل.</Hint>
+<Solution>
+تطبع Swift: `init A` ثم `using A` ثم `deinit A` ثم `after scope`: تعمل `deinit` عند عودة `useResource`، قبل السطر التالي. وتطبع Dart `using A` و`after scope` أولًا، ولا يأتي `finalized A` إلا لاحقًا، إن جاء: لا شيء في الكود يجبر الجمع على العمل، والوثائق تقول فقط إن الدالة قد تُستدعى. وفي تشغيلاتنا ظهر `finalized A` بعد `done allocating`، لكنها ملاحظة على جهاز واحد لا وعد. تستطيع توقع ترتيب Swift، ولا تستطيع توقع الـ finalizer في Dart.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="توقّع الدورة">
+اقرأ برنامج Swift هذا، وتوقّع مخرجاته قبل تشغيله. ثم شغّله. ثم قل ماذا ستفعل نسخة Dart أو Kotlin من الصنفين نفسيهما، ولماذا.
+
+```swift
+final class Owner {
+    var pet: Pet?
+    deinit { print("deinit Owner") }
+}
+
+final class Pet {
+    var owner: Owner?
+    deinit { print("deinit Pet") }
+}
+
+func make() {
+    let owner = Owner()
+    let pet = Pet()
+    owner.pet = pet
+    pet.owner = owner
+}
+
+make()
+print("after make")
+```
+
+<Criteria>
+- توقع مكتوب قبل التشغيل.
+- المخرجات الحقيقية.
+- تفسير بعدّادات المراجع.
+- سلوك نسخة Dart أو Kotlin والسبب (قابلية الوصول).
+- الإصلاح بكلمة واحدة في Swift، وعلى أي خاصية يوضع.
+</Criteria>
+<Hint>بعد عودة `make`، من يمسك `owner`؟ عُدّ المراجع القوية.</Hint>
+<Solution>
+يطبع `after make` فقط؛ لا تعمل أي `deinit`. بعد عودة `make` تزول المتغيرات المحلية، لكن كل نسخة ما زالت ممسوكة بقوة من الأخرى، فيبقى عدّاد كل منهما 1. وفي Dart أو Kotlin يصير الصنفان نفسهما غير قابلين للوصول من الجذور، ويستطيع جامع يعتمد على قابلية الوصول أن يحرّرهما معًا في وقت يختاره. وفي Swift اجعل أحد الطرفين `weak`: مثلًا `weak var owner: Owner?` في `Pet`، لأن الحيوان الأليف لا يحتاج إلى إبقاء مالكه حيًا. والدرس A10 يبني على هذا.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا يفعل ARC في Swift حين يبلغ عدّاد المراجع القوية لنسخة class صفرًا؟"
+	options={['لا شيء حتى عملية الجمع التالية', 'يفكّك النسخة ويحرّر ذاكرتها', 'ينسخ النسخة', 'ينقلها إلى الجيل الأقدم']}
+	answer={1}
+	explain="يحرّر ARC الذاكرة التي تستعملها نسخ الـ class حين لا تعود مطلوبة، وتعمل deinit عند تلك النقطة."
+/>
+<Question
+	id="q2"
+	prompt="أي مما يلي يُعدّ بالمراجع في Swift؟"
+	options={['قيمة struct', 'قيمة enum', 'نسخة class', 'قيمة Int']}
+	answer={2}
+	explain="ينطبق عدّ المراجع على نسخ الـ classes فقط. أما الـ structures والـ enumerations فهي value types."
+/>
+<Question
+	id="q3"
+	prompt="بحسب نظرة Android العامة، ما الطريقة الوحيدة التي يحرّر بها التطبيق الذاكرة؟"
+	options={['استدعاء free()', 'تحرير مراجع الكائنات التي يمسكها، فتصبح الذاكرة متاحة للجامع', 'إعادة تشغيل العملية', 'استدعاء System.exit']}
+	answer={1}
+	explain="تقول النظرة العامة إن الطريقة الوحيدة لتحرير ذاكرة من التطبيق هي تحرير مراجع الكائنات التي يمسكها."
+/>
+<Question
+	id="q4"
+	prompt="كائنان يشير كل منهما إلى الآخر ولا يشير إليهما شيء غيرهما. ماذا يحدث تحت جامع يعتمد على قابلية الوصول؟"
+	options={['لا يُحرَّران أبدًا', 'يمكن جمعهما لأنهما غير قابلين للوصول', 'ينهار التطبيق', 'يُنقلان إلى القرص']}
+	answer={1}
+	explain="الجامع يحرّر ما لم يعد البرنامج قادرًا على الوصول إليه. الدورة لا تهم. وتحت ARC لا تُحرَّر الدورة نفسها."
+/>
+<Question
+	id="q5"
+	prompt="ماذا تقول وثائق Dart عن دالة الرد في Finalizer؟"
+	options={['تعمل فورًا دائمًا', 'قد تُستدعى حين تصير القيمة غير قابلة للوصول', 'تعمل في وضع debug فقط', 'تحل محل dispose()']}
+	answer={1}
+	explain="تقول وثائق Finalizer إنه حين تصير القيمة غير قابلة للوصول فإن أي finalizer مرتبط بها قد تُستدعى دالته."
+/>
+<Question
+	id="q6"
+	prompt="لماذا قد يضر جمع القمامة بسلاسة الحركة في Android؟"
+	options={['يستغرق ثانية دائمًا', 'إن عمل أثناء حركة فقد يزيد زمن المعالجة فوق عتبة 16 ms', 'يعطّل vsync', 'يعمل ليلًا فقط']}
+	answer={1}
+	explain="تقول نظرة Android العامة إن جمعًا في وسط حلقة كثيفة كحركة قد يدفع تنفيذ الكود فوق عتبة 16 ms الموصى بها."
+/>
+<Question
+	id="q7"
+	prompt="تريد تنظيفًا يمكن توقعه في Dart لكائن يمسك موردًا. ماذا تستعمل؟"
+	options={['دالة deinit', 'دالة dispose() تستدعيها', 'Finalizer فقط', 'لا شيء، الجامع يغلقه']}
+	answer={1}
+	explain="Dart ليس فيها deinit. يعرّف DevTools الكائنات القابلة للتخلص بأنها ما يعرّف dispose()، وتستدعيها حين لا يعود الكائن مطلوبًا."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Overview of memory management (Android)](https://developer.android.com/topic/performance/memory-overview)
+- [Android Runtime (ART) and Dalvik (AOSP)](https://source.android.com/docs/core/runtime)
+- [Capture a heap dump (Android Studio)](https://developer.android.com/studio/profile/memory-profiler)
+- [Automatic Reference Counting (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/)
+- [Use the Memory view (Flutter DevTools)](https://docs.flutter.dev/tools/devtools/memory)
+- [Finalizer class (Dart)](https://api.dart.dev/stable/dart-core/Finalizer-class.html)
+- [Gathering information about memory use (Apple)](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تبدأ عادة التخلص مما تنشئه. وفي **M11** تقيس الذاكرة على أجهزة حقيقية بعرض الذاكرة في DevTools ومحلل Android Studio ومخطط الذاكرة في Xcode.
+</FeedsInto>

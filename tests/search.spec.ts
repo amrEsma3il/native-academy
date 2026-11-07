@@ -23,6 +23,8 @@ async function search(page: import('@playwright/test').Page, locale: string, que
 	const results = page.locator('.pagefind-ui__result');
 	const message = page.locator('.pagefind-ui__message');
 	await expect(message).toBeVisible({ timeout: 10_000 });
+	// Wait for the first result when there is one (a loaded machine is slow), then let the list settle.
+	await results.first().waitFor({ timeout: 5_000 }).catch(() => {});
 	await page.waitForTimeout(400);
 	const count = await results.count();
 	const firstHit = count ? ((await results.first().locator('.pagefind-ui__result-link').first().getAttribute('href')) ?? '') : '';

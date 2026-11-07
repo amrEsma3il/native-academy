@@ -49,42 +49,42 @@ parts:
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/app-startup-first-frame]
-        status: planned
+        status: done
       - slug: rendering-pipeline
         title_en: "The rendering pipeline: vsync, measure/layout/draw, 60/120Hz"
         title_ar: "خط الرسم: vsync والقياس والتخطيط والرسم"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/app-lifecycle-process-death]
-        status: planned
+        status: done
       - slug: flutter-engine-vs-native-ui
         title_en: "Flutter's engine vs native UI toolkits"
         title_ar: "محرك Flutter مقابل أدوات الواجهة الأصلية"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/rendering-pipeline]
-        status: planned
+        status: done
       - slug: memory-gc-vs-arc
         title_en: "Memory: ART garbage collection vs Swift ARC"
         title_ar: "الذاكرة: جامع القمامة في ART مقابل ARC في Swift"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/flutter-engine-vs-native-ui]
-        status: planned
+        status: done
       - slug: memory-leaks
         title_en: "Memory leaks: how they happen and how to find them"
         title_ar: "تسريبات الذاكرة: كيف تحدث وكيف تكتشفها"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/memory-gc-vs-arc]
-        status: planned
+        status: done
       - slug: concurrency-models
         title_en: "Concurrency models: threads, event loops, coroutines, actors, isolates"
         title_ar: "نماذج التزامن"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/memory-leaks]
-        status: planned
+        status: done
       - slug: networking-http-json
         title_en: "Networking from zero: HTTP, TLS, JSON"
         title_ar: "الشبكات من الصفر"

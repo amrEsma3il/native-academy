@@ -1,0 +1,401 @@
+---
+title: "تسريبات الذاكرة: كيف تحدث وكيف تكتشفها"
+description: "لماذا يسرّب جامع القمامة وARC أيضًا، والأنماط القليلة وراء معظم التسريبات في Flutter وAndroid وiOS، والأدوات التي تُريك ما الذي يمسك كائنًا."
+kind: lesson
+goal: "أن تتعرف على أنماط التسريب المعتادة في كل منصة، وأن تصلح تسريب مؤقّت ودورة closure في Swift، وأن تستعمل أداة الذاكرة في كل منصة لتجد ما يمسك كائنًا."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/memory-gc-vs-arc]
+status: stable
+appliesTo:
+  flutter: "3.29+ (DevTools memory view)"
+  android: "API 21+ (Android Studio heap dump)"
+  ios: "15+ (Xcode memory graph)"
+verified_on: 2026-11-07
+concepts: [memory-leak, cleanup-on-leave]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+التسريب كتاب مكتبة أعدتَه في رأسك، لكن اسمك ما زال على بطاقة الاستعارة، فلا تستطيع المكتبة أن تعيده إلى الرف.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+الإدارة التلقائية للذاكرة تزيل خطأ "نسيت أن أحرّر"، لكنها لا تزيل خطأ "نسيت أن أترك". أرانا الدرس السابق تعريفين لـ "ما زال مستعملًا": تعريف الجامع (قابل للوصول من جذر) وتعريف ARC (ما زال معدودًا). والتسريب كائن ينطبق عليه التعريف بينما لا يحتاجه أحد.
+
+- **Dart**: يقول دليل DevTools إن الجامع "يتكفل بكل الكائنات غير القابلة للوصول"، لكن مسؤولية التطبيق أن يتأكد أن الكائنات غير المطلوبة لم تعد قابلة للوصول. فإذا بقيت مشارًا إليها من متغير عام أو ساكن أو كحقل في كائن طويل العمر، لا يستطيع الجامع التعرف عليها، فتنمو الذاكرة تدريجيًا، وينهار التطبيق في النهاية بخطأ out-of-memory.
+- **Android**: يقول دليل المحلل في Android Studio إن التطبيق إذا سرّب ذاكرة فقد يحتفظ بها حتى وهو في الخلفية، مما قد يفرض أحداث جمع قمامة غير ضرورية، وفي النهاية يضطر النظام إلى قتل العملية، فيجد المستخدم إعادة تشغيل كاملة حين يعود.
+- **iOS**: يسمّي كتاب Swift دورة المراجع القوية الحالةَ التي لا يحلها ARC، والـ closure الذي يلتقط `self` الطريقةَ المعتادة لصنعها.
+
+## خطوة بخطوة
+
+أولًا، خمسة مصطلحات:
+- **Leak (تسريب)**: ذاكرة ما زالت ممسوكة مع أن أحدًا لا يحتاجها، فلا تفعل إلا أن تنمو.
+- **Retaining path (مسار الإمساك)**: سلسلة المراجع من جذر التي تبقي الكائن حيًا.
+- **Disposable object (كائن قابل للتخلص)**: كائن فيه دالة `dispose()` يجب أن تستدعيها حين تنتهي منه.
+- **Capture list (قائمة الالتقاط)**: صيغة `[weak self]` في Swift التي تقول للـ closure كيف يمسك ما يستعمله.
+- **Memory bloat (تضخم الذاكرة)**: استعمال ذاكرة أكثر من اللازم (مثل صور ضخمة)، وهو غير التسريب.
+
+### 1. المشتبه بهم المعتادون
+
+| المنصة | النمط | لماذا يبقى ممسوكًا |
+|---|---|---|
+| Flutter | `Timer.periodic` لا يُلغى أبدًا | دالة المؤقّت تمسك الـ `State`، والمؤقّت يظل يعمل |
+| Flutter | `StreamSubscription` لا يُلغى، أو مستمع لا يُزال | الـ stream أو الـ notifier يمسك دالة الرد |
+| Flutter | closure يلتقط `BuildContext` ويُخزَّن في كائن طويل العمر | الـ context قصير العمر، والـ closure يعيش أطول منه |
+| Flutter | حقل في `State` يمسك `BuildContext` | الـ state طويل العمر وقد يعيش أطول بكثير من الـ widget |
+| Android | `Activity` أو `Fragment` مُشار إليه من حقل ساكن أو كائن طويل العمر | يُدمَّر الـ activity عند تغيّر الإعدادات، لكن المرجع يُبقي النسخة القديمة قابلة للوصول |
+| iOS | closure مخزّن في كائن ويلتقط ذلك الكائن التقاطًا قويًا | مرجعان قويان يبقي كل منهما الآخر حيًا |
+
+صفوف Flutter عن الـ closures والـ `BuildContext` مأخوذة من دليل DevTools: مرجع إلى كائن قصير العمر "يُخزَّن ضمنيًا في سياق الـ closure"، فيبقى الكائن ما دام الـ closure قابلًا للوصول. وقاعدة الدليل: إذا كان الـ closure لا يعيش أطول من الـ widget فلا بأس بتمرير الـ context إليه.
+
+### 2. التسريب مقابل التضخم
+
+يفصل دليل DevTools بينهما. في **التسريب** يستعمل التطبيق ذاكرة تتزايد تدريجيًا، مثلًا بإنشاء مستمع مرارًا دون التخلص منه. أما **التضخم** فيستعمل أكثر من اللازم، مثلًا بصور كبيرة جدًا أو streams تبقى مفتوحة طوال عمرها. كلاهما قد ينتهي بانهيار out-of-memory، لكن حتى التسريب الصغير، إذا تكرر مرات كثيرة، يؤدي إليه.
+
+### 3. كيف تجد تسريبًا
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| انظر ما الذي يُحجَز | DevTools Memory: تبويب **Profile Memory** | **heap dump** في Android Studio (الحجوزات، shallow size، retained size) | **memory report** في Xcode؛ و**Allocations** في Instruments |
+| قارن قبل ميزة وبعدها | **Diff Snapshots**: خذ لقطات قبل التفاعل وبعده وقارنها | خذ heap dump بعد جلسة استعمال طويلة | عرض **Generations** في Allocations لميزة واحدة |
+| اعرف ما يمسك كائنًا | الـ **retaining path** | لوحة **Instance**: العمق هو أقصر عدد قفزات من أي GC root | **Debug Memory Graph**: الأسهم تُظهر أي منطقة تشير إلى أي؛ مع allocation stack traces بتفعيل *Malloc Stack* |
+| كاشف تسريبات جاهز | لا يوجد في هذه الوثائق | مرشّح **Show activity/fragment leaks**؛ و**LeakCanary**، مكتبة لكشف التسريبات | أداة سطر الأوامر `leaks` على memory graph مُصدَّر |
+
+في مرشّح الأصناف في heap dump بـ Android Studio خيار "Show activity/fragment leaks" يُظهر الأصناف التي تسبب تسريبات. وتصف LeakCanary نفسها بأنها مكتبة لكشف تسريبات الذاكرة في Android.
+
+### 4. كيف تصلح المشتبه بهم المعتادين
+
+- **Flutter**: في `State.dispose` أوقف ما بدأته في `initState`. وثائق الـ framework نفسها تقول أن تحرّر الموارد التي يمسكها الكائن، وأن تلغي الاشتراك في `dispose` مما اشتركتَ فيه. استدعِ `Timer.cancel()` (يُسمح باستدعائها أكثر من مرة)، و`StreamSubscription.cancel()`. وتخلّص من الـ controllers مثل `AnimationController` الذي يحرّر الـ ticker والمستمعين.
+- **Android**: لا تخزّن `Activity` في شيء يعيش أطول منه. امسح المراجع حين يذهب مالكها.
+- **iOS**: اكسر الدورة بقائمة التقاط، `[weak self]`، حتى لا يُبقي الـ closure الكائن `self` حيًا.
+
+## شاهدها
+
+<Mermaid
+	caption="التسريب هو مسار إمساك من جذر طويل العمر إلى كائن لا يحتاجه أحد. اقطع المسار (cancel أو dispose أو weak) يصبح الكائن قمامة."
+	chart={`flowchart TB
+    R["Root: static field, running timer, global"] --> T["Timer callback"]
+    T --> S["State of a closed screen"]
+    S --> W["Widgets, controllers, data it holds"]
+    X["Fix: cancel the timer in dispose"] -.->|"cuts the path"| T`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['memory-leak', 'cleanup-on-leave']} />
+
+المختبر على كل منصة: أعد إنتاج التسريب الكلاسيكي، لاحظه، ثم طبّق الإصلاح.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+// Set to true to apply the fix, then run the app again and repeat.
+const bool cancelOnDispose = false;
+
+void main() => runApp(const LeakLab());
+
+class LeakLab extends StatelessWidget {
+  const LeakLab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const LeakyPage()),
+              ),
+              child: const Text('Open the page, then go back'),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class LeakyPage extends StatefulWidget {
+  const LeakyPage({super.key});
+
+  @override
+  State<LeakyPage> createState() => _LeakyPageState();
+}
+
+class _LeakyPageState extends State<LeakyPage> {
+  Timer? _timer;
+  int _ticks = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // The timer's callback holds this State, and the timer keeps running.
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      debugPrint('tick ${++_ticks}, mounted: $mounted');
+    });
+  }
+
+  @override
+  void dispose() {
+    if (cancelOnDispose) _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(appBar: AppBar(), body: Center(child: Text('ticks: $_ticks')));
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="LeakActivity.kt"
+import android.app.Activity
+import android.os.Bundle
+import android.widget.TextView
+
+// A long-lived holder: a static-like singleton that outlives every Activity.
+object LeakyHolder {
+    var activity: Activity? = null
+}
+
+class LeakActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(TextView(this).apply { text = "Rotate the device a few times" })
+        // The leak: the holder keeps this instance reachable after it is destroyed.
+        LeakyHolder.activity = this
+    }
+
+    // Fix: drop the reference when this instance is destroyed.
+    // override fun onDestroy() {
+    //     if (LeakyHolder.activity === this) LeakyHolder.activity = null
+    //     super.onDestroy()
+    // }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool)"
+final class Screen {
+    let name: String
+    var onTap: (() -> Void)?
+
+    init(name: String) { self.name = name }
+    deinit { print("deinit \(name)") }
+
+    // The closure captures self strongly, and self stores the closure: a cycle.
+    func installLeakyHandler() {
+        onTap = { print("tapped \(self.name)") }
+    }
+
+    // A capture list makes the closure's reference to self weak.
+    func installSafeHandler() {
+        onTap = { [weak self] in print("tapped \(self?.name ?? "gone")") }
+    }
+}
+
+func run(safe: Bool) {
+    let screen = Screen(name: safe ? "safe" : "leaky")
+    if safe { screen.installSafeHandler() } else { screen.installLeakyHandler() }
+    screen.onTap?()
+}
+
+run(safe: false)
+print("after leaky")
+run(safe: true)
+print("after safe")
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="الشاشة المغلقة قد تبقى حيّة">
+بعد أن تُخرج صفحة بـ pop لا يكون `State` الخاص بها قمامة إلا إذا لم يشر إليه شيء قابل للوصول. والـ `Timer.periodic` الذي يعمل يشير إلى دالته، والدالة تشير إلى الـ `State`. يطبع المختبر `mounted: false` بينما يواصل المؤقّت العدّ. وتنص وثائق الـ framework لـ `State.dispose` على القاعدة: حرّر الموارد التي يمسكها الكائن، وألغِ الاشتراك مما اشتركتَ فيه.
+</Callout>
+
+<Callout type="gotcha" title="الإلغاء غير متزامن في الـ streams">
+تُرجع `StreamSubscription.cancel()` كائن `Future` يكتمل حين ينتهي الـ stream من تنظيفه. في `close()` استعمل `await` عليها حين تستطيع (`DateCubit` يفعل)؛ وحيث لا تستطيع فاستدعاء `cancel()` يبقى مطلوبًا.
+</Callout>
+
+<Callout type="pitfall" title="لا تخزّن BuildContext في حقل State">
+يقول دليل DevTools: الـ build context، المملوك للـ widget، يجب ألا يُشار إليه أبدًا من حقول الـ state، لأن الـ state لا يُجمع مع الـ widget ويستطيع أن يعيش أطول منه بكثير.
+</Callout>
+
+<Callout type="pitfall" title="أكثر تسريبات الـ closures في iOS تتعلق بالمالك لا بالـ closure">
+الـ closure الذي يلتقط `self` لا يصير مشكلة إلا حين يمسك `self` الـ closure أيضًا، مباشرة أو عبر كائنات أخرى. والـ closure الذي يُمرَّر إلى دالة تشغّله مرة وتنساه لا ينشئ دورة. استعمل memory graph لترى هل توجد دورة فعلًا قبل أن تضيف `[weak self]` في كل مكان.
+</Callout>
+
+<Callout type="tip" title="اقرأ كيف تنظّف cubits الخاصة بك">
+تنشئ cubits في lnastaqim مؤقّتات واشتراكات، فدوال `close()` فيها هي المكان المناسب للنظر:
+
+<RepoSnapshot keys={['cleanup_in_close']} />
+
+هذه هي العادة التي يعلّمها الدرس. وقراءة دوال `close()` لا تثبت أن التطبيق خالٍ من التسريبات، ولذلك يطلب منك التحدي أن تنظر أبعد من الـ cubits، إلى الـ widgets التي تملك controllers وإلى المستمعين على الـ notifiers.
+</Callout>
+
+## شغّلها بنفسك
+
+**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+1. `flutter create leak_lab && cd leak_lab`
+2. استبدل `lib/main.dart` بتبويب Flutter أعلاه، واحذف `test/widget_test.dart`.
+3. `flutter run` على جهاز أو محاكٍ (وضع debug يكفي لهذا الجزء). اضغط الزر، وانتظر خمس ثوانٍ، ثم ارجع. راقب الـ console: تستمر العلامات ويظهر فيها `mounted: false`.
+4. اجعل `cancelOnDispose` قيمته `true`، وشغّل من جديد، وكرّر. تتوقف العلامات حين ترجع.
+5. اختياري: شغّل بـ `flutter run --profile` على جهاز حقيقي، وافتح DevTools **Memory → Diff Snapshots**، وخذ لقطة، وافتح الصفحة وأغلقها عدة مرات، وخذ لقطة أخرى وقارن. ابحث عن `_LeakyPageState`.
+
+**Android**، في Android Studio:
+1. أنشئ مشروع **Empty Views Activity**، وأضف `LeakActivity.kt`، واجعله activity الإطلاق في الـ manifest (أو ابدأه من `MainActivity`).
+2. شغّله، ودوّر الجهاز (أو المحاكي) عدة مرات، ثم التقط heap dump في الـ Profiler (**Analyze Memory Usage (Heap Dump)**) واستعمل مرشّح الأصناف **Show activity/fragment leaks**.
+3. أزل التعليق عن إصلاح `onDestroy` وكرّر.
+
+**iOS**، في Xcode: **New Project → macOS → Command Line Tool** (Swift). استبدل `main.swift` بتبويب iOS وشغّله. اقرأ أي سطور `deinit` تُطبع.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اعثر على الماسك">
+لكل حالة سمِّ ما يمسك الكائن والإصلاح في سطر واحد:
+1. `State` يبدأ `Timer.periodic` في `initState` ولا يلغيه أبدًا.
+2. `State` يخزّن `BuildContext` في حقل يستعمله singleton لاحقًا.
+3. view model في Swift يخزّن closure يستدعي `self.reload()`.
+4. `Activity` في Android مخزَّن في singleton.
+
+<Criteria>
+- تسمية الماسك في كل حالة.
+- إصلاح بسطر واحد لكل حالة.
+</Criteria>
+<Hint>اسأل: ما الجذر، وما السلسلة منه إلى الكائن؟</Hint>
+<Solution>
+1. المؤقّت الذي يعمل يمسك دالته، والدالة تمسك الـ `State`. ألغِ المؤقّت في `dispose`.
+2. الـ singleton يمسك الـ context، مما يبقي شجرة العناصر حوله قابلة للوصول. لا تخزّن الـ context؛ استخرج القيمة التي تحتاجها أولًا.
+3. الـ view model يمسك الـ closure، والـ closure يمسك الـ view model إمساكًا قويًا. استعمل `[weak self]`.
+4. الـ singleton يمسك الـ Activity بعد تدميره. امسح المرجع في `onDestroy`، أو لا تخزّن الـ Activity (استعمل ما تحتاجه فعلًا، مثل قيمة على مستوى التطبيق).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد الإنتاج وأصلح">
+نفّذ **شغّلها بنفسك** على مختبري Flutter وSwift على الأقل. أظهر دليل التسريب ودليل ما بعد الإصلاح.
+
+<Criteria>
+- Flutter: سطور الـ console بعد إغلاق الصفحة، قبل الإصلاح وبعده.
+- Swift: أي `deinit` طُبع وأيها لم يُطبع.
+- جملة تشرح كلًّا منهما بمسار إمساك أو عدّاد مراجع.
+</Criteria>
+<Hint>قبل الإصلاح ابحث عن مخرجات كان يجب أن تتوقف. وفي Swift عُدّ سطور `deinit`.</Hint>
+<Solution>
+في Flutter تستمر الصفحة غير المصلحة في طباعة `tick N, mounted: false` بعد أن ترجع، لأن المؤقّت يمسك الدالة والدالة تمسك الـ `State`. ومع الإصلاح تتوقف العلامات. وفي Swift لا يُطبع إلا `deinit safe`: الشاشة المسرِّبة يُبقيها closure الخاص بها حيّة فلا يبلغ عدّادها صفرًا، وقائمة الالتقاط تزيل ذلك المرجع القوي. أرقام العلامات وتوقيتها يتوقفان على مدة انتظارك، فلا ننقلها.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="دقّق تنظيف lnastaqim">
+اقرأ (دون تعديل) الـ cubits الثلاثة المذكورة في اللقطة. لكل مؤقّت أو اشتراك تنشئه، اعثر على مكان إلغائه، وقل هل لكل مسار ينشئه إلغاء مقابل. ثم اعثر على شيء واحد في `lib/` ليس cubit (widget فيه controller، أو مستمع على notifier) واحكم هل يتخلص منه بصورة صحيحة.
+
+<Criteria>
+- جدول: الكائن المنشأ، أين، أين يُلغى، الحكم.
+- موضع واحد على الأقل يكون فيه الجواب "يُلغى في غير `close()`" مع سبب كونه مقبولًا أو محفوفًا بالمخاطر.
+- مثال واحد من غير الـ cubits مع حكمك، وأرقام الأسطر التي قرأتها.
+- عبارة عمّا لا تستطيع التحقق منه بالقراءة وحدها وكيف يحسمه DevTools.
+</Criteria>
+<Hint>في `QiblaCubit` اشتراكات عدة ودالة مساعدة توقف الحساسات. تتبّع كل استدعاء لها. وللمثال من غير الـ cubits ابحث عن `AnimationController` أو `addListener`.</Hint>
+<Solution>
+تتوقف الإجابات على الكود وقت قراءتك، لذلك نفحص طريقتك. وقت الكتابة: `DateCubit` يلغي مؤقّته واشتراكه في `close()`. و`PrayersTimesCubit` يلغي مؤقّته واشتراك الموقع في `close()`. و`QiblaCubit` يلغي اشتراكات الحساسات والمؤقّتات في `_stopSensors()` ومؤقّت الشمس في `_stopSun()`، وكلتاهما تُستدعيان من `close()`، كما تُستدعى `_stopSensors()` من مسارات أخرى (مثلًا حين لا تكون المرحلة هي البوصلة)، وهل تعيد البداية الجديدة إنشاء ما أُلغي أمر يجب التحقق منه في الكود. والإجابة الجيدة تقول إن القراءة تثبت أن الإلغاء موجود ويمكن الوصول إليه، لا أن لا شيء آخر يسرّب؛ وتشغيل Diff Snapshots أثناء فتح الشاشة وإغلاقها عدة مرات يُظهر هل تنمو أعداد النسخ. أما مثال غير الـ cubits فهو من اكتشافك.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="لماذا لا يستطيع جامع القمامة منع كل التسريبات؟"
+	options={['لأنه بطيء', 'لأنه يحرّر غير القابل للوصول فقط؛ والكائن غير المطلوب المشار إليه من مكان طويل العمر ليس قمامة', 'لأنه لا يحرّر الكائنات الكبيرة', 'لأنه يعمل في وضع release فقط']}
+	answer={1}
+	explain="يقول دليل DevTools إن الجامع يتكفل بغير القابل للوصول، لكن على التطبيق أن يتأكد أن الكائنات غير المطلوبة لم تعد قابلة للوصول."
+/>
+<Question
+	id="q2"
+	prompt="أي استدعاء يجب أن يفعله State في dispose() لـ Timer.periodic بدأه في initState()؟"
+	options={['timer.pause()', 'timer.cancel()', 'timer.dispose()', 'لا شيء، المؤقّتات تتوقف مع الـ widget']}
+	answer={1}
+	explain="الدالة Timer.cancel توقف استدعاء الدالة، ويجوز استدعاؤها أكثر من مرة."
+/>
+<Question
+	id="q3"
+	prompt="في Swift، أي صيغة تكسر الدورة بين كائن وclosure يخزّنه؟"
+	options={['@escaping', '[weak self] في قائمة التقاط الـ closure', 'lazy var', 'inout']}
+	answer={1}
+	explain="قائمة التقاط الـ closure مثل [weak self] تجعل مرجع الـ closure إلى self ضعيفًا."
+/>
+<Question
+	id="q4"
+	prompt="ماذا يفعل مرشّح الأصناف 'Show activity/fragment leaks' في heap dump بـ Android Studio؟"
+	options={['يُظهر أصناف Zygote heap فقط', 'يُظهر الأصناف التي تسبب تسريبات', 'يحذف الـ activities المسرَّبة', 'يفرض GC']}
+	answer={1}
+	explain="يُظهر المرشّح الأصناف التي تسبب تسريبات الذاكرة بحسب دليل المحلل."
+/>
+<Question
+	id="q5"
+	prompt="بماذا يساعدك تبويب Diff Snapshots في DevTools؟"
+	options={['مقارنة ملفي Dart', 'أخذ لقطات قبل تفاعل وبعده ومقارنتها لفحص ميزة', 'تسجيل فيديو', 'بناء أسرع']}
+	answer={1}
+	explain="يقول دليل DevTools أن تأخذ لقطات قبل التفاعل مع التطبيق وبعده وأن تقارنها."
+/>
+<Question
+	id="q6"
+	prompt="يقول DevTools إن BuildContext يجب ألا يُشار إليه من حقل في State لأن:"
+	options={['الوصول إليه بطيء', 'الـ state طويل العمر وقد يعيش أطول بكثير من الـ widget', 'لا يمكن نسخ الـ contexts', 'يكسر hot reload']}
+	answer={1}
+	explain="يقول الدليل إن الـ state لا يُجمع مع الـ widget ويستطيع أن يعيش أطول منه بكثير."
+/>
+<Question
+	id="q7"
+	prompt="ما الفرق بين التسريب وتضخم الذاكرة بحسب DevTools؟"
+	options={['لا فرق', 'التسريب ينمو تدريجيًا، مثل إنشاء مستمع مرارًا دون التخلص منه؛ والتضخم استعمال أكثر من اللازم مثل صور كبيرة جدًا', 'التضخم في iOS فقط', 'التسريب في debug فقط']}
+	answer={1}
+	explain="يعطي الدليل هذين المثالين بالضبط: عدم التخلص من مستمع يُنشأ مرارًا تسريب؛ والصور الكبيرة جدًا أو الـ streams المفتوحة تضخم."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Use the Memory view (Flutter DevTools)](https://docs.flutter.dev/tools/devtools/memory)
+- [State.dispose (Flutter)](https://api.flutter.dev/flutter/widgets/State/dispose.html)
+- [Timer.cancel (Dart)](https://api.dart.dev/stable/dart-async/Timer/cancel.html)
+- [StreamSubscription.cancel (Dart)](https://api.dart.dev/stable/dart-async/StreamSubscription/cancel.html)
+- [AnimationController.dispose (Flutter)](https://api.flutter.dev/flutter/animation/AnimationController/dispose.html)
+- [Capture a heap dump (Android Studio)](https://developer.android.com/studio/profile/memory-profiler)
+- [LeakCanary](https://square.github.io/leakcanary/)
+- [Automatic Reference Counting (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/)
+- [Gathering information about memory use (Apple)](https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** وكل milestone بعده، تكتب `dispose()` و`close()` كما تكتب `initState()`. وفي **M11** تشغّل Diff Snapshots وheap dump وmemory graph على الشاشات التي بنيتها، بحثًا عن كائنات كان يجب أن تزول.
+</FeedsInto>

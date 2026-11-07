@@ -40,6 +40,14 @@
   ar: "الكائن الأصلي الذي يحمل الـ Dart VM والـ renderer ويشغّل main() الخاصة بـ Dart."
   en: "The native object that hosts the Dart VM and renderer and runs your Dart main()."
   lessonSlug: fundamentals/app-startup-first-frame
+- term: ARC
+  ar: "العدّ التلقائي للمراجع في Swift: يحرّر النظام نسخة الـ class حين لا يبقى لها مرجع قوي."
+  en: "Automatic Reference Counting in Swift: an instance of a class is freed when no strong reference to it is left."
+  lessonSlug: fundamentals/memory-gc-vs-arc
+- term: Garbage collection
+  ar: "إيجاد الكائنات التي لا يمكن الوصول إليها وتحرير ذاكرتها تلقائيًا، كما في Dart وART."
+  en: "Finding objects that can no longer be reached and freeing their memory automatically, as Dart and ART do."
+  lessonSlug: fundamentals/memory-gc-vs-arc
 - term: Impeller
   ar: "محرك الرسم الحالي في Flutter، الافتراضي في iOS وفي Android API 29 وما بعده منذ Flutter 3.27."
   en: "Flutter's current renderer: the default on iOS and on Android API 29+ as of Flutter 3.27."

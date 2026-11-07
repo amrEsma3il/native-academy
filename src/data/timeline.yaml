@@ -15,8 +15,8 @@
   platform: ios
   title_en: "The iPhone SDK beta is released"
   title_ar: "إصدار النسخة التجريبية من iPhone SDK"
-  text_en: "Anyone can download the SDK for free: Xcode, Interface Builder, Instruments and the iPhone Simulator, for native apps on iPhone and iPod touch."
-  text_ar: "يستطيع أي شخص تنزيل الـ SDK مجانًا: Xcode وInterface Builder وInstruments ومحاكي iPhone، لبناء تطبيقات أصلية على iPhone وiPod touch."
+  text_en: "Anyone can download the SDK for free: Xcode, Interface Builder, Instruments and the iPhone Simulator, for native apps on iPhone and iPod touch (iPod touch needed a paid software update)."
+  text_ar: "يستطيع أي شخص تنزيل الـ SDK مجانًا: Xcode وInterface Builder وInstruments ومحاكي iPhone، لبناء تطبيقات أصلية على iPhone وiPod touch (وكان iPod touch يحتاج تحديثًا مدفوعًا)."
   source: https://www.apple.com/newsroom/2008/03/06Apple-Announces-iPhone-2-0-Software-Beta/
   verified_on: 2026-11-07
 
@@ -25,8 +25,8 @@
   platform: ios
   title_en: "The App Store opens"
   title_ar: "افتتاح App Store"
-  text_en: "Native third-party apps, written in Objective-C, reach users through one store."
-  text_ar: "تطبيقات أصلية من مطورين آخرين، مكتوبة بـ Objective-C، تصل إلى المستخدمين عبر متجر واحد."
+  text_en: "Native third-party apps reach users through one store."
+  text_ar: "تطبيقات أصلية من مطورين آخرين تصل إلى المستخدمين عبر متجر واحد."
   source: https://www.apple.com/newsroom/2008/07/10iPhone-3G-on-Sale-Tomorrow/
   verified_on: 2026-11-03
 

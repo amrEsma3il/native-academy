@@ -1,0 +1,417 @@
+---
+title: "App lifecycle and process death"
+description: "How the system moves your app between foreground and background, who decides when its process ends, and how to keep the user's place when it does."
+kind: lesson
+goal: "Read Flutter's lifecycle states against Android's and iOS's, explain why a background app can disappear without a warning, and choose where each piece of state should live so the user does not lose their place."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/app-startup-first-frame]
+status: stable
+appliesTo:
+  flutter: "3.13+ (AppLifecycleListener); restoration classes in current Flutter"
+  android: "API 21+ (Android 13 note: cached processes may get no execution time)"
+  ios: "15+ (ScenePhase and SceneStorage: iOS 14+)"
+verified_on: 2026-11-07
+concepts: [app-lifecycle-events, state-restoration]
+feedsInto: [M1, M2]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Your app is a guest at a shared desk: when the user leaves, the system may tidy the desk at any moment, so anything you want to find on return must be written in a note (saved state) or filed in a cabinet (storage), not left lying on the desk (memory).
+
+## Why it exists, and a short history
+
+A phone has little memory and many apps. So both platforms let the system end a background app to free memory, and neither waits for the app's permission.
+
+- **Android** says it plainly: an app's process lifetime is not directly controlled by the app. The system decides from which components are running, how important they are to the user, and how much memory is left.
+- **iOS** moves a closed app's scene to the background and then to the suspended state, and UIKit can disconnect a background or suspended scene at any time to reclaim resources.
+- **Flutter** sits on top of both. It reports the native changes as one set of `AppLifecycleState` values, and it adds its own restoration classes so the engine can hold your state while the app is away.
+
+## Step by step
+
+First, five terms:
+- **Lifecycle state**: where the app (or its screen) is now, for example visible and focused, or hidden.
+- **Background**: the app is not on screen, but its process may still exist.
+- **Process death**: the system ends the whole process while the user is away. Everything in memory is gone.
+- **Configuration change**: a change such as rotation or multi-window mode. On Android the activity is destroyed and recreated by default.
+- **Saved state / restoration**: small pieces of UI state that the system keeps for you and hands back when the screen is recreated.
+
+### 1. One app, three vocabularies
+
+| Flutter `AppLifecycleState` | Android | iOS |
+|---|---|---|
+| `resumed` | the activity is resumed and has window focus | the app is in the foreground, active |
+| `inactive` | `onPause` was called, or the window lost focus (a call, a dialog, split screen, the notification shade) | foreground but inactive (a phone call, the app switcher, the control center) |
+| `hidden` | about to be paused (synthesised by Flutter) | about to be paused (synthesised by Flutter) |
+| `paused` | `onStop` was called: not visible, no input | not visible, not responding to input; the engine stops calling frame callbacks |
+| `detached` | the engine runs without a view | the engine runs without a view |
+
+Two details from Flutter's docs. `hidden` exists so that all platforms share one state machine: on iOS and Android it is synthesised between `inactive` and `paused`. And an app should not rely on getting every notification: if it is killed by a task manager or a kill signal, no notification is sent first and some states may be skipped.
+
+### 2. Who decides when a process ends
+
+On Android the system ranks every process by importance and kills from the bottom when memory is short:
+
+1. **Foreground**: has the resumed activity the user is touching, a running receiver, or a service executing its callbacks. Killed only as a last resort.
+2. **Visible**: an activity on screen but not in front (paused), or a foreground service started with `startForeground`.
+3. **Service**: a started service. Long-running ones (30 minutes or more) may be demoted to the cached list.
+4. **Cached**: nothing the user needs now. Their activities have had `onStop`. The system may kill them at any time, and Android says `onDestroy()` is not guaranteed to be called when it does. The docs add that apps should cease all work in the cached state, and that from Android 13 a process may get limited or no execution time until it enters one of the active states.
+
+On iOS the stages are scene states: foreground active, then background, then suspended, then possibly disconnected. Apple documents that UIKit may disconnect a background or suspended scene at any time, and that at termination you must stop all work and release shared resources.
+
+### 3. Three places to keep state
+
+Android's guide to saving UI state compares three options. The same idea applies on every platform:
+
+| | In-memory holder (Android `ViewModel`) | Saved state (small, temporary) | Persistent storage |
+|---|---|---|---|
+| Survives a configuration change | yes | yes | yes |
+| Survives process death | **no** | yes | yes |
+| Survives the user swiping the app away | no | no | yes |
+| Good for | data you reload cheaply | a tab, a scroll position, a draft | real app data |
+| Limits | memory | primitives and small objects, slow to serialise | disk or network |
+
+A user who swipes the app away, force-quits it or reboots expects a clean start. A user who answers a call and comes back expects to find their place. Saved state gives exactly that: it survives the system's kill but not the user's dismissal.
+
+### 4. What Flutter adds
+
+In Flutter, `RestorationMixin` and `RestorableProperty` (for example `RestorableInt`) keep small values in a `RestorationBucket`, and the framework hands them to the engine as they change so the app is ready when the OS is about to kill it. You turn it on by giving `MaterialApp` (or `CupertinoApp`) a `restorationScopeId`, giving widgets a `restorationId`, and using the `restorablePush` family instead of `push` for navigation. Flutter's docs give limits: on Android, instance state is capped at 1 MB, and going over crashes with `TransactionTooLargeException`.
+
+## See it
+
+<Mermaid
+	caption="What the user does decides what survives. Process death by the system keeps saved state; the user dismissing the app clears it."
+	chart={`flowchart TB
+    A["User leaves your app"] --> B{"What happens next?"}
+    B -- "returns soon" --> C["Process still alive: memory intact"]
+    B -- "system needs memory" --> D["Process death: memory gone"]
+    B -- "swipes away, force-quits, reboots" --> E["Clean start expected: saved state cleared"]
+    D --> F["User returns: saved state and storage restored"]
+    F --> G["Screen rebuilt where the user was"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-lifecycle-events', 'state-restoration']} />
+
+The same lab on each platform: two counters, one kept only in memory and one kept as saved state. After process death, the in-memory one resets to 0 and the saved one comes back.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const LifecycleLab());
+
+class LifecycleLab extends StatelessWidget {
+  const LifecycleLab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      // Turns on state restoration for the whole app.
+      restorationScopeId: 'app',
+      home: Scaffold(body: Center(child: CounterPage())),
+    );
+  }
+}
+
+class CounterPage extends StatefulWidget {
+  const CounterPage({super.key});
+
+  @override
+  State<CounterPage> createState() => _CounterPageState();
+}
+
+class _CounterPageState extends State<CounterPage> with WidgetsBindingObserver, RestorationMixin {
+  int _plain = 0; // lost when the process is killed
+  final RestorableInt _restorable = RestorableInt(0); // restored after process death
+
+  @override
+  String? get restorationId => 'counter_page';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_restorable, 'restorable');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    debugPrint('initState');
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint('lifecycle: ${state.name}');
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _restorable.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('plain: $_plain'),
+        Text('restorable: ${_restorable.value}'),
+        ElevatedButton(
+          onPressed: () => setState(() {
+            _plain++;
+            _restorable.value++;
+          }),
+          child: const Text('+1 both'),
+        ),
+      ],
+    );
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="LifecycleLab.kt"
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+
+@Composable
+fun LifecycleLab() {
+    // Lost when the activity is destroyed and its process is killed.
+    var plain by remember { mutableIntStateOf(0) }
+    // Saved in the saved state bundle: survives configuration change and process death.
+    var saved by rememberSaveable { mutableIntStateOf(0) }
+
+    Column {
+        Text("remember: $plain")
+        Text("rememberSaveable: $saved")
+        Button(onClick = {
+            plain++
+            saved++
+        }) {
+            Text("+1 both")
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="LifecycleLab.swift"
+import SwiftUI
+
+struct LifecycleLab: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var plain = 0                    // lost when the scene is disconnected
+    @SceneStorage("saved") private var saved = 0    // restored when the scene returns
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("@State: \(plain)")
+            Text("@SceneStorage: \(saved)")
+            Button("+1 both") {
+                plain += 1
+                saved += 1
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            print("scenePhase:", phase)
+        }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="`dispose` and `onDestroy` are not a safe place to save">
+Android says `onDestroy()` is not guaranteed to run when the system kills a process, and Flutter's docs say no notification may arrive at all when an app is killed. Save as the state changes (restoration does this for you) or when you reach `paused`, never only at the end.
+</Callout>
+
+<Callout type="gotcha" title="A started thread is not work the system knows about">
+Android's own example of a lifecycle bug: a `BroadcastReceiver` starts a thread in `onReceive()` and returns. The system then considers the receiver finished and the process not needed, and it may kill the process and the thread with it. The documented fix is to schedule a `JobService` so the system knows work is happening. In Flutter, a plugin that does background work has to solve this for you; your Dart code cannot.
+</Callout>
+
+<Callout type="pitfall" title="`hidden` appears on mobile too">
+Flutter synthesises `hidden` between `inactive` and `paused` on iOS and Android, so a `switch` over `AppLifecycleState` written from old examples with four states will miss a case. The compiler tells you only if you use an exhaustive `switch` without a default.
+</Callout>
+
+<Callout type="pitfall" title="Saved state is not storage">
+Android says plainly that `ViewModel`, `rememberSaveable` and `SavedStateHandle` are not long-term storage and are not replacements for a database. Apple says `SceneStorage` data must be lightweight and must not hold sensitive data, and that its data is destroyed when the scene is explicitly destroyed. Use all of them for a tab, a scroll position or an unsent draft, and use a database or preferences for the rest.
+</Callout>
+
+Look at what lnastaqim does today:
+
+<RepoSnapshot keys={['lifecycle_restoration_usage']} />
+
+The app watches the lifecycle in two ways you can read: the sibha widget stops its spinning animation when the state is `paused` and restarts it on `resumed`, and `NotificationCubit` registers `onResume` through an `AppLifecycleListener` (when full-screen access is supported) to pick up what the user allowed in the system settings. Nothing restores UI state after the system kills the process, so a user who is deep in a screen starts from the root again. Whether that matters depends on the screen, which is the question of the challenge below.
+
+## Run it yourself
+
+**Flutter**, in any folder **outside** your lnastaqim repo:
+1. `flutter create lifecycle_lab && cd lifecycle_lab`
+2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
+3. **Android:** turn on **Developer options → Don't keep activities** on the device (Flutter's docs use it to test restoration). `flutter run`, tap **+1 both** a few times, press Home, then open the app again. Watch the console for the lifecycle lines. Turn the option off when you finish.
+4. **iOS:** open `ios/Runner.xcworkspace` in Xcode and build in profile or release mode (Flutter's docs say launching from the home screen is not supported in debug on iOS 14+). Run it, tap **+1 both**, go to the home screen, press **Stop** in Xcode, then open the app from the home screen, not from Xcode.
+
+**Android**, in Android Studio: create an Empty Activity project, add `LifecycleLab.kt`, call `LifecycleLab()` inside `setContent { }`, and run it with **Don't keep activities** on, as above.
+
+**iOS**, in Xcode: create an App project (SwiftUI) targeting iOS 17 or later (the `onChange` form with two parameters needs it), add `LifecycleLab.swift`, and show it from `ContentView`. Follow the same steps as for Flutter on iOS.
+
+In every case, compare the two counters after you return.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Sort the state">
+For each item, say where it should live: in memory only, in saved state, or in persistent storage. Give one reason each.
+1. The currently selected tab.
+2. A half-typed note the user has not saved.
+3. The list of the user's saved bookmarks.
+4. The result of a network request that you can fetch again in a second.
+
+<Criteria>
+- Four placements with a reason each.
+- The survives-process-death column of the table used in the reasoning.
+</Criteria>
+<Hint>Ask: if the system kills the process, should the user see it again? And if the user swipes the app away?</Hint>
+<Solution>
+1. Saved state: small, temporary UI state that the user expects to find after a call.
+2. Saved state: an unsent draft is the textbook example, and it should disappear when the user dismisses the app.
+3. Persistent storage: real data that must survive the user dismissing the app.
+4. In memory (a holder such as a Cubit or ViewModel): cheap to reload, so it does not need to be saved.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Kill it and compare">
+Do **Run it yourself** on one platform. Record the console output of the lifecycle states you saw and the values of the two counters before and after.
+
+<Criteria>
+- The lifecycle states in the order they appeared when you pressed Home, and then when you came back.
+- The two counter values before and after the return.
+- One sentence explaining the difference using the table of three places.
+</Criteria>
+<Hint>On Android, "Don't keep activities" destroys the activity as soon as you leave it. On iOS you end the process yourself with Stop in Xcode.</Hint>
+<Solution>
+The in-memory counter returns to 0 because its owner was destroyed. The restorable one returns to its previous value because the framework stored it outside your objects and handed it back. The exact order of lifecycle lines depends on the platform, the version and the way you left the app, so we do not quote a log. On Flutter you should see `inactive`, `hidden` and `paused` when you leave, and the reverse when you return, unless the process was killed, in which case the app starts again and `initState` runs.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Decide what lnastaqim should restore">
+Read (do not change) the screen files of two lnastaqim features of your choice. For each, list the UI state it keeps in memory, say which items a user would be upset to lose after taking a phone call, and say how you would keep them on Android and iOS.
+
+<Criteria>
+- Two features, each with a list of in-memory UI state.
+- A split of "worth restoring" versus "cheap to rebuild" with a reason.
+- For the "worth restoring" items, the Flutter mechanism and the Android and iOS equivalents from the lesson.
+- One item that should go to persistent storage instead of saved state, with a reason.
+</Criteria>
+<Hint>Think about the Mushaf page position, a search query, and a counter. Remember that the system kill and the user's swipe should end differently.</Hint>
+<Solution>
+There is no single right answer, so we check your reasoning. A good answer keeps things that are small and temporary in saved state (a selected tab, a search query, a scroll position) with `RestorationMixin` and a `restorationId` in Flutter, `rememberSaveable` or `SavedStateHandle` on Android and `@SceneStorage` on iOS. It sends data the user would be upset to lose even after dismissing the app, such as a counter total or a reading position they expect tomorrow, to persistent storage. It also notes that restoring the navigation stack needs Flutter's `restorable` navigation methods (`restorablePush` and friends), according to Flutter's docs.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Who decides when an Android app's process ends?"
+	options={['The app, in onDestroy', 'The system, from what is running and how much memory is left', 'The user only', 'Flutter']}
+	answer={1}
+	explain="Android documents that the lifetime of the process is not directly controlled by the application but determined by the system."
+/>
+<Question
+	id="q2"
+	prompt="Which kind of Android process is the system free to kill first?"
+	options={['Foreground', 'Visible', 'Service', 'Cached']}
+	answer={3}
+	explain="Cached processes are not currently needed, so they are the ones the system kills as needed. Foreground processes are killed only as a last resort."
+/>
+<Question
+	id="q3"
+	prompt="Which survives a system-initiated process death?"
+	options={['A ViewModel field', 'A plain variable in a widget State', 'A value held with rememberSaveable', 'A static field']}
+	answer={2}
+	explain="Saved state (rememberSaveable, SavedStateHandle) survives process death. A ViewModel does not."
+/>
+<Question
+	id="q4"
+	prompt="Which Flutter lifecycle state is synthesised on iOS and Android between inactive and paused?"
+	options={['detached', 'resumed', 'hidden', 'suspended']}
+	answer={2}
+	explain="Flutter synthesises hidden so that all platforms share one state machine."
+/>
+<Question
+	id="q5"
+	prompt="What does Flutter's documentation say about receiving every lifecycle notification?"
+	options={['You always receive all of them', 'Only on Android', 'You should not rely on it: a killed app may get no notification', 'Only in release mode']}
+	answer={2}
+	explain="If the application is killed with a task manager or a kill signal, no notification is sent before it terminates, and some states may be skipped."
+/>
+<Question
+	id="q6"
+	prompt="You swipe the app away from the app switcher. What do users expect when they open it again?"
+	options={['Exactly where they were', 'A clean start', 'The last network response', 'A crash report']}
+	answer={1}
+	explain="Android's guide says a user who completely dismisses an app expects a clean state, and the saved state record is removed too."
+/>
+<Question
+	id="q7"
+	prompt="What is a documented limit of instance state on Android in Flutter's restoration docs?"
+	options={['64 KB', '1 MB, and going over crashes with TransactionTooLargeException', '10 MB', 'No limit']}
+	answer={1}
+	explain="Flutter's docs say instance state is limited to 1 MB on Android and exceeding it crashes with TransactionTooLargeException."
+/>
+</Quiz>
+
+## Further reading
+
+- [Processes and app lifecycle (Android)](https://developer.android.com/guide/components/activities/process-lifecycle)
+- [The activity lifecycle (Android)](https://developer.android.com/guide/components/activities/activity-lifecycle)
+- [Save UI states (Android)](https://developer.android.com/topic/libraries/architecture/saving-states)
+- [AppLifecycleState (Flutter)](https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html)
+- [AppLifecycleListener (Flutter)](https://api.flutter.dev/flutter/widgets/AppLifecycleListener-class.html)
+- [RestorationMixin (Flutter)](https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html)
+- [RestorationManager and testing restoration (Flutter)](https://api.flutter.dev/flutter/services/RestorationManager-class.html)
+- [Restore state on Android (Flutter)](https://docs.flutter.dev/platform-integration/android/restore-state-android)
+- [Restore state on iOS (Flutter)](https://docs.flutter.dev/platform-integration/ios/restore-state-ios)
+- [ScenePhase (Apple)](https://developer.apple.com/documentation/swiftui/scenephase)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you choose what the shell remembers when the user returns to a tab. In **M2** you decide which settings are real stored data and which are only transient UI state.
+</FeedsInto>

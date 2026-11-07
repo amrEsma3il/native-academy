@@ -1,10 +1,26 @@
 # Progress
 
-Last updated: 2026-11-07. State: **Part A, batch 1 (A1–A4) complete, waiting at the batch gate for the user's approval.** Next batch: A6–A9 (A5 is already done).
+Last updated: 2026-11-07. State: **Part A, batch 2 (A6–A11) done; gate passed, waiting for approval.** Batch 1 (A1–A4, plus A5) approved. Compare the gate against Baseline 2 (HEAD 3fd96da).
 
 ## Git baseline (use for every gate report)
 
-**Current baseline**, retaken 2026-11-07 before Part A with `git status --porcelain` in `/Users/amresmail/work/lnastaqim`, HEAD `0518505` on `fixes/batch-1` ("fix(audio): the media notification acts on the current owner only"):
+**Current baseline**, retaken 2026-11-07 after batch 1 was approved, HEAD `3fd96da` on `fixes/batch-1` ("fix(audio): ibtihalat player fills the screen like the surah player"). The owner is still working in the repo, so expect it to move; each gate reports the difference.
+
+```
+ M ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+ M ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved
+ M lib/features/radio_stream_channels/presentation/view/radio_screen.dart
+ M lib/features/radio_stream_channels/presentation/widgets/radio_controls_widget.dart
+ M macos/Podfile
+ M macos/Runner.xcodeproj/project.pbxproj
+ M pubspec.lock
+ M test/features/audio_players/player_layout_test.dart
+?? docs/fixes_plan.md
+```
+
+### Previous baseline (HEAD 0518505, used for the batch 1 gate)
+
+**Baseline 1**, retaken 2026-11-07 before Part A with `git status --porcelain` in `/Users/amresmail/work/lnastaqim`, HEAD `0518505` on `fixes/batch-1` ("fix(audio): the media notification acts on the current owner only"):
 
 ```
  M ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
@@ -57,6 +73,33 @@ Gate check, 2026-11-03 (end of Phase 1): HEAD is now `6b06809` ("feat(calendar):
  M pubspec.lock
 ?? docs/calendar_plan.md
 ```
+
+## Part A, batch 2 (A6–A11)
+
+| lesson | state | fast checks |
+|---|---|---|
+| A6 `app-lifecycle-process-death` | done (ar + en), 2026-11-07 | build, parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl pass |
+| A7 `rendering-pipeline` | done (ar + en), 2026-11-07 | same set passes |
+| A8 `flutter-engine-vs-native-ui` | done (ar + en), 2026-11-07 | same set passes |
+| A9 `memory-gc-vs-arc` | done (ar + en), 2026-11-07 | same set passes |
+| A10 `memory-leaks` | done (ar + en), 2026-11-07 | same set passes |
+| A11 `concurrency-models` | done (ar + en), 2026-11-07 | same set passes |
+
+Batch 2 gate (2026-11-07): `npm run check` passed (129 passed, 24 skipped); `git status --porcelain` equals the baseline; HEAD moved 3fd96da to d02b349 by owner commits.
+
+A1 independent fact-check done (research/part-a.md): two unverifiable claims removed (iOS 15 release date, "App Store apps in Objective-C"), four wordings softened.
+
+A11 added: concept `shared-mutable-state` (concurrency.yaml). Snippets checked: Dart `conc_lab.dart` (`dart analyze`, run: main isolate prints 0, isolates sum 499500). Swift actor Counter + task group prints 1000; unsafe captured-var version compiled in Swift 5 mode (five runs: 994-998 of 1000) and rejected in Swift 6 mode with a sending-closure data-race error (`swiftc -c`, D-025). Kotlin `CounterLab.kt` is docs-only (kotlinc not installed). The challenge says explicitly that whether the notification sides are separate isolates is unverified.
+
+A10 added: concept `memory-leak` (platform.yaml); repo-snapshot key `cleanup_in_close` (read at HEAD d02b349: the owner committed again during the batch). Snippets checked: Dart LeakLab with a `cancelOnDispose` switch (`flutter analyze`), Swift Screen with leaky and `[weak self]` handlers (`swiftc` run: only `deinit safe` printed; Swift 6 typecheck). The Kotlin LeakActivity is verified against the saving-states and profiler pages only. The Flutter timer leak itself was not run on a device here: the lesson tells the learner to observe it.
+
+A9 added: concept `automatic-memory` (platform.yaml); glossary terms ARC and Garbage collection. Snippets checked: Dart `gc_lab.dart` (`dart analyze`, and run twice: `finalized A` printed after `done allocating`, an observation only), Swift Resource/deinit (`swiftc` run on macOS: init A, using A, deinit A, after scope; Swift 6 typecheck), Swift Owner/Pet retain cycle (run: prints only `after make`). The Compose `GcLab` is verified against the docs only.
+
+A8 added: concepts `flutter-engine-layers`, `platform-view` (platform.yaml); repo-snapshot key `platform_view_usage` (one `WebViewWidget`; `google_maps_flutter` declared in pubspec but not imported in lib/, HEAD 3fd96da). Snippets checked: Dart EngineLab with `showSemanticsDebugger` (`flutter analyze`), Swift `dumpViews` + `NativeLab` (`swiftc -typecheck`, Swift 5 and 6, iOS 15 target, `@MainActor` added to silence a Swift 6 isolation warning). The Kotlin `dumpViews` and `MainActivity` are verified against the View/ViewGroup API only. Not verified: which platform-view mode `webview_flutter` uses on Android (the lesson says so).
+
+A7 added: concepts `frame-pipeline`, `display-refresh-rate`; repo-snapshot keys `ios_high_refresh_key`, `render_workarounds` (HEAD 3fd96da). Snippets checked: Dart FrameLab with `addTimingsCallback` (`flutter analyze`, scratch project), Swift `FrameProbe` + `FrameLab` (`swiftc -typecheck`, Swift 5 and 6, iOS 15 target). The Kotlin `Choreographer.FrameCallback` probe is verified against the Choreographer reference only. Two Impeller comments in the repo are cited as the repo's own claims, not verified.
+
+A6 added: repo-snapshot key `lifecycle_restoration_usage` (checked at HEAD 3fd96da); concepts `app-lifecycle-events` and `state-restoration` rewritten and re-verified (AppLifecycleListener 3.13 confirmed in the 3.13 release notes; ScenePhase and SceneStorage iOS 14.0 from DocC JSON). Snippets checked: Dart `CounterPage` with RestorationMixin and a lifecycle observer (`flutter analyze`, scratch project); Swift `LifecycleLab` with `@SceneStorage` and `scenePhase` `onChange` (`swiftc -typecheck`, Swift 5 and 6, iOS 17 target). The Compose snippet (`remember` vs `rememberSaveable`) is verified against the Android saving-states page only.
 
 ## Part A, batch 1 (A1–A4)
 

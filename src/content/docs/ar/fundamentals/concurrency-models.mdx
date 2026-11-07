@@ -1,0 +1,350 @@
+---
+title: "نماذج التزامن: الخيوط وحلقة الأحداث والـ coroutines والـ actors والـ isolates"
+description: "الطرق الخمس التي تتيح بها Flutter وAndroid وiOS تشغيل الكود في وقت واحد، وماذا يفعل كل نموذج بالبيانات المشتركة، وكيف تختار النموذج المناسب لمهمة."
+kind: lesson
+goal: "أن تسمّي نماذج التزامن الخمسة، وأن تقول ماذا يفعل كل منها بالحالة المشتركة القابلة للتغيير، وأن تتوقع ما يفعله عدّاد مشترك في كل نموذج، وأن تختار نموذجًا لمهمة معطاة."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/memory-leaks]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Dart isolates)"
+  android: "API 21+ (Kotlin coroutines)"
+  ios: "15+ (Swift concurrency; data-race checks need Swift 6 language mode)"
+verified_on: 2026-11-07
+concepts: [shared-mutable-state, background-compute, async-await, event-loop]
+feedsInto: [M1, M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+مطبخ فيه عدة طهاة يعمل بثلاث طرق: الجميع يتشاركون لوح تقطيع واحدًا ويحتاجون قواعد عمّن يقطع (الخيوط والأقفال)، أو لكل طاهٍ لوحه ويمرّرون الأطباق عبر نافذة (الـ isolates)، أو طاهٍ واحد لكل لوح والبقية يصطفّون ليطلبوا (الـ actors)؛ وحلقة الأحداث والـ coroutines تقرّران متى يكون كل طاهٍ مشغولًا ومتى ينتظر.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+الهاتف يفعل أشياء كثيرة معًا: يمرّر ويحمّل ويشغّل الصوت ويقرأ ملفًا. أرانا الدرس A3 أن الخيط الرئيسي يجب أن يبقى حرًّا. وهذا الدرس عمّا تفعله بدلًا من ذلك، وعن الجزء الصعب: جزءان من الكود يغيّران البيانات نفسها في الوقت نفسه، وهذا اسمه **data race** (سباق بيانات).
+
+استقرت كل منصة على نموذج رئيسي وعلى طريقة لتجنب السباقات:
+
+- **Dart** تشغّل كل الكود داخل **isolates**. لكل isolate ذاكرته المعزولة وحلقة أحداثه الخاصة، فلا توجد ذاكرة مشتركة يحدث فيها سباق.
+- **Kotlin** تستعمل **coroutines**، وهي "حسابات قابلة للتعليق" "تعمل على خيوط يديرها نظام التشغيل". الخيوط تتشارك الذاكرة، ولذلك يعلّم دليل Kotlin أدوات المزامنة.
+- **Swift** تبني نموذج التزامن "فوق الخيوط" لكن "لا تتعامل معها مباشرة". وتضيف **actors** وبروتوكول `Sendable`، وفي وضع Swift 6 يُبلّغ المترجم عن سباقات البيانات كأخطاء.
+
+## خطوة بخطوة
+
+أولًا، سبعة مصطلحات:
+- **Concurrency (التزامن)**: عدة مهام تتقدم خلال الفترة نفسها، ولا يلزم أن يكون ذلك في اللحظة نفسها.
+- **Parallelism (التوازي)**: مهام تعمل فعلًا في اللحظة نفسها على أنوية مختلفة.
+- **Data race**: جزءان من الكود يصلان إلى البيانات القابلة للتغيير نفسها معًا، وأحدهما على الأقل يكتب.
+- **Event loop (حلقة الأحداث)**: حلقة تأخذ حدثًا واحدًا من الطابور في كل مرة وتنفّذه.
+- **Coroutine / task**: حساب يستطيع أن يتوقف ويستأنف دون أن يمسك خيطًا أثناء انتظاره.
+- **Actor**: نوع يسمح لمهمة واحدة فقط في كل مرة بلمس حالته القابلة للتغيير.
+- **Isolate**: وحدة التزامن في Dart، لها ذاكرتها وحلقة أحداثها.
+
+### 1. النماذج الخمسة
+
+| النموذج | الفكرة | أين تقابله |
+|---|---|---|
+| **الخيوط والأقفال** | عدة خيوط تتشارك الذاكرة؛ وتحمي أنت البيانات المشتركة | Android وiOS تحت كل شيء؛ و`Mutex` والـ atomics في Kotlin؛ وخيوط Swift |
+| **حلقة الأحداث** | خيط واحد يعالج طابور أحداث، حدثًا واحدًا في كل مرة | الـ isolates في Dart؛ والخيط الرئيسي في Android؛ والخيط الرئيسي في iOS |
+| **Coroutines / async-await** | الدالة تستطيع أن تتوقف عند نقاط معلَّمة دون حجب خيط | `async`/`await` في Dart، و`suspend` في Kotlin، و`async`/`await` في Swift |
+| **Actors** | تملك actor واحدة الحالة؛ والآخرون يطلبون برسالة وينتظرون | `actor` و`@MainActor` في Swift |
+| **Isolates** | ذاكرة منفصلة، والتواصل برسائل | `Isolate.run` والـ ports في Dart |
+
+### 2. Dart: حلقة الأحداث والـ isolates
+
+تقول صفحة التزامن في Dart إن نموذج التشغيل مبني على حلقة أحداث تعالج الأحداث بترتيب وضعها في الطابور، حدثًا واحدًا في كل مرة. وكل كود Dart يعمل داخل isolates، تبدأ بالـ isolate الرئيسي. وللـ isolate الجديد ذاكرته المعزولة وحلقة أحداثه الخاصة. ولأن الذاكرة غير مشتركة تتحادث الـ isolates بإرسال رسائل، والـ closure الذي ترسله إلى `Isolate.run` يُنسخ: تغيير متغير ملتقَط داخله لا يغيّر الأصلي.
+
+### 3. Kotlin: الـ coroutines فوق الخيوط
+
+تستطيع الـ coroutine أن تتوقف بدل أن تحجب خيطًا، فيخدم خيط واحد coroutines كثيرة. و`Dispatchers.Default` تشغّلها على مجموعة خيوط مشتركة. وتُطلَق الـ coroutines في **scope**؛ وتسمي Kotlin هذا structured concurrency: الأب ينتظر أبناءه، وإذا فشل الأب أو أُلغي أُلغي كل أبنائه معه. و`viewModelScope` في Android scope من هذا النوع، وتُلغى coroutines الخاصة به حين يُدمَّر `ViewModel`. لكن الـ coroutines على `Dispatchers.Default` تعمل على التوازي في عدة خيوط، فتعود مشكلة سباق البيانات. يعرض دليل Kotlin مئة coroutine تزيد كل منها عدّادًا ألف مرة دون مزامنة، ويقول إن من المستبعد جدًا أن يطبع المجموع المتوقع.
+
+### 4. Swift: async/await والـ actors
+
+تعلّم Swift كل نقطة تعليق محتملة بـ `await`، والتعليق "لا يكون ضمنيًا ولا استباقيًا". والمهام الفرعية تشكل شجرة (task group)، وإلغاء الأب يلغي أبناءه؛ والإلغاء **تعاوني**: المهمة هي التي تفحص هل أُلغيت. والـ **actor** نوع مرجعي "يسمح لمهمة واحدة فقط في كل مرة بالوصول إلى حالته القابلة للتغيير". ومن خارج الـ actor تستعمل `await` لتلمسه. و`@MainActor` يعلّم الكود الذي يجب أن يعمل على الـ main actor. ويقول كتاب Swift إنه مع دعم التزامن في اللغة "تنتج معظم سباقات البيانات خطأ وقت ترجمة"؛ وفي فحصنا ظهر هذا الخطأ في وضع Swift 6 ولم يظهر في وضع Swift 5 (انظر المطب أدناه).
+
+### 5. طرق حماية البيانات المشتركة
+
+| الاستراتيجية | Dart | Kotlin | Swift |
+|---|---|---|---|
+| لا تتشارك | الـ isolates تنسخ الرسائل | احصر الحالة في خيط واحد (`withContext` إلى خيط واحد) | الأنواع القيمية؛ و`Sendable` |
+| مالك واحد في كل مرة | كل isolate يملك كائناته | `Mutex` (يعلّق بدل أن يحجب خيطًا) | `actor` و`@MainActor` |
+| عمليات ذرية | غير لازمة بين الـ isolates | `AtomicInteger` | لا يغطيها هذا الدرس |
+| فحص وقت الترجمة | حدّ الـ isolate | لا | وضع Swift 6 |
+
+ويقول دليل Kotlin أيضًا إن `volatile` لا تحل مشكلة العدّاد.
+
+## شاهدها
+
+<Mermaid
+	caption="من يحق له لمس البيانات. في نماذج الذاكرة المشتركة عليك حمايتها؛ وفي نماذج تمرير الرسائل لا يوجد شيء مشترك يُحمى."
+	chart={`flowchart LR
+    subgraph T["Threads / coroutines on a pool"]
+        C1["Worker 1"] --> M["Shared counter"]
+        C2["Worker 2"] --> M
+        L["Lock or atomic: you protect it"]
+    end
+    subgraph I["Isolates"]
+        A["Isolate A: own memory"] -- "message" --> B["Isolate B: own memory"]
+    end
+    subgraph X["Actor"]
+        Q["Tasks queue up"] --> O["Actor: one at a time"]
+    end`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['shared-mutable-state', 'background-compute', 'async-await', 'event-loop']} />
+
+المختبر على كل منصة: زِد عدّادًا من عمال متزامنين كثيرين، وانظر ماذا يفعل كل نموذج بالبيانات المشتركة.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="conc_lab.dart (run with dart run conc_lab.dart)"
+import 'dart:isolate';
+
+Future<void> main() async {
+  // 1. A captured variable is copied into the new isolate: no shared memory.
+  var counter = 0;
+  await Isolate.run(() {
+    counter++; // changes the isolate's own copy
+    return counter;
+  });
+  print('counter in the main isolate: $counter');
+
+  // 2. Four isolates each sum a quarter of 0..999 and send the result back.
+  final parts = await Future.wait(
+    List.generate(4, (i) => Isolate.run(() {
+          var sum = 0;
+          for (var n = i * 250; n < (i + 1) * 250; n++) {
+            sum += n;
+          }
+          return sum;
+        })),
+  );
+  print('total: ${parts.reduce((a, b) => a + b)}');
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="CounterLab.kt"
+import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicInteger
+
+// Launches 100 coroutines that each run `action` 1000 times.
+suspend fun massiveRun(action: suspend () -> Unit) = coroutineScope {
+    repeat(100) {
+        launch { repeat(1000) { action() } }
+    }
+}
+
+var unsafeCounter = 0                 // shared and unprotected
+val safeCounter = AtomicInteger()     // atomic increments
+
+fun main() = runBlocking {
+    withContext(Dispatchers.Default) {   // a shared pool of threads
+        massiveRun { unsafeCounter++ }
+        massiveRun { safeCounter.incrementAndGet() }
+    }
+    println("unsafe = $unsafeCounter, safe = ${safeCounter.get()}")
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool)"
+actor Counter {
+    private(set) var value = 0
+    func increment() { value += 1 }
+}
+
+func safeCount() async {
+    let counter = Counter()
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<1000 {
+            group.addTask { await counter.increment() }   // one task at a time inside the actor
+        }
+    }
+    print("safe: \(await counter.value)")
+}
+
+await safeCount()
+```
+
+```swift title="UnsafeCount.swift (add this too and read the compiler)"
+func unsafeCount() async {
+    var counter = 0
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<1000 {
+            group.addTask { counter += 1 }   // many tasks mutate one variable
+        }
+    }
+    print("unsafe: \(counter)")
+}
+```
+
+</TabItem>
+</Tabs>
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="الـ isolate ليس خيطًا تتشارك معه الذاكرة">
+في Kotlin وSwift تستطيع أن تلتقط متغيرًا في closure خلفي وتغيّره. أما في Dart فإن `Isolate.run` تنسخ القيم الملتقَطة إلى الـ isolate الجديد، فيحدث التغيير على نسخة ويبقى الأصل 0، كما يُظهر المختبر. ولإخراج نتيجة منه، أرجعها: يرسلها الـ isolate إليك كرسالة.
+</Callout>
+
+<Callout type="gotcha" title="`async` ليست توازيًا">
+`Future` و`async` في Dart تعملان على حلقة أحداث الـ isolate نفسه؛ تتداخلان ولا تعملان في اللحظة نفسها. وقد قال الدرس A3 الشيء نفسه عن الخيط الرئيسي. استعمل isolate حين يكون العمل حسابًا ثقيلًا لا مجرد انتظار.
+</Callout>
+
+<Callout type="pitfall" title="وضع Swift 5 يترجم السباق، ووضع Swift 6 يرفضه">
+ترجمنا عدّاد Swift غير الآمن في الوضعين بـ Swift 6.2.4. في وضع Swift 5 تُرجم، وخمس تشغيلات طبعت من 994 إلى 998 بدل 1000: ضاعت تحديثات. وفي وضع Swift 6 فشل مع الرسالة "passing closure as a 'sending' parameter risks causing data races between code in the current task and concurrent execution of the closure". وقد يختلف نص الرسالة في إصدارات مترجم أخرى. ومشروع iOS في lnastaqim يستعمل وضع لغة Swift 5.0 (انظر اللقطة أدناه)، فيحصل على السلوك الأول. وانتبه أيضًا إلى أن `swiftc -typecheck` لا يُظهر هذا الخطأ: ترجم بـ `swiftc -c` (D-025).
+</Callout>
+
+<Callout type="pitfall" title="`volatile` والعمليات الذرية لا تجعل عملية كاملة آمنة">
+يُظهر دليل Kotlin أن جعل العدّاد `volatile` لا يحل المشكلة. والعدّاد الذري يصلح لزيادة واحدة؛ أما قسم حرج أكبر فيحتاج `Mutex` أو الحصر في خيط واحد. واختيار الاستراتيجية جزء من التصميم، لا كلمة مفتاحية.
+</Callout>
+
+كيف يتخاطب lnastaqim بين الـ isolates؟
+
+<RepoSnapshot keys={['isolate_usage', 'ios_swift_version']} />
+
+يستعمل الكود `ReceivePort` و`IsolateNameServer` (مثلًا في `notification_media_handler.dart` الذي يبحث عن port باسم ويرسل النصوص `'play'` و`'pause'` و`'stop'`). هذه هي طريقة نموذج الـ isolates: رسالة إلى port مسمّى، لا متغير مشترك. وهل يعمل المُرسِل والمستقبِل في isolates مختلفة يتوقف على كيفية تسليم ردّ الإشعار، وهذا لم يتحقق منه الدرس.
+
+## شغّلها بنفسك
+
+**Flutter**: في أي مجلد **خارج** مستودع lnastaqim احفظ تبويب Dart باسم `conc_lab.dart` ونفّذ `dart run conc_lab.dart`. اقرأ السطرين.
+
+**Android**، في Android Studio: أضف اعتماد `kotlinx-coroutines-core` إلى مشروع Kotlin (أو استعمل Kotlin Playground)، وضع فيه `CounterLab.kt`، وشغّل `main`. شغّله عدة مرات وقارن `unsafe` بـ `safe`.
+
+**iOS**، في Xcode: **New Project → macOS → Command Line Tool** (Swift). الصق تبويب Swift الأول في `main.swift` وشغّله. ثم أضف الملف الثاني، واضبط **Build Settings → Swift Language Version** على Swift 5 وشغّل، ثم على Swift 6 وابنِ، واقرأ خطأ المترجم.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اختر النموذج">
+لكل مهمة سمِّ النموذج الذي تستعمله في كل منصة وقل لماذا: 1) تحليل ملف JSON حجمه 5 MB دون تجميد الواجهة، 2) انتظار استجابة من الشبكة، 3) إبقاء عدّاد تنزيلات تحدّثه ثلاث شاشات، 4) تحريك شريط تقدم.
+
+<Criteria>
+- نموذج لكل منصة لكل مهمة.
+- سبب يذكر البيانات المشتركة أو الخيط الرئيسي.
+</Criteria>
+<Hint>هل هو حساب ثقيل أم انتظار أم حالة مشتركة أم عمل واجهة؟ الخيط الرئيسي للواجهة والعمل القصير فقط.</Hint>
+<Solution>
+1) حساب ثقيل: isolate في Dart (`Isolate.run`)، وcoroutine على `Dispatchers.Default`، ومهمة Swift خارج الـ main actor. 2) انتظار: `await` على `Future`، ودالة `suspend`، واستدعاء `async`؛ لا حاجة إلى خيط إضافي. 3) حالة مشتركة: في Dart مالك واحد (cubit) تُحدَّث برسائل؛ وفي Kotlin `StateFlow` أو `Mutex`/الحصر؛ وفي Swift `actor`. 4) عمل الواجهة يبقى على الخيط الرئيسي/حلقة الأحداث ويستعمل خط الإطار (الدرس A7).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="عُدّ حتى المجموع">
+نفّذ **شغّلها بنفسك** على مختبر Dart وواحد من الآخرين. سجّل المخرجات، وفي Kotlin أو Swift شغّل خمس مرات على الأقل.
+
+<Criteria>
+- Dart: السطران.
+- Kotlin: قيمتا `unsafe` و`safe` من خمس تشغيلات، أو Swift: نتيجة النسخة الآمنة ورسالة المترجم في Swift 6.
+- جملة تفسّر لماذا الرقم غير الآمن أقل من المجموع (أو يُرفض)، باستعمال مصطلح "data race".
+</Criteria>
+<Hint>المجموع المتوقع 100,000 في Kotlin و1,000 في Swift.</Hint>
+<Solution>
+تطبع Dart `counter in the main isolate: 0` و`total: 499500`: غيّر الـ closure نسخة، ومجموع أربعة مجاميع جزئية يساوي مجموع الأعداد من 0 إلى 999. وفي Kotlin تكون `safe` دائمًا 100000، بينما يُستبعد أن تصل `unsafe` إليه، لأن 100 coroutine تزيد متغيرًا واحدًا على عدة خيوط دون مزامنة: سباق بيانات. وفي Swift تطبع نسخة الـ actor 1000؛ أما النسخة غير الآمنة فتُبنى في وضع Swift 5 وقد تطبع أقل من 1000، وفي وضع Swift 6 يرفضها المترجم. أرقام النسخة غير الآمنة تتغير بين التشغيلات والأجهزة، فلا ننقلها.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="تتبّع رسالة في lnastaqim">
+اقرأ `lib/core/notifications/notification_media_handler.dart` و`font_download_notification_coordinator.dart` (قراءة فقط). صِف كيف يصل إجراء الإشعار إلى الكود الذي ينفّذه، وما الذي يُرسَل، وماذا سيحدث لو تشارك المُرسِل والمستقبِل متغيرًا قابلًا للتغيير بدل ذلك. ثم قل أي نموذج من الخمسة هذا، وما الذي لا تستطيع التحقق منه بالقراءة.
+
+<Criteria>
+- المسار: من يسجّل الـ port، ومن يبحث عنه، وما الرسالة.
+- اسم النموذج وجملة عن سبب تجنبه لسباقات البيانات.
+- خطر ملموس لو استعملت المهمة نفسها متغيرًا مشتركًا بين خيوط.
+- ما لا تستطيع معرفته من الكود (مثلًا هل يعمل الطرفان في isolates مختلفة).
+</Criteria>
+<Hint>ابحث عن `registerPortWithName` و`lookupPortByName` و`send`، وعمّا يفعله `listen` في المستقبِل بالرسالة.</Hint>
+<Solution>
+يسجّل الـ coordinator الـ send port الخاص بـ `ReceivePort` تحت اسم بـ `IsolateNameServer.registerPortWithName` ويستمع على الـ port؛ وينادي الـ handler `lookupPortByName` للاسم نفسه ويرسل نصًا مثل `'play'`. هذا تمرير رسائل عبر ports، أي نموذج الـ isolates: يعالج المستقبِل رسالة واحدة في كل مرة على حلقة أحداثه، ولا شيء مشترك. ولو كتب الطرفان بدل ذلك علَم `isPlaying` مشتركًا من خيطين دون حماية، لربما استبدل أحدهما تغيير الآخر أو قرأ حالة نصف محدَّثة؛ ومثال العدّاد في Kotlin يُظهر نوع الضياع نفسه. أما ما لا تستطيع معرفته من الكود وحده فهو هل يعيش الطرفان فعلًا في isolates مختلفة (يتوقف ذلك على كيفية تسليم ردّ الإشعار)، والدرس لا يدّعي ذلك.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا يملك كل isolate في Dart؟"
+	options={['ذاكرة مشتركة مع كل الآخرين', 'ذاكرته المعزولة وحلقة أحداثه الخاصة', 'خيطًا فقط بلا ذاكرة', 'الخيط الرئيسي للمنصة']}
+	answer={1}
+	explain="تقول صفحة التزامن في Dart إن للـ isolate الجديد ذاكرته المعزولة وحلقة أحداثه الخاصة."
+/>
+<Question
+	id="q2"
+	prompt="أرسلت closure يفعل counter++ إلى Isolate.run. كم قيمة counter في الـ isolate الرئيسي بعد ذلك؟"
+	options={['1', '0', 'يرمي استثناء', 'يتوقف على التوقيت']}
+	answer={1}
+	explain="القيمة الملتقَطة تُنسخ إلى الـ isolate الجديد، فمتغير الـ isolate الرئيسي لا يتغير."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يقول دليل Kotlin عن 100 coroutine تزيد عدّادًا واحدًا غير محمي على Dispatchers.Default؟"
+	options={['يطبع 100000 دائمًا', 'من المستبعد جدًا أن يطبع المجموع المتوقع', 'ينهار', 'يحدث deadlock']}
+	answer={1}
+	explain="يقول الدليل إن من المستبعد جدًا أن يطبع المجموع المتوقع لأن الزيادات تحدث معًا دون مزامنة."
+/>
+<Question
+	id="q4"
+	prompt="ماذا يسمح به الـ actor في Swift؟"
+	options={['لأي عدد من المهام بتغيير حالته معًا', 'لمهمة واحدة فقط في كل مرة بالوصول إلى حالته القابلة للتغيير', 'للخيط الرئيسي فقط باستدعائه', 'لا استدعاءات async']}
+	answer={1}
+	explain="بخلاف الـ classes، تسمح الـ actors لمهمة واحدة فقط في كل مرة بالوصول إلى حالتها القابلة للتغيير."
+/>
+<Question
+	id="q5"
+	prompt="مع دعم التزامن على مستوى اللغة في Swift، ماذا يحدث لمعظم سباقات البيانات؟"
+	options={['تُتجاهل', 'تنتج خطأ وقت ترجمة', 'تُصلَح وقت التشغيل', 'تحذّر في وضع Debug فقط']}
+	answer={1}
+	explain="يقول كتاب Swift إنه مع الدعم على مستوى اللغة تنتج معظم سباقات البيانات خطأ وقت ترجمة."
+/>
+<Question
+	id="q6"
+	prompt="ماذا يحدث للـ coroutines الفرعية حين تُلغى الـ coroutine الأب؟"
+	options={['تستمر في العمل', 'تُلغى بصورة تعاودية', 'تُعاد البداية', 'تنتقل إلى الخيط الرئيسي']}
+	answer={1}
+	explain="يقول دليل Kotlin إنه إذا فشل الأب أو أُلغي أُلغي كل أبنائه تعاوديًا."
+/>
+<Question
+	id="q7"
+	prompt="لماذا لا يكفي `swiftc -typecheck` لفحص مقاطع التزامن في Swift؟"
+	options={['لأنه بطيء', 'لأنه لا يشغّل مراحل المترجم اللاحقة التي تبلّغ عن أخطاء سباق البيانات في Swift 6', 'لأنه يدعم Objective-C فقط', 'لأنه يحتاج جهازًا']}
+	answer={1}
+	explain="في فحصنا نجح الملف نفسه في -typecheck بوضع Swift 6 وفشل في الترجمة الكاملة بخطأ سباق بيانات (D-025)."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Concurrency in Dart](https://dart.dev/language/concurrency)
+- [Isolate.run (Dart)](https://api.dart.dev/stable/dart-isolate/Isolate/run.html)
+- [Coroutines basics (Kotlin)](https://kotlinlang.org/docs/coroutines-basics.html)
+- [Shared mutable state and concurrency (Kotlin)](https://kotlinlang.org/docs/shared-mutable-state-and-concurrency.html)
+- [Kotlin coroutines on Android](https://developer.android.com/kotlin/coroutines)
+- [Concurrency (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/)
+- [Task (Swift)](https://developer.apple.com/documentation/swift/task)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تُبقي عمل البدء بعيدًا عن أول إطار. وفي **M6** تختار أين تعمل الشبكة والتحليل. وفي **M8** يعبر تشغيل الصوت وإجراءات الإشعارات الحدّ بين التطبيق والنظام، ونمط تمرير الرسائل في هذا الدرس هو طريقتها في ذلك.
+</FeedsInto>

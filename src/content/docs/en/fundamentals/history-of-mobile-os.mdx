@@ -40,9 +40,9 @@ You already write apps for both platforms with Flutter. So why learn history? Be
 The story in six steps:
 
 1. **2007: a phone without an app store.** The first iPhone went on sale on 29 June 2007. The apps on it were Apple's own; other developers were pointed to web apps.
-2. **2008: native SDKs and stores.** Apple released the iPhone SDK beta on 6 March 2008, with Xcode, Interface Builder, Instruments and the iPhone Simulator. The App Store opened on 10 July 2008, with apps written in Objective-C. On 23 September 2008 Google released the Android 1.0 SDK; Android apps were written in Java and ran on a virtual machine called **Dalvik**.
+2. **2008: native SDKs and stores.** Apple released the iPhone SDK beta on 6 March 2008, with Xcode, Interface Builder, Instruments and the iPhone Simulator. The App Store opened on 10 July 2008. On 23 September 2008 Google released the Android 1.0 SDK; Android apps were written in Java, and before Android 5.0 the runtime was **Dalvik**.
 3. **2010: the name "iOS".** With iPhone 4 in June 2010, Apple called its phone system "iOS 4". Before that it was "iPhone OS".
-4. **2014–2017: new languages and a new runtime.** Apple announced **Swift** in June 2014. On Android, **ART** (Android Runtime) became the default runtime from Android 5.0 (API 21), replacing Dalvik. JetBrains released **Kotlin 1.0** in February 2016, and Google announced official Kotlin support for Android in May 2017.
+4. **2014–2017: new languages and a new runtime.** Apple announced **Swift** in June 2014. On Android, **ART** (Android Runtime) became the only runtime from Android 5.0 (API 21), replacing Dalvik. JetBrains released **Kotlin 1.0** in February 2016, and Google announced official Kotlin support for Android in May 2017.
 5. **2018–2021: declarative UI.** Google released **Flutter 1.0** in December 2018. Apple announced **SwiftUI** in June 2019, and Google called Android development "Kotlin-first" the same year. **Jetpack Compose 1.0** followed in July 2021.
 6. **2023–2025: safety and polish.** Dart 3 (May 2023) made sound null safety mandatory. Swift 6 (September 2024) added an opt-in language mode that reports possible data races as compiler errors. iOS 26 (June 2025) introduced the Liquid Glass design.
 
@@ -73,7 +73,7 @@ In both, your code **owns view objects** and changes them step by step: "set thi
 The toolkits stayed the same; the languages changed.
 - **Swift** works with Objective-C code, so apps could mix both in one project.
 - **Kotlin** is fully interoperable with Java, so Android apps could mix both as well.
-- Under the apps, Android moved from Dalvik to **ART**. Both run the same **DEX** bytecode, but ART compiles apps ahead of time on the device (at install time, with the `dex2oat` tool).
+- Under the apps, Android moved from Dalvik to **ART**. Both run the same **DEX** bytecode, but ART can compile apps ahead of time on the device (at install time, with the `dex2oat` tool).
 
 Flutter appeared at the end of this era with a different idea: one language (Dart) and **its own widget set**, drawn by its own engine, on both platforms.
 
@@ -209,7 +209,7 @@ Your minimum OS version decides which era's APIs you may call without a check:
 
 <RepoSnapshot keys={['min_sdk', 'ios_deployment_target']} />
 
-API 24 is Android 7.0. iOS 15 was released on 20 September 2021. An API that is newer than your minimum needs an availability check (`Build.VERSION.SDK_INT` on Android, `if #available` in Swift).
+API 24 is Android 7.0. iOS 15 is the minimum on iOS. An API that is newer than your minimum needs an availability check (`Build.VERSION.SDK_INT` on Android, `if #available` in Swift).
 </Callout>
 
 <Callout type="history" title="Why Java and Objective-C still matter">
@@ -327,7 +327,7 @@ On Android, the library is the usual answer: `installSplashScreen()` gives the A
 	prompt="Which runtime is the default on Android 5.0 (API 21) and later?"
 	options={['Dalvik', 'The JVM', 'ART', 'The Dart VM']}
 	answer={2}
-	explain="ART replaced Dalvik as the default from Android 5.0. Both run DEX bytecode, but ART compiles apps ahead of time on the device."
+	explain="ART replaced Dalvik as the default from Android 5.0. Both run DEX bytecode, but ART can compile apps ahead of time on the device."
 />
 <Question
 	id="q3"

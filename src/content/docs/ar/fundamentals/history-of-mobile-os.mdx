@@ -40,9 +40,9 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 القصة في ست محطات:
 
 1. **2007: هاتف بلا متجر تطبيقات.** طُرح أول iPhone للبيع يوم 29 يونيو 2007. التطبيقات التي عليه كانت من Apple وحدها، ووُجِّه المطورون الآخرون إلى تطبيقات الويب.
-2. **2008: الـ SDK الأصلية والمتاجر.** أصدرت Apple النسخة التجريبية من iPhone SDK يوم 6 مارس 2008، ومعها Xcode وInterface Builder وInstruments ومحاكي iPhone. وافتُتح App Store يوم 10 يوليو 2008 بتطبيقات مكتوبة بـ Objective-C. ويوم 23 سبتمبر 2008 أصدرت Google حزمة Android 1.0 SDK، وكانت تطبيقات Android تُكتب بـ Java وتعمل فوق آلة افتراضية اسمها **Dalvik**.
+2. **2008: الـ SDK الأصلية والمتاجر.** أصدرت Apple النسخة التجريبية من iPhone SDK يوم 6 مارس 2008، ومعها Xcode وInterface Builder وInstruments ومحاكي iPhone. وافتُتح App Store يوم 10 يوليو 2008. ويوم 23 سبتمبر 2008 أصدرت Google حزمة Android 1.0 SDK، وكانت تطبيقات Android تُكتب بـ Java، وكان الـ runtime قبل Android 5.0 هو **Dalvik**.
 3. **2010: اسم "iOS".** مع iPhone 4 في يونيو 2010 سمّت Apple نظام هاتفها "iOS 4"، وكان اسمه قبل ذلك "iPhone OS".
-4. **2014 إلى 2017: لغات جديدة وruntime جديد.** أعلنت Apple عن **Swift** في يونيو 2014. وفي Android صار **ART** (Android Runtime) هو الـ runtime (بيئة التشغيل) الافتراضي منذ Android 5.0 (API 21) بدلًا من Dalvik. وأصدرت JetBrains لغة **Kotlin 1.0** في فبراير 2016، ثم أعلنت Google الدعم الرسمي لـ Kotlin في Android في مايو 2017.
+4. **2014 إلى 2017: لغات جديدة وruntime جديد.** أعلنت Apple عن **Swift** في يونيو 2014. وفي Android صار **ART** (Android Runtime) هو الـ runtime (بيئة التشغيل) الوحيد منذ Android 5.0 (API 21) بدلًا من Dalvik. وأصدرت JetBrains لغة **Kotlin 1.0** في فبراير 2016، ثم أعلنت Google الدعم الرسمي لـ Kotlin في Android في مايو 2017.
 5. **2018 إلى 2021: الواجهات التصريحية.** أصدرت Google **Flutter 1.0** في ديسمبر 2018. وأعلنت Apple عن **SwiftUI** في يونيو 2019، وفي السنة نفسها وصفت Google تطوير Android بأنه "Kotlin-first". ثم جاء **Jetpack Compose 1.0** في يوليو 2021.
 6. **2023 إلى 2025: الأمان واللمسات الأخيرة.** جعل Dart 3 (مايو 2023) الـ sound null safety (الأمان الكامل من null) إلزاميًا. وأضاف Swift 6 (سبتمبر 2024) وضع لغة اختياريًا يُظهر احتمالات الـ data race (سباق البيانات) كأخطاء ترجمة. وقدّم iOS 26 (يونيو 2025) تصميم Liquid Glass.
 
@@ -73,7 +73,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 بقيت أدوات الواجهة كما هي، وتغيّرت اللغات:
 - **Swift** تعمل مع كود Objective-C، فصار ممكنًا أن يجمع التطبيق الواحد اللغتين.
 - **Kotlin** تتكامل بالكامل مع Java، فصار ممكنًا أيضًا أن يجمع تطبيق Android اللغتين.
-- وتحت التطبيقات انتقل Android من Dalvik إلى **ART**. كلاهما يشغّل الـ **DEX** bytecode نفسه، لكن ART يترجم التطبيق مسبقًا على الجهاز (عند التثبيت، بأداة `dex2oat`).
+- وتحت التطبيقات انتقل Android من Dalvik إلى **ART**. كلاهما يشغّل الـ **DEX** bytecode نفسه، لكن ART يستطيع ترجمة التطبيق مسبقًا على الجهاز (عند التثبيت، بأداة `dex2oat`).
 
 وفي آخر هذا العصر ظهر Flutter بفكرة مختلفة: لغة واحدة (Dart) و**مجموعة عناصر خاصة به** يرسمها محرّكه الخاص، على المنصتين.
 
@@ -209,7 +209,7 @@ struct CounterView: View {
 
 <RepoSnapshot keys={['min_sdk', 'ios_deployment_target']} />
 
-API 24 هو Android 7.0، وiOS 15 صدر يوم 20 سبتمبر 2021. وأي واجهة برمجية أحدث من الحد الأدنى تحتاج فحصًا للتوفّر (`Build.VERSION.SDK_INT` في Android، و`if #available` في Swift).
+API 24 هو Android 7.0، وiOS 15 هو الحد الأدنى في iOS. وأي واجهة برمجية أحدث من الحد الأدنى تحتاج فحصًا للتوفّر (`Build.VERSION.SDK_INT` في Android، و`if #available` في Swift).
 </Callout>
 
 <Callout type="history" title="لماذا ما زالت Java وObjective-C مهمّتين">
@@ -327,7 +327,7 @@ if #available(iOS 16.0, *) {
 	prompt="ما الـ runtime الافتراضي في Android 5.0 (API 21) وما بعده؟"
 	options={['Dalvik', 'الـ JVM', 'ART', 'Dart VM']}
 	answer={2}
-	explain="حلّ ART محلّ Dalvik كبيئة افتراضية منذ Android 5.0. كلاهما يشغّل DEX bytecode، لكن ART يترجم التطبيقات مسبقًا على الجهاز."
+	explain="حلّ ART محلّ Dalvik كبيئة افتراضية منذ Android 5.0. كلاهما يشغّل DEX bytecode، لكن ART يستطيع ترجمة التطبيقات مسبقًا على الجهاز."
 />
 <Question
 	id="q3"
