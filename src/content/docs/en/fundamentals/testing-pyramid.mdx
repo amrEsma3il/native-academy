@@ -1,0 +1,408 @@
+---
+title: "The testing pyramid on mobile"
+description: "Unit, widget/UI and integration tests on Flutter, Android and iOS: what each level checks, how fast and how costly it is, and which tools the native platforms use."
+kind: lesson
+goal: "Name the three levels of automated tests, say what each costs and proves, write a unit test and a widget test in Flutter, and map every Flutter test type to its Android and iOS counterpart."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/localization-and-rtl]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter_test)"
+  android: "API 24+ (JUnit 4 local tests, Compose UI tests)"
+  ios: "15+ (Swift Testing needs Xcode 16; XCTest and XCUITest)"
+verified_on: 2026-11-07
+concepts: [automated-tests]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Testing is a smoke detector, a fire drill and a real fire inspection: the detector is cheap and in every room, the drill is slower and covers one floor, and the inspection is rare and expensive, but only it tells you whether the whole building works.
+
+## Why it exists, and a short history
+
+The more features an app has, the harder it is to check them by hand. Flutter's testing page says it plainly: automated tests help make sure the app performs correctly before you publish it, while keeping your feature and bug-fix velocity. Android's page adds that manual testing "scales poorly" and that it is easy to overlook regressions, while automated testing is "faster, more repeatable" and gives feedback earlier.
+
+All three platforms sort tests by how much of the app they touch. Flutter names three categories: a **unit test** tests a single function, method or class; a **widget test** tests a single widget; an **integration test** tests a complete app or a large part of it. Android splits tests by where they run: **local tests** run on your computer's JVM, **instrumented tests** run on a device or emulator. Apple offers XCTest (since Xcode 5, per its page), the newer Swift Testing library (Swift 6 and Xcode 16) and XCUIAutomation for driving the UI.
+
+The Flutter page also gives the trade-off table that gives the "pyramid" its shape: unit tests have the lowest confidence, maintenance cost and dependencies and run quickly; widget tests sit higher on the first three and still run quickly; integration tests have the highest confidence, cost and dependencies and run slowly. Its advice: a well-tested app has many unit and widget tests, tracked by code coverage, plus enough integration tests to cover the important use cases.
+
+## Step by step
+
+First, six terms:
+- **Unit test**: checks one function or class, with no screen.
+- **Widget / UI test**: builds a piece of UI and checks what it shows and how it reacts.
+- **Integration (end-to-end) test**: runs a large part of the real app, usually on a device or simulator.
+- **Test double**: a stand-in for a real dependency (a fake, a stub or a mock) so the test does not use the network or the disk.
+- **Golden test**: compares a rendered image with a saved one.
+- **Flaky test**: one that sometimes passes and sometimes fails with no code change.
+
+### 1. Test the logic first
+
+Anything that is a pure function (formatting a time, parsing a response, choosing a state) can be tested with no UI at all. It is the cheapest test you can write, and the lab below does it in a few lines.
+
+### 2. Then test one screen piece
+
+A widget test needs a widget tree. Flutter's page says it "requires a test environment that provides the appropriate widget lifecycle context". It still runs without a device, which is why it is quick.
+
+### 3. Then a few full flows
+
+An integration test "runs on a real device or an OS emulator, such as iOS Simulator or Android Emulator". It proves the parts work together, and it is the slowest and the most likely to be flaky, so keep it for the few journeys that matter, for example "open the app, choose a surah, press play".
+
+### 4. Replace the outside world
+
+A unit test generally does not read the disk, render to a screen or touch the network; external dependencies are usually mocked out. That means your code should receive its dependencies instead of creating them, an idea called dependency injection.
+
+## See it
+
+<Mermaid
+	caption="The pyramid. The higher the level, the more of the real app it runs, so the slower it is and the more it costs to keep working. The numbers are shapes, not data."
+	chart={`flowchart TB
+    I["Integration / end-to-end: few, slow, highest confidence"]
+    W["Widget / UI tests: more, quick, medium confidence"]
+    U["Unit tests: most, fastest, narrow confidence"]
+    I --- W
+    W --- U`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['automated-tests']} />
+
+The Flutter lab has a pure function, a widget that uses it, three unit tests, one widget test and a fifth test that fails on purpose so you can read the message. The Swift lab is a Swift package with the same function and tests in Swift Testing and XCTest. The Android tab shows the equivalent JUnit and Compose tests (docs only).
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/remaining.dart (scratch project named flutter_lab)"
+import 'package:flutter/material.dart';
+
+/// Pure logic: no Flutter, no I/O. The cheapest thing to test.
+String formatRemaining(Duration d) {
+  if (d.isNegative) return '00:00';
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60);
+  return h > 0
+      ? '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}'
+      : '${m.toString().padLeft(2, '0')}:${d.inSeconds.remainder(60).toString().padLeft(2, '0')}';
+}
+
+/// A widget: needs a widget tree, but no device.
+class RemainingText extends StatelessWidget {
+  const RemainingText(this.remaining, {super.key});
+  final Duration remaining;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Time until next prayer',
+        child: Text(formatRemaining(remaining)),
+      );
+}
+```
+
+```dart title="test/pyramid_lab_test.dart (flutter test)"
+import 'package:flutter/material.dart';
+import 'package:flutter_lab/remaining.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  // Level 1: unit tests. No widget tree at all.
+  group('formatRemaining (unit)', () {
+    test('minutes and seconds under one hour', () {
+      expect(formatRemaining(const Duration(minutes: 5, seconds: 9)), '05:09');
+    });
+    test('hours and minutes from one hour', () {
+      expect(formatRemaining(const Duration(hours: 2, minutes: 3)), '02:03');
+    });
+    test('negative durations clamp to zero', () {
+      expect(formatRemaining(const Duration(seconds: -1)), '00:00');
+    });
+  });
+
+  // Level 2: a widget test. A real widget tree, still no device or emulator.
+  testWidgets('RemainingText shows the formatted time (widget)', (tester) async {
+    final handle = tester.ensureSemantics(); // semantics finders need the semantics tree switched on
+    await tester.pumpWidget(const MaterialApp(home: RemainingText(Duration(minutes: 5, seconds: 9))));
+    expect(find.text('05:09'), findsOneWidget);
+    // The Text child merges into the Semantics node, so the spoken label is both parts together.
+    final node = tester.getSemantics(find.byType(RemainingText));
+    expect(node.label, 'Time until next prayer\n05:09');
+    handle.dispose();
+  });
+
+  // A test that fails on purpose, to read the message (run it alone with --plain-name).
+  test('FAILS ON PURPOSE: wrong expectation', () {
+    expect(formatRemaining(const Duration(minutes: 1)), '1:00'); // the real value is '01:00'
+  });
+}
+```
+
+```dart title="Level 3 shape (integration_test; not run here)"
+// integration_test/app_test.dart in a project that depends on the integration_test SDK package.
+// It starts the whole app on a device or simulator and drives it like a user.
+// Flutter's docs: "Write and run an integration test" under Testing > Integration testing.
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="FormatRemainingTest.kt (src/test; JUnit 4 local test; docs only, not compiled here)"
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FormatRemainingTest {
+    @Test
+    fun minutesAndSecondsUnderOneHour() {
+        assertEquals("05:09", formatRemaining(5 * 60 + 9))
+    }
+}
+```
+
+```kotlin title="RemainingTextTest.kt (src/androidTest; Compose UI test; docs only, not compiled here)"
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Rule
+import org.junit.Test
+
+class RemainingTextTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun showsFormattedTime() {
+        composeTestRule.setContent { RemainingText(seconds = 309) }
+        composeTestRule.onNodeWithText("05:09").assertIsDisplayed()
+    }
+}
+```
+
+```text title="Dependencies named in the Android docs"
+testImplementation "junit:junit:$jUnitVersion"                           // local tests
+androidTestImplementation "androidx.compose.ui:ui-test-junit4:$compose_version"  // Compose UI tests
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Package.swift (swift-tools-version 6.0; a scratch package)"
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "Remaining",
+    platforms: [.macOS(.v13)],
+    targets: [
+        .target(name: "Remaining"),
+        .testTarget(name: "RemainingTests", dependencies: ["Remaining"]),
+    ]
+)
+```
+
+```swift title="Sources/Remaining/Remaining.swift"
+/// Pure logic: no UI, no I/O. The cheapest thing to test.
+public func formatRemaining(_ seconds: Int) -> String {
+    if seconds < 0 { return "00:00" }
+    let h = seconds / 3600
+    let m = (seconds % 3600) / 60
+    let s = seconds % 60
+    func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+    return h > 0 ? "\(two(h)):\(two(m))" : "\(two(m)):\(two(s))"
+}
+```
+
+```swift title="Tests/RemainingTests/RemainingTests.swift (swift test)"
+import Testing
+import XCTest
+@testable import Remaining
+
+// Swift Testing (Xcode 16 / Swift 6): a function with @Test, checks with #expect.
+@Test("minutes and seconds under one hour")
+func underAnHour() {
+    #expect(formatRemaining(5 * 60 + 9) == "05:09")
+}
+
+@Test("hours and minutes from one hour", arguments: [(7380, "02:03"), (3600, "01:00")])
+func overAnHour(seconds: Int, expected: String) {
+    #expect(formatRemaining(seconds) == expected)
+}
+
+@Test("FAILS ON PURPOSE") // remove this test to get a green run
+func wrongOnPurpose() {
+    #expect(formatRemaining(60) == "1:00")
+}
+
+// XCTest (since Xcode 5): a class, test methods start with "test", checks with XCTAssert*.
+final class RemainingXCTests: XCTestCase {
+    func testNegativeClampsToZero() {
+        XCTAssertEqual(formatRemaining(-1), "00:00")
+    }
+}
+```
+
+```swift title="LaunchUITests.swift (XCUITest in an app project; docs only, not compiled here)"
+import XCTest
+
+final class LaunchUITests: XCTestCase {
+    func testShowsRemainingTime() {
+        let app = XCUIApplication()
+        app.launch()                                   // synchronous: returns when the app is ready
+        XCTAssertTrue(app.staticTexts["05:09"].exists) // exists: in the current UI hierarchy
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here. Flutter (scratch project): the three unit tests and the widget test passed and the on-purpose test failed with `Expected: '1:00'`, `Actual: '01:00'`, pointing at the first character. Two of my first-draft mistakes are worth knowing: my first "fails on purpose" test passed because its expectation was in fact right, and `find.bySemanticsLabel('Time until next prayer')` found 0 widgets because the `Text` child merged into the same node, so its label is `Time until next prayer` plus a newline plus `05:09`. Swift (`swift test` on macOS, tools 6.0): the XCTest case passed in 0.218 s; Swift Testing ran 3 tests (4 cases), the two good ones passed and `FAILS ON PURPOSE` recorded `Expectation failed: (formatRemaining(60) → "01:00") == "1:00"`. The Kotlin tests and the XCUITest were checked against the docs only (the Compose testing page, the local-tests page, `XCUIApplication.launch()` and `XCUIElement.exists`); the `staticTexts` accessor was not looked up.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A widget test is not a device test">
+`flutter test` runs in a simplified environment, with no real platform. It does not prove a plugin works, a permission dialog appears or an animation feels smooth. Those need an integration test on a device, or a look with your own eyes.
+</Callout>
+
+<Callout type="gotcha" title="The same word means different things">
+"Unit test" on Android usually means a local JVM test. "UI test" on Android is usually an instrumented test on a device, though Android's fundamentals page names Robolectric as a way to run bigger tests locally. On iOS, XCTest is the framework and XCUITest is its UI-driving part. Say which level you mean, not just the framework.
+</Callout>
+
+<Callout type="pitfall" title="A green suite can still hide the biggest risk">
+lnastaqim has many Flutter tests but nothing for the native Android or iOS side (see the snapshot). Native code that you write later, such as a notification receiver or an audio service, needs its own tests at its own level.
+</Callout>
+
+<Callout type="tip" title="Write the failing test first when you fix a bug">
+Reproduce the bug as a test that fails, fix the code, then see it pass. The lab's failing test shows how clearly Flutter and Swift Testing print the difference between expected and actual.
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['test_setup']} />
+
+## Run it yourself
+
+**Flutter**: in a scratch Flutter project **outside** the lnastaqim repo (named `flutter_lab` so the import matches), save the two files above and run `flutter test test/pyramid_lab_test.dart`. Read the failure. Then change `'1:00'` to `'01:00'` and run again.
+
+**Android**, in Android Studio: put the pure function in your module, add `FormatRemainingTest` under `src/test/` and run it (it needs no device); add the Compose test under `src/androidTest/` and run it on an emulator. Compare how long each takes.
+
+**iOS**, in Terminal or Xcode: create the package above and run `swift test`, or add a unit test target in Xcode and press the test button. Remove the on-purpose test to get a green run.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which level?">
+Say whether each check is best as a unit, widget or integration test, and why: 1) a function that turns a Hijri date into a month name, 2) a button that disables itself while loading, 3) "install the app, grant location, see the Qibla needle point", 4) a screen that shows an error text when the network fails.
+
+<Criteria>
+- A level per item.
+- One reason per item that mentions speed, scope or dependencies.
+</Criteria>
+<Hint>Ask what the smallest thing is that you can run to see the bug.</Hint>
+<Solution>
+1) Unit: pure logic, no UI. 2) Widget: one widget with a state and a tap. 3) Integration: real permission dialog, a real sensor and a real device. 4) Widget, with a fake that returns a failure instead of the network (a test double); a real network failure would be slow and flaky.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Add three tests and keep one failing">
+In your scratch project, add three more unit tests for `formatRemaining` (exactly one hour, 59 minutes 59 seconds, and 100 hours). Add one widget test that checks the text for a negative duration. Make exactly one of them fail with a wrong expectation, run, and paste the failure message.
+
+<Criteria>
+- Four new tests in the file.
+- One failure whose message shows expected and actual.
+- A one-line explanation of why the fix belongs in the test or the code.
+</Criteria>
+<Hint>`Duration(hours: 1)` should print `01:00`. For 100 hours, think about what `padLeft(2, '0')` does with a three-digit number.</Hint>
+<Solution>
+`Duration(hours: 1)` gives `01:00`; 59:59 gives `59:59`; 100 hours gives `100:00` because `padLeft` never cuts a longer string. A negative duration shows `00:00` in the widget test. Pick one wrong expectation, run it and read `Expected` and `Actual`. If the code is right, fix the test; if the test shows a real bug, fix the code and keep the test.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A test plan for one lnastaqim feature">
+Pick one feature (prayer times, Qibla or the calendar). Read its tests under `test/features/` (do not edit the repo). List which levels exist, what is faked, and what is not covered. Then write a plan for what you would test in a native Android and a native iOS version of that feature, level by level.
+
+<Criteria>
+- The existing tests named with their level.
+- At least two uncovered risks.
+- A plan with unit, UI and one end-to-end test, per platform.
+</Criteria>
+<Hint>`ls test/features/qibla` and search for `testWidgets`, `matchesGoldenFile` and `class Fake`.</Hint>
+<Solution>
+A good answer names real test files, says which dependencies are faked (the snapshot says 10 files declare fakes) and notes risks the Flutter tests cannot see, such as the native location permission flow, sensor behaviour and notification delivery. The plan lists JUnit and Compose tests for Android, Swift Testing or XCTest and XCUITest for iOS, and one end-to-end journey per platform. The details come from reading the files; this lesson did not audit the tests.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="How does Flutter's testing page define a widget test?"
+	options={['It tests a single function', 'It tests a single widget', 'It tests a complete app', 'It tests only golden images']}
+	answer={1}
+	explain="A unit test tests a single function, method or class; a widget test tests a single widget; an integration test tests a complete app or a large part of it."
+/>
+<Question
+	id="q2"
+	prompt="According to Flutter's trade-off table, which level runs slowly?"
+	options={['Unit', 'Widget', 'Integration', 'All three equally']}
+	answer={2}
+	explain="Unit and widget tests are quick; integration tests are slow, with the highest confidence, cost and dependencies."
+/>
+<Question
+	id="q3"
+	prompt="Where do Android local tests run?"
+	options={['On a device only', 'On your development machine, using the JVM', 'In the Play Store', 'Only in CI']}
+	answer={1}
+	explain="Android: local tests run on your workstation or a server on the JVM; instrumented tests run on a device or emulator."
+/>
+<Question
+	id="q4"
+	prompt="In the lab, why did find.bySemanticsLabel('Time until next prayer') find nothing?"
+	options={['Semantics does not exist in widget tests', 'The Text child merged into the same node, so the label was the two parts joined by a newline', 'The widget was not pumped', 'Flutter does not support labels']}
+	answer={1}
+	explain="The lab read the merged label: Time until next prayer, a newline, then 05:09."
+/>
+<Question
+	id="q5"
+	prompt="Which Swift library uses @Test and #expect?"
+	options={['XCTest', 'Swift Testing', 'XCUITest', 'Instruments']}
+	answer={1}
+	explain="Swift Testing (Swift 6, Xcode 16). XCTest uses test-prefixed methods and XCTAssert functions."
+/>
+<Question
+	id="q6"
+	prompt="What does lnastaqim's repo have for native Android tests?"
+	options={['A full androidTest suite', 'No test or androidTest folder under android/app/src', 'Robolectric tests only', 'Espresso tests only']}
+	answer={1}
+	explain="The snapshot shows android/app/src has debug, main, profile and the two flavor folders, and no test folders. The iOS RunnerTests file is the template stub."
+/>
+</Quiz>
+
+## Further reading
+
+- [Testing Flutter apps (Flutter)](https://docs.flutter.dev/testing/overview)
+- [Fundamentals of testing Android apps (Android)](https://developer.android.com/training/testing/fundamentals)
+- [Build local unit tests (Android)](https://developer.android.com/training/testing/local-tests)
+- [Test your Compose layout (Android)](https://developer.android.com/develop/ui/compose/testing)
+- [Swift Testing (Apple)](https://developer.apple.com/documentation/testing)
+- [XCTest (Apple)](https://developer.apple.com/documentation/xctest)
+- [XCUIApplication (Apple)](https://developer.apple.com/documentation/xcuiautomation/xcuiapplication)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** the first screens of your native app get a unit test and a UI test from day one. In **M11** the release checklist needs the three levels running in CI, which the next lesson explains.
+</FeedsInto>

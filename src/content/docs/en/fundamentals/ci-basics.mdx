@@ -1,0 +1,320 @@
+---
+title: "CI basics for mobile"
+description: "What continuous integration is, how a GitHub Actions workflow runs analysis, tests and builds on a clean machine, and what changes when you build native Android and iOS apps."
+kind: lesson
+goal: "Read a GitHub Actions workflow, explain why each step exists and what makes a step fail the build, write a minimal Flutter workflow, and list the commands and machines a native Android and iOS pipeline needs."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/testing-pyramid]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter analyze, flutter test, flutter build)"
+  android: "API 24+ (Gradle wrapper: ./gradlew test, connectedAndroidTest)"
+  ios: "15+ (xcodebuild on macOS; Xcode Cloud)"
+verified_on: 2026-11-07
+concepts: [ci-pipeline, automated-tests]
+feedsInto: [M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+CI is a strict, tireless colleague with a clean laptop who, whenever you propose a change, takes it, builds the app from scratch, runs every check and tells everyone the result, so "it works on my machine" stops being enough.
+
+## Why it exists, and a short history
+
+GitHub's documentation defines continuous integration (CI) as a practice that requires frequently committing code to a shared repository; committing more often detects errors sooner and reduces the amount of code a developer must debug. A CI server makes that practical by running the same checks on every change, on a machine nobody has configured by hand.
+
+On GitHub the pieces are named like this: a **workflow** is an automated process defined by a YAML file in `.github/workflows/` that runs when an **event** happens (a pull request, a push, a release, a schedule, a manual click); it contains **jobs**, each running on a **runner** (a server, one job at a time, a fresh virtual machine for each run) and made of **steps** that run a script or an **action** (a reusable extension). GitHub provides Ubuntu, Windows and macOS runners.
+
+Mobile adds two twists. A Flutter app has two platform builds, and the iOS build needs a Mac, so CI for both platforms needs more than one kind of machine. The second twist is distribution: a release pipeline signs the app and hands it to a store or a tester service, which is why it holds secrets (lesson A16 covered signing).
+
+## Step by step
+
+First, six terms:
+- **Workflow / job / step**: the file, the group of steps on one machine, one command or action.
+- **Trigger (event)**: what starts a workflow.
+- **Runner**: the machine that runs a job.
+- **Artifact**: a file a job saves for later, such as an APK.
+- **Secret**: a value kept by the CI service and handed to a step without being written in the repository.
+- **Exit code**: the number a command returns; zero means success and any other number fails the step.
+
+### 1. A step fails when its command exits with a non-zero code
+
+That is the whole mechanism. `flutter test` exits non-zero when a test fails, so the step fails, the job stops and the pull request shows a red mark. The lab below shows that the same rule can quietly work against you: a command that only reports a problem, without a non-zero exit code, never fails the build.
+
+### 2. Cheap checks first, expensive builds later
+
+The repo's pull-request workflow runs formatting, analysis and tests in one job and builds an APK in a second job that `needs` the first. If analysis fails, the build job (allowed to run up to 45 minutes) never starts.
+
+### 3. Start only what you need
+
+Workflows can cancel an older run of the same branch (`concurrency` with `cancel-in-progress`), limit how long a job may run (`timeout-minutes`) and give the token the least rights (`permissions`). Both of the repo's workflows set a timeout and least-privilege permissions; the pull-request workflow cancels older runs of the same ref, while the release workflow deliberately does not (`cancel-in-progress: false`).
+
+### 4. Secrets and permissions
+
+A secret is not available in a step's `if` condition: the GitHub docs list the contexts allowed there, and `secrets` is not among them. The release workflow copies a secret into a step-level environment variable and tests that variable instead (see the verify note below: a step's own `env` may not be visible to its own `if`). A third-party action is code that runs with your token. GitHub's secure-use page says that pinning an action to a full-length commit SHA mitigates the risk of a bad actor adding a backdoor to the action's repository; a tag like `@v4` can move.
+
+### 5. Native projects use native commands
+
+Android's docs table: run local unit tests with `./gradlew test`, and instrumented tests with `./gradlew connectedAndroidTest`, which needs a device or emulator. The Gradle wrapper is available from the root of each project you create with Android Studio. On iOS, `xcodebuild` takes `-scheme`, `-destination` and the `test` action; Apple's own CI service is Xcode Cloud, which builds, tests and distributes apps.
+
+## See it
+
+<Mermaid
+	caption="The pull-request pipeline of this repo, simplified. Code-quality gates the build. A red box means the whole run is red and the pull request shows it."
+	chart={`flowchart LR
+    E["Event: pull request or push"] --> C["Job 1: format, analyze, test"]
+    C -->|pass| B["Job 2: build the dev APK"]
+    C -->|fail| R["Red: stop, build never starts"]
+    B -->|pass| G["Green: ready to review"]
+    B -->|fail| R`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['ci-pipeline', 'automated-tests']} />
+
+The Flutter tab has a small workflow and a local script that runs the same commands, with results from a scratch project. The Android and iOS tabs show the equivalent workflow jobs (not run here).
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```yaml title=".github/workflows/ci.yml (a minimal workflow; parsed here, not run on GitHub)"
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+```
+
+```sh title="ci.sh (run the same checks on your own machine before you push)"
+#!/bin/sh
+set -e   # stop at the first command that exits non-zero, as a CI job does
+dart format --output=none --set-exit-if-changed .
+flutter analyze --no-fatal-infos
+flutter test
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```yaml title=".github/workflows/android.yml (docs only, not run here)"
+name: Android
+on: [pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./gradlew test            # local unit tests, on the JVM
+      - run: ./gradlew assembleDebug   # a debug APK, signed with the debug key
+```
+
+```text title="Instrumented tests need a device"
+./gradlew connectedAndroidTest   # needs an emulator or a connected device
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```yaml title=".github/workflows/ios.yml (docs only, not run here)"
+name: iOS
+on: [pull_request]
+jobs:
+  test:
+    runs-on: macos-latest          # iOS builds need a Mac runner
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          xcodebuild test
+          -scheme MyApp
+          -destination 'platform=iOS Simulator,name=<a simulator name from xcrun simctl list>'
+```
+
+```text title="Apple's own CI"
+Xcode Cloud: build, test and distribute from Xcode and App Store Connect.
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here. Workflow files: the `yaml` package parsed both of the repo's workflows read-only. `pr_checks.yml` has triggers `pull_request`, `push` and `workflow_dispatch`, and two jobs: `code-quality` (9 steps) and `build-validation` (8 steps, `needs: code-quality`); the release workflow has triggers `release`, `push` (tags) and `workflow_dispatch`, and one job of 11 steps. All run on `ubuntu-latest`. I did not run anything on GitHub, so I cannot say whether the runs pass. Exit codes in a scratch Flutter project: `dart format --output=none` on a badly formatted file printed `Changed lib/ugly.dart` and exited **0**; the same command with `--set-exit-if-changed` exited **1**. `flutter analyze` on a project with three info-level lints exited **0** with `--no-fatal-infos` and **1** without it. `xcodebuild` on this Mac accepts `-project`, `-workspace`, `-scheme`, `-destination` and `-resultBundlePath`, and its manual lists a `test` action and the `platform=iOS Simulator,name=...` destination form. The Android and iOS workflow jobs are docs-only.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A check that cannot fail is decoration">
+lnastaqim's pull-request workflow runs `dart format --output=none .` without `--set-exit-if-changed`, and also marks the step `continue-on-error`. The lab shows the command exits 0 even when files need formatting, so this step can never turn the run red. Whether that is deliberate is not something the files say. `CONTRIBUTING.md` asks for `--set-exit-if-changed`.
+</Callout>
+
+<Callout type="gotcha" title="`--no-fatal-infos` is a decision">
+By default `flutter analyze` exits non-zero on info-level lints too (the lab showed exit 1). The workflow passes `--no-fatal-infos`, so infos are shown but only warnings and errors fail. Write down which severity you let fail the build; a team should choose it once.
+</Callout>
+
+<Callout type="pitfall" title="No Mac, no iOS check">
+Both workflows run on Ubuntu only (see the snapshot), so a change that breaks the iOS build, or an iOS-only test, is not caught by CI. For a native iOS app you will need a macOS runner or Xcode Cloud.
+</Callout>
+
+<Callout type="pitfall" title="Version numbers in two places">
+The fastlane lane sets the build name and number on its own command line, while `pubspec.yaml` holds another version (see the snapshot). When a release is built by one path and a person expects the other, the numbers disagree. Keep one source of truth.
+</Callout>
+
+<Callout type="verify" title="Do the workflows pass today?">
+This lesson read the workflow files and ran their commands in a scratch project, but did not look at the run history on GitHub. Open the Actions tab to see how often the runs are red, how long they take and whether the optional Firebase step ever runs. In the release workflow the `if` that tests `FIREBASE_CLI_TOKEN` sits on the same step whose own `env` sets it; the GitHub docs list `env` among the contexts allowed in a step's `if`, but they do not say that a step's own `env` is visible there, so the step may never run. Move the variable to job level, or check an earlier step's output, and confirm in a real run.
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['ci_setup']} />
+
+## Run it yourself
+
+**Flutter**: in a scratch project **outside** the lnastaqim repo run the three commands of `ci.sh` and write down each exit code with `echo $?`. Put a badly formatted file in `lib/` and compare `dart format --output=none` with and without `--set-exit-if-changed`. Save the workflow as `.github/workflows/ci.yml` only in a repository of your own.
+
+**Android**, in Android Studio or a terminal: in a native project, run `./gradlew test` and open `build/reports/tests/`. Then run `./gradlew connectedAndroidTest` with an emulator running and compare the time.
+
+**iOS**, in Terminal: list simulators with `xcrun simctl list devices available`, pick one name, and run `xcodebuild test -scheme <yours> -destination 'platform=iOS Simulator,name=<name>'` in a native project.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the workflow">
+Using the snapshot, answer: 1) which events start the pull-request workflow, 2) what makes the build job wait, 3) which job runs `flutter test`, 4) which command can never turn the run red and why.
+
+<Criteria>
+- Four short answers that match the snapshot.
+- The reason for item 4 mentions the exit code.
+</Criteria>
+<Hint>Search for `needs:` and for `--set-exit-if-changed`.</Hint>
+<Solution>
+1) Pull requests and pushes to main, dev and v2, plus a manual run. 2) `needs: code-quality`, so build-validation starts only after the first job passes. 3) `code-quality`. 4) The format step: without `--set-exit-if-changed` the command exits 0 even when files change (the lab showed exit 0 versus 1), and the step is also `continue-on-error`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Write the workflow for your lab project">
+Write a workflow for a Flutter project that runs on pull requests to `main`, cancels older runs, has a 15-minute timeout, and fails on badly formatted code, on analyzer warnings and on test failures. Parse it with any YAML tool to check the syntax.
+
+<Criteria>
+- Triggers, concurrency, timeout and read-only permissions.
+- The three commands with the right flags.
+- A statement of how you checked the YAML.
+</Criteria>
+<Hint>Start from the minimal workflow above and change two numbers.</Hint>
+<Solution>
+The minimal workflow with `timeout-minutes: 15` meets all points: `--set-exit-if-changed` makes formatting fail the run, and `flutter analyze --no-fatal-infos` fails on warnings and errors but not on infos. Check the syntax with a YAML parser; a parse only proves the file is valid YAML, not that GitHub accepts every key, so also push it to a scratch repository and read the first run.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A CI plan for the native apps">
+Design the CI for lnastaqim after it has native Android and iOS apps. List the jobs, the runners, the commands, which jobs run on every pull request and which only on a release tag, and which secrets each needs. Say what you would pin and what you would cache. Do not edit the repo.
+
+<Criteria>
+- At least four jobs with runner and command.
+- A split between pull-request and release jobs.
+- Secrets named by purpose (not values), and one pinning decision.
+</Criteria>
+<Hint>Think about signing (lesson A16), tests (A19) and what must run on a Mac.</Hint>
+<Solution>
+A good plan has Android jobs on Ubuntu (`./gradlew test`, `assembleDebug` on every pull request; a signed AAB only on a release tag) and iOS jobs on macOS (`xcodebuild test` on every pull request; archive and upload only on a tag). Secrets are the Android upload key and passwords, and the Apple signing and App Store Connect credentials, kept as CI secrets and not in git. It pins third-party actions by commit SHA (GitHub's recommendation) and caches Gradle and the Swift package manager downloads. The plan is yours; this lesson does not choose the tools for you.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What makes a CI step fail?"
+	options={['A comment in the log', 'The command it runs exits with a non-zero code', 'A slow network', 'A long step name']}
+	answer={1}
+	explain="A non-zero exit code fails the step, which stops the job unless continue-on-error is set."
+/>
+<Question
+	id="q2"
+	prompt="In the lab, what did dart format --output=none return on a badly formatted file without --set-exit-if-changed?"
+	options={['Exit code 1', 'Exit code 0', 'It crashed', 'It rewrote the file']}
+	answer={1}
+	explain="It printed Changed lib/ugly.dart and exited 0; with --set-exit-if-changed it exited 1."
+/>
+<Question
+	id="q3"
+	prompt="What does needs: code-quality do in the repo's pull-request workflow?"
+	options={['Installs the code-quality tool', 'Makes the build job wait for the code-quality job to succeed', 'Runs both in parallel', 'Skips the build']}
+	answer={1}
+	explain="A job with needs starts only after the listed job finishes successfully."
+/>
+<Question
+	id="q4"
+	prompt="Why does the release workflow copy a secret into an environment variable before testing it in an if?"
+	options={['Secrets are not in the contexts allowed in a step if', 'Secrets are free', 'GitHub forbids secrets entirely', 'Environment variables are faster']}
+	answer={0}
+	explain="GitHub's context table for steps.if lists github, needs, strategy, matrix, job, runner, env, vars, steps and inputs, with no secrets."
+/>
+<Question
+	id="q5"
+	prompt="Which Gradle command runs Android local unit tests?"
+	options={['./gradlew connectedAndroidTest', './gradlew test', './gradlew assembleDebug', './gradlew clean']}
+	answer={1}
+	explain="Android's command-line testing page: the local unit test is the test task; instrumented tests use connectedAndroidTest."
+/>
+<Question
+	id="q6"
+	prompt="Which kind of runner do iOS builds and tests need?"
+	options={['Ubuntu', 'macOS', 'Windows', 'Any of them']}
+	answer={1}
+	explain="xcodebuild is part of Xcode, which runs on macOS; GitHub offers macOS runners and Apple offers Xcode Cloud."
+/>
+</Quiz>
+
+## Further reading
+
+- [About continuous integration (GitHub)](https://docs.github.com/en/actions/get-started/continuous-integration)
+- [Understanding GitHub Actions (GitHub)](https://docs.github.com/en/actions/get-started/understand-github-actions)
+- [Contexts (GitHub)](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+- [Secure use reference (GitHub)](https://docs.github.com/en/actions/reference/security/secure-use)
+- [GitHub-hosted runners (GitHub)](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+- [Continuous delivery with Flutter (Flutter)](https://docs.flutter.dev/deployment/cd)
+- [Test from the command line (Android)](https://developer.android.com/studio/test/command-line)
+- [Build your app from the command line (Android)](https://developer.android.com/build/building-cmdline)
+- [Xcode Cloud (Apple)](https://developer.apple.com/documentation/xcode/xcode-cloud)
+
+## Feeds into
+
+<FeedsInto>
+In **M11** the release checklist depends on a pipeline that tests, signs and uploads both native apps without a person's laptop. This lesson is the frame; the Git lesson that follows covers what must be committed for a clean machine to build your project at all.
+</FeedsInto>

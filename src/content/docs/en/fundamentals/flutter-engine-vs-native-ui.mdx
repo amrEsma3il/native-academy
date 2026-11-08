@@ -67,7 +67,7 @@ The overview says that to the operating system, a Flutter app is packaged like a
 ### 2. What the native side sees
 
 - **Android**: by default Flutter is loaded as an `Activity`. The view is a `FlutterView`, which renders Flutter content either as a view or as a texture, depending on composition and z-ordering needs.
-- **iOS**: Flutter is loaded into a `UIViewController`. The embedder creates a `FlutterEngine` that hosts the Dart VM and the runtime, and a `FlutterViewController` that attaches to it, passes UIKit input events into Flutter and displays frames the engine renders using Metal or OpenGL.
+- **iOS**: Flutter is loaded into a `UIViewController`. The embedder creates a `FlutterEngine` that hosts the Dart VM and the runtime, and a `FlutterViewController` that attaches to it, passes UIKit input events into Flutter and displays frames the engine renders using Metal (the architectural overview also mentions OpenGL, but the Impeller page says Impeller is the only renderer on iOS).
 
 That is the native part of your app: one host screen that Flutter draws into. A native Button does not exist for each Flutter button.
 

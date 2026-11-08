@@ -230,7 +230,7 @@ Run the Android-side and the Apple-side signing labs. Then change what you flip:
 - The outcome for the renamed file inside the jar.
 - A sentence on what signing proves and what it does not (it does not say the code is safe).
 </Criteria>
-<Hint>The Mach-O signature covers the pages listed in the code directory; bytes outside are not hashed. Do not draw a conclusion about the jar rename before you run it.</Hint>
+<Hint>The Mach-O signature covers the pages listed in the code directory; bytes outside are probably not hashed (the lab did not confirm why). Do not draw a conclusion about the jar rename before you run it.</Hint>
 <Solution>
 Offsets inside the signed pages (1000, 5000) are detected; bytes further on (12000, 17000 in this lab's 27 KB binary) were not, probably because they lie outside the hashed region. The jar rename result must come from your own run; this lesson did not test it. Signing proves the contents are the ones the key holder signed and that they were not changed afterwards; it does not prove the code is harmless or correct.
 </Solution>

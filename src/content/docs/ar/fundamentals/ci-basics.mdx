@@ -1,0 +1,320 @@
+---
+title: "أساسيات CI للموبايل"
+description: "ما هو التكامل المستمر، وكيف يشغّل workflow في GitHub Actions التحليل والاختبارات والبناء على جهاز نظيف، وما الذي يتغير حين تبني تطبيقي Android وiOS أصليين."
+kind: lesson
+goal: "أن تقرأ workflow في GitHub Actions، وتشرح لماذا توجد كل خطوة وما الذي يجعل الخطوة تفشل البناء، وتكتب workflow بسيطًا لـ Flutter، وتعدّد الأوامر والأجهزة التي يحتاجها خط بناء لتطبيقي Android وiOS أصليين."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/testing-pyramid]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter analyze, flutter test, flutter build)"
+  android: "API 24+ (Gradle wrapper: ./gradlew test, connectedAndroidTest)"
+  ios: "15+ (xcodebuild on macOS; Xcode Cloud)"
+verified_on: 2026-11-07
+concepts: [ci-pipeline, automated-tests]
+feedsInto: [M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ CI زميل صارم لا يتعب ومعه حاسوب نظيف: كلما اقترحت تغييرًا أخذه، وبنى التطبيق من الصفر، وشغّل كل الفحوص، وأخبر الجميع بالنتيجة، فلا يعود «يعمل على جهازي» كافيًا.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+تعرّف وثائق GitHub التكامل المستمر (continuous integration) بأنه ممارسة تتطلب إيداع الكود كثيرًا في مستودع مشترك؛ فالإيداع الأكثر تكرارًا يكشف الأخطاء أبكر ويقلل مقدار الكود الذي يجب على المطور تتبّعه. ويجعل خادم CI ذلك عمليًا بتشغيل الفحوص نفسها على كل تغيير، على جهاز لم يضبطه أحد بيده.
+
+وفي GitHub تُسمّى الأجزاء هكذا: **workflow** عملية آلية يعرّفها ملف YAML في `.github/workflows/` وتعمل حين يقع **event** (طلب دمج، أو push، أو إصدار، أو جدول زمني، أو نقرة يدوية)؛ وفيها **jobs**، يعمل كل منها على **runner** (خادم يشغّل job واحدًا في كل مرة، وآلة افتراضية جديدة لكل تشغيل) ويتكون من **steps** تشغّل سكربتًا أو **action** (امتدادًا قابلًا لإعادة الاستعمال). وتوفر GitHub أجهزة Ubuntu وWindows وmacOS.
+
+وللموبايل التواءان. تطبيق Flutter له بناءان للمنصتين، وبناء iOS يحتاج جهاز Mac، فيحتاج الـ CI للمنصتين أكثر من نوع واحد من الأجهزة. والالتواء الثاني التوزيع: خط الإصدار يوقّع التطبيق ويسلّمه إلى متجر أو خدمة اختبار، ولذلك يحمل أسرارًا (غطّى الدرس A16 التوقيع).
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Workflow / job / step**: الملف، ومجموعة الخطوات على جهاز واحد، وأمر واحد أو action.
+- **Trigger (event)**: ما يبدأ الـ workflow.
+- **Runner**: الجهاز الذي يشغّل الـ job.
+- **Artifact**: ملف يحفظه الـ job لاحقًا، مثل APK.
+- **Secret (سر)**: قيمة تحفظها خدمة الـ CI وتسلّمها لخطوة دون كتابتها في المستودع.
+- **Exit code (رمز الخروج)**: الرقم الذي يعيده أمر؛ الصفر نجاح وأي رقم آخر يفشل الخطوة.
+
+### 1. تفشل الخطوة حين يخرج أمرها برمز غير صفري
+
+هذه هي الآلية كلها. `flutter test` يخرج برمز غير صفري حين يفشل اختبار، فتفشل الخطوة ويتوقف الـ job وتُظهر علامة حمراء على طلب الدمج. ويُظهر المختبر أدناه أن القاعدة نفسها قد تعمل ضدك بهدوء: أمر يبلّغ عن مشكلة دون رمز خروج غير صفري لا يفشل البناء أبدًا.
+
+### 2. الفحوص الرخيصة أولًا والبناء الغالي لاحقًا
+
+يشغّل الـ workflow الخاص بطلبات الدمج في المستودع التنسيق والتحليل والاختبارات في job واحد، ويبني APK في job ثانٍ يعتمد (`needs`) على الأول. فإن فشل التحليل فلن يبدأ job البناء (المسموح له بالعمل حتى 45 دقيقة).
+
+### 3. لا تشغّل إلا ما تحتاج
+
+يمكن للـ workflow إلغاء تشغيل أقدم لنفس الفرع (`concurrency` مع `cancel-in-progress`)، وتحديد المدة القصوى للـ job (`timeout-minutes`)، وإعطاء الرمز المميز (token) أقل الصلاحيات (`permissions`). وكلا workflow في المستودع يضبط مهلة وصلاحيات دنيا؛ أما workflow طلبات الدمج فيلغي التشغيلات الأقدم لنفس المرجع، بينما workflow الإصدار لا يفعل عمدًا (`cancel-in-progress: false`).
+
+### 4. الأسرار والصلاحيات
+
+السر غير متاح في شرط `if` الخاص بالخطوة: تسرد وثائق GitHub الـ contexts المسموحة هناك، و`secrets` ليس بينها. وينسخ الـ workflow الخاص بالإصدار السرَّ إلى متغير بيئة على مستوى الخطوة ثم يفحص المتغير بدلًا منه (انظر ملاحظة التحقق أدناه: قد لا يكون `env` الخاص بالخطوة مرئيًا لشرط `if` الخاص بها نفسها). والـ action الخارجي كود يعمل برمزك المميز. وتقول صفحة الاستعمال الآمن في GitHub إن تثبيت الـ action على commit SHA كامل الطول يخفف خطر أن يضيف مهاجم بابًا خلفيًا إلى مستودع الـ action؛ أما وسم مثل `@v4` فقد يتحرك.
+
+### 5. المشاريع الأصلية تستعمل أوامرها الأصلية
+
+جدول وثائق Android: شغّل اختبارات الوحدة المحلية بـ `./gradlew test`، والاختبارات instrumented بـ `./gradlew connectedAndroidTest` الذي يحتاج جهازًا أو محاكيًا. وغلاف Gradle (wrapper) متاح من جذر كل مشروع تنشئه بـ Android Studio. وفي iOS يأخذ `xcodebuild` الخيارين `-scheme` و`-destination` والإجراء `test`؛ وخدمة CI من Apple هي Xcode Cloud التي تبني التطبيقات وتختبرها وتوزعها.
+
+## شاهدها
+
+<Mermaid
+	caption="خط طلبات الدمج في هذا المستودع مبسّطًا. job الجودة يحرس البناء. والمربع الأحمر يعني أن التشغيل كله أحمر ويظهر ذلك على طلب الدمج."
+	chart={`flowchart LR
+    E["Event: pull request or push"] --> C["Job 1: format, analyze, test"]
+    C -->|pass| B["Job 2: build the dev APK"]
+    C -->|fail| R["Red: stop, build never starts"]
+    B -->|pass| G["Green: ready to review"]
+    B -->|fail| R`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['ci-pipeline', 'automated-tests']} />
+
+في لسان Flutter workflow صغير وسكربت محلي يشغّل الأوامر نفسها، مع نتائج من مشروع تجريبي. ويعرض لسانا Android وiOS مهام الـ workflow المقابلة (لم تُشغَّل هنا).
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```yaml title=".github/workflows/ci.yml (a minimal workflow; parsed here, not run on GitHub)"
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+```
+
+```sh title="ci.sh (run the same checks on your own machine before you push)"
+#!/bin/sh
+set -e   # stop at the first command that exits non-zero, as a CI job does
+dart format --output=none --set-exit-if-changed .
+flutter analyze --no-fatal-infos
+flutter test
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```yaml title=".github/workflows/android.yml (docs only, not run here)"
+name: Android
+on: [pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./gradlew test            # local unit tests, on the JVM
+      - run: ./gradlew assembleDebug   # a debug APK, signed with the debug key
+```
+
+```text title="Instrumented tests need a device"
+./gradlew connectedAndroidTest   # needs an emulator or a connected device
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```yaml title=".github/workflows/ios.yml (docs only, not run here)"
+name: iOS
+on: [pull_request]
+jobs:
+  test:
+    runs-on: macos-latest          # iOS builds need a Mac runner
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          xcodebuild test
+          -scheme MyApp
+          -destination 'platform=iOS Simulator,name=<a simulator name from xcrun simctl list>'
+```
+
+```text title="Apple's own CI"
+Xcode Cloud: build, test and distribute from Xcode and App Store Connect.
+```
+
+</TabItem>
+</Tabs>
+
+الملاحظات عند التشغيل هنا. ملفات الـ workflow: حلّلت حزمة `yaml` ملفّي المستودع بالقراءة فقط. في `pr_checks.yml` المشغّلات `pull_request` و`push` و`workflow_dispatch`، وفيه jobان: `code-quality` (9 خطوات) و`build-validation` (8 خطوات، و`needs: code-quality`)؛ وفي workflow الإصدار المشغّلات `release` و`push` (وسوم) و`workflow_dispatch`، وjob واحد من 11 خطوة. وكلها على `ubuntu-latest`. لم أشغّل شيئًا على GitHub، فلا أستطيع القول هل تنجح التشغيلات. رموز الخروج في مشروع Flutter تجريبي: أمر `dart format --output=none` على ملف سيئ التنسيق طبع `Changed lib/ugly.dart` وخرج بالرمز **0**؛ والأمر نفسه مع `--set-exit-if-changed` خرج بالرمز **1**. وخرج `flutter analyze` على مشروع فيه ثلاث ملاحظات info بالرمز **0** مع `--no-fatal-infos` وبالرمز **1** بدونه. ويقبل `xcodebuild` على هذا الـ Mac الخيارات `-project` و`-workspace` و`-scheme` و`-destination` و`-resultBundlePath`، ويسرد دليله الإجراء `test` وصيغة الوجهة `platform=iOS Simulator,name=...`. أما مهام Android وiOS فمن الوثائق فقط.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="فحص لا يستطيع أن يفشل مجرد زينة">
+يشغّل workflow طلبات الدمج في lnastaqim الأمر `dart format --output=none .` دون `--set-exit-if-changed`، ويعلّم الخطوة أيضًا بـ `continue-on-error`. ويُظهر المختبر أن الأمر يخرج بالرمز 0 حتى حين تحتاج الملفات إلى تنسيق، فلا تستطيع هذه الخطوة أن تحمّر التشغيل أبدًا. وهل ذلك مقصود؟ الملفات لا تقول. أما `CONTRIBUTING.md` فيطلب `--set-exit-if-changed`.
+</Callout>
+
+<Callout type="gotcha" title="`--no-fatal-infos` قرار">
+افتراضيًا يخرج `flutter analyze` برمز غير صفري حتى على ملاحظات info (أظهر المختبر الرمز 1). ويمرر الـ workflow الخيار `--no-fatal-infos` فتظهر الملاحظات لكن التحذيرات والأخطاء وحدها تفشل البناء. دوّن أي مستوى خطورة تدعه يفشل البناء؛ وعلى الفريق أن يختاره مرة واحدة.
+</Callout>
+
+<Callout type="pitfall" title="لا Mac، لا فحص لـ iOS">
+يعمل الـ workflowان على Ubuntu فقط (انظر اللقطة)، فتغيير يكسر بناء iOS، أو اختبار خاص بـ iOS، لا يلتقطه الـ CI. وفي تطبيق iOS الأصلي ستحتاج runner بنظام macOS أو Xcode Cloud.
+</Callout>
+
+<Callout type="pitfall" title="رقم الإصدار في مكانين">
+يضبط مسار fastlane اسم البناء ورقمه في سطر الأوامر نفسه، بينما يحمل `pubspec.yaml` إصدارًا آخر (انظر اللقطة). وحين يُبنى الإصدار بمسار ويتوقع شخص المسار الآخر تختلف الأرقام. أبقِ مصدرًا واحدًا للحقيقة.
+</Callout>
+
+<Callout type="verify" title="هل تنجح الـ workflows اليوم؟">
+قرأ هذا الدرس ملفات الـ workflow وشغّل أوامرها في مشروع تجريبي، لكنه لم ينظر في سجل التشغيلات على GitHub. افتح تبويب Actions لترى كم مرة تكون التشغيلات حمراء، وكم تستغرق، وهل تعمل خطوة Firebase الاختيارية أصلًا. في workflow الإصدار يقع شرط `if` الذي يفحص `FIREBASE_CLI_TOKEN` على الخطوة نفسها التي يضبطه `env` الخاص بها؛ وتسرد وثائق GitHub الـ `env` ضمن الـ contexts المسموحة في `if` الخطوة، لكنها لا تقول إن `env` الخطوة نفسها مرئي هناك، فقد لا تعمل الخطوة أبدًا. انقل المتغير إلى مستوى الـ job أو افحص ناتج خطوة سابقة، وتأكد من ذلك بتشغيل حقيقي.
+</Callout>
+
+ماذا يفعل lnastaqim؟
+
+<RepoSnapshot keys={['ci_setup']} />
+
+## جرّبها بنفسك
+
+**Flutter**: في مشروع تجريبي **خارج** مستودع lnastaqim شغّل الأوامر الثلاثة في `ci.sh` ودوّن رمز خروج كل منها بـ `echo $?`. ضع ملفًا سيئ التنسيق في `lib/` وقارن `dart format --output=none` مع `--set-exit-if-changed` وبدونه. واحفظ الـ workflow باسم `.github/workflows/ci.yml` في مستودع خاص بك فقط.
+
+**Android** في Android Studio أو الطرفية: في مشروع أصلي شغّل `./gradlew test` وافتح `build/reports/tests/`. ثم شغّل `./gradlew connectedAndroidTest` ومحاكٍ يعمل، وقارن الزمن.
+
+**iOS** في Terminal: اعرض المحاكيات بـ `xcrun simctl list devices available`، واختر اسمًا، وشغّل `xcodebuild test -scheme <yours> -destination 'platform=iOS Simulator,name=<name>'` في مشروع أصلي.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اقرأ الـ workflow">
+من اللقطة أجب: 1) ما الأحداث التي تبدأ workflow طلبات الدمج، 2) ما الذي يجعل job البناء ينتظر، 3) أي job يشغّل `flutter test`، 4) أي أمر لا يستطيع أن يحمّر التشغيل ولماذا.
+
+<Criteria>
+- أربع إجابات قصيرة تطابق اللقطة.
+- سبب البند 4 يذكر رمز الخروج.
+</Criteria>
+<Hint>ابحث عن `needs:` وعن `--set-exit-if-changed`.</Hint>
+<Solution>
+1) طلبات الدمج والـ push إلى main وdev وv2، إضافة إلى التشغيل اليدوي. 2) `needs: code-quality`، فيبدأ build-validation بعد نجاح الـ job الأول فقط. 3) `code-quality`. 4) خطوة التنسيق: بدون `--set-exit-if-changed` يخرج الأمر بالرمز 0 حتى حين تتغير الملفات (أظهر المختبر 0 مقابل 1)، والخطوة أيضًا `continue-on-error`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اكتب الـ workflow لمشروعك التجريبي">
+اكتب workflow لمشروع Flutter يعمل على طلبات الدمج إلى `main`، ويلغي التشغيلات الأقدم، وله مهلة 15 دقيقة، ويفشل عند الكود سيئ التنسيق وعند تحذيرات المحلل وعند فشل الاختبارات. حلّله بأي أداة YAML للتأكد من الصياغة.
+
+<Criteria>
+- المشغّلات والـ concurrency والمهلة وصلاحيات القراءة فقط.
+- الأوامر الثلاثة بالخيارات الصحيحة.
+- بيان بكيفية فحصك للـ YAML.
+</Criteria>
+<Hint>ابدأ من الـ workflow البسيط أعلاه وغيّر رقمين.</Hint>
+<Solution>
+الـ workflow البسيط مع `timeout-minutes: 15` يحقق كل النقاط: `--set-exit-if-changed` يجعل التنسيق يفشل التشغيل، و`flutter analyze --no-fatal-infos` يفشل عند التحذيرات والأخطاء لا عند الـ infos. افحص الصياغة بمحلل YAML؛ والتحليل لا يثبت إلا أن الملف YAML صالح، لا أن GitHub تقبل كل مفتاح، فادفعه أيضًا إلى مستودع تجريبي واقرأ أول تشغيل.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="خطة CI للتطبيقين الأصليين">
+صمّم الـ CI لـ lnastaqim بعد أن يصير له تطبيقا Android وiOS أصليان. اذكر الـ jobs والـ runners والأوامر، وأيها يعمل على كل طلب دمج وأيها على وسم إصدار فقط، وأي الأسرار يحتاج كل منها. وقل ما الذي تثبّته وما الذي تخزّنه مؤقتًا (cache). لا تعدّل المستودع.
+
+<Criteria>
+- أربع مهام على الأقل مع runner وأمر.
+- فصل بين مهام طلبات الدمج ومهام الإصدار.
+- أسرار مسمّاة بالغرض (لا بالقيمة)، وقرار تثبيت واحد.
+</Criteria>
+<Hint>فكّر في التوقيع (الدرس A16) والاختبارات (A19) وما يجب أن يعمل على Mac.</Hint>
+<Solution>
+الخطة الجيدة فيها مهام Android على Ubuntu (`./gradlew test` و`assembleDebug` على كل طلب دمج؛ وAAB موقَّع على وسم إصدار فقط) ومهام iOS على macOS (`xcodebuild test` على كل طلب دمج؛ والأرشفة والرفع على وسم فقط). والأسرار هي مفتاح الرفع وكلمات المرور في Android، وبيانات التوقيع وApp Store Connect عند Apple، محفوظة أسرارًا في الـ CI لا في git. وتثبّت الـ actions الخارجية على commit SHA (توصية GitHub)، وتخزّن مؤقتًا تنزيلات Gradle وSwift package manager. الخطة خطتك؛ ولا يختار لك هذا الدرس الأدوات.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ما الذي يجعل خطوة CI تفشل؟"
+	options={['تعليق في السجل', 'أن يخرج الأمر الذي تشغّله برمز غير صفري', 'شبكة بطيئة', 'اسم خطوة طويل']}
+	answer={1}
+	explain="الرمز غير الصفري يفشل الخطوة، فيتوقف الـ job ما لم يُضبط continue-on-error."
+/>
+<Question
+	id="q2"
+	prompt="في المختبر، ماذا أعاد dart format --output=none على ملف سيئ التنسيق بدون --set-exit-if-changed؟"
+	options={['الرمز 1', 'الرمز 0', 'انهار', 'أعاد كتابة الملف']}
+	answer={1}
+	explain="طبع Changed lib/ugly.dart وخرج بالرمز 0؛ ومع --set-exit-if-changed خرج بالرمز 1."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يفعل needs: code-quality في workflow طلبات الدمج في المستودع؟"
+	options={['يثبّت أداة الجودة', 'يجعل job البناء ينتظر نجاح job الجودة', 'يشغّل الاثنين معًا', 'يتخطى البناء']}
+	answer={1}
+	explain="الـ job الذي فيه needs يبدأ بعد انتهاء الـ job المذكور بنجاح فقط."
+/>
+<Question
+	id="q4"
+	prompt="لماذا ينسخ workflow الإصدار سرًّا في متغير بيئة قبل فحصه في if؟"
+	options={['السر غير موجود بين الـ contexts المسموحة في if الخطوة', 'الأسرار مجانية', 'GitHub تمنع الأسرار كليًا', 'متغيرات البيئة أسرع']}
+	answer={0}
+	explain="يسرد جدول GitHub للـ contexts في steps.if: github وneeds وstrategy وmatrix وjob وrunner وenv وvars وsteps وinputs، دون secrets."
+/>
+<Question
+	id="q5"
+	prompt="أي أمر Gradle يشغّل اختبارات الوحدة المحلية في Android؟"
+	options={['./gradlew connectedAndroidTest', './gradlew test', './gradlew assembleDebug', './gradlew clean']}
+	answer={1}
+	explain="صفحة الاختبار من سطر الأوامر في Android: الاختبار المحلي هو المهمة test؛ واختبارات instrumented تستعمل connectedAndroidTest."
+/>
+<Question
+	id="q6"
+	prompt="أي نوع من الـ runners تحتاجه بناءات iOS واختباراتها؟"
+	options={['Ubuntu', 'macOS', 'Windows', 'أي منها']}
+	answer={1}
+	explain="xcodebuild جزء من Xcode الذي يعمل على macOS؛ وتوفر GitHub أجهزة macOS وتوفر Apple خدمة Xcode Cloud."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [About continuous integration (GitHub)](https://docs.github.com/en/actions/get-started/continuous-integration)
+- [Understanding GitHub Actions (GitHub)](https://docs.github.com/en/actions/get-started/understand-github-actions)
+- [Contexts (GitHub)](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)
+- [Secure use reference (GitHub)](https://docs.github.com/en/actions/reference/security/secure-use)
+- [GitHub-hosted runners (GitHub)](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+- [Continuous delivery with Flutter (Flutter)](https://docs.flutter.dev/deployment/cd)
+- [Test from the command line (Android)](https://developer.android.com/studio/test/command-line)
+- [Build your app from the command line (Android)](https://developer.android.com/build/building-cmdline)
+- [Xcode Cloud (Apple)](https://developer.apple.com/documentation/xcode/xcode-cloud)
+
+## يغذّي
+
+<FeedsInto>
+في **M11** تعتمد قائمة الإصدار على خط يختبر التطبيقين الأصليين ويوقّعهما ويرفعهما دون حاسوب شخص بعينه. هذا الدرس هو الإطار؛ ويشرح درس Git الذي يليه ما يجب إيداعه ليستطيع جهاز نظيف أن يبني مشروعك أصلًا.
+</FeedsInto>

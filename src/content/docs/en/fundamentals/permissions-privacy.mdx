@@ -8,7 +8,7 @@ timeMinutes: 30
 prerequisites: [fundamentals/persistence-kinds]
 status: stable
 appliesTo:
-  flutter: "3.29+ (permission_handler 12, geolocator)"
+  flutter: "3.29+ (the app uses permission_handler 12; pub.dev now lists 13, and the Android permanently-denied behaviour described here needs permission_handler_android 14.1.0 or later)"
   android: "API 33+ for notification permission"
   ios: "15+ (Info.plist purpose strings, Core Location authorization)"
 verified_on: 2026-11-07
@@ -261,7 +261,7 @@ Using the snapshot above, `AndroidManifest.xml`, `Info.plist` and `lib/core/util
 </Criteria>
 <Hint>Comments in the manifest explain the camera and the overlay permission. Android's overview lists the three types.</Hint>
 <Solution>
-Runtime (confirmed on the pages read): `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` (location is named by Android's guide among the sensitive ones), `CAMERA`, `POST_NOTIFICATIONS` (Android 13 and later). Special: `SYSTEM_ALERT_WINDOW`; the manifest comment says the user grants it in Settings and that it is off by default, and the overview names drawing over other apps as a special permission. `INTERNET` is a normal permission (the networking lesson's source). The protection levels of `WAKE_LOCK`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` and the two foreground-service entries were not checked here, so look each up on the permissions reference before writing them in your table. Location: the code checks the status, requests if it is denied, shows a dialog for `deniedForever`, and returns false for plain denied. iOS: `Info.plist` has only two purpose strings (location when in use, camera); whether other features need strings on iOS is not decided by the files. One Android-vs-iOS difference you can state from the files: the overlay permission is a settings toggle on Android, and no iOS key in `Info.plist` corresponds to it.
+Runtime (confirmed on the pages read): `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` (location is named by Android's guide among the sensitive ones), `CAMERA`, `POST_NOTIFICATIONS` (Android 13 and later). Special: `SYSTEM_ALERT_WINDOW`; the manifest comment says the user grants it in Settings and that it is off by default, and the overview names drawing over other apps as a special permission. `INTERNET` is a normal permission (the networking lesson's source). The `Manifest.permission` reference (opened on 2026-11-07) gives these protection levels: `WAKE_LOCK`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` are normal; `FOREGROUND_SERVICE_MEDIA_PLAYBACK` is normal|instant (added in API 34); `SCHEDULE_EXACT_ALARM` is signature|privileged|appop, which the page calls a special access permission that the system or the user can revoke (added in API 31); `POST_NOTIFICATIONS` is dangerous (added in API 33); `SYSTEM_ALERT_WINDOW` is signature|setup|appop|installer|pre23|development, the special overlay permission. Location: the code checks the status, requests if it is denied, shows a dialog for `deniedForever`, and returns false for plain denied. iOS: `Info.plist` has only two purpose strings (location when in use, camera); whether other features need strings on iOS is not decided by the files. One Android-vs-iOS difference you can state from the files: the overlay permission is a settings toggle on Android, and no iOS key in `Info.plist` corresponds to it.
 </Solution>
 </Task>
 

@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-07. State: **Part A, batch 3 (A12–A17) done; gate passed, waiting for approval.** Batch 1 (A1–A4, plus A5) approved. Compare the gate against Baseline 2 (HEAD 3fd96da).
+Last updated: 2026-11-07. State: **Part A complete (A1–A21 written, close-out done); waiting for approval. Part B NOT started.** Compare the gate against Baseline 4 below.
 
 ## Git baseline (use for every gate report)
 
@@ -73,6 +73,24 @@ Gate check, 2026-11-03 (end of Phase 1): HEAD is now `6b06809` ("feat(calendar):
  M pubspec.lock
 ?? docs/calendar_plan.md
 ```
+
+## Part A, batch 4 (A18–A21) and close-out (2026-11-07)
+
+Baseline 4 (session start and re-taken at this gate, identical): HEAD `975144f`; modified: ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved, lib/core/utilits/widgets/player_body_layout.dart, lib/features/quran_sound_player/presentation/widgets/surah_slider_widget.dart, macos/Flutter/GeneratedPluginRegistrant.swift, macos/Podfile, macos/Runner.xcodeproj/project.pbxproj, pubspec.lock, test/features/audio_players/player_layout_test.dart; untracked: docs/fixes_plan.md. These are the owner's own app changes; none were written by this work (I wrote only under `_study/native-academy/`, the scratchpad and, at the end, `~/Documents/PROJECT_CONTEXT.md`).
+
+| Lesson | Slug | Status |
+|---|---|---|
+| A18 | localization-and-rtl | done (en + ar), labs run (Dart, Swift) |
+| A19 | testing-pyramid | done, labs run (flutter test, Swift) |
+| A20 | ci-basics | done, YAML read and quoted from the repo |
+| A21 | git-for-native-projects | done, `git_lab.sh` run in a scratch repo |
+
+Session tasks: (a) 390 px overflow root cause found (wide `appliesTo` chips with `nowrap`; D-027) and a 320 px test added; (b) cleartext wording corrected from `network_security_config.xml` (D-028); permission protection levels resolved from the Manifest.permission reference (research/part-a.md).
+
+Close-out: four independent fact-check subagents covered A2–A21; every finding was fixed in both languages (table and the single list of unverified or docs-only claims are in `research/part-a.md`, "Part A close-out"). Screenshots: 96 files in `test-results/screenshots/` inspected (header chips wrap at 390 px; the Mermaid flowcharts render correctly in Arabic at 390 px).
+
+Gate: `npm run check` passed: astro check, build, 9 content checks, Playwright 261 passed, 56 skipped (screenshots only). Stray `serve-dist.mjs` on port 4330 stopped. `kotlinc` is still not installed; it is needed before Part B starts (`brew install kotlin`, by the user).
+
 
 ## Part A, batch 2 (A6–A11)
 

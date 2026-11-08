@@ -67,7 +67,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 ### 2. ماذا يرى الجانب الأصلي
 
 - **Android**: افتراضيًا تُحمَّل Flutter كـ `Activity`. والـ view هو `FlutterView`، الذي يرسم محتوى Flutter إما كـ view أو كـ texture بحسب حاجات التركيب وترتيب الطبقات (z-ordering).
-- **iOS**: تُحمَّل Flutter في `UIViewController`. ينشئ الـ embedder `FlutterEngine` الذي يستضيف Dart VM وبيئة التشغيل، و`FlutterViewController` الذي يرتبط به ويمرّر أحداث إدخال UIKit إلى Flutter ويعرض الإطارات التي يرسمها المحرك باستعمال Metal أو OpenGL.
+- **iOS**: تُحمَّل Flutter في `UIViewController`. ينشئ الـ embedder `FlutterEngine` الذي يستضيف Dart VM وبيئة التشغيل، و`FlutterViewController` الذي يرتبط به ويمرّر أحداث إدخال UIKit إلى Flutter ويعرض الإطارات التي يرسمها المحرك باستعمال Metal (تذكر نظرة العمارة العامة OpenGL أيضًا، لكن صفحة Impeller تقول إن Impeller هو المحرك الوحيد للرسم على iOS).
 
 هذا هو الجزء الأصلي من تطبيقك: شاشة مضيفة واحدة ترسم Flutter داخلها. ولا يوجد زر أصلي لكل زر في Flutter.
 

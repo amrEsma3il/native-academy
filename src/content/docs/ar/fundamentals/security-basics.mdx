@@ -130,7 +130,7 @@ Future<void> signOut() => _storage.delete(key: 'token');
 </TabItem>
 <TabItem label="Android">
 
-```kotlin title="TokenCrypto.kt (docs only, not compiled here; follows Android's Keystore sample)"
+```kotlin title="TokenCrypto.kt (docs only, not compiled here; AES/GCM pattern from the KeyGenParameterSpec reference; the Keystore page's own sample is an EC signing key)"
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore

@@ -41,8 +41,8 @@ Starting an app is like opening a shop in the morning: the building (the process
 
 A phone cannot keep every app running: memory and battery are limited. So the system starts your app **on demand** when the user taps the icon, and may kill it again later. Both platforms therefore define a strict startup sequence. They call your code at fixed points so the system stays in charge.
 
-- **Android** (first SDK in 2008) starts apps from a process called **Zygote**, which already holds common framework code. Android 12 (API 31) added a system **splash screen** that every app shows on cold and warm starts.
-- **iOS** started with one entry point, `main()`, which calls `UIApplicationMain`. Later came **scenes** (one window of your app = one scene). Apple's TN3187 says that in the next major release after iOS 26, apps built with the latest SDK must adopt the scene life cycle or they will not launch.
+- **Android** starts apps from a process called **Zygote**, which already holds common framework code. Android 12 (API 31) added a system **splash screen** that every app shows on cold and warm starts.
+- **iOS** started with one entry point, `main()`, which calls `UIApplicationMain`. Later came **scenes** (one window of your app = one scene). Apple's TN3187 says that in the next major release after iOS 26, apps built with the latest SDK must adopt the scene life cycle or they will not launch; Flutter's docs tie this to Xcode 27 (the iOS 27 SDK).
 - **Flutter** does not replace any of this. It runs **inside** a normal native app: the native side starts first, then it starts the Flutter engine, which runs your Dart `main()`.
 
 ## Step by step: from the tap to the first frame
@@ -83,7 +83,7 @@ A Flutter app is a native app with a Flutter engine inside:
 4. `runApp()` mounts your widget tree: `createState()` → `initState()` → `didChangeDependencies()` → `build()`.
 5. Flutter draws its first frame, and the native side removes the launch theme.
 
-As of Flutter 3.29 the UI thread and the platform thread are **merged** on Android and iOS (by 3.32 this was the default, with a flag to opt out): your Dart UI code runs on the native main thread. A long synchronous loop in `main()` therefore blocks the same thread the system watches for freezes.
+As of Flutter 3.29 the UI thread and the platform thread are **merged** on Android and iOS: your Dart UI code runs on the native main thread. A long synchronous loop in `main()` therefore blocks the same thread the system watches for freezes.
 
 ### 5. The splash screen and the launch screen
 
@@ -277,7 +277,7 @@ On Android 12+ you cannot remove the system splash; you can only keep it a bit l
 </Callout>
 
 <Callout type="legacy" title="AppDelegate-only apps on iOS">
-TN3187 says that in the next major release after iOS 26, apps built with the latest SDK must use the scene life cycle, or they will not launch. Flutter 3.41 made UIScene the default for iOS apps and migrates eligible apps automatically, but it skips apps whose `AppDelegate` was customized. lnastaqim's is customized:
+TN3187 says that in the next major release after iOS 26, apps built with the latest SDK must use the scene life cycle, or they will not launch (Flutter's docs tie this to Xcode 27, the iOS 27 SDK). Flutter 3.41 made UIScene the default for iOS apps and migrates eligible apps automatically, but it skips apps whose `AppDelegate` was customized. lnastaqim's is customized:
 
 <RepoSnapshot keys={['ios_lifecycle', 'ios_launch_screen']} />
 </Callout>
@@ -385,10 +385,10 @@ One reasonable plan:
 <Quiz>
 <Question
 	id="q1"
-	prompt="In a new Android process, what is created first?"
+	prompt="Which of these runs first in a new Android process, before `Application.onCreate()`?"
 	options={['`Activity.onCreate()`', '`Application.onCreate()`', 'A `ContentProvider` declared in the manifest', 'The first frame']}
 	answer={2}
-	explain="Content providers are created before `Application.onCreate()`. That is why libraries can start themselves through a provider, and why that work adds to cold start time."
+	explain="Content providers are initialised before `Application.onCreate()` (the docs say `Application.onCreate()` runs before other components, excluding content providers). That is why libraries can start themselves through a provider, and why that work adds to cold start time."
 />
 <Question
 	id="q2"

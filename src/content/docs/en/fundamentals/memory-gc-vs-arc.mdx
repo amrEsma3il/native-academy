@@ -39,7 +39,7 @@ Writing `free` or `delete` by hand leads to two classic bugs: freeing too early,
 - **Dart (Flutter)** and **Android's ART** use a **garbage collector**. The Flutter docs say the Dart VM allocates memory when an object is created and releases it "when the object is no longer used". Android's overview says a managed environment "keeps track of each memory allocation", and once it determines that a piece of memory is no longer being used, it frees it back to the heap "without any intervention from the programmer".
 - **Swift (iOS)** uses **Automatic Reference Counting (ARC)**. Swift's book says ARC "automatically frees up the memory used by class instances when those instances are no longer needed", and that using it is very similar to ARC for Objective-C.
 
-The difference you will feel is timing: a collector decides **when**, ARC frees at a point you can read in the code.
+The difference you will feel is timing: a collector decides **when**, ARC frees as soon as the last strong reference is released, a point you can reason about from the code.
 
 ## Step by step
 
@@ -225,7 +225,7 @@ For each case, say whether it is freed and what decides it:
 <Hint>Ask: does a collector or a counter decide here, and is there still a reference?</Hint>
 <Solution>
 1. Eligible for collection: it is unreachable. The collector frees it at a time of its choosing.
-2. Freed at once: the count reaches zero when the function returns, and `deinit` runs.
+2. Freed as soon as the last strong reference is released (typically after its last use, which here is when the function ends): the count reaches zero and `deinit` runs.
 3. A struct is a value type, not reference counted. It goes away with its storage.
 4. Not freed while the static field refers to it: it is still reachable, so it is not garbage.
 </Solution>

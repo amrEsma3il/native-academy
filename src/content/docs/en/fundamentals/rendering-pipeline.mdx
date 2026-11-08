@@ -65,7 +65,7 @@ Android's vitals page gives these three numbers (16, 11 and 8 ms). It adds that 
 
 ### 2. What Flutter does in a frame
 
-Flutter's `drawFrame` documentation lists the phases, in order:
+Flutter's `WidgetsBinding.drawFrame` documentation lists the phases, in order:
 
 1. **Animation**: the transient frame callbacks run. Every `Ticker` that drives an `AnimationController` ticks here.
 2. **Build**: all dirty `Element`s are rebuilt (`State.build`).

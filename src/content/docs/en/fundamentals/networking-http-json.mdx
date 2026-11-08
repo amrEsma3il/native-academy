@@ -10,7 +10,7 @@ status: stable
 appliesTo:
   flutter: "3.29+ (package:http, dart:convert)"
   android: "API 28+ for the cleartext default (older: allowed)"
-  ios: "15+ (URLSession, Codable)"
+  ios: "15+ (URLSession, Codable; the lab uses URL.appending(path:), which needs iOS 16)"
 verified_on: 2026-11-07
 concepts: [http-client, json-mapping, transport-security-policy, async-await]
 feedsInto: [M6, M8]
@@ -251,8 +251,8 @@ With `package:http` and with `URLSession` the request "succeeded" if the server 
 A Flutter app runs on each platform's rules. On Android 9 and later a plain `http://` URL fails unless the app opts in; on iOS the standard URL loading system requires TLS under ATS. How ATS applies to the sockets Dart uses is not something the pages read for this lesson say, so treat that as unverified.
 </Callout>
 
-<Callout type="pitfall" title="`usesCleartextTraffic` and a network security config can coexist">
-lnastaqim sets both (see below). Which one wins when they disagree is a question this lesson did not verify. If you need the effective behaviour, test it on a device or read the Network Security Configuration page for the API level you target.
+<Callout type="pitfall" title="`usesCleartextTraffic` is ignored when a network security config exists">
+lnastaqim sets both (see below), but the manifest reference for the `<application>` element says the flag is ignored on Android 7.0 (API 24) and above when a Network Security Config is present. The app's minSdk is 24, so on every device it supports the config decides and `usesCleartextTraffic="true"` changes nothing. The same page also says the flag is best-effort: there is no expectation that the `Socket` API honors it. The same page says it is deprecated and ignored for apps targeting API 38 and above. Treat the attribute as a leftover to remove, not as a second switch.
 </Callout>
 
 <Callout type="tip" title="Do not decode on the UI thread forever">
@@ -312,7 +312,7 @@ Read `lib/core/network/dio_client.dart`, `android/app/src/main/AndroidManifest.x
 </Criteria>
 <Hint>Look at the `RepoSnapshot` above, then confirm each fact in the file named in its source.</Hint>
 <Solution>
-`connectTimeout` (10 s) limits how long to wait while connecting; `receiveTimeout` (60 s) limits how long to wait for data. Android's manifest sets `usesCleartextTraffic="true"` on the application and points to a network security config whose base config forbids cleartext, with a `domain-config` that allows it for seven listed domains. With no ATS key in `Info.plist`, iOS applies the ATS defaults to the standard URL loading system. Open questions: which of `usesCleartextTraffic` and the config wins on a given API level, and how ATS applies to the sockets the audio and Dio code actually use. Neither is settled by the files.
+`connectTimeout` (10 s) limits how long to wait while connecting; `receiveTimeout` (60 s) limits how long to wait for data. Android's manifest sets `usesCleartextTraffic="true"` on the application and points to a network security config. On API 24 and above (the app's minSdk) the config wins and the flag is ignored. The config's base config forbids cleartext, and one `domain-config` allows it for seven listed domains and their subdomains (the Android docs say the most specific matching domain rule applies). So plain `http://` works only for those seven hosts; every other host needs HTTPS. The config also trusts system certificates, and user-added certificates only in debug builds. With no ATS key in `Info.plist`, iOS applies the ATS defaults to the standard URL loading system. One question stays open: how ATS applies to the sockets the audio and Dio code actually use.
 </Solution>
 </Task>
 

@@ -8,7 +8,7 @@ timeMinutes: 30
 prerequisites: [fundamentals/persistence-kinds]
 status: stable
 appliesTo:
-  flutter: "3.29+ (permission_handler 12, geolocator)"
+  flutter: "3.29+ (the app uses permission_handler 12; pub.dev now lists 13, and the Android permanently-denied behaviour described here needs permission_handler_android 14.1.0 or later)"
   android: "API 33+ for notification permission"
   ios: "15+ (Info.plist purpose strings, Core Location authorization)"
 verified_on: 2026-11-07
@@ -261,7 +261,7 @@ case .authorizedAlways: print("authorizedAlways")
 </Criteria>
 <Hint>تعليقات الـ manifest تشرح إذني الكاميرا والـ overlay. ويسرد دليل Android الأنواع الثلاثة.</Hint>
 <Solution>
-مؤكَّد في الصفحات المقروءة: runtime هي `ACCESS_FINE_LOCATION` و`ACCESS_COARSE_LOCATION` (يذكر دليل Android الموقع بين الحساسة) و`CAMERA` و`POST_NOTIFICATIONS` (من Android 13). خاص: `SYSTEM_ALERT_WINDOW`؛ يقول تعليق الـ manifest إن المستخدم يمنحه من الإعدادات وإنه مطفأ افتراضيًا، ويسمّي الدليل الرسم فوق التطبيقات إذنًا خاصًا. و`INTERNET` إذن normal (مصدر درس الشبكات). أما مستويات حماية `WAKE_LOCK` و`VIBRATE` و`RECEIVE_BOOT_COMPLETED` و`SCHEDULE_EXACT_ALARM` وإدخالي foreground service فلم تُفحص هنا، فابحث عن كل منها في مرجع الأذونات قبل أن تكتبها في جدولك. الموقع: يفحص الكود الحالة ويطلب إن كانت مرفوضة ويعرض حوارًا لحالة `deniedForever` ويعيد false في الرفض العادي. وفي iOS: لا يحوي `Info.plist` إلا نصّي غرض (الموقع أثناء الاستعمال والكاميرا)؛ وهل تحتاج ميزات أخرى إلى نصوص في iOS لا تحسمه الملفات. فرق بين Android وiOS يمكنك قوله من الملفات: إذن الـ overlay مفتاح في الإعدادات في Android، ولا يقابله مفتاح في `Info.plist` في iOS.
+مؤكَّد في الصفحات المقروءة: runtime هي `ACCESS_FINE_LOCATION` و`ACCESS_COARSE_LOCATION` (يذكر دليل Android الموقع بين الحساسة) و`CAMERA` و`POST_NOTIFICATIONS` (من Android 13). خاص: `SYSTEM_ALERT_WINDOW`؛ يقول تعليق الـ manifest إن المستخدم يمنحه من الإعدادات وإنه مطفأ افتراضيًا، ويسمّي الدليل الرسم فوق التطبيقات إذنًا خاصًا. و`INTERNET` إذن normal (مصدر درس الشبكات). ويعطي مرجع `Manifest.permission` (فُتح في 2026-11-07) مستويات الحماية هذه: `WAKE_LOCK` و`VIBRATE` و`RECEIVE_BOOT_COMPLETED` و`FOREGROUND_SERVICE` من النوع normal؛ و`FOREGROUND_SERVICE_MEDIA_PLAYBACK` من النوع normal|instant (أُضيف في API 34)؛ و`SCHEDULE_EXACT_ALARM` من النوع signature|privileged|appop، وتصفه الصفحة بأنه إذن وصول خاص يمكن للنظام أو المستخدم سحبه (أُضيف في API 31)؛ و`POST_NOTIFICATIONS` من النوع dangerous (أُضيف في API 33)؛ و`SYSTEM_ALERT_WINDOW` من النوع signature|setup|appop|installer|pre23|development، وهو إذن الـ overlay الخاص. الموقع: يفحص الكود الحالة ويطلب إن كانت مرفوضة ويعرض حوارًا لحالة `deniedForever` ويعيد false في الرفض العادي. وفي iOS: لا يحوي `Info.plist` إلا نصّي غرض (الموقع أثناء الاستعمال والكاميرا)؛ وهل تحتاج ميزات أخرى إلى نصوص في iOS لا تحسمه الملفات. فرق بين Android وiOS يمكنك قوله من الملفات: إذن الـ overlay مفتاح في الإعدادات في Android، ولا يقابله مفتاح في `Info.plist` في iOS.
 </Solution>
 </Task>
 

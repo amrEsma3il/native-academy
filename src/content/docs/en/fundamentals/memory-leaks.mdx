@@ -80,7 +80,7 @@ Android Studio's heap dump class filter has an entry "Show activity/fragment lea
 
 ### 4. How to fix the usual suspects
 
-- **Flutter**: in `State.dispose`, stop what you started in `initState`. The framework's own documentation says to release resources retained by the object, and to unsubscribe in `dispose` from whatever you subscribed to. Call `Timer.cancel()` (calling it more than once is allowed), and `StreamSubscription.cancel()`. Dispose controllers, such as `AnimationController`, which releases its ticker and listeners.
+- **Flutter**: in `State.dispose`, stop what you started in `initState`. The framework's own documentation says to release resources retained by the object, and to unsubscribe in `dispose` from whatever you subscribed to. Call `Timer.cancel()` (calling it more than once is allowed), and `StreamSubscription.cancel()`. Dispose controllers, such as `AnimationController` (its `dispose` releases the resources it uses; call it only once).
 - **Android**: do not store an `Activity` in anything that outlives it. Clear references when the owner goes away.
 - **iOS**: break the cycle with a capture list, `[weak self]`, so the closure does not keep `self` alive.
 

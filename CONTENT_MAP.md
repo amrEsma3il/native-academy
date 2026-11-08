@@ -2,10 +2,10 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 171 · done: 17 · planned: 154.
+Lessons: 171 · done: 21 · planned: 150.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
-## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 17/21 done)
+## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 21/21 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -26,10 +26,10 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A15 | `security-basics` | Security basics: secrets, secure storage, transport | أساسيات الأمان | beginner | 30 | `fundamentals/permissions-privacy` | done |
 | A16 | `packaging-signing-distribution` | Packaging, signing and distribution | التغليف والتوقيع والتوزيع | beginner | 30 | `fundamentals/security-basics` | done |
 | A17 | `accessibility-fundamentals` | Accessibility fundamentals | أساسيات إمكانية الوصول | beginner | 30 | `fundamentals/packaging-signing-distribution` | done |
-| A18 | `localization-and-rtl` | Localization and RTL | التعريب والاتجاه من اليمين لليسار | beginner | 30 | `fundamentals/accessibility-fundamentals` | planned |
-| A19 | `testing-pyramid` | The testing pyramid on mobile | هرم الاختبارات في الموبايل | beginner | 30 | `fundamentals/localization-and-rtl` | planned |
-| A20 | `ci-basics` | CI basics for mobile | أساسيات CI للموبايل | beginner | 30 | `fundamentals/testing-pyramid` | planned |
-| A21 | `git-for-native-projects` | Git for native projects | Git في المشاريع الأصلية | beginner | 30 | `fundamentals/ci-basics` | planned |
+| A18 | `localization-and-rtl` | Localization and RTL | التعريب والاتجاه من اليمين لليسار | beginner | 30 | `fundamentals/accessibility-fundamentals` | done |
+| A19 | `testing-pyramid` | The testing pyramid on mobile | هرم الاختبارات في الموبايل | beginner | 30 | `fundamentals/localization-and-rtl` | done |
+| A20 | `ci-basics` | CI basics for mobile | أساسيات CI للموبايل | beginner | 30 | `fundamentals/testing-pyramid` | done |
+| A21 | `git-for-native-projects` | Git for native projects | Git في المشاريع الأصلية | beginner | 30 | `fundamentals/ci-basics` | done |
 
 ## B. Languages · اللغات من الصفر (`languages/`, 0/23 done)
 

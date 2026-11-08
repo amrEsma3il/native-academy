@@ -1,0 +1,345 @@
+---
+title: "Git في المشاريع الأصلية"
+description: "ما الذي يُودَع وما الذي يُتجاهَل في مشاريع Android وiOS: غلاف Gradle وملفات القفل وملفات مشروع Xcode والملفات الخاصة بالجهاز والأسرار، وكيف تصلح الخطأ."
+kind: lesson
+goal: "أن تقرر لأي ملف في مشروع Flutter أو Android أو iOS هل مكانه git، وتكتب .gitignore تثبته بـ git check-ignore، وتزيل ملفًا تتبعه git خطأً بأمان، وتتعامل مع تعارض دمج في ملف مشروع."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/ci-basics]
+status: stable
+appliesTo:
+  flutter: "3.29+ (pubspec.lock, .dart_tool/)"
+  android: "API 24+ (Gradle wrapper, local.properties)"
+  ios: "15+ (project.pbxproj, Package.resolved, xcuserdata)"
+verified_on: 2026-11-07
+concepts: [tracked-project-files]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+git سجل سفينة وقائمة تعبئة في آن واحد: السجل يدوّن كل تغيير، والقائمة تقرر ما يدخل الحقيبة التي يفتحها شخص آخر، أو جهاز CI نظيف، ليعيد بناء تطبيقك.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+أنت تستعمل git أصلًا مع Flutter. والمشروع الأصلي يضيف ملفات كانت Flutter تخفيها عنك: غلاف Gradle، وملف مشروع Xcode، وملفات قفل من ثلاث أدوات، وملفات لا معنى لها إلا على جهاز Mac الخاص بك. والاختيار الخاطئ يظهر على جهاز غيرك، أو على جهاز الـ CI في الدرس السابق: «المشروع لا يُبنى بعد clone جديد».
+
+تقول صفحة Dart أن تودع فقط الملفات التي يحتاجها الناس لاستعمال مستودع الكود: الملفات الزائدة غير ضرورية وقد تأتي بنتائج عكسية وقد تكون لها آثار أمنية إن كشفت تفاصيل عن جهازك. وتسرد `.dart_tool/` و`build/` و`pubspec.lock` ضمن ما تنشئه أداة pub ولا تودعه، باستثناء واحد: حزم التطبيقات تودع `pubspec.lock`.
+
+وللأدوات الأصلية قواعدها. تقول صفحة Gradle إنه لتتاح ملفات الـ Wrapper لمطورين آخرين وبيئات تنفيذ أخرى يجب إيداعها في نظام التحكم بالإصدارات، وإن إضافة ملف JAR متوقعة لأن الملفات صغيرة. وتقول صفحة Apple إنك حين تضيف اعتمادية حزمة ينشئ Xcode الملف `Package.resolved` ويسرد فيه الـ commits المحددة التي تحلّلت إليها، وإنه ينبغي إيداعه ليستعمل الجميع الإصدار نفسه. ويوصي CocoaPods بإبقاء مجلد `Pods` تحت التحكم بالإصدارات، لكنه يقول إن القرار لك.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Tracked file (ملف متتبَّع)**: ملف يسجل git تغييراته.
+- **Ignored file (ملف متجاهَل)**: ملف غير متتبَّع يخفيه نمط في `.gitignore`.
+- **Lockfile (ملف قفل)**: ملف يسجل الإصدارات الدقيقة التي استعملها البناء (`pubspec.lock` و`Podfile.lock` و`Package.resolved`).
+- **Generated file (ملف مولَّد)**: ملف تعيد أداة إنشاءه (`build/` و`.dart_tool/` و`Pods/`).
+- **Merge conflict (تعارض دمج)**: غيّر فرعان السطور نفسها، ويطلب git من شخص أن يختار.
+- **Rotate a secret (تدوير السر)**: استبداله بقيمة جديدة وإبطال القديمة.
+
+### 1. صنّف كل ملف في أحد ثلاثة صناديق
+
+أودِع ما يحتاجه الشخص لإعادة بناء التطبيق: الكود والموارد وملفات المشروع وملفات القفل وغلاف Gradle. ولا تودع ما تعيد الأداة توليده. ولا تودع أبدًا ما يخص جهازًا واحدًا أو ما هو سري: `local.properties` (فيه مسار SDK عندك) و`xcuserdata` (تخطيط نوافذك) وملفات keystore و`key.properties`.
+
+### 2. ملفات القفل تُبقي البناءات متطابقة
+
+التطبيق يودع `pubspec.lock` و`ios/Podfile.lock` و`Package.resolved`. وفي مكتبة Dart النصيحة معاكسة (تقول صفحة Dart أن تودعه لحزم التطبيقات فقط)، ولهذا ترى نصائح مختلفة على الإنترنت. وتطبيقك تطبيق.
+
+### 3. يجب إيداع غلاف Gradle
+
+الغلاف هو `gradlew` و`gradlew.bat` و`gradle/wrapper/gradle-wrapper.jar` مع `gradle-wrapper.properties`. وتقول Gradle أودِعها كلها. فمشروع Android أصلي يتجاهل ملف الـ jar يفشل على جهاز جديد أو في الـ CI.
+
+### 4. أنماط التجاهل لا تزيل الملفات المتتبَّعة
+
+قوالب gitignore في GitHub تتجاهل في Android: `.gradle/` و`build/` و`local.properties` و`*.jks` و`*.keystore`، وفي Swift: `xcuserdata/`. ويقول دليل git إن الملفات التي يتتبعها git أصلًا لا يؤثر فيها نمط التجاهل. ويُظهر المختبر ذلك.
+
+### 5. إن أُودع سر
+
+إرشاد GitHub: أولًا أبطل السر أو دوّره. وبعد إبطاله قد لا يكون إعادة كتابة التاريخ مطلوبة أصلًا، ولها آثار جانبية. والتدوير أولًا لأن من نسخ المستودع أو فرّعه يملك القيمة القديمة بالفعل.
+
+### 6. التعارضات في ملفات المشروع
+
+ملف مشروع Xcode نص يسرد الملفات والإعدادات، فقد يغيّر فرعان أضاف كل منهما ملفًا السطور نفسها. ويستعمل المختبر قائمة لعبة ليُظهر علامات git؛ والحل أن تبقي المدخلين معًا ثم تبني للتأكد أن المشروع ما زال يُفتح.
+
+## شاهدها
+
+<Mermaid
+	caption="ثلاثة صناديق لكل ملف. الصندوق الأول وحده يُودَع. وما في الثاني تعيد أداة بناءه؛ وما في الثالث يجب ألا يغادر جهازك."
+	chart={`flowchart LR
+    F["A file in your project"] --> Q{"Does a person or CI need it to rebuild?"}
+    Q -->|yes| C["Commit: sources, project files, lockfiles, Gradle wrapper"]
+    Q -->|no, a tool recreates it| G["Ignore: build/, .dart_tool/, Pods/, DerivedData/"]
+    Q -->|no, it is mine or secret| M["Ignore and protect: local.properties, xcuserdata, keystores"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['tracked-project-files']} />
+
+يصلح سكربت المختبر نفسه للمنصات الثلاث: يبني مستودعًا مؤقتًا فيه ملفات Android وiOS، ويطبق `.gitignore`، ويُظهر ما يراه git. وتعرض الألسنة أنماط التجاهل لكل منصة.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```text title=".gitignore (Flutter part; Dart's page lists .dart_tool/, build/ and pubspec.lock)"
+.dart_tool/
+build/
+# pubspec.lock is NOT listed: an app commits it
+doc/api/
+.idea/
+*.iml
+.DS_Store
+```
+
+```sh title="git_lab.sh (run: sh git_lab.sh /path/to/an/empty/folder)"
+#!/bin/sh
+# Throwaway repository. Isolated config so no global hooks or settings apply.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+cd "$1" || exit 1
+git init -q -b main . && git config user.name lab && git config user.email lab@example.invalid && git config core.hooksPath /dev/null
+
+mkdir -p app/src/main android/gradle/wrapper ios/App.xcodeproj/xcuserdata/me.xcuserdatad ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm ios/Pods
+echo "distributionUrl=x" > android/gradle/wrapper/gradle-wrapper.properties
+echo "wrapper-jar-bytes" > android/gradle/wrapper/gradle-wrapper.jar
+echo "#!/bin/sh" > android/gradlew
+echo "sdk.dir=/Users/me/Library/Android/sdk" > android/local.properties
+echo "storePassword=demo-only" > android/key.properties
+echo "binary" > android/release.jks
+echo "pods" > ios/Pods/Manifest.lock
+echo "state" > ios/App.xcodeproj/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate
+echo "{}" > ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+echo "// pbxproj" > ios/App.xcodeproj/project.pbxproj
+echo "fun main() {}" > app/src/main/Main.kt
+cat > .gitignore <<'IGN'
+# Android
+.gradle/
+build/
+local.properties
+key.properties
+*.jks
+*.keystore
+captures/
+# iOS
+xcuserdata/
+DerivedData/
+Pods/
+IGN
+
+echo "== 1. what git sees (git status --short -uall)"; git status --short -uall
+echo; echo "== 2. why the others are ignored (git check-ignore -v)"
+git check-ignore -v android/local.properties android/key.properties android/release.jks ios/Pods/Manifest.lock ios/App.xcodeproj/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate | sed 's/\t/  ->  /'
+git add -A && git commit -q -m "initial"
+
+echo; echo "== 3. ignore comes too late: a file that is already tracked"
+echo "token=oops" > android/secrets.properties
+git add android/secrets.properties && git commit -q -m "oops: secrets"
+echo "secrets.properties" >> .gitignore
+echo "token=changed" > android/secrets.properties
+echo "git status after adding it to .gitignore:"; git status --short
+git rm -q --cached android/secrets.properties
+echo "after git rm --cached:"; git status --short
+echo "but history still has it:"; git log --oneline -- android/secrets.properties
+git commit -q -am "stop tracking secrets.properties"
+
+echo; echo "== 4. two branches add a file to the same list (a toy project file)"
+printf 'files = (\n  A.swift,\n);\n' > list.txt && git add list.txt && git commit -q -m "list"
+git checkout -q -b feature-b && printf 'files = (\n  A.swift,\n  B.swift,\n);\n' > list.txt && git commit -q -am "add B"
+git checkout -q main && git checkout -q -b feature-c && printf 'files = (\n  A.swift,\n  C.swift,\n);\n' > list.txt && git commit -q -am "add C"
+git checkout -q main && git merge -q feature-b >/dev/null && git merge feature-c 2>&1 | tail -2
+echo "--- list.txt now:"; cat list.txt
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```text title="android/.gitignore (what a native Android project usually ignores)"
+.gradle/
+build/
+local.properties
+key.properties
+*.jks
+*.keystore
+captures/
+# Do NOT ignore: gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar, gradle-wrapper.properties
+```
+
+```sh title="Check, do not guess"
+git check-ignore -v android/gradlew            # prints a rule if it is ignored: for a native app, it should print nothing
+git ls-files android/gradle/wrapper             # lists what is tracked
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="ios/.gitignore (what a native iOS project usually ignores)"
+xcuserdata/
+DerivedData/
+.build/
+# Pods/ is your choice with CocoaPods: the CocoaPods guide recommends committing it, but leaves the decision to you.
+# Do NOT ignore: project.pbxproj, shared schemes, Package.resolved, Podfile.lock
+```
+
+```sh title="Where Package.resolved lives in an app project"
+App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+# Apple: "Commit this file in Git to ensure that everyone is using the same version of a package dependency."
+```
+
+</TabItem>
+</Tabs>
+
+الملاحظات عند التشغيل هنا. في المستودع المؤقت (بإعداد git معزول) لم يعرض `git status --short -uall` إلا `.gitignore` و`android/gradle/wrapper/gradle-wrapper.jar` و`android/gradle/wrapper/gradle-wrapper.properties` و`android/gradlew` و`app/src/main/Main.kt` و`ios/App.xcodeproj/project.pbxproj` وملف `Package.resolved`؛ وسمّى `git check-ignore -v` النمط (ورقم سطره) الذي أخفى `local.properties` و`key.properties` وملف `.jks` و`Pods/` وملف `xcuserstate`. وبعد أن أُودع ملف ثم أُضيف إلى `.gitignore` ظل git يعرض ` M android/secrets.properties`؛ وحوّله `git rm --cached` إلى `D` (في الفهرس فقط)، وظل `git log -- <file>` يُظهر الـ commit الذي أضافه. وانتهى دمج القائمة اللعبة بـ `CONFLICT (content): Merge conflict in list.txt` وبالعلامات `<<<<<<< HEAD` و`=======` و`>>>>>>> feature-c` حول `B.swift` و`C.swift`. ولم يمس شيء من هذا مستودع lnastaqim.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="قواعد التجاهل في Flutter تفترض أن Flutter تعيد توليد أشياء">
+يتجاهل `android/.gitignore` في lnastaqim الملفين `gradlew` و`gradle-wrapper.jar` (انظر اللقطة)، ولا يُتتبَّع إلا `gradle-wrapper.properties`. هذا يطابق قالب Flutter، لكنه يخالف نصيحة Gradle للمشروع الأصلي. فحين تبدأ مشروع Android أصليًا احذف هذين النمطين وأودِع الغلاف. أما كيف يحصل بناء Flutter على ملفات الغلاف على جهاز CI نظيف فلم يتحقق منه هذا الدرس.
+</Callout>
+
+<Callout type="gotcha" title="`git check-ignore -v` يجيب عن «لماذا» لا عن «هل» فقط">
+يطبع الملف ورقم السطر والنمط الذي طابق. استعمله قبل أن تتساءل لماذا لا يظهر ملف في `git status`. وهو يقرأ فقط، ولا يغيّر المستودع.
+</Callout>
+
+<Callout type="pitfall" title="الإضافة إلى .gitignore بعد فوات الأوان">
+يُظهر المختبر أن git يظل يتتبع ملفًا أُودع قبل ذلك. شغّل `git rm --cached <file>` لتوقف التتبع مع إبقاء الملف على القرص، ودوّر القيمة إن كانت سرًّا لأن التاريخ ما زال يحملها. والدرس A15 واللقطة يسميان الأسرار الموجودة في lnastaqim.
+</Callout>
+
+<Callout type="pitfall" title="Pods: خيار حقيقي لا خطأ">
+يتجاهل lnastaqim مجلد `Pods` ويودع `Podfile.lock`. ويوصي CocoaPods بإيداع `Pods` لكنه يقول إن كلا الخيارين مقبول. وأيًّا اخترت فاكتب ذلك في README: حين يُتجاهَل المجلد يجب على clone جديد أن يشغّل `pod install` قبل البناء.
+</Callout>
+
+<Callout type="tip" title="commits صغيرة ونوعها في العنوان">
+نحو نصف عناوين commits في هذا المستودع تستعمل صيغة `type(scope): summary` (انظر اللقطة)، مثل `fix(audio): ...`. وتجعل هذه العادة التاريخ سهل المسح وسهل التحويل إلى ملاحظات إصدار. وهي عرف فريق لا قاعدة في git.
+</Callout>
+
+ماذا يفعل lnastaqim؟
+
+<RepoSnapshot keys={['git_setup']} />
+
+## جرّبها بنفسك
+
+**أي منصة**: احفظ `git_lab.sh`، وأنشئ مجلدًا **فارغًا** خارج كل مستودع، وشغّل `sh git_lab.sh <that folder>`، وقارن كل قسم من الأقسام الأربعة بالناتج أعلاه. ثم غيّر `.gitignore` وانظر أي السطور تظهر في `git status --short -uall`.
+
+**Android** في Android Studio أو الطرفية: في مشروع أصلي شغّل `git check-ignore -v gradlew gradle/wrapper/gradle-wrapper.jar`. ينبغي ألا يطبع شيئًا؛ ثم يجب أن يسرد `git ls-files gradle/wrapper` ملف الـ jar.
+
+**iOS** في Terminal: في مشروع أصلي شغّل `git ls-files | grep -E "Package.resolved|project.pbxproj"` و`git check-ignore -v` على مجلدات `xcuserdata`. ينبغي أن يكون الأولان متتبَّعين والأخير متجاهَلًا.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="ثلاثة صناديق">
+ضع كل بند في صندوقه (يُودَع، أو يُتجاهَل لأنه مولَّد، أو يُتجاهَل لأنه شخصي أو سري): 1) `android/local.properties`، 2) `ios/Podfile.lock`، 3) `build/`، 4) `android/gradle/wrapper/gradle-wrapper.jar` في مشروع أصلي، 5) `release.jks`، 6) `Package.resolved`، 7) `ios/Runner.xcodeproj/xcuserdata/`.
+
+<Criteria>
+- صندوق لكل بند من السبعة.
+- سبب لكل بند يطابق الدرس.
+</Criteria>
+<Hint>اسأل: هل يحتاجه جهاز نظيف ليبني، وهل تستطيع أداة إعادة إنشائه، أم هو لي وحدي؟</Hint>
+<Solution>
+1) شخصي (فيه مسار SDK عندك). 2) يُودَع (ملف قفل). 3) مولَّد. 4) يُودَع (Gradle: أودِع ملفات الـ Wrapper). 5) سر: لا تودع keystore أبدًا. 6) يُودَع (Apple: ليحلّل الجميع إصدارات الحزم نفسها). 7) شخصي (حالة نوافذك وschemes).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أصلح خطأً">
+في مستودع مؤقت أودِع ملفًا اسمه `key.properties`، ثم أضفه إلى `.gitignore`، وأظهر بـ `git status` أن git ما زال يتتبعه. ثم أوقف تتبعه دون حذفه من القرص. ثم اكتب الخطوات الثلاث التي ستتخذها لو كان الأمر حقيقيًا.
+
+<Criteria>
+- ناتج status قبل `git rm --cached` وبعده.
+- سطر `git log -- key.properties` الذي يثبت أن التاريخ ما زال يحمله.
+- الخطوات الثلاث الحقيقية، والتدوير أولها.
+</Criteria>
+<Hint>المختبر يفعل ذلك أصلًا لـ `secrets.properties`؛ افعله باسم ملفك.</Hint>
+<Solution>
+قبل: ` M key.properties`؛ وبعد `git rm --cached key.properties`: `D  key.properties` ويبقى الملف على القرص. و`git log --oneline -- key.properties` ما زال يسرد الـ commit. الخطوات الحقيقية: 1) دوّر السر أو أبطله، 2) أوقف تتبع الملف وتجاهله، 3) قرر هل تستحق إعادة كتابة التاريخ آثارها الجانبية (تقول GitHub قد لا تكون مطلوبة بعد إبطال السر).
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="جهّز مستودع lnastaqim لتطبيق Android أصلي">
+بالاستعانة باللقطة و`git check-ignore -v` (قراءة فقط) اذكر أي أنماط التجاهل والملفات المتتبَّعة في lnastaqim يجب أن تتغير أو تُضاف لكي يعيش مشروع Android أصلي في المستودع نفسه (أو في مستودع شقيق) ويُبنى على جهاز CI نظيف. غطِّ الغلاف وملفات التوقيع و`google-services.json` وملفات القفل. لا تعدّل المستودع.
+
+<Criteria>
+- الأنماط التي تُحذف والملفات التي يبدأ تتبعها.
+- ما يجب أن يبقى خارج git وأين يعيش بدلًا من ذلك.
+- ملاحظة عن كيف يحصل job الـ CI على ملفات التوقيع.
+</Criteria>
+<Hint>قارن `android/.gitignore` في المستودع بلسان Android أعلاه.</Hint>
+<Solution>
+الجواب الجيد يحذف `gradlew` و`gradle-wrapper.jar` من قائمة التجاهل ويودعهما مع `gradlew.bat`؛ ويُبقي `key.properties` و`*.jks` و`*.keystore` متجاهَلة ويحفظها أسرارًا في الـ CI؛ ويقرر شأن `google-services.json` لكل flavor (المستودع يتتبعها أصلًا؛ ويشرح الدرس A15 لماذا لا تساوي إعدادات العميل السر وما الذي يجب تقييده)؛ ويضيف ملف قفل Gradle أو ملف version catalog إلى المتتبَّع إن استعمله المشروع؛ ويعطي job الـ CI الـ keystore من سر وقت البناء، لا من المستودع أبدًا. والتفاصيل لك؛ ولم يقرر هذا الدرس عنك.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا تقول وثائق Gradle عن ملفات الـ Wrapper؟"
+	options={['تجاهلها لأنها مولَّدة', 'أودِعها في نظام التحكم بالإصدارات بما فيها ملف JAR', 'أودِع ملف properties فقط', 'ضعها في متجر Play']}
+	answer={1}
+	explain="لتتاح ملفات الـ Wrapper لمطورين آخرين وبيئات تنفيذ أخرى يجب إيداعها في نظام التحكم بالإصدارات؛ وإضافة JAR متوقعة."
+/>
+<Question
+	id="q2"
+	prompt="أي ملف تقول Apple أن تودعه ليستعمل الجميع إصدارات الحزم نفسها؟"
+	options={['xcuserdata', 'Package.resolved', 'DerivedData', 'Info.plist وحده']}
+	answer={1}
+	explain="يسرد Package.resolved الـ commits المحددة التي تحلّلت إليها كل حزمة، وتقول Apple أن تودعه."
+/>
+<Question
+	id="q3"
+	prompt="في المختبر، ماذا أظهر git status بعد أن أُضيف ملف متتبَّع إلى .gitignore ثم تغيّر؟"
+	options={['لا شيء، فقد تُجوهل', 'M android/secrets.properties: ظل git يتتبعه', 'خطأ', 'حُذف الملف']}
+	answer={1}
+	explain="دليل git: الملفات المتتبَّعة أصلًا لا يؤثر فيها نمط التجاهل. وأظهر المختبر ' M' للملف."
+/>
+<Question
+	id="q4"
+	prompt="ما أول ما تفعله حين يُودَع سر؟"
+	options={['إعادة كتابة التاريخ', 'إبطال السر أو تدويره', 'حذف الفرع', 'إضافته إلى .gitignore']}
+	answer={1}
+	explain="GitHub: كخطوة أولى أبطل السر و/أو دوّره؛ وقد لا تكون إعادة كتابة التاريخ مطلوبة بعدها أصلًا."
+/>
+<Question
+	id="q5"
+	prompt="أي مما يلي يُودَع في مشروع تطبيق؟"
+	options={['local.properties', 'xcuserdata/', 'pubspec.lock', 'release.jks']}
+	answer={2}
+	explain="Dart: حزمة التطبيق تودع pubspec.lock. وغيره شخصي أو سري."
+/>
+<Question
+	id="q6"
+	prompt="ماذا يفعل android/.gitignore في lnastaqim بـ gradlew وgradle-wrapper.jar؟"
+	options={['يتتبع الاثنين', 'يتجاهل الاثنين ولا يُتتبَّع إلا gradle-wrapper.properties', 'يتجاهل الـ jar فقط', 'لا يذكرهما']}
+	answer={1}
+	explain="أظهر git check-ignore -v أن android/.gitignore يطابقهما، وأن gradle-wrapper.properties متتبَّع."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [What not to commit (Dart)](https://dart.dev/tools/pub/private-files)
+- [The Gradle Wrapper (Gradle)](https://docs.gradle.org/current/userguide/gradle_wrapper.html)
+- [Adding package dependencies to your app (Apple)](https://developer.apple.com/documentation/xcode/adding-package-dependencies-to-your-app)
+- [Should I check the Pods directory into source control? (CocoaPods)](https://guides.cocoapods.org/using/using-cocoapods.html)
+- [gitignore (Git)](https://git-scm.com/docs/gitignore)
+- [Removing sensitive data from a repository (GitHub)](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+- [Android.gitignore (GitHub gitignore templates)](https://github.com/github/gitignore/blob/main/Android.gitignore)
+- [Swift.gitignore (GitHub gitignore templates)](https://github.com/github/gitignore/blob/main/Swift.gitignore)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تبدأ مستودعين أو مجلدين جديدين، ويجب أن يحوي أول commit الغلاف وملف المشروع وملفات القفل ويستبعد كل ملف شخصي. وفي **M11** تتضمن قائمة الإصدار clone جديدًا يُبنى على جهاز نظيف، وهذا ما يفعله الـ CI في الدرس السابق.
+</FeedsInto>

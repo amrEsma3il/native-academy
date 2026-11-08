@@ -115,3 +115,35 @@
     - https://developer.android.com/kotlin/first
     - https://source.android.com/docs/core/runtime
     - https://www.apple.com/newsroom/2014/06/02Apple-Releases-iOS-8-SDK-With-Over-4-000-New-APIs/
+
+- id: ci-pipeline
+  area: build
+  flutter: "flutter analyze + flutter test in a workflow"
+  android: "./gradlew test / connectedAndroidTest"
+  ios: "xcodebuild test / Xcode Cloud"
+  notes_en: "A script on a clean machine that builds and tests every change. Android's Gradle wrapper runs on Linux, Windows and macOS; building and testing an iOS app needs macOS and Xcode. Flutter needs both kinds of machine if you ship both platforms."
+  notes_ar: "سكربت على جهاز نظيف يبني ويختبر كل تغيير. غلاف Gradle في Android يعمل على Linux وWindows وmacOS؛ أما بناء تطبيق iOS واختباره فيحتاج macOS وXcode. وFlutter تحتاج النوعين من الأجهزة إن كنت تنشر المنصتين."
+  status: stable
+  lessonSlug: fundamentals/ci-basics
+  verified_on: 2026-11-07
+  verify: [notes]
+  sources:
+    - https://docs.github.com/en/actions/get-started/continuous-integration
+    - https://developer.android.com/studio/test/command-line
+    - https://developer.apple.com/documentation/xcode/xcode-cloud
+
+- id: tracked-project-files
+  area: build
+  flutter: "commit pubspec.lock (apps); ignore .dart_tool/, build/"
+  android: "commit gradlew, gradle-wrapper.jar and .properties; ignore local.properties, .gradle/, build/"
+  ios: "commit project.pbxproj and Package.resolved; ignore xcuserdata, DerivedData"
+  notes_en: "What goes into git decides whether a clean machine can build the project. Commit what people and CI need to rebuild it (sources, project files, lockfiles, the Gradle wrapper). Never commit machine-specific files (local.properties, xcuserdata) or secrets (keystores, key.properties). Adding a path to .gitignore does not remove a file that is already tracked."
+  notes_ar: "ما يدخل git يقرر هل يستطيع جهاز نظيف أن يبني المشروع. أودِع ما يحتاجه الناس والـ CI لإعادة البناء (الكود وملفات المشروع وملفات القفل وغلاف Gradle). ولا تودع أبدًا ملفات خاصة بجهازك (local.properties وxcuserdata) ولا الأسرار (keystores وkey.properties). وإضافة مسار إلى .gitignore لا تزيل ملفًا يتتبعه git أصلًا."
+  status: stable
+  lessonSlug: fundamentals/git-for-native-projects
+  verified_on: 2026-11-07
+  sources:
+    - https://dart.dev/tools/pub/private-files
+    - https://docs.gradle.org/current/userguide/gradle_wrapper.html
+    - https://developer.apple.com/documentation/xcode/adding-package-dependencies-to-your-app
+    - https://git-scm.com/docs/gitignore

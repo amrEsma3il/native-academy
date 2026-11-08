@@ -108,7 +108,7 @@ test('widgets respond to input', async ({ page }) => {
 	await expect(timeline).toContainText('ANR');
 });
 
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280]) {
 	for (const locale of ['ar', 'en']) {
 		for (const path of PAGES) {
 			test(`no horizontal page scroll at ${width}px: ${locale}/${path}`, async ({ page }) => {

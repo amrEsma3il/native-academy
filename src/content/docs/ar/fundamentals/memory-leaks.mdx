@@ -80,7 +80,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 ### 4. كيف تصلح المشتبه بهم المعتادين
 
-- **Flutter**: في `State.dispose` أوقف ما بدأته في `initState`. وثائق الـ framework نفسها تقول أن تحرّر الموارد التي يمسكها الكائن، وأن تلغي الاشتراك في `dispose` مما اشتركتَ فيه. استدعِ `Timer.cancel()` (يُسمح باستدعائها أكثر من مرة)، و`StreamSubscription.cancel()`. وتخلّص من الـ controllers مثل `AnimationController` الذي يحرّر الـ ticker والمستمعين.
+- **Flutter**: في `State.dispose` أوقف ما بدأته في `initState`. وثائق الـ framework نفسها تقول أن تحرّر الموارد التي يمسكها الكائن، وأن تلغي الاشتراك في `dispose` مما اشتركتَ فيه. استدعِ `Timer.cancel()` (يُسمح باستدعائها أكثر من مرة)، و`StreamSubscription.cancel()`. وتخلّص من الـ controllers مثل `AnimationController` (تحرّر `dispose` فيه الموارد التي يستعملها، ويجب استدعاؤها مرة واحدة فقط).
 - **Android**: لا تخزّن `Activity` في شيء يعيش أطول منه. امسح المراجع حين يذهب مالكها.
 - **iOS**: اكسر الدورة بقائمة التقاط، `[weak self]`، حتى لا يُبقي الـ closure الكائن `self` حيًا.
 

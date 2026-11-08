@@ -10,7 +10,7 @@ status: stable
 appliesTo:
   flutter: "3.29+ (package:http, dart:convert)"
   android: "API 28+ for the cleartext default (older: allowed)"
-  ios: "15+ (URLSession, Codable)"
+  ios: "15+ (URLSession, Codable; the lab uses URL.appending(path:), which needs iOS 16)"
 verified_on: 2026-11-07
 concepts: [http-client, json-mapping, transport-security-policy, async-await]
 feedsInto: [M6, M8]
@@ -251,8 +251,8 @@ do {
 يعمل تطبيق Flutter بقواعد كل منصة. في Android 9 وما بعده يفشل عنوان `http://` العادي ما لم يطلب التطبيق السماح؛ وفي iOS يشترط نظام تحميل الروابط القياسي بروتوكول TLS بموجب ATS. أما كيف ينطبق ATS على المقابس (sockets) التي يستعملها Dart فلا تقوله الصفحات التي قرأها هذا الدرس، فاعدّه غير متحقَّق منه.
 </Callout>
 
-<Callout type="pitfall" title="`usesCleartextTraffic` وملف network security config قد يجتمعان">
-يضبط lnastaqim كليهما (انظر أدناه). أيّهما يغلب حين يتعارضان سؤال لم يتحقق منه هذا الدرس. إن احتجت السلوك الفعلي فجرّبه على جهاز أو اقرأ صفحة Network Security Configuration لمستوى API الذي تستهدفه.
+<Callout type="pitfall" title="`usesCleartextTraffic` يُتجاهَل حين يوجد network security config">
+يضبط lnastaqim كليهما (انظر أدناه)، لكن مرجع عنصر `<application>` في الـ manifest يقول إن هذه السمة تُتجاهَل في Android 7.0 (API 24) وما بعده إذا وُجد Network Security Config. الحد الأدنى للتطبيق minSdk هو 24، فعلى كل جهاز يدعمه التطبيق يقرر الملف، ولا يغيّر `usesCleartextTraffic="true"` شيئًا. وتقول الصفحة نفسها إن السمة تُحترم بأقصى جهد فقط، ولا يُنتظر من واجهة `Socket` أن تلتزم بها. وتقول إنها مُهمَلة (deprecated) وتُتجاهَل للتطبيقات التي تستهدف API 38 وما بعده. فاعدّ السمة بقية قديمة يمكن حذفها، لا مفتاحًا ثانيًا.
 </Callout>
 
 <Callout type="tip" title="لا تفكّ JSON الكبير على خيط الواجهة إلى الأبد">
@@ -312,7 +312,7 @@ do {
 </Criteria>
 <Hint>انظر إلى `RepoSnapshot` أعلاه ثم تأكد من كل معلومة في الملف المذكور في مصدرها.</Hint>
 <Solution>
-`connectTimeout` (10 ثوانٍ) يحدّ مدة الانتظار أثناء الاتصال؛ و`receiveTimeout` (60 ثانية) يحدّ مدة الانتظار للبيانات. يضبط manifest في Android القيمة `usesCleartextTraffic="true"` على التطبيق ويشير إلى network security config يمنع base config فيه الـ cleartext، مع `domain-config` تسمح به لسبعة نطاقات مدرجة. وبلا مفتاح ATS في `Info.plist` يطبق iOS القيم الافتراضية لـ ATS على نظام تحميل الروابط القياسي. السؤالان المفتوحان: أيّ الاثنين، `usesCleartextTraffic` أم الملف، يغلب على مستوى API معيّن، وكيف ينطبق ATS على المقابس التي يستعملها كود الصوت وDio فعليًا. لا تحسم الملفات أيًّا منهما.
+`connectTimeout` (10 ثوانٍ) يحدّ مدة الانتظار أثناء الاتصال؛ و`receiveTimeout` (60 ثانية) يحدّ مدة الانتظار للبيانات. يضبط manifest في Android القيمة `usesCleartextTraffic="true"` على التطبيق ويشير إلى network security config. في API 24 وما بعده (الحد الأدنى للتطبيق) يغلب الملف وتُتجاهَل السمة. الـ base config في الملف يمنع الـ cleartext، وتوجد `domain-config` واحدة تسمح به لسبعة نطاقات مدرجة ونطاقاتها الفرعية (وتقول وثائق Android إن قاعدة النطاق الأكثر تحديدًا هي التي تُطبَّق). إذن يعمل `http://` العادي مع هذه المضيفات السبعة فقط، وكل مضيف آخر يحتاج HTTPS. ويثق الملف بشهادات النظام، وبشهادات المستخدم في نسخ debug فقط. وبلا مفتاح ATS في `Info.plist` يطبق iOS القيم الافتراضية لـ ATS على نظام تحميل الروابط القياسي. يبقى سؤال واحد مفتوح: كيف ينطبق ATS على المقابس التي يستعملها كود الصوت وDio فعليًا.
 </Solution>
 </Task>
 

@@ -1,0 +1,408 @@
+---
+title: "هرم الاختبارات في الموبايل"
+description: "اختبارات الوحدة والـ widget/الواجهة والتكامل في Flutter وAndroid وiOS: ما الذي يفحصه كل مستوى، وما سرعته وتكلفته، وما الأدوات التي تستعملها المنصتان الأصليتان."
+kind: lesson
+goal: "أن تسمّي المستويات الثلاثة للاختبار الآلي، وتقول ما يكلفه كل مستوى وما يثبته، وتكتب اختبار وحدة واختبار widget في Flutter، وتقابل كل نوع اختبار في Flutter بما يقابله في Android وiOS."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/localization-and-rtl]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter_test)"
+  android: "API 24+ (JUnit 4 local tests, Compose UI tests)"
+  ios: "15+ (Swift Testing needs Xcode 16; XCTest and XCUITest)"
+verified_on: 2026-11-07
+concepts: [automated-tests]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الاختبار كاشف دخان وتمرين إخلاء وتفتيش حريق حقيقي: الكاشف رخيص وفي كل غرفة، والتمرين أبطأ ويغطي طابقًا واحدًا، والتفتيش نادر ومكلف، لكنه وحده يخبرك هل يعمل المبنى كله.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+كلما زادت ميزات التطبيق صعب فحصها يدويًا. تقولها صفحة الاختبار في Flutter صراحة: الاختبارات الآلية تساعد على التأكد من أن التطبيق يعمل كما ينبغي قبل نشره، مع الحفاظ على سرعة إضافة الميزات وإصلاح الأخطاء. وتضيف صفحة Android أن الاختبار اليدوي «لا يتوسع جيدًا» وأن من السهل أن تفوتك تراجعات (regressions)، بينما الاختبار الآلي «أسرع وأكثر تكرارًا» ويعطي ملاحظات أبكر.
+
+وتصنّف المنصات الثلاث الاختبارات بمقدار ما تلمسه من التطبيق. تسمي Flutter ثلاث فئات: **unit test (اختبار وحدة)** يختبر دالة أو طريقة أو صنفًا واحدًا؛ و**widget test** يختبر ودجة واحدة؛ و**integration test (اختبار تكامل)** يختبر تطبيقًا كاملًا أو جزءًا كبيرًا منه. أما Android فتقسم الاختبارات بحسب مكان تشغيلها: **local tests** تعمل على الـ JVM في حاسوبك، و**instrumented tests** تعمل على جهاز أو محاكٍ. وتقدم Apple الإطار XCTest (منذ Xcode 5 بحسب صفحته)، ومكتبة Swift Testing الأحدث (Swift 6 وXcode 16)، وXCUIAutomation لقيادة الواجهة.
+
+وتعرض صفحة Flutter أيضًا جدول المفاضلات الذي يعطي «الهرم» شكله: اختبارات الوحدة أقل ثقة وصيانة واعتمادًا وتعمل بسرعة؛ واختبارات الـ widget أعلى في الثلاثة الأولى وما زالت سريعة؛ واختبارات التكامل أعلى ثقة وتكلفة واعتمادًا وتعمل ببطء. ونصيحتها: التطبيق المختبَر جيدًا فيه كثير من اختبارات الوحدة والـ widget، مقيسة بتغطية الكود، مع ما يكفي من اختبارات التكامل لتغطية حالات الاستعمال المهمة.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Unit test**: يفحص دالة أو صنفًا واحدًا بلا شاشة.
+- **Widget / UI test**: يبني قطعة واجهة ويفحص ما تعرضه وكيف تتفاعل.
+- **Integration (end-to-end) test**: يشغّل جزءًا كبيرًا من التطبيق الحقيقي، عادة على جهاز أو محاكٍ.
+- **Test double (بديل اختبار)**: بديل عن اعتماد حقيقي (fake أو stub أو mock) لئلا يستعمل الاختبار الشبكة أو القرص.
+- **Golden test**: يقارن صورة مرسومة بصورة محفوظة.
+- **Flaky test (اختبار متقلب)**: يمر أحيانًا ويفشل أحيانًا بلا أي تغيير في الكود.
+
+### 1. اختبر المنطق أولًا
+
+أي دالة نقية (تنسيق وقت، أو تحليل استجابة، أو اختيار حالة) يمكن اختبارها بلا واجهة إطلاقًا. وهذا أرخص اختبار تكتبه، والمختبر أدناه يفعله في أسطر قليلة.
+
+### 2. ثم اختبر قطعة شاشة واحدة
+
+يحتاج اختبار الـ widget إلى شجرة ودجات. وتقول صفحة Flutter إنه «يتطلب بيئة اختبار توفر سياق دورة حياة الودجة المناسب». ومع ذلك يعمل بلا جهاز، ولهذا هو سريع.
+
+### 3. ثم قليل من الرحلات الكاملة
+
+اختبار التكامل «يعمل على جهاز حقيقي أو محاكي نظام تشغيل، مثل iOS Simulator أو Android Emulator». يثبت أن الأجزاء تعمل معًا، وهو الأبطأ والأكثر عرضة للتقلب، فاحفظه لقليل من الرحلات المهمة، مثل «افتح التطبيق، اختر سورة، اضغط تشغيل».
+
+### 4. استبدل العالم الخارجي
+
+اختبار الوحدة لا يقرأ القرص عادة ولا يرسم على شاشة ولا يمس الشبكة؛ والاعتمادات الخارجية تُستبدل عادة بنسخ وهمية. ومعنى ذلك أن كودك ينبغي أن يستقبل اعتماداته بدل أن ينشئها بنفسه، وهي فكرة تسمى حقن الاعتماديات (dependency injection).
+
+## شاهدها
+
+<Mermaid
+	caption="الهرم. كلما ارتفع المستوى شغّل مقدارًا أكبر من التطبيق الحقيقي، فصار أبطأ وأغلى في إبقائه سليمًا. الأشكال توضيحية لا بيانات."
+	chart={`flowchart TB
+    I["Integration / end-to-end: few, slow, highest confidence"]
+    W["Widget / UI tests: more, quick, medium confidence"]
+    U["Unit tests: most, fastest, narrow confidence"]
+    I --- W
+    W --- U`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['automated-tests']} />
+
+في مختبر Flutter دالة نقية وودجة تستعملها وثلاثة اختبارات وحدة واختبار widget واحد واختبار خامس يفشل عمدًا لتقرأ رسالة الفشل. ومختبر Swift حزمة Swift فيها الدالة نفسها واختبارات بـ Swift Testing وXCTest. ويعرض لسان Android اختبارات JUnit وCompose المقابلة (من الوثائق فقط).
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/remaining.dart (scratch project named flutter_lab)"
+import 'package:flutter/material.dart';
+
+/// Pure logic: no Flutter, no I/O. The cheapest thing to test.
+String formatRemaining(Duration d) {
+  if (d.isNegative) return '00:00';
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60);
+  return h > 0
+      ? '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}'
+      : '${m.toString().padLeft(2, '0')}:${d.inSeconds.remainder(60).toString().padLeft(2, '0')}';
+}
+
+/// A widget: needs a widget tree, but no device.
+class RemainingText extends StatelessWidget {
+  const RemainingText(this.remaining, {super.key});
+  final Duration remaining;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Time until next prayer',
+        child: Text(formatRemaining(remaining)),
+      );
+}
+```
+
+```dart title="test/pyramid_lab_test.dart (flutter test)"
+import 'package:flutter/material.dart';
+import 'package:flutter_lab/remaining.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  // Level 1: unit tests. No widget tree at all.
+  group('formatRemaining (unit)', () {
+    test('minutes and seconds under one hour', () {
+      expect(formatRemaining(const Duration(minutes: 5, seconds: 9)), '05:09');
+    });
+    test('hours and minutes from one hour', () {
+      expect(formatRemaining(const Duration(hours: 2, minutes: 3)), '02:03');
+    });
+    test('negative durations clamp to zero', () {
+      expect(formatRemaining(const Duration(seconds: -1)), '00:00');
+    });
+  });
+
+  // Level 2: a widget test. A real widget tree, still no device or emulator.
+  testWidgets('RemainingText shows the formatted time (widget)', (tester) async {
+    final handle = tester.ensureSemantics(); // semantics finders need the semantics tree switched on
+    await tester.pumpWidget(const MaterialApp(home: RemainingText(Duration(minutes: 5, seconds: 9))));
+    expect(find.text('05:09'), findsOneWidget);
+    // The Text child merges into the Semantics node, so the spoken label is both parts together.
+    final node = tester.getSemantics(find.byType(RemainingText));
+    expect(node.label, 'Time until next prayer\n05:09');
+    handle.dispose();
+  });
+
+  // A test that fails on purpose, to read the message (run it alone with --plain-name).
+  test('FAILS ON PURPOSE: wrong expectation', () {
+    expect(formatRemaining(const Duration(minutes: 1)), '1:00'); // the real value is '01:00'
+  });
+}
+```
+
+```dart title="Level 3 shape (integration_test; not run here)"
+// integration_test/app_test.dart in a project that depends on the integration_test SDK package.
+// It starts the whole app on a device or simulator and drives it like a user.
+// Flutter's docs: "Write and run an integration test" under Testing > Integration testing.
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="FormatRemainingTest.kt (src/test; JUnit 4 local test; docs only, not compiled here)"
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FormatRemainingTest {
+    @Test
+    fun minutesAndSecondsUnderOneHour() {
+        assertEquals("05:09", formatRemaining(5 * 60 + 9))
+    }
+}
+```
+
+```kotlin title="RemainingTextTest.kt (src/androidTest; Compose UI test; docs only, not compiled here)"
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Rule
+import org.junit.Test
+
+class RemainingTextTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun showsFormattedTime() {
+        composeTestRule.setContent { RemainingText(seconds = 309) }
+        composeTestRule.onNodeWithText("05:09").assertIsDisplayed()
+    }
+}
+```
+
+```text title="Dependencies named in the Android docs"
+testImplementation "junit:junit:$jUnitVersion"                           // local tests
+androidTestImplementation "androidx.compose.ui:ui-test-junit4:$compose_version"  // Compose UI tests
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Package.swift (swift-tools-version 6.0; a scratch package)"
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "Remaining",
+    platforms: [.macOS(.v13)],
+    targets: [
+        .target(name: "Remaining"),
+        .testTarget(name: "RemainingTests", dependencies: ["Remaining"]),
+    ]
+)
+```
+
+```swift title="Sources/Remaining/Remaining.swift"
+/// Pure logic: no UI, no I/O. The cheapest thing to test.
+public func formatRemaining(_ seconds: Int) -> String {
+    if seconds < 0 { return "00:00" }
+    let h = seconds / 3600
+    let m = (seconds % 3600) / 60
+    let s = seconds % 60
+    func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+    return h > 0 ? "\(two(h)):\(two(m))" : "\(two(m)):\(two(s))"
+}
+```
+
+```swift title="Tests/RemainingTests/RemainingTests.swift (swift test)"
+import Testing
+import XCTest
+@testable import Remaining
+
+// Swift Testing (Xcode 16 / Swift 6): a function with @Test, checks with #expect.
+@Test("minutes and seconds under one hour")
+func underAnHour() {
+    #expect(formatRemaining(5 * 60 + 9) == "05:09")
+}
+
+@Test("hours and minutes from one hour", arguments: [(7380, "02:03"), (3600, "01:00")])
+func overAnHour(seconds: Int, expected: String) {
+    #expect(formatRemaining(seconds) == expected)
+}
+
+@Test("FAILS ON PURPOSE") // remove this test to get a green run
+func wrongOnPurpose() {
+    #expect(formatRemaining(60) == "1:00")
+}
+
+// XCTest (since Xcode 5): a class, test methods start with "test", checks with XCTAssert*.
+final class RemainingXCTests: XCTestCase {
+    func testNegativeClampsToZero() {
+        XCTAssertEqual(formatRemaining(-1), "00:00")
+    }
+}
+```
+
+```swift title="LaunchUITests.swift (XCUITest in an app project; docs only, not compiled here)"
+import XCTest
+
+final class LaunchUITests: XCTestCase {
+    func testShowsRemainingTime() {
+        let app = XCUIApplication()
+        app.launch()                                   // synchronous: returns when the app is ready
+        XCTAssertTrue(app.staticTexts["05:09"].exists) // exists: in the current UI hierarchy
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+الملاحظات عند التشغيل هنا. Flutter (مشروع تجريبي): نجحت اختبارات الوحدة الثلاثة واختبار الـ widget، وفشل الاختبار المقصود بالرسالة `Expected: '1:00'` و`Actual: '01:00'` مع إشارة إلى أول حرف. وخطآن في مسودتي الأولى يستحقان المعرفة: اختباري «الفاشل عمدًا» نجح أول مرة لأن توقعي كان صحيحًا فعلًا، و`find.bySemanticsLabel('Time until next prayer')` لم يجد شيئًا لأن ابن `Text` اندمج في العقدة نفسها، فصار الـ label هو `Time until next prayer` ثم سطر جديد ثم `05:09`. Swift (`swift test` على macOS، tools 6.0): نجحت حالة XCTest في 0.218 ثانية؛ وشغّل Swift Testing ثلاثة اختبارات (أربع حالات) نجح الجيدان منها وسجّل `FAILS ON PURPOSE` الرسالة `Expectation failed: (formatRemaining(60) → "01:00") == "1:00"`. أما اختبارات Kotlin وXCUITest فتحققنا منها من الوثائق فقط (صفحة اختبار Compose وصفحة الاختبارات المحلية و`XCUIApplication.launch()` و`XCUIElement.exists`)، ولم نبحث عن الخاصية `staticTexts`.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="اختبار widget ليس اختبار جهاز">
+يعمل `flutter test` في بيئة مبسطة بلا منصة حقيقية. فلا يثبت أن إضافة (plugin) تعمل، ولا أن نافذة إذن تظهر، ولا أن حركة تبدو سلسة. هذه تحتاج اختبار تكامل على جهاز، أو نظرة بعينيك.
+</Callout>
+
+<Callout type="gotcha" title="الكلمة نفسها تعني أشياء مختلفة">
+«Unit test» في Android يعني عادة اختبار JVM محليًا. و«UI test» في Android غالبًا اختبار instrumented على جهاز، وتذكر صفحة أساسيات الاختبار في Android أداة Robolectric وسيلةً لتشغيل اختبارات أكبر محليًا. وفي iOS، XCTest هو الإطار وXCUITest جزؤه الذي يقود الواجهة. قل أي مستوى تقصد، لا الإطار وحده.
+</Callout>
+
+<Callout type="pitfall" title="مجموعة خضراء قد تخفي أكبر خطر">
+في lnastaqim اختبارات Flutter كثيرة ولا شيء للجانب الأصلي في Android أو iOS (انظر اللقطة). والكود الأصلي الذي ستكتبه لاحقًا، مثل مستقبِل إشعارات أو خدمة صوت، يحتاج اختباراته الخاصة في مستواه.
+</Callout>
+
+<Callout type="tip" title="اكتب الاختبار الفاشل أولًا حين تصلح خطأ">
+أعد إنتاج الخطأ في اختبار يفشل، ثم أصلح الكود، ثم شاهده ينجح. ويُظهر الاختبار الفاشل في المختبر مدى وضوح طباعة Flutter وSwift Testing للفرق بين المتوقع والفعلي.
+</Callout>
+
+ماذا يفعل lnastaqim؟
+
+<RepoSnapshot keys={['test_setup']} />
+
+## جرّبها بنفسك
+
+**Flutter**: في مشروع Flutter تجريبي **خارج** مستودع lnastaqim (سمّه `flutter_lab` ليطابق الاستيراد) احفظ الملفين أعلاه وشغّل `flutter test test/pyramid_lab_test.dart`. اقرأ الفشل. ثم غيّر `'1:00'` إلى `'01:00'` وشغّل مرة أخرى.
+
+**Android** في Android Studio: ضع الدالة النقية في الوحدة (module)، وأضف `FormatRemainingTest` تحت `src/test/` وشغّله (لا يحتاج جهازًا)؛ وأضف اختبار Compose تحت `src/androidTest/` وشغّله على محاكٍ. وقارن الزمن الذي يستغرقه كل منهما.
+
+**iOS** في Terminal أو Xcode: أنشئ الحزمة أعلاه وشغّل `swift test`، أو أضف هدف اختبار وحدة في Xcode واضغط زر الاختبار. احذف الاختبار المقصود لتحصل على تشغيل أخضر.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي مستوى؟">
+قل هل كل فحص أفضل أن يكون اختبار وحدة أم widget أم تكامل، ولماذا: 1) دالة تحوّل تاريخًا هجريًا إلى اسم شهر، 2) زر يعطّل نفسه أثناء التحميل، 3) «ثبّت التطبيق، امنح الموقع، وشاهد إبرة القبلة تشير»، 4) شاشة تعرض نص خطأ حين تفشل الشبكة.
+
+<Criteria>
+- مستوى لكل بند.
+- سبب لكل بند يذكر السرعة أو النطاق أو الاعتمادات.
+</Criteria>
+<Hint>اسأل: ما أصغر شيء يمكنني تشغيله لأرى الخطأ؟</Hint>
+<Solution>
+1) وحدة: منطق نقي بلا واجهة. 2) widget: ودجة واحدة بحالة ونقرة. 3) تكامل: نافذة إذن حقيقية وحساس حقيقي وجهاز حقيقي. 4) widget مع بديل (fake) يعيد فشلًا بدل الشبكة (test double)؛ فالفشل الحقيقي للشبكة بطيء ومتقلب.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أضف ثلاثة اختبارات وأبقِ واحدًا فاشلًا">
+في مشروعك التجريبي أضف ثلاثة اختبارات وحدة أخرى لـ `formatRemaining` (ساعة بالضبط، و59 دقيقة و59 ثانية، و100 ساعة). وأضف اختبار widget يفحص النص لمدة سالبة. اجعل واحدًا منها بالضبط يفشل بتوقع خاطئ، وشغّل، والصق رسالة الفشل.
+
+<Criteria>
+- أربعة اختبارات جديدة في الملف.
+- فشل واحد تُظهر رسالته المتوقع والفعلي.
+- سطر يشرح لماذا الإصلاح في الاختبار أو في الكود.
+</Criteria>
+<Hint>`Duration(hours: 1)` ينبغي أن تطبع `01:00`. وللـ 100 ساعة فكّر ماذا يفعل `padLeft(2, '0')` برقم من ثلاث خانات.</Hint>
+<Solution>
+`Duration(hours: 1)` تعطي `01:00`؛ و59:59 تعطي `59:59`؛ و100 ساعة تعطي `100:00` لأن `padLeft` لا تقص نصًا أطول. والمدة السالبة تعرض `00:00` في اختبار الـ widget. اختر توقعًا خاطئًا واحدًا، وشغّل، واقرأ `Expected` و`Actual`. فإن كان الكود صحيحًا فأصلح الاختبار؛ وإن كشف الاختبار خطأ حقيقيًا فأصلح الكود وأبقِ الاختبار.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="خطة اختبار لميزة من lnastaqim">
+اختر ميزة (مواقيت الصلاة أو القبلة أو التقويم). اقرأ اختباراتها تحت `test/features/` (دون تعديل المستودع). اذكر أي المستويات موجودة، وما الذي يُستبدل ببدائل، وما الذي لا يغطيه شيء. ثم اكتب خطة لما ستختبره في نسخة Android أصلية ونسخة iOS أصلية من تلك الميزة، مستوى بعد مستوى.
+
+<Criteria>
+- الاختبارات الموجودة بأسمائها ومستواها.
+- مخاطر غير مغطاة اثنتان على الأقل.
+- خطة بوحدة وواجهة واختبار طرف إلى طرف واحد، لكل منصة.
+</Criteria>
+<Hint>`ls test/features/qibla` وابحث عن `testWidgets` و`matchesGoldenFile` و`class Fake`.</Hint>
+<Solution>
+الجواب الجيد يسمّي ملفات اختبار حقيقية، ويقول أي الاعتمادات تُستبدل (تقول اللقطة إن 10 ملفات تعرّف أصنافًا وهمية)، وينتبه إلى مخاطر لا تراها اختبارات Flutter، مثل مسار إذن الموقع الأصلي وسلوك الحساسات وتسليم الإشعارات. وتذكر الخطة JUnit وCompose لـ Android، وSwift Testing أو XCTest وXCUITest لـ iOS، ورحلة طرف إلى طرف واحدة لكل منصة. والتفاصيل تأتي من قراءة الملفات؛ ولم يراجع هذا الدرس الاختبارات.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="كيف تعرّف صفحة الاختبار في Flutter اختبار الـ widget؟"
+	options={['يختبر دالة واحدة', 'يختبر ودجة واحدة', 'يختبر تطبيقًا كاملًا', 'يختبر صور golden فقط']}
+	answer={1}
+	explain="اختبار الوحدة يختبر دالة أو طريقة أو صنفًا واحدًا؛ واختبار الـ widget يختبر ودجة واحدة؛ واختبار التكامل يختبر تطبيقًا كاملًا أو جزءًا كبيرًا منه."
+/>
+<Question
+	id="q2"
+	prompt="بحسب جدول المفاضلات في Flutter، أي مستوى يعمل ببطء؟"
+	options={['الوحدة', 'الـ widget', 'التكامل', 'الثلاثة بالتساوي']}
+	answer={2}
+	explain="اختبارا الوحدة والـ widget سريعان؛ أما التكامل فبطيء، وله أعلى ثقة وتكلفة واعتماد."
+/>
+<Question
+	id="q3"
+	prompt="أين تعمل الاختبارات المحلية (local tests) في Android؟"
+	options={['على جهاز فقط', 'على جهاز التطوير باستعمال JVM', 'في متجر Play', 'في CI فقط']}
+	answer={1}
+	explain="في Android: الاختبارات المحلية تعمل على محطة العمل أو خادم عبر JVM؛ واختبارات instrumented تعمل على جهاز أو محاكٍ."
+/>
+<Question
+	id="q4"
+	prompt="في المختبر، لماذا لم يجد find.bySemanticsLabel('Time until next prayer') شيئًا؟"
+	options={['الـ Semantics غير موجودة في اختبارات widget', 'اندمج ابن Text في العقدة نفسها فصار الـ label جزأين يفصل بينهما سطر جديد', 'لم تُعرض الودجة بـ pump', 'Flutter لا تدعم الـ labels']}
+	answer={1}
+	explain="قرأ المختبر الـ label المدمج: Time until next prayer ثم سطر جديد ثم 05:09."
+/>
+<Question
+	id="q5"
+	prompt="أي مكتبة في Swift تستعمل @Test و#expect؟"
+	options={['XCTest', 'Swift Testing', 'XCUITest', 'Instruments']}
+	answer={1}
+	explain="Swift Testing (Swift 6 وXcode 16). أما XCTest فتستعمل طرقًا تبدأ بـ test ودوال XCTAssert."
+/>
+<Question
+	id="q6"
+	prompt="ماذا في مستودع lnastaqim لاختبارات Android الأصلية؟"
+	options={['مجموعة androidTest كاملة', 'لا مجلد test ولا androidTest تحت android/app/src', 'اختبارات Robolectric فقط', 'اختبارات Espresso فقط']}
+	answer={1}
+	explain="تُظهر اللقطة أن android/app/src فيه debug وmain وprofile ومجلدا الـ flavor، ولا مجلدات اختبار. وملف RunnerTests في iOS هو القالب الجاهز."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Testing Flutter apps (Flutter)](https://docs.flutter.dev/testing/overview)
+- [Fundamentals of testing Android apps (Android)](https://developer.android.com/training/testing/fundamentals)
+- [Build local unit tests (Android)](https://developer.android.com/training/testing/local-tests)
+- [Test your Compose layout (Android)](https://developer.android.com/develop/ui/compose/testing)
+- [Swift Testing (Apple)](https://developer.apple.com/documentation/testing)
+- [XCTest (Apple)](https://developer.apple.com/documentation/xctest)
+- [XCUIApplication (Apple)](https://developer.apple.com/documentation/xcuiautomation/xcuiapplication)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تحصل الشاشات الأولى من تطبيقك الأصلي على اختبار وحدة واختبار واجهة منذ اليوم الأول. وفي **M11** تتطلب قائمة الإصدار تشغيل المستويات الثلاثة في CI، وهو ما يشرحه الدرس التالي.
+</FeedsInto>

@@ -65,7 +65,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 ### 2. ماذا تفعل Flutter في الإطار
 
-توثيق `drawFrame` في Flutter يسرد المراحل بالترتيب:
+توثيق `WidgetsBinding.drawFrame` في Flutter يسرد المراحل بالترتيب:
 
 1. **Animation**: تعمل الـ transient frame callbacks. كل `Ticker` يحرّك `AnimationController` يتحرك هنا.
 2. **Build**: يُعاد بناء كل `Element` متسخ (`State.build`).

@@ -5,7 +5,17 @@ import { test } from '@playwright/test';
 // test-results/screenshots/ (ignored by .gitignore).
 test.skip(!process.env.SCREENSHOTS, 'set SCREENSHOTS=1 to capture screenshots');
 
-const pages = { home: '', lesson: 'fundamentals/app-startup-first-frame/', compare: 'compare/' };
+const pages = {
+	home: '',
+	lesson: 'fundamentals/app-startup-first-frame/',
+	compare: 'compare/',
+	// Part A close-out: the four lessons written last, to look at the widest tables and code blocks.
+	a18: 'fundamentals/localization-and-rtl/',
+	a19: 'fundamentals/testing-pyramid/',
+	a20: 'fundamentals/ci-basics/',
+	a21: 'fundamentals/git-for-native-projects/',
+};
+const isLesson = (name: string) => name === 'lesson' || /^a\d+$/.test(name);
 const widths = { mobile: { width: 390, height: 844 }, desktop: { width: 1280, height: 900 } };
 
 for (const locale of ['ar', 'en']) {
@@ -18,9 +28,9 @@ for (const locale of ['ar', 'en']) {
 					await page.emulateMedia({ colorScheme: theme as 'light' | 'dark', reducedMotion: 'reduce' });
 					await page.goto(`/${locale}/${path}`);
 					await page.waitForLoadState('networkidle');
-					if (name === 'lesson') await page.waitForSelector('.na-mermaid[data-rendered="true"]');
-					await page.screenshot({ path: `test-results/screenshots/${locale}-${name}-${device}-${theme}.png`, fullPage: name !== 'lesson' });
-					if (name === 'lesson') {
+					if (isLesson(name)) await page.waitForSelector('.na-mermaid[data-rendered="true"]');
+					await page.screenshot({ path: `test-results/screenshots/${locale}-${name}-${device}-${theme}.png`, fullPage: !isLesson(name) });
+					if (isLesson(name)) {
 						await page.screenshot({ path: `test-results/screenshots/${locale}-${name}-${device}-${theme}-full.png`, fullPage: true });
 					}
 				});

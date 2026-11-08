@@ -1,0 +1,435 @@
+---
+title: "التعريب والاتجاه من اليمين لليسار"
+description: "كيف يختار Flutter وAndroid وiOS اللغة، وكيف يبحثون عن النص المترجم، ويعالجون صيغ الجمع، ويعكسون التخطيط للغات التي تُكتب من اليمين إلى اليسار مثل العربية."
+kind: lesson
+goal: "أن تشرح كيف يختار التطبيق لغته واتجاه تخطيطه، وتترجم النص مع صيغ الجمع على المنصات الثلاث، وتستبدل left/right بـ start/end، وتثبت باختبار أن التخطيط ينعكس."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/accessibility-fundamentals]
+status: stable
+appliesTo:
+  flutter: "3.29+ (gen-l10n, flutter_localizations)"
+  android: "API 24+ (res/values-ar, plurals; per-app language: API 33)"
+  ios: "15+ (String Catalog needs Xcode 15; SwiftUI layoutDirection: iOS 13)"
+verified_on: 2026-11-07
+concepts: [localized-strings, layout-direction, plural-forms]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+التعريب مطعم يطبع قائمته بلغة الضيف، ويُجلسه أيضًا في الجهة من الطاولة التي يتوقع أن يجد فيها المقبّلات: تتغير الكلمات، ويتغير اتجاه القاعة كلها.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+تطبيق يصل إلى من يقرؤون العربية والعبرية والفرنسية والإنجليزية لا يستطيع إبقاء نصوصه داخل الكود. لذلك تحتفظ كل منصة بالنص المترجم خارج الكود، في ملفات يُبحث فيها بمفتاح، وتختار الملف من إعداد اللغة عند المستخدم.
+
+وهناك شيئان منفصلان يتغيران مع اللغة. الأول **النص**: الكلمات وصيغ الجمع والأرقام والتواريخ. والثاني **الاتجاه**: العربية والعبرية تُكتبان من اليمين إلى اليسار، فتنعكس الشاشة كلها: زر الرجوع وبداية القائمة وشريط التقدم، كلها تنتقل إلى الجهة الأخرى.
+
+ولكل منصة صيغة ملفاتها. توثّق Flutter ملفات `.arb` (اختصار App Resource Bundle) ومولّدًا (`flutter gen-l10n`) يكتب صنفًا بلغة Dart. وتقول صفحة التعريب في Android إن النظام يختار الموارد من مجلدات مثل `res/values-ar/` بحسب لغة الجهاز، وإن `res/values/strings.xml` يجب أن يحوي كل النصوص بوصفه الأصل الافتراضي. أما كتالوجات النصوص (string catalogs) عند Apple فتدير كل النصوص القابلة للترجمة في مكان واحد بمحرر مرئي في Xcode، وتضيف صيغ الجمع لكل لغة.
+
+## خطوة بخطوة
+
+أولًا، خمسة مصطلحات:
+- **Locale (اللغة والمنطقة)**: لغة مع منطقة اختيارية، مثل `ar` أو `ar_EG`.
+- **Localization (l10n)**: تكييف النص والأرقام والتواريخ للغة معينة. أما **Internationalization (i18n)** فهو تهيئة التطبيق ليكون ذلك ممكنًا.
+- **RTL**: من اليمين إلى اليسار.
+- **Start وend** (في Flutter وCompose) أو **leading وtrailing** (في SwiftUI): جهات تحددها جهة القراءة لا جهة الشاشة.
+- **Plural category (فئة الجمع)**: الصيغة النحوية التي يحتاجها العدد، مثل `one` أو `few`.
+
+### 1. اختيار اللغة
+
+الأصل أن يقرر الـ locale الخاص بالنظام. وتعلن تطبيقات Flutter عن `supportedLocales` و`localizationsDelegates`، ويمكن لمعامل `locale` أن يتجاوز لغة النظام. وفي Android 13 وما بعده تتيح إعدادات النظام للمستخدم اختيار لغة لتطبيق واحد (per-app language preferences). ولم يفتح هذا الدرس المقابل في iOS.
+
+### 2. البحث عن النص بمفتاح
+
+في Flutter تكتب `lib/l10n/app_en.arb` و`app_ar.arb`، ويصنع المولّد `AppLocalizations`، فتستدعي `AppLocalizations.of(context)!.title`. وفي Android تضع `<string name="title">` في `res/values/strings.xml` وفي `res/values-ar/strings.xml`، وتستدعي `stringResource(R.string.title)` في Compose. وفي SwiftUI يُبحث عن نص حرفي مثل `Text("Hello")` بوصفه `LocalizedStringKey`؛ أما تمرير متغير من نوع `String` فيتجاوز البحث.
+
+### 3. صيغ الجمع
+
+العدد يغيّر الكلمات المحيطة به، وعدد الصيغ يختلف باختلاف اللغة. الإنجليزية تحتاج صيغتين. أما مخطط الجمع في Unicode CLDR فيسرد للعربية ست فئات: `zero` (العدد 0) و`one` (1) و`two` (2) و`few` (باقي القسمة على 100 بين 3 و10) و`many` (باقي القسمة على 100 بين 11 و99) و`other` (مثل 100 إلى 102 و200 إلى 202). وتقول صفحة النصوص في Android إن المجموعة الكاملة التي تدعمها هي zero وone وtwo وfew وmany وother، وتطلب منك ترك الاختيار للمنصة لأن القواعد «قد تكون معقدة جدًا». فلا تكتب `count == 1 ? ... : ...` بنفسك.
+
+### 4. الاتجاه
+
+ودجة `Directionality` في Flutter «تحدد الاتجاه المحيط للنص وللعناصر المرسومة التي تعتمد على اتجاه النص»، ويستعملها `Padding` ليحوّل `EdgeInsetsDirectional` إلى `EdgeInsets` مطلقة. ومع `GlobalWidgetsLocalizations.delegate` تعطي لغة عربية `Directionality` من اليمين إلى اليسار. وفي Android، السمة `android:supportsRtl="true"` مع `targetSdkVersion` بقيمة 17 أو أعلى تفعّل واجهات RTL. وفي SwiftUI يضبط النظام `layoutDirection` من اللغة، و«يقلب أفقيًا موضع x لكل عرض داخل أبيه».
+
+### 5. الأرقام والتواريخ
+
+الأرقام اختيار لا معطى جاهز. فرمز اللغة نفسه قد يعطي أرقامًا غربية (1، 2، 3) أو هندية عربية (١، ٢، ٣) بحسب المنطقة وبيانات المكتبة. انظر المختبر أدناه.
+
+## شاهدها
+
+<Mermaid
+	caption="قراران منفصلان من locale واحد. مسار النص يبحث عن مفتاح، ومسار الاتجاه يعكس التخطيط. وخطأ في أحدهما لا يظهر في الآخر."
+	chart={`flowchart TD
+    L["User locale: ar"] --> T["Text: look up key in the ar file"]
+    L --> D["Direction: RTL"]
+    T --> P["Plural category by count"]
+    T --> N["Number and date format"]
+    D --> M["start and end swap sides"]
+    D --> I["Directional icons flip"]
+    P --> UI["Screen"]
+    N --> UI
+    M --> UI
+    I --> UI`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['localized-strings', 'layout-direction', 'plural-forms']} />
+
+مختبر Flutter يشغّل اختبار widget يضع المربع نفسه بحشوة فيزيائية وأخرى اتجاهية في الاتجاهين، ويتأكد أن `MaterialApp` مع `Locale('ar')` يصير RTL. وسكربت Dart يطبع فئات الجمع العربية. وسكربت Swift يسأل المنصة عن الاتجاهات والأرقام.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```json title="lib/l10n/app_en.arb (not used by the lab; shows the format)"
+{
+  "@@locale": "en",
+  "surahCount": "{count, plural, =0{no surahs} =1{1 surah} other{{count} surahs}}",
+  "@surahCount": {
+    "description": "How many surahs are listed",
+    "placeholders": { "count": { "type": "int" } }
+  }
+}
+```
+
+```dart title="rtl_lab_test.dart (flutter test, scratch project with flutter_localizations)"
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// Two paddings on the same box: the physical one (left) and the directional one (start).
+Widget _box(Key key, EdgeInsetsGeometry padding) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Padding(padding: padding, child: SizedBox(key: key, width: 40, height: 40)),
+    );
+
+Widget _app(TextDirection d, Widget child) =>
+    Directionality(textDirection: d, child: Center(child: SizedBox(width: 400, height: 100, child: child)));
+
+void main() {
+  for (final d in [TextDirection.ltr, TextDirection.rtl]) {
+    testWidgets('padding in $d', (tester) async {
+      const k1 = Key('physical');
+      const k2 = Key('directional');
+      await tester.pumpWidget(_app(d, Column(children: [
+        _box(k1, const EdgeInsets.only(left: 20)),
+        _box(k2, const EdgeInsetsDirectional.only(start: 20)),
+      ])));
+      // The sized parent is 400 wide, centred in the 800 px test surface: it spans x = 200..600.
+      final a = tester.getRect(find.byKey(k1));
+      final b = tester.getRect(find.byKey(k2));
+      print('$d  EdgeInsets.only(left: 20)                -> box x = ${a.left}..${a.right}');
+      print('$d  EdgeInsetsDirectional.only(start: 20)     -> box x = ${b.left}..${b.right}');
+    });
+  }
+
+  testWidgets('MaterialApp with Locale("ar") sets the direction', (tester) async {
+    TextDirection? seen;
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      home: Builder(builder: (context) {
+        seen = Directionality.of(context);
+        return const SizedBox();
+      }),
+    ));
+    print('locale ar -> Directionality = $seen');
+    expect(seen, TextDirection.rtl);
+  });
+}
+```
+
+```dart title="l10n_lab.dart (dart run, package with intl)"
+import 'package:intl/intl.dart';
+import 'package:intl/date_symbol_data_local.dart';
+
+// Same count, one message, six Arabic plural categories.
+String books(int n) => Intl.plural(
+      n,
+      zero: 'no books',
+      one: 'one book',
+      two: 'two books',
+      few: '$n books (few)',
+      many: '$n books (many)',
+      other: '$n books (other)',
+      locale: 'ar',
+      name: 'books',
+      args: [n],
+    );
+
+void main() async {
+  await initializeDateFormatting('ar');
+  await initializeDateFormatting('en');
+  for (final n in [0, 1, 2, 3, 10, 11, 99, 100, 101]) {
+    print('ar $n -> ${books(n)}');
+  }
+  for (final loc in ['en', 'ar', 'ar_EG', 'ar_SA']) {
+    print('$loc number: ${NumberFormat.decimalPattern(loc).format(1234567)}');
+  }
+  final d = DateTime(2026, 11, 7);
+  print('en date: ${DateFormat.yMMMMd('en').format(d)}');
+  print('ar date: ${DateFormat.yMMMMd('ar').format(d)}');
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```xml title="res/values/strings.xml (the default; must hold every string)"
+<resources>
+    <string name="title">Surahs</string>
+    <plurals name="surah_count">
+        <item quantity="one">%1$d surah</item>
+        <item quantity="other">%1$d surahs</item>
+    </plurals>
+</resources>
+```
+
+```xml title="res/values-ar/strings.xml (Arabic; all six categories)"
+<resources>
+    <string name="title">السور</string>
+    <plurals name="surah_count">
+        <item quantity="zero">لا سور</item>
+        <item quantity="one">سورة واحدة</item>
+        <item quantity="two">سورتان</item>
+        <item quantity="few">%1$d سور</item>
+        <item quantity="many">%1$d سورة</item>
+        <item quantity="other">%1$d سورة</item>
+    </plurals>
+</resources>
+```
+
+```kotlin title="SurahCount.kt (Compose; docs only, not compiled here)"
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+
+@Composable
+fun SurahCount(count: Int) {
+    Text(stringResource(R.string.title))
+    // The count goes in twice: once to pick the form, once to fill %1$d.
+    Text(pluralStringResource(R.plurals.surah_count, count, count))
+}
+```
+
+```xml title="AndroidManifest.xml (RTL switch)"
+<application android:supportsRtl="true" ... />
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="Localizable.xcstrings (Xcode 15 and later)"
+File > New > File from Template > "String Catalog" (Resource).
+Build once: Xcode fills the catalog from Text("...") and String(localized:).
+Add the Arabic language, translate, then choose "Vary by Plural" for counts.
+```
+
+```swift title="SurahRow.swift (SwiftUI; compile-checked only)"
+import SwiftUI
+
+// Compile-checked only: leading/trailing mirror by themselves in a right-to-left environment.
+struct SurahRow: View {
+    let name: String
+    var body: some View {
+        HStack {
+            Image(systemName: "book")
+            Text(name)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .flipsForRightToLeftLayoutDirection(true) // mirrors the arrow in RTL
+        }
+        .padding(.leading, 16) // "leading", not "left"
+    }
+}
+
+struct Preview: View {
+    var body: some View {
+        SurahRow(name: "Al-Fatihah")
+            .environment(\.layoutDirection, .rightToLeft) // force RTL to test
+            .environment(\.locale, Locale(identifier: "ar"))
+    }
+}
+```
+
+```swift title="main.swift (swiftc main.swift on macOS)"
+import Foundation
+
+// What the platform knows about a language, without any UI.
+for id in ["en", "ar", "he", "fr"] {
+    let dir = NSLocale.characterDirection(forLanguage: id)
+    print("\(id): \(dir == .rightToLeft ? "right-to-left" : "left-to-right")")
+}
+
+for id in ["en", "ar", "ar_EG", "ar_SA"] {
+    let f = NumberFormatter()
+    f.locale = Locale(identifier: id)
+    f.numberStyle = .decimal
+    print("\(id) number: \(f.string(from: 1234567) ?? "nil")")
+}
+```
+
+</TabItem>
+</Tabs>
+
+الملاحظات عند التشغيل هنا. اختبار widget في Flutter (مشروع تجريبي، سطح اختبار بعرض 800 بكسل): في LTR وضعت الحشوتان المربع عند x من 220 إلى 260. وفي RTL وضعت `EdgeInsets.only(left: 20)` المربع من 560 إلى 600، ملتصقًا بالحافة اليمنى، فالفراغ في الجهة الخطأ، بينما وضعت `EdgeInsetsDirectional.only(start: 20)` المربع من 540 إلى 580، أي بفراغ 20 بكسل عن الحافة اليمنى. وأعطى `MaterialApp` مع `Locale('ar')` و`GlobalMaterialLocalizations.delegates` القيمة `TextDirection.rtl`. وطبع سكربت Dart (intl 0.20.3) صيغ الجمع: `0 ← zero` و`1 ← one` و`2 ← two` و`3 و10 ← few` و`11 و99 ← many` و`100 و101 ← other`. وكتب 1234567 بصيغة `1,234,567` لـ `en` و`ar` و`ar_SA`، وبصيغة `١٬٢٣٤٬٥٦٧` لـ `ar_EG`. وطبع سكربت Swift على macOS اللغتين `ar` و`he` من اليمين إلى اليسار، وكتب الرقم بأرقام غربية لـ `en` و`ar`، وبأرقام هندية عربية لـ `ar_EG` و`ar_SA` معًا. إذن `ar_SA` يختلف بين المكتبتين. ويُترجَم ملف SwiftUI بوضعي Swift 5 وSwift 6 (`swiftc -c -parse-as-library`، قرار D-025). أما XML الخاص بـ Android وكود Compose فتحققنا منهما من الوثائق فقط، ولم يُبنَ أي String Catalog في iOS.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="`left` و`right` لا تتحركان مع اللغة">
+يُظهر المختبر ذلك: بقيت `EdgeInsets.only(left: 20)` على اليسار في RTL ودفعت المربع إلى الحافة اليمنى. استعمل `EdgeInsetsDirectional` و`AlignmentDirectional` و`start`/`end`. وفي Compose استعمل `start` و`end` في `padding`؛ وفي SwiftUI استعمل `.leading` و`.trailing`.
+</Callout>
+
+<Callout type="gotcha" title="ليست كل الأيقونات تنقلب">
+الأسهم التي تعني «إلى الأمام» أو «رجوع» يجب أن تنعكس في RTL؛ أما مثلث التشغيل ووجه الساعة وأيقونة الهاتف فلا تنعكس عادة. توثّق SwiftUI الدالة `flipsForRightToLeftLayoutDirection(_:)` للعناصر التي تحتاج إلى الانعكاس. قرّر أيقونة أيقونة.
+</Callout>
+
+<Callout type="pitfall" title="ملف الموارد الافتراضي ليس اختياريًا في Android">
+يحمّل Android الملف `res/values/strings.xml` حين لا يطابق أي مجلد لغة الجهاز. وتقول صفحته إنه إذا غاب الملف أو نقص نصًّا يحتاجه تطبيقك فلن يعمل التطبيق ويعرض خطأ. أبقِ الملف الافتراضي كاملًا حتى لو كان جمهورك الأساسي يقرأ العربية.
+</Callout>
+
+<Callout type="pitfall" title="ملف مولَّد بلا مصدر">
+يحتفظ lnastaqim بأصناف `AppLocalizations` المولَّدة في المستودع، لكن لا يوجد ملف `.arb` ولا `l10n.yaml` (انظر اللقطة). فمن يريد إضافة نص لا يستطيع إعادة توليد الصنف من المستودع كما هو الآن. وحين تبني نسختك الأصلية فاحتفظ بالمصدر القابل للتحرير (`strings.xml` أو String Catalog) داخل git.
+</Callout>
+
+<Callout type="verify" title="كيف يعامل iOS تطبيقًا يعلن الإنجليزية فقط">
+يسرد المشروع `en` و`Base` فقط مناطق معروفة، ولا يوجد `CFBundleLocalizations`. لم يفتح هذا الدرس صفحة Apple التي تشرح معنى ذلك للنصوص التي يقدمها النظام، مثل اللغة التي تظهر في نافذة إذن. راجعها قبل أن تعتمد على تخمين.
+</Callout>
+
+ماذا يفعل lnastaqim؟
+
+<RepoSnapshot keys={['localization_setup']} />
+
+## جرّبها بنفسك
+
+**Flutter**: في مشروع تجريبي **خارج** مستودع lnastaqim أضف `flutter_localizations` (`sdk: flutter`) إلى `pubspec.yaml`، واحفظ الاختبار باسم `test/rtl_lab_test.dart` وشغّل `flutter test test/rtl_lab_test.dart`. ثم احفظ سكربت Dart في حزمة تعتمد على `intl` وشغّل `dart run`. وقارن أرقامك بالأرقام أعلاه.
+
+**Android** في Android Studio: أنشئ `values-ar/strings.xml` بالنصوص أعلاه، وأضف `@Preview(locale = "ar")` إلى دالة Compose (تذكرها صفحة التعريب في Android لاختبار RTL)، وغيّر `count` بين 0 و1 و2 و3 و11 و100.
+
+**iOS** في Xcode: أضف String Catalog، وأضف العربية، وغيّر نصًّا بحسب الجمع، وشغّل التطبيق بخيار الـ scheme للغة العربية (أو غيّر لغة الجهاز). ثم شغّل سكربت `main.swift` بالأمر `swiftc main.swift && ./main`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="بدّل اليسار واليمين">
+أعد كتابة هذه الأسطر الثلاثة لتنعكس انعكاسًا صحيحًا: 1) `EdgeInsets.only(left: 16, right: 8)`، 2) `Alignment.centerLeft`، 3) `Positioned(left: 0, ...)`. واذكر كلمتي Compose وSwiftUI لكل جهة.
+
+<Criteria>
+- ثلاثة بدائل في Flutter تستعمل أصنافًا اتجاهية.
+- كلمة Compose (start وend) وكلمة SwiftUI (leading وtrailing).
+</Criteria>
+<Hint>أصناف Flutter الاتجاهية كلها تنتهي بـ `Directional`، ولـ `Positioned` شقيق اتجاهي.</Hint>
+<Solution>
+1) `EdgeInsetsDirectional.only(start: 16, end: 8)`. 2) `AlignmentDirectional.centerStart`. 3) `PositionedDirectional(start: 0, ...)`. تستعمل Compose `start` و`end`، وتستعمل SwiftUI `.leading` و`.trailing`. أكد المختبر الأول؛ وتذكر صفحات واجهة Flutter البرمجية `AlignmentDirectional.centerStart` و`PositionedDirectional` («يُستعمل الـ Directionality المحيط لتحديد هل start على اليسار أم على اليمين»).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="صيغ الجمع بالعربية">
+اكتب رسائل الجمع العربية لعبارة «N صلوات متبقية اليوم» بصيغة ARB أو بـ `<plurals>` في Android، تغطي الفئات الست، واذكر الفئة التي يقع فيها كل من 0 و1 و2 و5 و11 و100.
+
+<Criteria>
+- رسالة بالفئات الست.
+- فئة كل من 0 و1 و2 و5 و11 و100.
+- جملة واحدة عن سبب خطأ `count == 1 ? a : b` في العربية.
+</Criteria>
+<Hint>استعمل قواعد CLDR من الدرس: few من 3 إلى 10 (باقي القسمة على 100)، وmany من 11 إلى 99 (باقي القسمة على 100).</Hint>
+<Solution>
+العدد 0 في `zero`، و1 في `one`، و2 في `two`، و5 في `few`، و11 في `many`، و100 في `other`. وطبع مختبر `Intl.plural` هذا بالضبط للأعداد 0 و1 و2 و3 و10 و11 و99 و100. أما `if` على `count == 1` فلا يعرف إلا صيغتين، والعربية تحتاج ست، فيأخذ العدد 2 صيغة كلمة خاطئة. وصياغة كل صيغة بالعربية عليك؛ راجعها مع قارئ عربي أصيل.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="مراجعة RTL لشاشة من lnastaqim">
+اختر شاشة من lnastaqim. بقراءة الكود (دون تعديل المستودع) ابحث عن ثلاثة مواضع تستعمل `left:` أو `right:` أو `EdgeInsets.only(left/right ...)` أو `Alignment.centerLeft/Right`، وقل في كل موضع هل هو خطأ في لغة LTR مستقبلية، أم صحيح كما كُتب، أم يحتاج بديلًا يراعي الاتجاه. ثم قل ما الذي تغيّره لتصير الإنجليزية لغة ثانية حقيقية.
+
+<Criteria>
+- ثلاث نتائج بالملف والسطر.
+- حكم وسبب لكل واحدة.
+- قائمة قصيرة بما تتطلبه إضافة الإنجليزية (النصوص والاتجاه والأرقام).
+</Criteria>
+<Hint>`git grep -n "left:\|right:" -- lib/features/qibla`. قد تكون البوصلة أو صفحة المصحف فيزيائية عن قصد.</Hint>
+<Solution>
+الجواب الجيد يفصل بين **الفيزيائي عن قصد** (مثل شيء يُرسم بالنسبة إلى بوصلة أو تخطيط مصحف ثابت، إن قال الكود ذلك) وبين **ما ينبغي أن يكون اتجاهيًا** (حشوات واجهة عادية ومحاذاتها). ويلاحظ أن التطبيق يثبّت اللغة على العربية، وفيه نصوص عربية في ملفات كثيرة، ولا يحتفظ بمصدر ARB، فالعمل هو: نقل النصوص إلى ملف مصدر، وإيقاف تثبيت اللغة، واستبدال left/right حيث هي خطأ، وقرار الأرقام. والنتائج تأتي من قراءة الملفات؛ ولم يراجع هذا الدرس التطبيق.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أين يبحث Android عن النصوص حين تكون لغة الجهاز العربية؟"
+	options={['في res/values-ar/strings.xml، ويكون res/values/strings.xml هو الأصل الافتراضي', 'في assets/ar.json فقط', 'في AndroidManifest.xml', 'في build.gradle.kts']}
+	answer={0}
+	explain="يختار النظام الموارد بحسب اللغة من مجلدات مثل values-ar، ويحمّل الملف الافتراضي res/values/strings.xml حين لا يطابق شيء."
+/>
+<Question
+	id="q2"
+	prompt="في المختبر، أين وضعت EdgeInsets.only(left: 20) المربع في RTL؟"
+	options={['على بعد 20 بكسل من الحافة اليمنى', 'ملتصقًا بالحافة اليمنى والفراغ على اليسار', 'في المنتصف', 'رمت خطأ']}
+	answer={1}
+	explain="بقيت حشوة يسار فيزيائية: كان المربع من x = 560 إلى 600 يلمس الطرف الأيمن، بينما أعطت الحشوة الاتجاهية x من 540 إلى 580."
+/>
+<Question
+	id="q3"
+	prompt="كم فئة جمع يسردها مخطط CLDR للعربية؟"
+	options={['2', '3', '4', '6']}
+	answer={3}
+	explain="zero وone وtwo وfew وmany وother."
+/>
+<Question
+	id="q4"
+	prompt="أي فئة طبعها المختبر للعدد 11 بالعربية؟"
+	options={['few', 'many', 'other', 'two']}
+	answer={1}
+	explain="باقي القسمة على 100 بين 11 و99 هو many؛ وبين 3 و10 هو few؛ والعدد 100 هو other."
+/>
+<Question
+	id="q5"
+	prompt={'ماذا تفعل SwiftUI مع Text("Hello") مقابل Text(someString)؟'}
+	options={['كلاهما يبحث عن ترجمة', 'النص الحرفي يُبحث عنه بوصفه LocalizedStringKey، ومتغير String لا يُبحث عنه', 'لا يبحث أي منهما', 'المتغير وحده يُبحث عنه']}
+	answer={1}
+	explain="توثّق Apple الصنف LocalizedStringKey: النصوص الحرفية يُبحث عنها، ومتغيرات String تتجاوز الترجمة."
+/>
+<Question
+	id="q6"
+	prompt="أي عبارة عن الأرقام يدعمها المختبر؟"
+	options={['العربية تستعمل دائمًا أرقامًا غربية', 'العربية تستعمل دائمًا أرقامًا هندية عربية', 'النتيجة تتوقف على المنطقة وعلى المكتبة: اختلف ar_SA بين intl في Dart وSwift', 'الأرقام لا تتغير بين اللغات']}
+	answer={2}
+	explain="طبع Dart القيمة ar_SA بأرقام غربية، وطبع Swift أرقامًا هندية عربية للرمز نفسه."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Internationalizing Flutter apps (Flutter)](https://docs.flutter.dev/ui/accessibility-and-internationalization/internationalization)
+- [Directionality class (Flutter)](https://api.flutter.dev/flutter/widgets/Directionality-class.html)
+- [EdgeInsetsDirectional class (Flutter)](https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html)
+- [Localize your app (Android)](https://developer.android.com/guide/topics/resources/localization)
+- [String resources and plurals (Android)](https://developer.android.com/guide/topics/resources/string-resource)
+- [Per-app language preferences (Android)](https://developer.android.com/guide/topics/resources/app-languages)
+- [The application element, supportsRtl (Android)](https://developer.android.com/guide/topics/manifest/application-element)
+- [Localizing and varying text with a string catalog (Apple)](https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog)
+- [LayoutDirection (Apple)](https://developer.apple.com/documentation/swiftui/layoutdirection)
+- [Language plural rules (Unicode CLDR)](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** يضبط الهيكل الذي تبنيه اللغة والاتجاه ومصدر النصوص منذ الشاشة الأولى. وفي **M11** يدخل التعريب في قائمة الإصدار: كل نص خرج من الكود، وكل تخطيط فُحص في RTL.
+</FeedsInto>

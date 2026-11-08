@@ -112,3 +112,19 @@
     - https://developer.android.com/guide/topics/resources/providing-resources
     - https://developer.apple.com/documentation/xcode/managing-assets-with-asset-catalogs
     - https://developer.apple.com/documentation/foundation/bundle/main
+
+- id: plural-forms
+  area: theming
+  flutter: "ARB {count, plural, …}"
+  android: "<plurals> + quantity"
+  ios: "String Catalog plural variations"
+  notes_en: "A count changes the words around it, and the number of forms depends on the language. English needs two (one, other); Arabic uses six CLDR categories (zero, one, two, few, many, other). Never build the sentence by hand with an if on the count."
+  notes_ar: "العدد يغيّر الكلمات المحيطة به، وعدد الصيغ يختلف باختلاف اللغة. الإنجليزية تحتاج صيغتين (one وother)، أما العربية فتستعمل ست فئات في CLDR (zero وone وtwo وfew وmany وother). لا تركّب الجملة بيدك بـ if على العدد."
+  status: stable
+  lessonSlug: fundamentals/localization-and-rtl
+  verified_on: 2026-11-07
+  sources:
+    - https://docs.flutter.dev/ui/accessibility-and-internationalization/internationalization
+    - https://developer.android.com/guide/topics/resources/string-resource
+    - https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog
+    - https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html

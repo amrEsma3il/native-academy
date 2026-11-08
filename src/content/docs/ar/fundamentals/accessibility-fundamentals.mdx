@@ -57,7 +57,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 ### 2. الحجم
 
-تقول صفحة المبادئ في Android إن أي عنصر على الشاشة يمكن لمسه يجب أن يكون كبيرًا بما يكفي، بحد أدنى 48dp؛ ومكونات Material مثل Checkbox وRadioButton وSwitch وSlider تضبط ذلك داخليًا حين تستطيع استقبال إجراءات المستخدم. وتفحص اختبارات الإرشادات في Flutter حجم 48 في 48 لـ Android و44 في 44 لـ iOS.
+تقول صفحة Compose للوصولية في Android (API defaults) إن أي عنصر على الشاشة يمكن لمسه يجب أن يكون كبيرًا بما يكفي، بحد أدنى 48dp؛ ومكونات Material مثل Checkbox وRadioButton وSwitch وSlider تضبط ذلك داخليًا حين تستطيع استقبال إجراءات المستخدم. وتفحص اختبارات الإرشادات في Flutter حجم 48 في 48 لـ Android و44 في 44 لـ iOS.
 
 ### 3. التباين
 
@@ -247,7 +247,7 @@ Settings > Accessibility > VoiceOver: turn it on (on a device), then swipe throu
 </Callout>
 
 <Callout type="gotcha" title="رقمان لفكرة واحدة">
-تقول صفحة Flutter 48x48 لكل أهداف اللمس، وتستعمل اختبارات الإرشادات 48 في 48 لـ Android و44 في 44 لـ iOS، وحد WCAG الأدنى 24 في 24 بكسل CSS (للويب) كأرضية مطلقة. هي معايير مختلفة؛ فاختر رقم المنصة هدفًا لتصميمك.
+تقول صفحة Flutter 48x48 لكل أهداف اللمس، وتستعمل اختبارات الإرشادات 48 في 48 لـ Android و44 في 44 لـ iOS، وحد WCAG 2.2 الأدنى لحجم الهدف 24 في 24 بكسل CSS للويب، مع استثناءات (مثل أن تفصل المسافات بين الأهداف). هي معايير مختلفة؛ فاختر رقم المنصة هدفًا لتصميمك.
 </Callout>
 
 <Callout type="pitfall" title="تحديد سقف لحجم النص يحدّ من إمكانية الوصول">
@@ -333,7 +333,7 @@ Settings > Accessibility > VoiceOver: turn it on (on a device), then swipe throu
 />
 <Question
 	id="q3"
-	prompt="ما الحد الأدنى لحجم أهداف اللمس في صفحة المبادئ عند Android؟"
+	prompt="ما الحد الأدنى لحجم أهداف اللمس في صفحة Compose للوصولية عند Android؟"
 	options={['24dp', '36dp', '48dp', '72dp']}
 	answer={2}
 	explain="اضبط الحد الأدنى على 48dp ليتوافق مع إرشادات إمكانية الوصول في Material Design."
@@ -367,6 +367,7 @@ Settings > Accessibility > VoiceOver: turn it on (on a device), then swipe throu
 - [Accessibility testing (Flutter)](https://docs.flutter.dev/ui/accessibility/accessibility-testing)
 - [Semantics class (Flutter)](https://api.flutter.dev/flutter/widgets/Semantics-class.html)
 - [Accessibility principles (Android)](https://developer.android.com/guide/topics/ui/accessibility/principles)
+- [Accessibility API defaults in Compose (Android)](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 - [Semantics in Compose (Android)](https://developer.android.com/develop/ui/compose/accessibility/semantics)
 - [accessibilityLabel(_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/accessibilitylabel(_:))
 - [Accessibility (Apple)](https://developer.apple.com/documentation/accessibility)

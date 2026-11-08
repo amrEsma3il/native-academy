@@ -133,28 +133,28 @@ parts:
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/accessibility-fundamentals]
-        status: planned
+        status: done
       - slug: testing-pyramid
         title_en: "The testing pyramid on mobile"
         title_ar: "هرم الاختبارات في الموبايل"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/localization-and-rtl]
-        status: planned
+        status: done
       - slug: ci-basics
         title_en: "CI basics for mobile"
         title_ar: "أساسيات CI للموبايل"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/testing-pyramid]
-        status: planned
+        status: done
       - slug: git-for-native-projects
         title_en: "Git for native projects"
         title_ar: "Git في المشاريع الأصلية"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/ci-basics]
-        status: planned
+        status: done
   - id: B
     folder: languages
     title_en: "Languages"

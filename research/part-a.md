@@ -339,3 +339,135 @@ Written by the lesson author while drafting. Every URL was fetched (HTTP 200) an
 | A17 compile | `a17m` SwiftUI | `swiftc -c -parse-as-library` Swift 5 and 6 PASS | scratch |
 | A17 compile | `PlayButton.kt` | none (docs only) | |
 | A17 repo | Semantics in 10 files, tooltip in 19, text scale clamp in home_header, 48 dp constraints, no meetsGuideline tests | READ, HEAD d02b349 | repo files (read only) |
+
+## Part A, batch 4 source log (A18–A21), 2026-11-07
+
+Repo reads at HEAD 20ed41f (A18–A20) and 975144f (A21). The owner kept committing during the session; every count below is "at that HEAD, tracked files".
+
+| lesson | claim | status | source opened |
+|---|---|---|---|
+| A18 | gen-l10n, `.arb` files, `flutter: generate: true`, `l10n.yaml` options (`arb-dir`, `template-arb-file`, `output-localization-file`), `supportedLocales`/`localizationsDelegates`, `GlobalWidgetsLocalizations.delegate` sets the default text direction | CONFIRMED | https://docs.flutter.dev/ui/accessibility-and-internationalization/internationalization |
+| A18 | ICU plural syntax in ARB (`{count, plural, =0{…} =1{…} other{…}}`) | CONFIRMED | same page |
+| A18 | `Directionality` resolves `EdgeInsetsDirectional`; `EdgeInsetsDirectional` is start/end based; `PositionedDirectional`; `AlignmentDirectional.centerStart` | CONFIRMED | https://api.flutter.dev/flutter/widgets/Directionality-class.html, https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html, https://api.flutter.dev/flutter/widgets/PositionedDirectional-class.html, https://api.flutter.dev/flutter/painting/AlignmentDirectional/centerStart-constant.html |
+| A18 | Android picks resources by locale; `res/values/strings.xml` default must be complete or the app shows an error; `@Preview(locale = "ar")` for RTL checks | CONFIRMED | https://developer.android.com/guide/topics/resources/localization |
+| A18 | `<plurals>` with zero/one/two/few/many/other; `pluralStringResource` (count passed twice with a format argument) | CONFIRMED | https://developer.android.com/guide/topics/resources/string-resource, https://developer.android.com/develop/ui/compose/resources |
+| A18 | `android:supportsRtl` needs `targetSdkVersion` 17+ | CONFIRMED | https://developer.android.com/guide/topics/manifest/application-element |
+| A18 | per-app language preferences exist from Android 13 | CONFIRMED | https://developer.android.com/guide/topics/resources/app-languages |
+| A18 | String catalogs: plural variants per language, `Localizable.xcstrings`, built-in Xcode editor | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog |
+| A18 | SwiftUI `layoutDirection` (iOS 13), system sets it from the locale and flips x positions; `flipsForRightToLeftLayoutDirection(_:)`; string literal in `Text` is a `LocalizedStringKey`, a `String` variable skips localization | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/swiftui/layoutdirection, https://developer.apple.com/documentation/swiftui/environmentvalues/layoutdirection, https://developer.apple.com/documentation/swiftui/view/flipsforrighttoleftlayoutdirection(_:), https://developer.apple.com/documentation/swiftui/localizedstringkey |
+| A18 | Arabic has six CLDR cardinal categories: zero n=0; one n=1; two n=2; few n%100=3..10; many n%100=11..99; other (100~102, 200~202 …) | CONFIRMED | https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html |
+| A18 repo | generated `AppLocalizations` (ar, en; 52 getters) committed, no `.arb`, no `l10n.yaml`, no `generate:` key in pubspec; locale fixed to `ar`; iOS knownRegions `en`, `Base`; Android `values-ar` only `app_name` | READ | repo files (read only) |
+| A18 | what iOS does with an app listing only English (system dialog language) | NOT VERIFIED (verify callout in the lesson) | none |
+| A18 | iOS per-app language setting | NOT OPENED (the lesson says so) | none |
+| A19 | unit / widget / integration definitions and the trade-off table (confidence, cost, dependencies, speed); "many unit and widget tests … plus enough integration tests" | CONFIRMED | https://docs.flutter.dev/testing/overview |
+| A19 | Android: instrumented tests run on a device or emulator; local tests run on the dev machine (JVM); manual testing "scales poorly" | CONFIRMED | https://developer.android.com/training/testing/fundamentals, https://developer.android.com/training/testing/local-tests |
+| A19 | Compose UI test: `createComposeRule`, `onNodeWithText`, `assertIsDisplayed`, `androidTestImplementation` of `ui-test-junit4`, file under `src/androidTest` | CONFIRMED | https://developer.android.com/develop/ui/compose/testing |
+| A19 | Swift Testing (Swift 6.0, Xcode 16.0), `#expect`; XCTest (Xcode 5.0); `XCUIApplication.launch()`; `XCUIElement.exists` | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/testing, https://developer.apple.com/documentation/xctest, https://developer.apple.com/documentation/xcuiautomation/xcuiapplication, https://developer.apple.com/documentation/xcuiautomation/xcuielement/exists |
+| A19 | `XCUIElementQuery.staticTexts` | NOT LOOKED UP (the lesson says so; DocC path returned HTML) | none |
+| A19 repo | 146 `*_test.dart` files, ~880 `test(` and ~310 `testWidgets(` calls, 10 golden files, 10 files with `class Fake…`, only `flutter_test` as a test package, no `integration_test/`, no Android test folders, iOS `RunnerTests` is the template stub | READ | repo files (read only) |
+| A20 | CI definition; workflow/job/step/runner/action terms; Ubuntu, Windows, macOS runners; a runner takes one job at a time and each run gets a fresh VM | CONFIRMED | https://docs.github.com/en/actions/get-started/continuous-integration, https://docs.github.com/en/actions/get-started/understand-github-actions |
+| A20 | `steps.if` accepts github, needs, strategy, matrix, job, runner, env, vars, steps, inputs (no `secrets`); `env` context usable in any step key except `id` and `uses` | CONFIRMED | https://docs.github.com/en/actions/reference/workflows-and-actions/contexts |
+| A20 | pinning an action to a full-length commit SHA mitigates a backdoor in the action's repository | CONFIRMED | https://docs.github.com/en/actions/reference/security/secure-use |
+| A20 | macOS runner labels (`macos-latest`, `macos-15`, `macos-26`) | CONFIRMED | https://docs.github.com/en/actions/reference/runners/github-hosted-runners |
+| A20 | `./gradlew test` (local) and `./gradlew connectedAndroidTest` (instrumented); `gradlew` available at the root of a project made with Android Studio; `assembleDebug` makes a debug-signed APK | CONFIRMED | https://developer.android.com/studio/test/command-line, https://developer.android.com/build/building-cmdline |
+| A20 | Xcode Cloud builds, tests, distributes | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/xcode/xcode-cloud |
+| A20 | `xcodebuild` has `-project -workspace -scheme -destination -resultBundlePath` and a `test` action; destination form `platform=iOS Simulator,name=…` | CONFIRMED locally (`xcodebuild -help`, `man xcodebuild`, Xcode 26.3) | local tool |
+| A20 | iOS builds and tests need macOS | NOT SOURCED (concept flagged `verify: [notes]`) | none |
+| A20 repo | two workflows (triggers, jobs, step counts) parsed with the `yaml` package read-only; format step lacks `--set-exit-if-changed` and has `continue-on-error`; fastlane lane sets build name/number itself; actions referenced by tag | READ and PARSED | .github/workflows/*.yml, android/fastlane/Fastfile |
+| A20 | whether runs pass, how long they take, whether the Firebase step runs | NOT VERIFIED (verify callout) | none |
+| A21 | Dart: commit only what people need; `.dart_tool/`, `build/`, `pubspec.lock` not committed except for application packages | CONFIRMED | https://dart.dev/tools/pub/private-files |
+| A21 | Gradle: check the Wrapper files (including the JAR) into version control; scripts `gradlew` and `gradlew.bat` | CONFIRMED | https://docs.gradle.org/current/userguide/gradle_wrapper.html |
+| A21 | Apple: `Package.resolved` lists the commits packages resolve to; commit it in Git | CONFIRMED (DocC JSON; the page's path text says `project.workspace`, the real folder is `project.xcworkspace`, as in the repo; the lesson uses the real path) | https://developer.apple.com/documentation/xcode/adding-package-dependencies-to-your-app |
+| A21 | CocoaPods recommends keeping `Pods` under source control but leaves it to you | CONFIRMED | https://guides.cocoapods.org/using/using-cocoapods.html |
+| A21 | tracked files are not affected by ignore patterns | CONFIRMED | https://git-scm.com/docs/gitignore |
+| A21 | revoke/rotate a committed secret first; rewriting history has side effects | CONFIRMED | https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository |
+| A21 | GitHub's Android and Swift gitignore templates (what they ignore) | CONFIRMED (raw files) | https://github.com/github/gitignore/blob/main/Android.gitignore, https://github.com/github/gitignore/blob/main/Swift.gitignore |
+| A21 repo | `git check-ignore -v`/`git ls-files` results for the wrapper, local.properties, key.properties, Pods, Podfile.lock, pbxproj, xcuserdata, pubspec.lock | READ (read-only git) | repo |
+| A21 | how the Flutter build gets the wrapper files on a clean CI machine | NOT VERIFIED (the lesson says so) | none |
+
+### Batch 4 compile and run checks
+
+| lesson | snippet | check | where |
+|---|---|---|---|
+| A18 | `rtl_lab_test.dart` (padding in LTR/RTL, `MaterialApp` with `Locale('ar')`) | `flutter analyze` (3 `avoid_print` infos), `flutter test`: 3 passed; positions LTR 220..260 both; RTL `EdgeInsets.only(left)` 560..600, `EdgeInsetsDirectional.only(start)` 540..580 | scratch flutter_lab |
+| A18 | `l10n_lab.dart` (`Intl.plural` in `ar`, `NumberFormat`, `DateFormat`) | `dart analyze` clean; run: 0 zero, 1 one, 2 two, 3 and 10 few, 11 and 99 many, 100 and 101 other; `ar_EG` digits Arabic-Indic, `ar` and `ar_SA` Western (intl 0.20.3) | scratch dart package |
+| A18 | Swift `main.swift` (`NSLocale.characterDirection`, `NumberFormatter`, `DateFormatter`) | `swiftc` run on macOS: ar and he RTL; `ar_EG` and `ar_SA` Arabic-Indic digits, `ar` Western | scratch |
+| A18 | SwiftUI `SurahRow`/`Preview` | `swiftc -c -parse-as-library` Swift 5 and Swift 6, iOS 17 simulator SDK: no errors | scratch |
+| A18 | Android strings/plurals XML, `SurahCount.kt` | none (docs only) | |
+| A19 | `remaining.dart` + `pyramid_lab_test.dart` | `flutter analyze` clean; `flutter test`: 4 passed, 1 failed on purpose (`Expected: '1:00'`, `Actual: '01:00'`). My first draft failed twice in instructive ways: the on-purpose test passed because it was right, and `bySemanticsLabel` found nothing because the Text child merged into the label | scratch flutter_lab |
+| A19 | Swift package (Swift Testing + XCTest) | `swift test`, tools 6.0, macOS: XCTest 1 passed (0.218 s); Swift Testing 3 tests / 4 cases, 1 failed on purpose with the quoted message | scratch |
+| A19 | `FormatRemainingTest.kt`, `RemainingTextTest.kt`, `LaunchUITests.swift` | none (docs only) | |
+| A20 | the commands of `ci.sh` | exit codes: `dart format --output=none` on a badly formatted file exit 0, with `--set-exit-if-changed` exit 1; `flutter analyze` with 3 infos exit 0 with `--no-fatal-infos`, exit 1 without | scratch flutter_lab |
+| A20 | the minimal `ci.yml` | not run (GitHub not contacted); YAML syntax is the same shape as the parsed repo workflows | |
+| A21 | `git_lab.sh` | run in a throwaway repo with `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` set to `/dev/null` and `core.hooksPath` off (D-029): status, check-ignore, tracked-then-ignored file, `git rm --cached`, a merge conflict | scratch |
+
+### Close-out: Android permission protection levels (opened 2026-11-07)
+
+Source: https://developer.android.com/reference/android/Manifest.permission (parsed by constant name; each level read next to its `Constant Value`).
+
+| permission | protection level | added |
+|---|---|---|
+| INTERNET | normal | API 1 |
+| WAKE_LOCK | normal | API 1 |
+| VIBRATE | normal | API 1 |
+| RECEIVE_BOOT_COMPLETED | normal | API 1 |
+| FOREGROUND_SERVICE | normal | API 28 |
+| FOREGROUND_SERVICE_MEDIA_PLAYBACK | normal\|instant | API 34 |
+| SCHEDULE_EXACT_ALARM | signature\|privileged\|appop (the page calls it a special access permission the system or user can revoke) | API 31 |
+| POST_NOTIFICATIONS | dangerous | API 33 |
+| SYSTEM_ALERT_WINDOW | signature\|setup\|appop\|installer\|pre23\|development | – |
+| CAMERA, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION | dangerous | API 1 |
+
+`USE_EXACT_ALARM` (API 33, not declared by the app) has its protection line outside the parsed window; it is not needed by any lesson. A14's Solution (both languages) now carries these levels instead of "not checked".
+
+## Part A close-out: independent fact-check (2026-11-07)
+
+Four read-only subagents checked A2–A6, A7–A11, A12–A16 and A17–A21 against the official pages (Apple pages as DocC JSON, cited by their human URL). They found no claim that was flatly wrong except the items below, all fixed in both languages the same day.
+
+| Lesson | Finding | Fix |
+|---|---|---|
+| A2 | "The same page" mixed two sources (developer.android.com platform page, AOSP app-sandbox page) | Wording now names both pages |
+| A5 | "by 3.32 this was the default, with a flag to opt out" had no source | Removed (en, ar) |
+| A5 | "ContentProvider is created first" was loose | Quiz and explanation now say "runs before `Application.onCreate()`" |
+| A5 | "first SDK in 2008" had no opened source | Removed |
+| A5 | iOS scene mandate tense | Added that Flutter's docs tie it to Xcode 27 (iOS 27 SDK) |
+| A7 | `drawFrame` build phase is in `WidgetsBinding.drawFrame` | Wording fixed |
+| A8 | "Metal or OpenGL" outdated beside the Impeller page | Wording now states both sources |
+| A9 | "freed when the function returns" is not a documented guarantee | Now "as soon as the last strong reference is released (typically after last use)" |
+| A10 | `AnimationController` "releases its ticker and listeners" not in the API page | Now says it releases the resources it uses, call once |
+| A11 | "data-race checks need Swift 6 mode" too absolute | Now "errors need Swift 6 mode; Swift 5 mode can warn with strict checking" |
+| A12 | `URL.appending(path:)` needs iOS 16 | `appliesTo` note; added the API 38 deprecation sentence |
+| A13 | "SwiftData is built on Core Data" overstated | Now quotes only what Apple's page says |
+| A14 | `permission_handler 12` is the app's version; pub.dev lists 13 | `appliesTo` says so, with the android 14.1.0 dependency |
+| A15 | AES/GCM sample misattributed to the Keystore page (its sample is an EC signing key) | Snippet title corrected |
+| A16 | snapshot said one `CODE_SIGN_STYLE`; the project has six (all RunnerTests, none in Runner, no `DEVELOPMENT_TEAM`) | Snapshot corrected; hint now says "probably" like the solution |
+| A17 | 48dp claim was cited to the principles page; it is on the Compose accessibility API defaults page | Text, quiz and Further reading fixed |
+| A17 | WCAG 24 by 24 px "absolute floor" ignores exceptions | Wording fixed |
+| A19 | Robolectric statement not found on the opened pages | Now says only what the fundamentals page says |
+| A20 | "workflows set all three" (release workflow has `cancel-in-progress: false`) | Sentence corrected |
+| A20 | Firebase `if` tests a variable set in the same step's `env`; likely never true | Stated as unverified, verify note added (move to job level and confirm in a real run) |
+
+### One list of every unverified or docs-only claim in Part A
+
+Honest labels already in the lessons (verify badge, "docs only", or "not checked"):
+- Kotlin, Compose, Espresso, XCUITest and workflow YAML for Android/iOS snippets are docs-only; `kotlinc` is not installed. The Kotlin snippets in A11, A15, A17, A18, A19 were not compiled.
+- A4/A5: the iOS watchdog time limit is not documented by Apple; Android broadcast and job-service ANR limits are "a few seconds" or not given.
+- A8: which platform-view mode `webview_flutter` uses on Android; HCPP is experimental and read-only.
+- A9: Dart GC pause cost is not detailed in the pages used; ART pause characteristics come from a feature list, not a measurement.
+- A10: the `leaks` tool name (Apple page names stripped in JSON); Flutter leak-tracking packages not opened.
+- A11: Android main thread as a Looper "event loop" is not backed by a cited page; the iOS "994 to 998" output is a lab observation (compiled, not re-run by the checker); whether the notification sender and receiver run in different isolates.
+- A12: kotlinx.serialization exception names; how ATS applies to Dart/Dio sockets.
+- A13: Hive, sqflite, drift, Isar behaviour; how to exclude files from iOS backup.
+- A14: iOS notification authorization API; iOS "go to Settings" step after permanent denial.
+- A15: 12-byte GCM IV and `GCMParameterSpec(128)` values; obfuscation vs string constants; restricted status of non-Firebase keys.
+- A16: Play lost-upload-key reset; `--flavor` flag form; why `codesign` misses flips at offsets 12000 and 17000; iOS team and provisioning state.
+- A17: dynamic text size pages for Android and iOS not opened; TalkBack/VoiceOver not run on devices.
+- A18: String Catalog "needs Xcode 15" has no version on the opened Apple page; iOS per-app language counterpart not opened; effect of English-only `knownRegions` (verify badge); Compose `pluralStringResource` is docs-only.
+- A19: `staticTexts` accessor not looked up; Kotlin tests and XCUITest are docs-only.
+- A20: the GitHub run history was not checked; the Firebase step may never run (see fix above).
+- A21: how the Flutter build gets the Gradle wrapper on a clean CI machine.
+- A6: "UIKit can disconnect a background scene at any time" (UIKit scene pages failed to fetch); `AppLifecycleListener` "3.13+" confirmed in source, not in an official "since" note.
+- A2: Swift "compiled and optimised" wording not re-fetched; A5: iOS scenes "13+" not checked against an Apple page; Flutter's docs now banner 3.47.8 while lessons say "3.29+" (a lower bound).
+- Repo-snapshot drift (not errors): Semantics files 12 vs 10, conventional commits 363 vs 359.
+
+Rendering note: the A19 and A7 flowcharts are tall narrow Mermaid SVGs (168px wide). At 390px in Arabic they render correctly (checked element screenshot); the odd look came from the full-page screenshot, not the site.

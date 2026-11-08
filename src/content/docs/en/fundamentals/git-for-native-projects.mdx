@@ -1,0 +1,345 @@
+---
+title: "Git for native projects"
+description: "What to commit and what to ignore in Android and iOS projects: the Gradle wrapper, lockfiles, Xcode project files, machine-specific files and secrets, and how to fix a mistake."
+kind: lesson
+goal: "Decide for any file in a Flutter, Android or iOS project whether it belongs in git, write a .gitignore that proves it with git check-ignore, remove a wrongly tracked file safely, and handle a merge conflict in a project file."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/ci-basics]
+status: stable
+appliesTo:
+  flutter: "3.29+ (pubspec.lock, .dart_tool/)"
+  android: "API 24+ (Gradle wrapper, local.properties)"
+  ios: "15+ (project.pbxproj, Package.resolved, xcuserdata)"
+verified_on: 2026-11-07
+concepts: [tracked-project-files]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Git is a ship's logbook and a packing list in one: the logbook records every change, and the packing list decides what goes into the suitcase that another person, or a clean CI machine, opens to rebuild your app.
+
+## Why it exists, and a short history
+
+You already use git with Flutter. A native project adds files that Flutter hid from you: the Gradle wrapper, Xcode's project file, lockfiles from three tools, and files that mean something only on your Mac. A wrong choice shows up on someone else's machine, or on the CI machine of the last lesson: "the project does not build after a fresh clone".
+
+Dart's own page says to commit only the files that people need to use your source repository: extra files are unnecessary, could be counterproductive, and might have security implications if they expose details about your machine. It lists `.dart_tool/`, `build/` and `pubspec.lock` as things pub creates that you do not commit, with one exception: application packages commit `pubspec.lock`.
+
+The native tools give their own rules. Gradle's page says that to make the Wrapper files available to other developers and execution environments you need to check them into version control, and that adding the JAR file is expected because the files are small. Apple's page says that when you add a package dependency Xcode creates `Package.resolved`, lists the exact Git commits it resolved to, and that you should commit this file so everyone uses the same version. CocoaPods recommends keeping the `Pods` directory under source control, but says it is up to you.
+
+## Step by step
+
+First, six terms:
+- **Tracked file**: a file git records changes to.
+- **Ignored file**: an untracked file that a `.gitignore` pattern hides.
+- **Lockfile**: a file that records the exact versions a build used (`pubspec.lock`, `Podfile.lock`, `Package.resolved`).
+- **Generated file**: a file a tool recreates (`build/`, `.dart_tool/`, `Pods/`).
+- **Merge conflict**: two branches changed the same lines, and git asks a person to choose.
+- **Rotate a secret**: replace it with a new value and revoke the old one.
+
+### 1. Sort every file into one of three boxes
+
+Commit what a person needs to rebuild the app: source, resources, project files, lockfiles and the Gradle wrapper. Do not commit what a tool regenerates. Never commit what belongs to one machine or is secret: `local.properties` (it holds your SDK path), `xcuserdata` (your window layout), keystores and `key.properties`.
+
+### 2. Lockfiles keep builds identical
+
+An app commits `pubspec.lock`, `ios/Podfile.lock` and `Package.resolved`. For a Dart library the advice is the opposite (Dart's page says to commit it only for application packages), which is why you will see different advice online. Your app is an app.
+
+### 3. The Gradle wrapper must be committed
+
+The wrapper is `gradlew`, `gradlew.bat` and `gradle/wrapper/gradle-wrapper.jar` plus `gradle-wrapper.properties`. Gradle says check all of them in. A native Android project that ignores the jar fails on a fresh machine or in CI.
+
+### 4. Ignore patterns do not remove tracked files
+
+GitHub's gitignore templates ignore, for Android, `.gradle/`, `build/`, `local.properties`, `*.jks` and `*.keystore`, and for Swift `xcuserdata/`. The git manual says files already tracked by Git are not affected by an ignore pattern. The lab shows it.
+
+### 5. If a secret was committed
+
+GitHub's guidance: first revoke or rotate the secret. Once it is revoked, rewriting history may not even be warranted, and rewriting has side effects. Rotating comes first because anyone who cloned or forked already has the old value.
+
+### 6. Conflicts in project files
+
+An Xcode project file is text that lists files and settings, so two branches that each add a file can change the same lines. The lab uses a toy list to show git's markers; the fix is to keep both entries, then build to confirm that the project still opens.
+
+## See it
+
+<Mermaid
+	caption="Three boxes for every file. Only the first box is committed. Anything in the second is rebuilt by a tool; anything in the third must never leave your machine."
+	chart={`flowchart LR
+    F["A file in your project"] --> Q{"Does a person or CI need it to rebuild?"}
+    Q -->|yes| C["Commit: sources, project files, lockfiles, Gradle wrapper"]
+    Q -->|no, a tool recreates it| G["Ignore: build/, .dart_tool/, Pods/, DerivedData/"]
+    Q -->|no, it is mine or secret| M["Ignore and protect: local.properties, xcuserdata, keystores"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['tracked-project-files']} />
+
+The same lab script works for all three: it builds a throwaway repository with Android and iOS files, applies a `.gitignore`, and shows what git sees. The tabs show the ignore patterns per platform.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```text title=".gitignore (Flutter part; Dart's page lists .dart_tool/, build/ and pubspec.lock)"
+.dart_tool/
+build/
+# pubspec.lock is NOT listed: an app commits it
+doc/api/
+.idea/
+*.iml
+.DS_Store
+```
+
+```sh title="git_lab.sh (run: sh git_lab.sh /path/to/an/empty/folder)"
+#!/bin/sh
+# Throwaway repository. Isolated config so no global hooks or settings apply.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+cd "$1" || exit 1
+git init -q -b main . && git config user.name lab && git config user.email lab@example.invalid && git config core.hooksPath /dev/null
+
+mkdir -p app/src/main android/gradle/wrapper ios/App.xcodeproj/xcuserdata/me.xcuserdatad ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm ios/Pods
+echo "distributionUrl=x" > android/gradle/wrapper/gradle-wrapper.properties
+echo "wrapper-jar-bytes" > android/gradle/wrapper/gradle-wrapper.jar
+echo "#!/bin/sh" > android/gradlew
+echo "sdk.dir=/Users/me/Library/Android/sdk" > android/local.properties
+echo "storePassword=demo-only" > android/key.properties
+echo "binary" > android/release.jks
+echo "pods" > ios/Pods/Manifest.lock
+echo "state" > ios/App.xcodeproj/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate
+echo "{}" > ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+echo "// pbxproj" > ios/App.xcodeproj/project.pbxproj
+echo "fun main() {}" > app/src/main/Main.kt
+cat > .gitignore <<'IGN'
+# Android
+.gradle/
+build/
+local.properties
+key.properties
+*.jks
+*.keystore
+captures/
+# iOS
+xcuserdata/
+DerivedData/
+Pods/
+IGN
+
+echo "== 1. what git sees (git status --short -uall)"; git status --short -uall
+echo; echo "== 2. why the others are ignored (git check-ignore -v)"
+git check-ignore -v android/local.properties android/key.properties android/release.jks ios/Pods/Manifest.lock ios/App.xcodeproj/xcuserdata/me.xcuserdatad/UserInterfaceState.xcuserstate | sed 's/\t/  ->  /'
+git add -A && git commit -q -m "initial"
+
+echo; echo "== 3. ignore comes too late: a file that is already tracked"
+echo "token=oops" > android/secrets.properties
+git add android/secrets.properties && git commit -q -m "oops: secrets"
+echo "secrets.properties" >> .gitignore
+echo "token=changed" > android/secrets.properties
+echo "git status after adding it to .gitignore:"; git status --short
+git rm -q --cached android/secrets.properties
+echo "after git rm --cached:"; git status --short
+echo "but history still has it:"; git log --oneline -- android/secrets.properties
+git commit -q -am "stop tracking secrets.properties"
+
+echo; echo "== 4. two branches add a file to the same list (a toy project file)"
+printf 'files = (\n  A.swift,\n);\n' > list.txt && git add list.txt && git commit -q -m "list"
+git checkout -q -b feature-b && printf 'files = (\n  A.swift,\n  B.swift,\n);\n' > list.txt && git commit -q -am "add B"
+git checkout -q main && git checkout -q -b feature-c && printf 'files = (\n  A.swift,\n  C.swift,\n);\n' > list.txt && git commit -q -am "add C"
+git checkout -q main && git merge -q feature-b >/dev/null && git merge feature-c 2>&1 | tail -2
+echo "--- list.txt now:"; cat list.txt
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```text title="android/.gitignore (what a native Android project usually ignores)"
+.gradle/
+build/
+local.properties
+key.properties
+*.jks
+*.keystore
+captures/
+# Do NOT ignore: gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.jar, gradle-wrapper.properties
+```
+
+```sh title="Check, do not guess"
+git check-ignore -v android/gradlew            # prints a rule if it is ignored: for a native app, it should print nothing
+git ls-files android/gradle/wrapper             # lists what is tracked
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="ios/.gitignore (what a native iOS project usually ignores)"
+xcuserdata/
+DerivedData/
+.build/
+# Pods/ is your choice with CocoaPods: the CocoaPods guide recommends committing it, but leaves the decision to you.
+# Do NOT ignore: project.pbxproj, shared schemes, Package.resolved, Podfile.lock
+```
+
+```sh title="Where Package.resolved lives in an app project"
+App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+# Apple: "Commit this file in Git to ensure that everyone is using the same version of a package dependency."
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here. In the throwaway repository (isolated git config) `git status --short -uall` listed only `.gitignore`, `android/gradle/wrapper/gradle-wrapper.jar`, `android/gradle/wrapper/gradle-wrapper.properties`, `android/gradlew`, `app/src/main/Main.kt`, `ios/App.xcodeproj/project.pbxproj` and the `Package.resolved` file; `git check-ignore -v` named the pattern (and line) that hid `local.properties`, `key.properties`, the `.jks`, `Pods/` and the `xcuserstate` file. After a file was committed and then added to `.gitignore`, git still reported ` M android/secrets.properties`; `git rm --cached` turned it into `D` (index only), and `git log -- <file>` still showed the commit that added it. The toy-list merge ended with `CONFLICT (content): Merge conflict in list.txt` and the markers `<<<<<<< HEAD`, `=======` and `>>>>>>> feature-c` around `B.swift` and `C.swift`. None of this touched the lnastaqim repository.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Flutter's ignore rules assume Flutter regenerates things">
+lnastaqim's `android/.gitignore` ignores `gradlew` and `gradle-wrapper.jar` (see the snapshot); only `gradle-wrapper.properties` is tracked. That matches the Flutter template, but it contradicts Gradle's advice for a native project. When you start a native Android project, remove those two patterns and commit the wrapper. How the Flutter build obtains the wrapper files on a clean CI machine is not something this lesson verified.
+</Callout>
+
+<Callout type="gotcha" title="`git check-ignore -v` answers 'why', not only 'whether'">
+It prints the file, the line number and the pattern that matched. Use it before you wonder why a file will not show up in `git status`. It reads only; it does not change the repository.
+</Callout>
+
+<Callout type="pitfall" title="Adding to .gitignore after the fact">
+The lab shows git still tracks a file that was committed first. Run `git rm --cached <file>` to stop tracking while keeping the file on disk, and rotate the value if it was a secret, because history still holds it. Lesson A15 and the snapshot name the secrets lnastaqim has.
+</Callout>
+
+<Callout type="pitfall" title="Pods: a real choice, not a mistake">
+lnastaqim ignores `Pods` and commits `Podfile.lock`. CocoaPods recommends committing `Pods` but says either is fine. Whichever you choose, say so in your README: when the folder is ignored, a fresh clone has to run `pod install` before it builds.
+</Callout>
+
+<Callout type="tip" title="Small commits with the type in the subject">
+About half of this repo's commit subjects use a `type(scope): summary` form (see the snapshot), such as `fix(audio): ...`. The habit makes a history easy to scan and to cut into a release note. It is a team convention, not a git rule.
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['git_setup']} />
+
+## Run it yourself
+
+**Any platform**: save `git_lab.sh`, create an **empty** folder outside every repository, run `sh git_lab.sh <that folder>`, and compare each of the four parts with the output above. Then change `.gitignore` and see which lines appear in `git status --short -uall`.
+
+**Android**, in Android Studio or a terminal: in a native project, run `git check-ignore -v gradlew gradle/wrapper/gradle-wrapper.jar`. It should print nothing; then `git ls-files gradle/wrapper` should list the jar.
+
+**iOS**, in Terminal: in a native project, run `git ls-files | grep -E "Package.resolved|project.pbxproj"` and `git check-ignore -v` on `xcuserdata` folders. The first two must be tracked, the last ignored.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Three boxes">
+Put each in a box (commit, ignore because generated, ignore because personal or secret): 1) `android/local.properties`, 2) `ios/Podfile.lock`, 3) `build/`, 4) `android/gradle/wrapper/gradle-wrapper.jar` in a native project, 5) `release.jks`, 6) `Package.resolved`, 7) `ios/Runner.xcodeproj/xcuserdata/`.
+
+<Criteria>
+- A box for each of the seven items.
+- One reason for each that matches the lesson.
+</Criteria>
+<Hint>Ask: does a clean machine need it to build, can a tool recreate it, or is it mine?</Hint>
+<Solution>
+1) Personal (it holds your SDK path). 2) Commit (lockfile). 3) Generated. 4) Commit (Gradle: check the Wrapper files in). 5) Secret: never commit a keystore. 6) Commit (Apple: so everyone resolves the same package versions). 7) Personal (your window and scheme state).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Repair a mistake">
+In a throwaway repository, commit a file named `key.properties`, then add it to `.gitignore`, and show with `git status` that git still tracks it. Stop tracking it without deleting it from disk. Then write the three steps you would take if it were real.
+
+<Criteria>
+- The status output before and after `git rm --cached`.
+- The `git log -- key.properties` line proving history still has it.
+- The three real-world steps, with rotation first.
+</Criteria>
+<Hint>The lab already does this for `secrets.properties`; do it with your own filename.</Hint>
+<Solution>
+Before: ` M key.properties`; after `git rm --cached key.properties`: `D  key.properties` while the file stays on disk. `git log --oneline -- key.properties` still lists the commit. Real steps: 1) rotate or revoke the secret, 2) stop tracking and ignore the file, 3) decide whether rewriting history is worth its side effects (GitHub says it may not be warranted once the secret is revoked).
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Make lnastaqim's repo ready for a native Android app">
+Using the snapshot and `git check-ignore -v` (read only), list which ignore patterns and tracked files in lnastaqim would have to change, or be added, for a native Android project to live in the same repository (or a sibling one) and build on a clean CI machine. Cover the wrapper, the signing files, `google-services.json` and the lockfiles. Do not edit the repo.
+
+<Criteria>
+- The patterns to remove and the files to start tracking.
+- What must stay out of git and where it would live instead.
+- A note on how the CI job gets the signing files.
+</Criteria>
+<Hint>Compare the repo's `android/.gitignore` with the Android tab above.</Hint>
+<Solution>
+A good answer removes `gradlew` and `gradle-wrapper.jar` from the ignore list and commits them with `gradlew.bat`; keeps `key.properties`, `*.jks` and `*.keystore` ignored and stores them as CI secrets; decides on `google-services.json` per flavor (the repo already tracks them; lesson A15 explains why client config is not the same as a secret and what to restrict); adds a Gradle lock or version-catalog file to the tracked set if the project uses one; and gives the CI job the keystore from a secret at build time, never from the repository. The details are yours; this lesson did not decide them for you.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does Gradle's documentation say about the Wrapper files?"
+	options={['Ignore them, they are generated', 'Check them into version control, including the JAR', 'Commit only the properties file', 'Put them in the Play Store']}
+	answer={1}
+	explain="To make the Wrapper files available to other developers and execution environments you need to check them into version control; adding the JAR is expected."
+/>
+<Question
+	id="q2"
+	prompt="Which file does Apple say to commit so everyone uses the same package versions?"
+	options={['xcuserdata', 'Package.resolved', 'DerivedData', 'Info.plist only']}
+	answer={1}
+	explain="Package.resolved lists the specific commits each package resolves to; Apple says to commit it."
+/>
+<Question
+	id="q3"
+	prompt="In the lab, what did git status show after a tracked file was added to .gitignore and then changed?"
+	options={['Nothing, it was ignored', 'M android/secrets.properties: git still tracked it', 'An error', 'The file was deleted']}
+	answer={1}
+	explain="The git manual: files already tracked are not affected by an ignore pattern. The lab showed ' M' for the file."
+/>
+<Question
+	id="q4"
+	prompt="What should you do first when a secret has been committed?"
+	options={['Rewrite history', 'Revoke or rotate the secret', 'Delete the branch', 'Add it to .gitignore']}
+	answer={1}
+	explain="GitHub: as a first step revoke and/or rotate the secret; rewriting history may then not even be warranted."
+/>
+<Question
+	id="q5"
+	prompt="Which of these is committed in an app project?"
+	options={['local.properties', 'xcuserdata/', 'pubspec.lock', 'release.jks']}
+	answer={2}
+	explain="Dart: an application package commits pubspec.lock. The others are personal or secret."
+/>
+<Question
+	id="q6"
+	prompt="What does lnastaqim's android/.gitignore do with gradlew and gradle-wrapper.jar?"
+	options={['Tracks both', 'Ignores both; only gradle-wrapper.properties is tracked', 'Ignores only the jar', 'Does not mention them']}
+	answer={1}
+	explain="git check-ignore -v showed both matched by android/.gitignore, and gradle-wrapper.properties is tracked."
+/>
+</Quiz>
+
+## Further reading
+
+- [What not to commit (Dart)](https://dart.dev/tools/pub/private-files)
+- [The Gradle Wrapper (Gradle)](https://docs.gradle.org/current/userguide/gradle_wrapper.html)
+- [Adding package dependencies to your app (Apple)](https://developer.apple.com/documentation/xcode/adding-package-dependencies-to-your-app)
+- [Should I check the Pods directory into source control? (CocoaPods)](https://guides.cocoapods.org/using/using-cocoapods.html)
+- [gitignore (Git)](https://git-scm.com/docs/gitignore)
+- [Removing sensitive data from a repository (GitHub)](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+- [Android.gitignore (GitHub gitignore templates)](https://github.com/github/gitignore/blob/main/Android.gitignore)
+- [Swift.gitignore (GitHub gitignore templates)](https://github.com/github/gitignore/blob/main/Swift.gitignore)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you start two new repositories or folders, and the first commit must already contain the wrapper, the project file and the lockfiles, and exclude every personal file. In **M11** the release checklist includes a fresh clone that builds on a clean machine, which is what the CI of the last lesson does.
+</FeedsInto>

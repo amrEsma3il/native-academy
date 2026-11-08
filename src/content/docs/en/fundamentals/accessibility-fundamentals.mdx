@@ -57,7 +57,7 @@ A control with visible text is named by its text. An icon button has no text, so
 
 ### 2. Size
 
-Android's principles page says any on-screen element someone can touch must be large enough, with a minimum size of 48dp; Material components such as Checkbox, RadioButton, Switch and Slider set this internally when they can receive user actions. Flutter's guideline tests check 48 by 48 for Android and 44 by 44 for iOS.
+Android's Compose accessibility page (API defaults) says any on-screen element someone can touch must be large enough, with a minimum size of 48dp; Material components such as Checkbox, RadioButton, Switch and Slider set this internally when they can receive user actions when they can receive user actions. Flutter's guideline tests check 48 by 48 for Android and 44 by 44 for iOS.
 
 ### 3. Contrast
 
@@ -247,7 +247,7 @@ A `GestureDetector` with an icon has actions but no label, as the third test sho
 </Callout>
 
 <Callout type="gotcha" title="Two numbers for the same idea">
-Flutter's page says 48x48 for all tappable targets, its guideline tests use 48 by 48 for Android and 44 by 44 for iOS, and WCAG's minimum is 24 by 24 CSS pixels (for the web) as an absolute floor. They are different standards; pick the platform's number as your design target.
+Flutter's page says 48x48 for all tappable targets, its guideline tests use 48 by 48 for Android and 44 by 44 for iOS, and WCAG 2.2's target-size minimum is 24 by 24 CSS pixels for the web, with exceptions (for example when spacing keeps targets apart). They are different standards; pick the platform's number as your design target.
 </Callout>
 
 <Callout type="pitfall" title="Capping the text size caps accessibility">
@@ -333,7 +333,7 @@ A good answer cites e.g. `qibla_messages.dart` and `calendar_month_view.dart` fo
 />
 <Question
 	id="q3"
-	prompt="What minimum size does Android's principles page give for touch targets?"
+	prompt="What minimum size does Android's Compose accessibility page give for touch targets?"
 	options={['24dp', '36dp', '48dp', '72dp']}
 	answer={2}
 	explain="Set the minimum size to 48dp to follow the Material Design accessibility guidelines."
@@ -367,6 +367,7 @@ A good answer cites e.g. `qibla_messages.dart` and `calendar_month_view.dart` fo
 - [Accessibility testing (Flutter)](https://docs.flutter.dev/ui/accessibility/accessibility-testing)
 - [Semantics class (Flutter)](https://api.flutter.dev/flutter/widgets/Semantics-class.html)
 - [Accessibility principles (Android)](https://developer.android.com/guide/topics/ui/accessibility/principles)
+- [Accessibility API defaults in Compose (Android)](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 - [Semantics in Compose (Android)](https://developer.android.com/develop/ui/compose/accessibility/semantics)
 - [accessibilityLabel(_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/accessibilitylabel(_:))
 - [Accessibility (Apple)](https://developer.apple.com/documentation/accessibility)
