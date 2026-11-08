@@ -1,0 +1,460 @@
+---
+title: "Generics and interfaces"
+description: "How Dart, Kotlin and Swift describe a contract and write code that works for many types: interfaces, default methods, type parameters with bounds, in and out variance, and delegation."
+kind: lesson
+goal: "Write a Kotlin interface with a default method and a property, a generic function with a bound, say what `in` and `out` mean, and map each idea to Dart abstract and interface classes and to Swift protocols."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-enums-sealed]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (interface class and mixin class need language version 3.0)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-07
+concepts: [dependency-injection]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+An **interface** is a job description (what any holder of the job must be able to do), and a **generic** is a form with a blank that you fill in later ("a box of ___") with a rule about what may go in the blank ("anything that can be compared").
+
+## Why it exists, and a short history
+
+Two problems keep coming back. First, you want code to depend on what something can do, not on which class it is: your calendar editor needs "something that can ask for reminder permission", not a notification plugin. Second, you want one function or class to work for many types without copying it for each.
+
+Kotlin's interfaces can contain abstract methods and method implementations. What makes them different from abstract classes, says Kotlin's page, is that interfaces cannot store state: their properties must be abstract or provide accessor implementations. In Dart, "every class implicitly defines an interface" that contains all its instance members, and a class that wants the API without the implementation uses `implements` and then provides every member. Dart 3 added modifiers such as `interface class` (it can be implemented but not extended outside its library), and a `mixin` declaration lets you share a body of members between classes. Swift calls its contract a **protocol**: "a blueprint of methods, properties, and other requirements", which a class, struct or enum can adopt, and which protocol extensions can give default implementations.
+
+Generics let one definition serve many types. Dart's generic types are **reified**, which its page defines as carrying their type information at runtime (`names is List<String>` is `true`), unlike Java's erased generics. A **bound** limits the types allowed: in Dart you write `T extends Comparable<T>`, in Kotlin `T : Comparable<T>`, in Swift `T: Comparable`. Kotlin adds **declaration-site variance**: you mark a type parameter `out` (the class only produces it) or `in` (the class only consumes it), and the compiler then lets `Box<String>` stand in for `Box<Any>`, or the reverse. Kotlin's page says Kotlin has no Java-style wildcards for this.
+
+## Step by step
+
+First, eight terms:
+- **Interface / protocol**: a named list of members that an implementing type must provide.
+- **Default method**: a member with a body inside the interface; implementers may keep or replace it.
+- **Generic / type parameter**: a placeholder type, such as the `T` in `Box<T>`.
+- **Bound**: a rule on the placeholder, such as "must be comparable".
+- **Variance**: whether `Box<String>` may be used where `Box<Any>` is expected.
+- **`out` / `in`**: Kotlin markers for a type parameter that is only read (`out`) or only written (`in`).
+- **Functional (SAM) interface**: an interface with exactly one abstract method, so a lambda can stand for it.
+- **Delegation**: forwarding the members of an interface to another object.
+
+### 1. Write the contract
+
+An interface lists what must exist (`val name: String`) and may give a default (`fun greet() = "Hello, $name"`). Any class that implements it gets `greet()` for free and may override it.
+
+### 2. Add a bound when the code needs a capability
+
+`fun <T : Comparable<T>> larger(a: T, b: T)` compares with `>=`. That only makes sense if `T` can be compared, so the bound tells the compiler to reject anything else. Without the bound the function would not compile at all.
+
+### 3. Say how a generic type may vary
+
+By default a generic type is **invariant** in Kotlin: `Cell<String>` is not a `Cell<Any>`, because someone could then store an `Int` in it. If a class only gives values out (`Box<out T>`), it is safe to treat `Box<String>` as `Box<Any>`. If it only takes values in (`Sink<in T>`), the direction reverses: a `Sink<Number>` can be used as a `Sink<Int>`. Keep this small: use `out` and `in` when the compiler asks, and read the error.
+
+### 4. Use a functional interface for one-method callbacks
+
+`fun interface Formatter<T> { fun format(x: T): String }` lets you write `Formatter<String> { it.uppercase() }`. Dart does the same job with a function type, `typedef Formatter<T> = String Function(T x)`.
+
+### 5. Delegate instead of forwarding by hand
+
+`class Logger(clock: Clock) : Clock by clock` makes the compiler write the forwarding methods. Dart has no `by`; you write each forwarding method yourself.
+
+## See it
+
+<Mermaid
+	caption="Delegation: Logger promises the Clock contract, but the compiler forwards now() to the object you passed in. log() is Logger's own code."
+	chart={`flowchart TB
+    C["caller: logger.log('started')"]
+    L["Logger : Clock by clock<br/>log() is its own code"]
+    F["FixedClock<br/>now() returns 12:00"]
+    C --> L
+    L -->|"now() forwarded"| F`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['dependency-injection']} />
+
+The same small task in three languages: a contract with a default method, a function with a bound, a function type or callback, and (in Dart and Kotlin) a class that gets `now()` from another object. Swift is taught properly in B12 to B21 (protocols and generics in B16), so its tab is short.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="contract_lab.dart (run with: dart run contract_lab.dart)"
+// Dart: abstract class, interface class, mixin, bounded generics, function types, covariance.
+abstract class Named {
+  String get name;                              // abstract getter
+  String greet() => 'Hello, $name';             // method with a body
+}
+
+class Reciter extends Named {
+  Reciter(this.name);
+  @override
+  final String name;
+}
+
+interface class Clock {
+  String now() => '00:00';
+}
+
+class FixedClock implements Clock {            // implements = promise to provide every member
+  @override
+  String now() => '12:00';
+}
+
+class Logger implements Clock {                // no `by`: forward by hand
+  Logger(this._clock);
+  final Clock _clock;
+  @override
+  String now() => _clock.now();
+  String log(String msg) => '[${now()}] $msg';
+}
+
+T larger<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
+
+typedef Formatter<T> = String Function(T x);   // Dart's stand-in for `fun interface`
+
+void main() {
+  print(Reciter('Mishary').greet());
+  print(larger(3, 7));
+  print(larger('apple', 'pear'));
+  final Formatter<String> shout = (s) => s.toUpperCase();
+  print(shout('allahu'));
+  print(Logger(FixedClock()).log('started'));
+
+  // Dart generics are covariant: this compiles, and fails only when it runs.
+  final List<Object> objects = <String>['a'];
+  try {
+    objects.add(42);
+  } catch (e) {
+    print(e);
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ContractLab.kt (kotlinc ContractLab.kt -d out, then java -cp out:kotlin-stdlib.jar ContractLabKt)"
+// Kotlin: interfaces, generics with a bound, variance, fun interface, delegation.
+interface Named {
+    val name: String                       // abstract property
+    fun greet() = "Hello, $name"           // default method body
+}
+
+class Reciter(override val name: String) : Named
+
+fun <T : Comparable<T>> larger(a: T, b: T): T = if (a >= b) a else b
+
+class Box<out T>(val value: T)             // producer: only gives T out
+
+class Sink<in T> {                         // consumer: only takes T in
+    private val seen = mutableListOf<Any?>()
+    fun put(x: T) { seen.add(x) }
+    fun count() = seen.size
+}
+
+fun interface Formatter<T> {
+    fun format(x: T): String
+}
+
+interface Clock { fun now(): String }
+class FixedClock : Clock { override fun now() = "12:00" }
+class Logger(clock: Clock) : Clock by clock {   // delegation: Logger gets now() from clock
+    fun log(msg: String) = "[${now()}] $msg"
+}
+
+fun main() {
+    println(Reciter("Mishary").greet())
+    println(larger(3, 7))
+    println(larger("apple", "pear"))
+    val strings: Box<String> = Box("noor")
+    val anyBox: Box<Any> = strings              // allowed because Box is `out T`
+    println(anyBox.value)
+    val sink: Sink<Number> = Sink()
+    val intSink: Sink<Int> = sink               // allowed because Sink is `in T`
+    intSink.put(1)
+    println(sink.count())
+    val shout = Formatter<String> { it.uppercase() }   // lambda becomes a Formatter
+    println(shout.format("allahu"))
+    println(Logger(FixedClock()).log("started"))
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="contract_lab.swift (swiftc contract_lab.swift -o lab)"
+// Swift: protocol with a default implementation, and a generic with a constraint (taught in B16).
+protocol Named {
+    var name: String { get }
+    func greet() -> String
+}
+
+extension Named {
+    func greet() -> String { "Hello, \(name)" }
+}
+
+struct Reciter: Named {
+    let name: String
+}
+
+func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+
+print(Reciter(name: "Mishary").greet())
+print(larger(3, 7))
+print(larger("apple", "pear"))
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+Hello, Mishary
+7
+pear
+ALLAHU
+[12:00] started
+type 'int' is not a subtype of type 'String' of 'value'
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+Hello, Mishary
+7
+pear
+noor
+1
+ALLAHU
+[12:00] started
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+Hello, Mishary
+7
+pear
+```
+
+</TabItem>
+</Tabs>
+
+Now break the bound: call `larger` with two plain objects that cannot be compared. This is what each compiler said (the first lines of each message), captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+dart/bound_error.dart:4:16: Error: The argument type 'Object' can't be assigned to the parameter type 'Comparable<Comparable<Object?>>'.
+ - 'Object' is from 'dart:core'.
+ - 'Comparable' is from 'dart:core'.
+  print(larger(Object(), Object()));
+               ^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/BoundError.kt:4:13: error: cannot infer type for type parameter 'T'. Specify it explicitly.
+    println(larger(Any(), Any()))
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode"
+sw/bound_error.swift:3:7: error: global function 'larger' requires that 'Thing' conform to 'Comparable'
+1 | func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+  |      `- note: where 'T' = 'Thing'
+2 | class Thing {}
+```
+
+</TabItem>
+</Tabs>
+
+And the variance rule. This Kotlin file assigns a `Cell<String>` (an invariant class with a `var`) to a `Cell<Any>`:
+
+```kotlin title="InvarianceError.kt (compile error)"
+class Cell<T>(var value: T)
+
+fun main() {
+    val strings: Cell<String> = Cell("a")
+    val anys: Cell<Any> = strings
+    anys.value = 42
+    println(strings.value.length)
+}
+```
+
+```text title="kotlinc"
+kt/InvarianceError.kt:5:25: error: initializer type mismatch: expected 'Cell<Any>', actual 'Cell<String>'.
+    val anys: Cell<Any> = strings
+                        ^
+```
+
+Observed when run here: all three programs printed the same greetings and larger values, and the Swift binary was identical in Swift 5 and Swift 6 mode. In Kotlin, `Box<String>` was accepted as `Box<Any>` and a `Sink<Number>` as a `Sink<Int>`, because of `out` and `in`; the invariant `Cell` was rejected at compile time. Dart accepted the matching assignment `List<Object> objects = <String>['a']` and failed only when the program ran and added `42`: `type 'int' is not a subtype of type 'String' of 'value'`.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Dart generics are covariant and checked at run time">
+Dart's type-system page shows a `List<MaineCoon>` assigned to a `List<Cat>` as valid, so lists of subtypes are subtypes. The cost is that adding the wrong element is caught only when the program runs, as our lab did. Kotlin refuses the unsafe assignment when it compiles. If you port a Dart design to Kotlin and the compiler complains about `in` and `out`, this is why.
+</Callout>
+
+<Callout type="pitfall" title="Delegation forwards, it does not call your override">
+Kotlin's delegation page notes that members you override in the delegating class "do not get called from the members of the delegate object", which only sees its own implementations. Our `LoggingRepository` overrode `all()` and delegated `first()`: calling `repo.first()` printed `fajr` with no `all() called` line, because the delegate's own `first()` called the delegate's own `all()`. Overriding `first()` too fixed it.
+</Callout>
+
+<Callout type="gotcha" title="implements in Dart means every member, no sharing">
+In Dart, `implements` takes the interface only. You provide every member yourself, so the `Logger` in our lab forwards `now()` by hand. To share behaviour use `extends` (one parent) or `with` a mixin. Kotlin does not need either: an interface can carry default bodies.
+</Callout>
+
+<Callout type="tip" title="Use a functional interface for a single-method callback">
+Kotlin's page says a functional interface can have several non-abstract members but only one abstract member, and then a lambda converts to it. In Dart the equivalent is a plain function type.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-07, and counts may drift.
+
+- It uses interfaces as **ports**: `lib/core/ports/` holds 11 files, and 20 declarations in `lib/` are `abstract interface class`, for example `CalendarReminderPort` (`lib/core/ports/calendar_reminder_port.dart`), whose comment says it is what the calendar editor needs from the reminder machinery, "without knowing about notifications". `TafseerCubit` declares `implements TafseerAyahPort` (`lib/features/tafaseer/business_logic/tafseer_cubit.dart`, line 12).
+- It has one `mixin` declaration in `lib/`, and one bounded generic function: `T pick<T extends Enum>` in `lib/features/calender/models/calendar_entry.dart`, line 106.
+
+## Run it yourself
+
+**Dart**: save `contract_lab.dart` and run `dart run contract_lab.dart`. Then change `larger(3, 7)` to `larger(Object(), Object())` to read the bound error.
+
+**Kotlin**: save `ContractLab.kt`, compile it with `kotlinc ContractLab.kt -d out`, and run it with `java -cp out:<path to kotlin-stdlib.jar> ContractLabKt`. On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`. Then compile `InvarianceError.kt` and read the error.
+
+**Swift**: save `contract_lab.swift` and run `swiftc -swift-version 5 contract_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which tool?">
+Name the Kotlin and the Dart construct that fits each need: 1) share one default method between unrelated classes, 2) promise an API without inheriting any implementation, 3) a callback with a single method, 4) forward every member of a contract to another object.
+
+<Criteria>
+- A Kotlin answer and a Dart answer for each of the four needs.
+- For need 4, a note on which language writes the forwarding for you.
+</Criteria>
+<Hint>Look at the gotchas: `by`, `fun interface`, `implements`, and what Dart uses instead of `fun interface`.</Hint>
+<Solution>
+1) Kotlin: an interface with a default body. Dart: a `mixin` used with `with`, or an abstract class with a body used with `extends`. 2) Kotlin: implement the interface. Dart: `implements`. 3) Kotlin: `fun interface`. Dart: a function type (`typedef`). 4) Kotlin: delegation with `by` (the compiler writes the forwarding). Dart: write each method by hand.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Predict the delegation output, then fix it">
+Write the `Repository<T>` interface (with `all()` and a default `first()`), a `MemoryRepository`, and a `LoggingRepository` that delegates with `by` and overrides only `all()` to print `all() called`. Before you run it, predict the output of `repo.all()` then `repo.first()`. Run it, compare, and fix the logging.
+
+<Criteria>
+- A written prediction before running.
+- The real output.
+- A working fix and a one-sentence explanation.
+</Criteria>
+<Hint>Which `all()` does the delegate's default `first()` call: the delegate's own, or yours?</Hint>
+<Solution>
+The captured output was `all() called`, `[fajr, dhuhr]`, `--`, `fajr`: no log line for `first()`. The delegate's `first()` calls the delegate's own `all()`, so your override is never reached (Kotlin's delegation page says overridden members are not called from the delegate's members). Adding `override fun first(): T? = all().firstOrNull()` to `LoggingRepository` printed `all() called` before `fajr`.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A port and a fake, in three languages">
+Read `CalendarReminderPort` in lnastaqim (read only; do not edit the repo). Write the same port in Kotlin as an interface and in Swift as a protocol (keep it synchronous: `ensurePermission(): Boolean` and `requestReplan()`), a fake that counts calls, and an `EntryEditor` that takes the port. Show that with permission denied it saves without a reminder and with permission granted it asks for one replan.
+
+<Criteria>
+- The port and the fake in Kotlin and in Swift (Dart may be reused from the lab).
+- One run in each language with output shown.
+- One sentence on why the editor does not need to know about notifications.
+</Criteria>
+<Hint>The editor stores a `CalendarReminderPort`, not a `FakeReminders`. The fake keeps a `replans` counter.</Hint>
+<Solution>
+Each language printed `saved 'Fast' without reminder`, `saved 'Fast' with reminder` and `replans: denied=0 allowed=1` (Kotlin, Dart, and Swift in both language modes). Note that lnastaqim's real port is asynchronous (`Future<bool> ensurePermission()`); the Kotlin counterpart would be a `suspend fun`, which Part B teaches in B10, so this exercise keeps it synchronous. The editor only talks to the interface, so a test can pass a fake and a real app can pass the notification implementation: the same idea as the `dependency-injection` row above.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What can a Kotlin interface NOT do, according to Kotlin's documentation?"
+	options={['Contain method bodies', 'Declare abstract properties', 'Store state in a field', 'Be implemented by several classes']}
+	answer={2}
+	explain="Interfaces cannot store state. Their properties must be abstract or provide accessor implementations."
+/>
+<Question
+	id="q2"
+	prompt="What does `fun <T : Comparable<T>> larger(a: T, b: T)` do when you call it with two plain `Any()` values?"
+	options={['It compares by memory address', 'It throws at run time', 'It does not compile', 'It returns null']}
+	answer={2}
+	explain="The bound requires `T` to be comparable, and `Any` is not. Dart and Swift reject the same call at compile time too."
+/>
+<Question
+	id="q3"
+	prompt="Why may a `Box<String>` be assigned to a `Box<Any>` when `Box` is declared `Box<out T>`?"
+	options={['Because strings are special', 'Because Box only produces T, so reading a String as Any is safe', 'Because Kotlin ignores generics', 'Because Box is a data class']}
+	answer={1}
+	explain="`out` promises the class only gives T out, so a `Box<String>` can safely stand in for a `Box<Any>`. For an invariant class with a `var`, the compiler refuses."
+/>
+<Question
+	id="q4"
+	prompt="What did Dart do in our lab when we added `42` to a `List<Object>` that held a `List<String>`?"
+	options={['A compile error', 'Nothing, it worked', 'A runtime TypeError', 'It converted 42 to a string']}
+	answer={2}
+	explain="Dart generics are covariant, so the assignment compiled, and the bad `add` failed when it ran with `type 'int' is not a subtype of type 'String' of 'value'`."
+/>
+<Question
+	id="q5"
+	prompt="You write `class Logger(clock: Clock) : Clock by clock` and also override one member. What is true about the delegate's own methods?"
+	options={['They call your override', 'They never call your override', 'They are deleted', 'They run twice']}
+	answer={1}
+	explain="Kotlin's delegation page says overridden members are not called from the delegate object's members; the delegate only sees its own implementations."
+/>
+<Question
+	id="q6"
+	prompt="How does lnastaqim describe what its calendar editor needs from the reminder code?"
+	options={['A Kotlin fun interface', 'An `abstract interface class` called CalendarReminderPort', 'A freezed union', 'A global variable']}
+	answer={1}
+	explain="`lib/core/ports/calendar_reminder_port.dart` declares `abstract interface class CalendarReminderPort`, the pattern this lesson teaches."
+/>
+</Quiz>
+
+## Further reading
+
+- [Interfaces (Kotlin)](https://kotlinlang.org/docs/interfaces.html)
+- [Generics: in, out, where (Kotlin)](https://kotlinlang.org/docs/generics.html)
+- [Functional (SAM) interfaces (Kotlin)](https://kotlinlang.org/docs/fun-interfaces.html)
+- [Delegation (Kotlin)](https://kotlinlang.org/docs/delegation.html)
+- [Classes, implicit interfaces (Dart)](https://dart.dev/language/classes)
+- [Class modifiers (Dart)](https://dart.dev/language/class-modifiers)
+- [Mixins (Dart)](https://dart.dev/language/mixins)
+- [Generics (Dart)](https://dart.dev/language/generics)
+- [The Dart type system](https://dart.dev/language/type-system)
+- [Typedefs (Dart)](https://dart.dev/language/typedefs)
+- [Protocols (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/protocols/)
+- [Generics (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/generics/)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you split your native app into small contracts so each screen can be tested with a fake. lnastaqim's ports already do this in Dart, and the same shape works with a Kotlin interface or a Swift protocol.
+</FeedsInto>

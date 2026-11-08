@@ -1,0 +1,588 @@
+---
+title: "Classes, data classes and objects"
+description: "How Kotlin writes classes: primary constructors, properties, data classes, object and companion object, visibility and final-by-default, compared with Dart classes, records, factories and library-private names, and with Swift structs."
+kind: lesson
+goal: "Write a Kotlin class with a primary constructor and properties, say what a data class generates, replace a Dart singleton or factory with object or companion object, and predict what private, internal and final-by-default allow."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-null-safety]
+status: stable
+appliesTo:
+  dart: "3.12 (primary constructors need language version 3.13, so they are shown as docs only)"
+  kotlin: "2.3 (kotlinc 2.3.20 in the lab; JDK 21)"
+  swift: "6.2 (swiftc 6.2.4, compiled in Swift 5 and Swift 6 modes)"
+verified_on: 2026-11-07
+concepts: [immutable-state-model]
+feedsInto: [M1, M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A class is a rubber stamp, and an object is one stamped card; a **data class** is a stamp that also knows how to compare two cards and how to print one.
+
+## Why it exists, and a short history
+
+Kotlin's documentation says a class can keep its header and body "to a bare minimum": `class Person(val name: String, var age: Int)` is a complete class, with the constructor and two properties declared in one line. When you want a class that only holds data, you mark it `data`, and the compiler derives `equals()` and `hashCode()`, a `toString()` of the form `User(name=John, age=42)`, the `componentN()` functions used for destructuring, and `copy()`, all from the properties of the primary constructor.
+
+Dart gets to the same place by another road. A Dart class needs a field, a constructor parameter and an assignment for every property, which Dart shortens with `this.x`. For equality, printing and copying you write the members by hand, or you use a package: lnastaqim's pubspec declares `equatable` and `freezed_annotation`, and `ThemeState` is written by hand with `Equatable` and `copyWith` (see below). Dart 3 also added **records**, which compare by value and destructure, but have no name of their own. A new Dart feature, **primary constructors**, shortens the header too; the Dart page says it needs language version 3.13, newer than the Dart used for this lesson, so it is shown as docs only.
+
+Kotlin's `object` replaces the singleton pattern. An object declaration always has a name after the `object` keyword, and, in the docs' words, object declarations are "initialized lazily, when accessed for the first time". A `companion object` holds class-level functions and properties, which makes it the place for factory methods and constants. A companion is initialised when its class is loaded, like a Java static initializer.
+
+Two defaults differ from Dart. Kotlin declarations are `public` unless you say otherwise, and Kotlin classes and their members are **final** unless you mark them `open`. A Dart class with no modifier can be constructed, extended and implemented from any library, and Dart hides names with a leading underscore instead of keywords: "Dart uses underscores instead of access modifier keywords like public, protected, or private".
+
+## Step by step
+
+First, eight terms:
+- **Primary constructor**: the constructor written in the class header, right after the class name.
+- **Property**: a field plus its getter and, for `var`, its setter. You use it like a field: `person.name`.
+- **Backing field**: the hidden storage behind a property. Inside a custom setter you reach it as `field`.
+- **Initializer block** (`init`): code that runs when an instance is created, after the primary constructor.
+- **Data class**: a class marked `data` that gets generated `equals`, `hashCode`, `toString`, `copy` and `componentN`.
+- **Object declaration** (`object`): a class with exactly one instance, created on first use.
+- **Companion object**: an object inside a class whose members you call with the class name, like Dart's static members.
+- **Module**: a set of Kotlin files compiled together, such as one Gradle module. `internal` means "visible inside the module".
+
+### 1. A class and its primary constructor
+
+Parameters written with `val` or `var` in the header also become properties. A plain parameter, such as `initial` in the `Temperature` class of the lab, exists only while the constructor runs and can be used in property initialisers and `init` blocks. This is the biggest change for a Dart developer: you do not write `final` fields and `this.x` assignments, because the header does both jobs.
+
+### 2. Properties, getters and setters
+
+A property can have a custom getter and setter. The `Temperature` lab clamps the value in a setter that writes to `field`, and computes `fahrenheit` in a getter with no backing field, so it is calculated on every read.
+
+### 3. Data classes
+
+`data class Reciter(val id: Int, val name: String, val style: String? = null)` gives you the five generated members. The requirements from the docs: the primary constructor needs at least one parameter, every parameter must be `val` or `var`, and a data class cannot be abstract, open, sealed or inner. Two things to remember:
+- `==` compares the properties; `===` asks whether two references are the very same object. In the lab `a == b` is true and `a === b` is false.
+- Only the properties in the primary constructor take part in the generated functions. A property declared in the body is ignored by `equals`, `toString` and `copy` (see the `BodyProp.kt` lab).
+
+Destructuring uses `component1()`, `component2()` and so on: `val (id, name) = a`. In Dart you get equality and destructuring from records (`final (id, name) = rec`), or from an object pattern for a class (`final Reciter(:id, :name) = a`).
+
+### 4. Objects and companions
+
+`object Registry` is created the first time you use it: the lab prints `before first use of Registry` and only then `Registry created`. Dart's version of the same idea, and the one lnastaqim uses in `DioClient`, is a private constructor, a `static final` instance and a `factory` constructor that returns it. A `companion object` is where Kotlin puts what Dart calls static members and named factory constructors, for example `Counter.of()` in the lab.
+
+### 5. Visibility
+
+Kotlin has four modifiers: `public` (the default), `internal`, `protected` and `private`. For members, `private` means visible inside the class only, and `internal` means visible to every client in the same module. For top-level declarations, `private` means visible inside that file. Dart's underscore is different: it makes a name private to the **library**, and a library is normally the file, so another class in the same file can read `_value`. The lab shows each error: a `private` property read from outside, an `internal` function used from a different module, and a Dart `_value` read from another library.
+
+### 6. Final by default
+
+A Kotlin class that is not marked `open` cannot be extended, and its functions cannot be overridden unless they are `open` too. Dart is the opposite: a class without a modifier can be extended and implemented from any library, and the modifiers `final`, `base`, `interface` and `sealed` restrict it.
+
+## See it
+
+<Mermaid
+	caption="Where each Dart habit lands in Kotlin. The arrows are rough equivalents, not exact translations."
+	chart={`flowchart TB
+    D1["Dart: class with this.x constructor"] --> K1["Kotlin: val and var in the class header"]
+    D2["Dart: hand-written ==, hashCode, toString, copyWith"] --> K2["Kotlin: data class"]
+    D3["Dart: static final plus a factory constructor"] --> K3["Kotlin: object or companion object"]
+    D4["Dart: _name is private to the library"] --> K4["Kotlin: private or internal"]
+    D5["Dart: classes are open by default"] --> K5["Kotlin: classes are final unless open"]`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+All three tabs model the same `Reciter` and the same single registry. Swift is taught in B12 and B14; its tab is a preview that shows structs, which behave like data classes without the `data` keyword.
+
+<ConceptTable ids={['immutable-state-model']} />
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="classes_lab.dart (dart run classes_lab.dart)"
+// Dart: a value class written by hand. Run: dart run classes_lab.dart
+import 'secret_lib.dart';
+
+class Reciter {
+  const Reciter(this.id, this.name, [this.style]);
+  final int id;
+  final String name;
+  final String? style;
+
+  // You write these four by hand (or generate them with a package such as freezed).
+  Reciter copyWith({int? id, String? name, String? style}) =>
+      Reciter(id ?? this.id, name ?? this.name, style ?? this.style);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Reciter && other.id == id && other.name == name && other.style == style;
+
+  @override
+  int get hashCode => Object.hash(id, name, style);
+
+  @override
+  String toString() => 'Reciter(id=$id, name=$name, style=$style)';
+}
+
+class Registry {
+  Registry._(); // private constructor: nobody outside this library can create one
+  static final Registry _instance = Registry._(); // created on first use
+  factory Registry() => _instance; // every call returns the same object
+  final List<Reciter> _items = []; // _ = private to the library, not to the class
+  void add(Reciter r) => _items.add(r);
+  int get count => _items.length;
+}
+
+void main() {
+  final a = Reciter(1, 'Alafasy', 'murattal');
+  final b = Reciter(1, 'Alafasy', 'murattal');
+  print('a == b: ${a == b}, identical: ${identical(a, b)}');
+  print('same hashCode: ${a.hashCode == b.hashCode}');
+  print('toString: $a');
+  final c = a.copyWith(style: 'mujawwad');
+  print('copyWith: $c');
+
+  // Records give equality and destructuring for free, but they have no name or methods.
+  const rec1 = (1, 'Alafasy');
+  const rec2 = (1, 'Alafasy');
+  print('records equal: ${rec1 == rec2}');
+  final (id, name) = rec1;
+  print('destructured record: id=$id, name=$name');
+  final Reciter(id: id2, name: name2) = a; // object pattern: destructure a class
+  print('destructured object: id=$id2, name=$name2');
+
+  Registry().add(a);
+  Registry().add(c);
+  print('registry count: ${Registry().count}, same instance: ${identical(Registry(), Registry())}');
+
+  final box = Box(5);
+  print('Box value: ${box.value}');
+}
+```
+
+```dart title="secret_lib.dart (a second library)"
+class Box {
+  Box(this._value);
+  int _value; // private to this library (this file)
+  int get value => _value;
+}
+```
+
+```text title="Output"
+a == b: true, identical: false
+same hashCode: true
+toString: Reciter(id=1, name=Alafasy, style=murattal)
+copyWith: Reciter(id=1, name=Alafasy, style=mujawwad)
+records equal: true
+destructured record: id=1, name=Alafasy
+destructured object: id=1, name=Alafasy
+registry count: 2, same instance: true
+Box value: 5
+```
+
+```dart title="private_bad.dart (does not compile)"
+import 'secret_lib.dart';
+
+void main() {
+  final box = Box(5);
+  print(box._value);
+}
+```
+
+```text title="dart analyze private_bad.dart (shortened: the hint sentence is left out)"
+error - private_bad.dart:5:13 - The getter '_value' isn't defined for the type 'Box'. - undefined_getter
+```
+
+```dart title="Primary constructor (docs only, not run)"
+// Dart primary constructor (docs only: it needs language version 3.13 and was NOT run here).
+class Reciter(final int id, final String name, final String? style);
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ClassesLab.kt (kotlinc ClassesLab.kt -d out)"
+// Kotlin: classes, data classes, objects. Build: kotlinc ClassesLab.kt -d out
+data class Reciter(val id: Int, val name: String, val style: String? = null)   // equals, hashCode, toString, copy, componentN
+
+class Temperature(initial: Double) {                       // primary constructor parameter, not a property
+    var celsius: Double = initial
+        set(value) {                                       // custom setter with a backing field
+            field = value.coerceAtLeast(-273.15)
+        }
+    val fahrenheit: Double                                 // no backing field: computed on every read
+        get() = celsius * 9 / 5 + 32
+
+    init {                                                 // runs when an instance is created
+        println("  init: Temperature created at $initial C")
+    }
+}
+
+class Counter private constructor(val start: Int) {        // nobody outside can call the constructor
+    companion object {                                     // like Dart static members and factories
+        const val DEFAULT = 1
+        fun of(start: Int = DEFAULT): Counter = Counter(start)
+    }
+}
+
+object Registry {                                          // a singleton: one instance, created on first use
+    private val items = mutableListOf<Reciter>()
+    init { println("  Registry created") }
+    fun add(r: Reciter) { items.add(r) }
+    val count: Int get() = items.size
+}
+
+fun main() {
+    val a = Reciter(1, "Alafasy", "murattal")
+    val b = Reciter(1, "Alafasy", "murattal")
+    println("a == b: ${a == b}, a === b: ${a === b}")
+    println("same hashCode: ${a.hashCode() == b.hashCode()}")
+    println("toString: $a")
+    val c = a.copy(style = "mujawwad")
+    println("copy: $c")
+    val (id, name) = a                                     // destructuring uses component1(), component2()
+    println("destructured: id=$id, name=$name")
+
+    val t = Temperature(25.0)
+    t.celsius = -500.0
+    println("celsius after setting -500: ${t.celsius}, fahrenheit: ${"%.2f".format(t.fahrenheit)}")
+
+    println("Counter.of().start: ${Counter.of().start}, DEFAULT: ${Counter.DEFAULT}")
+
+    println("before first use of Registry")
+    Registry.add(a)
+    Registry.add(c)
+    println("registry count: ${Registry.count}")
+}
+```
+
+```text title="Output"
+a == b: true, a === b: false
+same hashCode: true
+toString: Reciter(id=1, name=Alafasy, style=murattal)
+copy: Reciter(id=1, name=Alafasy, style=mujawwad)
+destructured: id=1, name=Alafasy
+  init: Temperature created at 25.0 C
+celsius after setting -500: -273.15, fahrenheit: -459.67
+Counter.of().start: 1, DEFAULT: 1
+before first use of Registry
+  Registry created
+registry count: 2
+```
+
+```kotlin title="BodyProp.kt (a property outside the constructor)"
+data class Track(val title: String) {
+    var plays: Int = 0                       // declared in the body, not in the constructor
+}
+
+fun main() {
+    val a = Track("Fatiha"); a.plays = 1
+    val b = Track("Fatiha"); b.plays = 99
+    println("a == b: ${a == b}")             // plays is ignored by equals
+    println("a: $a")                         // and by toString
+    println("a.copy().plays: ${a.copy().plays}")   // and a copy starts from the default
+}
+```
+
+```text title="Output"
+a == b: true
+a: Track(title=Fatiha)
+a.copy().plays: 0
+```
+
+```kotlin title="bad.kt (does not compile)"
+class Base
+class Derived : Base()                // classes are final by default
+
+class Vault(private val code: Int)
+
+fun main() {
+    val v = Vault(7)
+    println(v.code)                   // private: only visible inside Vault
+}
+```
+
+```text title="kotlinc bad.kt (full output)"
+bad.kt:2:17: error: this type is final, so it cannot be extended.
+class Derived : Base()                // classes are final by default
+                ^^^^
+bad.kt:8:15: error: cannot access 'val code: Int': it is private in 'Vault'.
+    println(v.code)                   // private: only visible inside Vault
+              ^^^^
+```
+
+```kotlin title="Lib.kt (module lib)"
+package lib
+class Service {
+    fun publicCall() = "public"
+    internal fun moduleOnly() = "internal to module lib"
+}
+```
+
+```kotlin title="App.kt (module app)"
+import lib.Service
+fun main() {
+    val s = Service()
+    println(s.publicCall())
+    println(s.moduleOnly())
+}
+```
+
+```text title="kotlinc Lib.kt -module-name lib -d libout, then kotlinc App.kt -cp libout -module-name app -d appout"
+App.kt:5:15: error: cannot access 'fun moduleOnly(): String': it is internal in 'lib.Service'.
+    println(s.moduleOnly())
+              ^^^^^^^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="classes_lab.swift (swiftc -swift-version 5 or 6, then run)"
+// Swift: the counterpart. Structs and classes are taught in B14; this is a preview.
+struct Reciter: Equatable, Hashable {        // == and hash(into:) are synthesized for free
+    var id: Int
+    var name: String
+    var style: String? = nil
+}
+
+final class Registry: Sendable {             // a class (reference type) with one shared instance
+    static let shared = Registry()           // created lazily, on first use
+    let label = "reciters"                   // immutable state is fine in both language modes
+    private init() { print("  Registry created") }
+}
+
+let a = Reciter(id: 1, name: "Alafasy", style: "murattal")
+let b = Reciter(id: 1, name: "Alafasy", style: "murattal")
+print("a == b: \(a == b)")
+print("same hashValue (within one run): \(a.hashValue == b.hashValue)")
+print("print(a): \(a)")
+var c = a                                    // a struct is copied: no copy() method needed
+c.style = "mujawwad"
+print("changed copy: \(c); original unchanged: \(a)")
+let (id, name) = (a.id, a.name)
+print("destructured by hand: id=\(id), name=\(name)")
+
+print("before first use of Registry")
+print("label: \(Registry.shared.label)")
+print("same instance: \(Registry.shared === Registry.shared)")
+```
+
+```text title="Output (identical in Swift 5 and Swift 6 mode)"
+a == b: true
+same hashValue (within one run): true
+print(a): Reciter(id: 1, name: "Alafasy", style: Optional("murattal"))
+changed copy: Reciter(id: 1, name: "Alafasy", style: Optional("mujawwad")); original unchanged: Reciter(id: 1, name: "Alafasy", style: Optional("murattal"))
+destructured by hand: id=1, name=Alafasy
+before first use of Registry
+  Registry created
+label: reciters
+same instance: true
+```
+
+```swift title="bad.swift (does not compile)"
+class Base {}
+final class Done {}
+class Derived: Done {}
+struct Vault { private let code = 7 }
+print(Vault().code)
+```
+
+```text title="swiftc bad.swift (first line of each error)"
+bad.swift:3:7: error: inheritance from a final class 'Done'
+bad.swift:5:15: error: 'code' is inaccessible due to 'private' protection level
+```
+
+```text title="swiftc -swift-version 6 on a singleton class that has a mutable array (first line of the error)"
+classes_lab_swift6err.swift:9:16: error: static property 'shared' is not concurrency-safe because non-'Sendable' type 'Registry' may have shared mutable state [#MutableGlobalVariable]
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here. Dart 3.12.2 (`dart run`), Kotlin 2.3.20 (kotlinc, JDK 21) and Swift 6.2.4 (compiled in Swift 5 and Swift 6 mode, same output) printed the lines above, and the compile errors are the real messages. Worth noticing: Dart's records compare equal and destructure in one line, but `Registry()` returns the same object only because the class stores it in a `static final`; Kotlin's `fahrenheit` for -273.15 C prints `-459.67` after formatting to two decimals; and in Swift, a mutable singleton compiled in Swift 5 mode but failed in Swift 6 mode (see the gotcha).
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Classes are final in Kotlin and open in Dart">
+Extending a class works without a keyword in Dart, but in Kotlin you must write `open class Base`, and `open fun` for each function a subclass may override. Without `open`, kotlinc reports "this type is final, so it cannot be extended." This is deliberate: a library author decides what may be extended.
+</Callout>
+
+<Callout type="gotcha" title="`_name` and `private` are different scopes">
+Dart's underscore hides a name from other libraries, not from other classes in the same file. Kotlin's `private` on a member hides it from everything outside the class, and `internal` hides it from other modules.
+</Callout>
+
+<Callout type="pitfall" title="A data class only compares its constructor properties">
+In the `BodyProp.kt` lab two `Track` objects with different `plays` values were equal, `toString()` did not show `plays`, and `copy()` gave `plays = 0`. If a value must take part in equality, put it in the primary constructor.
+</Callout>
+
+<Callout type="gotcha" title="A mutable singleton is an error in Swift 6 mode">
+In Swift 6 language mode the compiler rejected a `static let shared` whose class had a mutable array: "static property 'shared' is not concurrency-safe because non-'Sendable' type 'Registry' may have shared mutable state". The same code compiled in Swift 5 mode. lnastaqim's `AdhanPlayer` has the same shape, and its project uses Swift language mode 5.0 (see the snapshot); I did not compile that file in Swift 6 mode, so whether it would be rejected there is not checked.
+</Callout>
+
+<Callout type="verify" title="Primary constructors in Dart need language version 3.13">
+The Dart page says primary constructors require a language version of at least 3.13. The lab ran Dart 3.12.2 and the app's pubspec says `sdk: ^3.7.2`, so the snippet was not run and cannot be used in the app until its SDK constraint is raised. Check the page again before you use it.
+</Callout>
+
+<Callout type="tip" title="Use a data class for a state you replace, not mutate">
+Screen state is the best fit: build a new object with `copy(...)` instead of changing fields. It is the Kotlin form of what `ThemeState.copyWith` does by hand in lnastaqim.
+</Callout>
+
+What does lnastaqim do? The Flutter code writes value classes by hand with `Equatable`; the app has the `DioClient` factory singleton; and the Swift side has a `static let shared` class. These excerpts were read from the repo (read-only).
+
+```dart title="lib/config/theme/business_logic/theme_cubit.dart (excerpt, read-only)"
+class ThemeState extends Equatable {
+  const ThemeState({required this.preference, this.remote});
+
+  final AppThemePreference preference;
+  // (lines omitted)
+  ThemeState copyWith({AppThemePreference? preference, RemoteTheme? remote}) {
+    return ThemeState(
+      preference: preference ?? this.preference,
+      remote: remote ?? this.remote,
+    );
+  }
+
+  @override
+  List<Object?> get props => [preference, remote];
+}
+```
+
+```dart title="lib/core/network/dio_client.dart (excerpt, read-only)"
+  static final DioClient _instance = DioClient._();
+  // (lines omitted)
+  factory DioClient() => _instance;
+```
+
+```swift title="ios/Runner/Adhan/AdhanPlayer.swift (excerpt, read-only)"
+public final class AdhanPlayer: NSObject, AVAudioPlayerDelegate {
+  public static let shared = AdhanPlayer()
+```
+
+<RepoSnapshot keys={['ios_swift_version']} />
+
+## Run it yourself
+
+**Dart**: save `classes_lab.dart` and `secret_lib.dart` in one folder and run `dart run classes_lab.dart`. Then run `dart analyze private_bad.dart` to read the privacy error.
+
+**Kotlin**: `kotlinc ClassesLab.kt -d out` and `java -cp out:$KOTLIN_HOME/lib/kotlin-stdlib.jar ClassesLabKt` (`KOTLIN_HOME` is your Kotlin install folder). Do the same for `BodyProp.kt` (class `BodyPropKt`). For the module error: `kotlinc Lib.kt -module-name lib -d libout`, then `kotlinc App.kt -cp libout -module-name app -d appout`. Compile `bad.kt` to read the other two errors.
+
+**Swift**: `swiftc -swift-version 5 classes_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`. Compile `bad.swift` to read its errors.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which members does a data class generate?">
+For `data class Point(val x: Int, val y: Int)`, say what `Point(1, 2) == Point(1, 2)`, `Point(1, 2) === Point(1, 2)` and `println(Point(1, 2))` give, and what `Point(1, 2).copy(y = 5)` is. Then run it.
+
+<Criteria>
+- Four predictions made before running.
+- The real output next to each prediction.
+- A sentence on the difference between `==` and `===`.
+</Criteria>
+<Hint>The generated `toString()` has the form `User(name=John, age=42)`.</Hint>
+<Solution>
+`==` is true because the generated `equals` compares `x` and `y`. `===` is false because the two `Point(...)` calls create two different objects. `println` shows `Point(x=1, y=2)`, and `copy(y = 5)` is a new `Point(x=1, y=5)`. `==` asks whether two values are equal; `===` asks whether two references are the same object, as in the lab's `a == b` (true) and `a === b` (false).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Port a Dart class to Kotlin">
+Take the Dart `Reciter` from the lab, add a `Counter` class with a private constructor and a companion `of()`, and add a `Temperature` class whose setter rejects negative values by setting 0. Write the Kotlin version of all three, run it, and show the output of `Reciter` equality, `Counter.of(5).start` and the setter.
+
+<Criteria>
+- `Reciter` is a data class with a default for `style`.
+- `Counter` cannot be constructed from outside, and `of()` is in a companion object.
+- The setter uses `field`.
+- Real output for all three.
+</Criteria>
+<Hint>The lab's `Temperature` uses `value.coerceAtLeast(-273.15)`. Which function clamps from below to 0?</Hint>
+<Solution>
+`data class Reciter(val id: Int, val name: String, val style: String? = null)`. `class Counter private constructor(val start: Int) { companion object { fun of(start: Int = 1) = Counter(start) } }`. `var celsius: Double = 0.0` with `set(value) { field = value.coerceAtLeast(0.0) }`. Your output depends on your values: two equal `Reciter` objects print `true` for `==`, `Counter.of(5).start` prints `5`, and setting `-3.0` leaves `0.0`. Check that `Counter(5)` from outside the class fails to compile.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Replace a hand-written Dart state class">
+Read `ThemeState` in `lib/config/theme/business_logic/theme_cubit.dart` (do not edit the repo). Write the Kotlin `data class` that would replace it and the Swift `struct` that would, and list every line of the Dart class that has no counterpart in the data class. Then explain why `DioClient`'s `factory` constructor needs three pieces in Dart but one keyword in Kotlin.
+
+<Criteria>
+- A Kotlin data class and a Swift struct with the same two properties.
+- A list of the Dart lines that disappear (`props`, `copyWith`, the constructor body).
+- A sentence on lazy initialisation in `object` and in `static final`.
+- A mention of what the data class does not replace (the `Equatable` import).
+</Criteria>
+<Hint>`ThemeState` has two properties: a required `preference` and an optional `remote`.</Hint>
+<Solution>
+The data class is `data class ThemeState(val preference: AppThemePreference, val remote: RemoteTheme? = null)` and the struct is `struct ThemeState: Equatable { var preference: AppThemePreference; var remote: RemoteTheme? = nil }`. The Dart `props` getter, the `copyWith` method and the constructor body disappear, because `equals`, `copy` and the constructor are generated or implied; the `Equatable` import and the `extends Equatable` clause disappear too. `DioClient` needs a private constructor, a `static final` instance and a `factory` to return it; in Kotlin `object DioClient` does all three, and the instance is created lazily on first access. These Kotlin and Swift types were not compiled here, because `AppThemePreference` and `RemoteTheme` are app types; the shape is checked against the Dart class only.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which members does the compiler generate for a Kotlin data class?"
+	options={['Only toString()', 'equals(), hashCode(), toString(), componentN() and copy()', 'Only copy()', 'A builder class']}
+	answer={1}
+	explain="The docs list equals() and hashCode(), toString(), the componentN() functions and copy(), all derived from the primary constructor properties."
+/>
+<Question
+	id="q2"
+	prompt="Where is a Kotlin object declaration initialised?"
+	options={['Lazily, when it is first accessed', 'At program start', 'Every time it is called', 'Never; you must call a constructor']}
+	answer={0}
+	explain="The docs say object declarations are initialised lazily, when accessed for the first time. The lab printed Registry created only after the line before first use."
+/>
+<Question
+	id="q3"
+	prompt="What does Kotlin's default visibility give you for a declaration with no modifier?"
+	options={['private', 'internal', 'public', 'protected']}
+	answer={2}
+	explain="The default visibility is public. Dart makes everything public unless the name starts with an underscore."
+/>
+<Question
+	id="q4"
+	prompt="Why did `class Derived : Base()` fail to compile in the lab?"
+	options={['Base had no constructor', 'Derived must be a data class', 'Inheritance is not allowed in Kotlin', 'Kotlin classes are final unless marked open']}
+	answer={3}
+	explain="kotlinc said: this type is final, so it cannot be extended. Marking Base as open fixes it."
+/>
+<Question
+	id="q5"
+	prompt="A Kotlin data class has `val title` in its constructor and `var plays` in its body. Do two instances with different `plays` compare equal?"
+	options={['No, every property is compared', 'Yes, only constructor properties are compared', 'It depends on the JVM', 'Only if plays is private']}
+	answer={1}
+	explain="The generated functions use only the primary constructor properties. In the lab a.plays was 1, b.plays was 99 and a == b was true."
+/>
+<Question
+	id="q6"
+	prompt="What is the scope of a Dart name that starts with an underscore?"
+	options={['The class only', 'The package', 'The library, which is normally the file', 'The whole app']}
+	answer={2}
+	explain="Dart's privacy is library-level. The lab's _value in secret_lib.dart could not be read from private_bad.dart."
+/>
+</Quiz>
+
+## Further reading
+
+- [Classes (Kotlin)](https://kotlinlang.org/docs/classes.html)
+- [Data classes (Kotlin)](https://kotlinlang.org/docs/data-classes.html)
+- [Object declarations and expressions (Kotlin)](https://kotlinlang.org/docs/object-declarations.html)
+- [Visibility modifiers (Kotlin)](https://kotlinlang.org/docs/visibility-modifiers.html)
+- [Inheritance (Kotlin)](https://kotlinlang.org/docs/inheritance.html)
+- [Constructors (Dart)](https://dart.dev/language/constructors)
+- [Primary constructors (Dart)](https://dart.dev/language/primary-constructors)
+- [Records (Dart)](https://dart.dev/language/records)
+- [Libraries and imports (Dart)](https://dart.dev/language/libraries)
+- [Class modifiers (Dart)](https://dart.dev/language/class-modifiers)
+- [Classes and structures (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/)
+- [Access control (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/accesscontrol/)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you create the first native model and state classes, and in **M5** the bookmark and note types: data classes (Kotlin) and structs (Swift) are how those are written, and `object` is where a single shared helper lives.
+</FeedsInto>

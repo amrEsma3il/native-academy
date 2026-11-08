@@ -155,6 +155,34 @@ parts:
         timeMinutes: 30
         prerequisites: [fundamentals/ci-basics]
         status: done
+      - slug: sql-fundamentals
+        title_en: "SQL fundamentals: SELECT, JOIN, indexes, transactions, migrations"
+        title_ar: "أساسيات SQL: SELECT وJOIN والفهارس والمعاملات والترحيل"
+        level: beginner
+        timeMinutes: 40
+        prerequisites: [fundamentals/persistence-kinds]
+        status: planned
+      - slug: caching-and-offline-first
+        title_en: "Caching and offline-first: HTTP cache, ETag, TTL, single source of truth"
+        title_ar: "التخزين المؤقت والعمل دون اتصال: ذاكرة HTTP وETag وTTL ومصدر الحقيقة الواحد"
+        level: intermediate
+        timeMinutes: 40
+        prerequisites: [fundamentals/networking-http-json, fundamentals/sql-fundamentals]
+        status: planned
+      - slug: api-design-auth-pagination
+        title_en: "API design for mobile: REST conventions, auth and token refresh, pagination, retry, errors"
+        title_ar: "تصميم الـ API للموبايل: REST والمصادقة وتجديد الرمز والترقيم وإعادة المحاولة والأخطاء"
+        level: intermediate
+        timeMinutes: 40
+        prerequisites: [fundamentals/networking-http-json, fundamentals/security-basics]
+        status: planned
+      - slug: crash-reporting-analytics
+        title_en: "Crash reporting and analytics (Crashlytics as the running example)"
+        title_ar: "تقارير الأعطال والتحليلات (مع Crashlytics مثالًا)"
+        level: beginner
+        timeMinutes: 30
+        prerequisites: [fundamentals/anr-and-watchdog, fundamentals/packaging-signing-distribution]
+        status: planned
   - id: B
     folder: languages
     title_en: "Languages"
@@ -166,42 +194,42 @@ parts:
         level: beginner
         timeMinutes: 25
         prerequisites: []
-        status: planned
+        status: done
       - slug: kotlin-first-steps
         title_en: "Kotlin first steps (vs Dart)"
         title_ar: "الخطوات الأولى في Kotlin"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/history-kotlin-and-swift]
-        status: planned
+        status: done
       - slug: kotlin-null-safety
         title_en: "Kotlin null safety"
         title_ar: "الأمان من null في Kotlin"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-first-steps]
-        status: planned
+        status: done
       - slug: kotlin-classes-data-objects
         title_en: "Classes, data classes, objects"
         title_ar: "الأصناف وdata classes والـ objects"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-null-safety]
-        status: planned
+        status: done
       - slug: kotlin-enums-sealed
         title_en: "Enums and sealed types"
         title_ar: "الـ enums والأنواع المختومة"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-classes-data-objects]
-        status: planned
+        status: done
       - slug: kotlin-generics-interfaces
         title_en: "Generics and interfaces"
         title_ar: "الـ generics والواجهات"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-enums-sealed]
-        status: planned
+        status: done
       - slug: kotlin-extensions-lambdas
         title_en: "Extensions, lambdas, scope functions"
         title_ar: "الامتدادات والـ lambdas ودوال النطاق"
@@ -480,12 +508,26 @@ parts:
         timeMinutes: 30
         prerequisites: [android/networking-retrofit-okhttp]
         status: planned
+      - slug: debugging-tools
+        title_en: "Debugging tools: Logcat, debugger, Layout Inspector, network inspector"
+        title_ar: "أدوات التصحيح: Logcat والـ debugger وLayout Inspector ومفتش الشبكة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/networking-ktor-serialization]
+        status: planned
+      - slug: images-and-http-cache
+        title_en: "Images and the HTTP cache: Coil + OkHttp cache"
+        title_ar: "الصور وذاكرة HTTP المؤقتة: Coil مع OkHttp"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/debugging-tools, fundamentals/caching-and-offline-first]
+        status: planned
       - slug: room
         title_en: "Room database"
         title_ar: "قاعدة بيانات Room"
         level: intermediate
         timeMinutes: 30
-        prerequisites: [android/networking-ktor-serialization]
+        prerequisites: [android/images-and-http-cache]
         status: planned
       - slug: datastore-and-files
         title_en: "DataStore and files"
@@ -508,12 +550,19 @@ parts:
         timeMinutes: 30
         prerequisites: [android/workmanager]
         status: planned
+      - slug: push-notifications-fcm
+        title_en: "Push notifications with Firebase Cloud Messaging"
+        title_ar: "الإشعارات البعيدة مع Firebase Cloud Messaging"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/notifications]
+        status: planned
       - slug: exact-alarms
         title_en: "Exact alarms"
         title_ar: "المنبهات الدقيقة"
         level: intermediate
         timeMinutes: 30
-        prerequisites: [android/notifications]
+        prerequisites: [android/push-notifications-fcm]
         status: planned
       - slug: foreground-services
         title_en: "Foreground services"
@@ -536,12 +585,33 @@ parts:
         timeMinutes: 30
         prerequisites: [android/media3-playback]
         status: planned
+      - slug: camerax
+        title_en: "CameraX: preview, capture, analysis"
+        title_ar: "CameraX: المعاينة والالتقاط والتحليل"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/sensors-location, fundamentals/permissions-privacy]
+        status: planned
+      - slug: biometric-prompt
+        title_en: "BiometricPrompt"
+        title_ar: "BiometricPrompt"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [android/camerax, fundamentals/security-basics]
+        status: planned
+      - slug: bluetooth-classic-and-ble
+        title_en: "Bluetooth Classic and BLE: discovery, pairing, GATT, permissions"
+        title_ar: "البلوتوث الكلاسيكي وBLE: الاكتشاف والاقتران وGATT والأذونات"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [android/biometric-prompt, fundamentals/permissions-privacy]
+        status: planned
       - slug: glance-widgets
         title_en: "Home-screen widgets with Glance"
         title_ar: "ودجات الشاشة الرئيسية بـ Glance"
         level: intermediate
         timeMinutes: 30
-        prerequisites: [android/sensors-location]
+        prerequisites: [android/bluetooth-classic-and-ble]
         status: planned
       - slug: deep-links
         title_en: "Deep links and App Links"
@@ -744,12 +814,26 @@ parts:
         timeMinutes: 30
         prerequisites: [ios/swift6-strict-concurrency]
         status: planned
+      - slug: debugging-xcode-lldb
+        title_en: "Debugging in Xcode: breakpoints, LLDB, view debugger, memory graph"
+        title_ar: "التصحيح في Xcode: نقاط التوقف وLLDB ومصحح الواجهة ورسم الذاكرة"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/urlsession-codable]
+        status: planned
+      - slug: images-and-urlcache
+        title_en: "Images and URLCache: AsyncImage and the URL cache"
+        title_ar: "الصور وURLCache: AsyncImage وذاكرة الروابط"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/debugging-xcode-lldb, fundamentals/caching-and-offline-first]
+        status: planned
       - slug: userdefaults-keychain-files
         title_en: "UserDefaults, Keychain, files"
         title_ar: "UserDefaults وKeychain والملفات"
         level: intermediate
         timeMinutes: 30
-        prerequisites: [ios/urlsession-codable]
+        prerequisites: [ios/images-and-urlcache]
         status: planned
       - slug: swiftdata
         title_en: "SwiftData"
@@ -779,12 +863,19 @@ parts:
         timeMinutes: 30
         prerequisites: [ios/string-catalogs-rtl]
         status: planned
+      - slug: push-notifications-apns
+        title_en: "Push notifications with APNs"
+        title_ar: "الإشعارات البعيدة مع APNs"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/user-notifications]
+        status: planned
       - slug: background-execution
         title_en: "Background execution"
         title_ar: "التنفيذ في الخلفية"
         level: intermediate
         timeMinutes: 30
-        prerequisites: [ios/user-notifications]
+        prerequisites: [ios/push-notifications-apns]
         status: planned
       - slug: avfoundation-now-playing
         title_en: "AVFoundation, Now Playing, remote commands"
@@ -800,12 +891,33 @@ parts:
         timeMinutes: 30
         prerequisites: [ios/avfoundation-now-playing]
         status: planned
+      - slug: camera-avfoundation
+        title_en: "Camera with AVFoundation"
+        title_ar: "الكاميرا مع AVFoundation"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/corelocation-coremotion, fundamentals/permissions-privacy]
+        status: planned
+      - slug: local-authentication
+        title_en: "Local Authentication: Face ID and Touch ID"
+        title_ar: "المصادقة المحلية: Face ID وTouch ID"
+        level: intermediate
+        timeMinutes: 30
+        prerequisites: [ios/camera-avfoundation, fundamentals/security-basics]
+        status: planned
+      - slug: corebluetooth
+        title_en: "CoreBluetooth: central and peripheral roles, scanning, characteristics"
+        title_ar: "CoreBluetooth: دورا central وperipheral والمسح والخصائص"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [ios/local-authentication, fundamentals/permissions-privacy]
+        status: planned
       - slug: widgetkit
         title_en: "WidgetKit"
         title_ar: "WidgetKit"
         level: intermediate
         timeMinutes: 30
-        prerequisites: [ios/corelocation-coremotion]
+        prerequisites: [ios/corebluetooth]
         status: planned
       - slug: app-intents
         title_en: "App Intents"
@@ -1131,6 +1243,142 @@ parts:
         prerequisites: [architectures/kmp-shared-architecture]
         status: planned
   - id: H
+    folder: mobile-security
+    title_en: "Mobile security: how your own apps can be inspected, so you can secure them"
+    title_ar: "أمان التطبيقات: كيف يمكن فحص تطبيقاتك لتحصّنها"
+    lessons:
+      - slug: history-of-mobile-reverse-engineering
+        title_en: "History of mobile app analysis and hardening"
+        title_ar: "تاريخ تحليل تطبيقات الموبايل وتحصينها"
+        level: beginner
+        timeMinutes: 25
+        prerequisites: [fundamentals/security-basics, fundamentals/packaging-signing-distribution]
+        status: planned
+      - slug: android-app-anatomy-for-analysis
+        title_en: "Android app anatomy for analysis: APK, DEX, manifest, signing block"
+        title_ar: "تشريح تطبيق Android للتحليل: APK وDEX والـ manifest وكتلة التوقيع"
+        level: intermediate
+        timeMinutes: 40
+        prerequisites: [mobile-security/history-of-mobile-reverse-engineering, android/project-anatomy]
+        status: planned
+      - slug: ios-app-anatomy-for-analysis
+        title_en: "iOS app anatomy for analysis: IPA, Mach-O, code signature, entitlements"
+        title_ar: "تشريح تطبيق iOS للتحليل: IPA وMach-O وتوقيع الكود والـ entitlements"
+        level: intermediate
+        timeMinutes: 40
+        prerequisites: [mobile-security/android-app-anatomy-for-analysis, ios/project-anatomy]
+        status: planned
+      - slug: flutter-apps-under-analysis
+        title_en: "Flutter apps under analysis: what an AOT build exposes"
+        title_ar: "تطبيقات Flutter تحت التحليل: ما يكشفه البناء المترجم"
+        level: intermediate
+        timeMinutes: 40
+        prerequisites: [mobile-security/ios-app-anatomy-for-analysis, fundamentals/flutter-engine-vs-native-ui]
+        status: planned
+      - slug: static-analysis-walkthrough
+        title_en: "Static analysis walkthrough on a real debug build"
+        title_ar: "جولة في التحليل الساكن على بناء debug حقيقي"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [mobile-security/flutter-apps-under-analysis]
+        status: planned
+      - slug: dynamic-analysis-concepts
+        title_en: "Dynamic analysis concepts (docs-only): Frida, objection, MobSF and why they need special setups"
+        title_ar: "مفاهيم التحليل الديناميكي (توثيقي فقط): Frida وobjection وMobSF ولماذا تحتاج إعدادًا خاصًا"
+        level: advanced
+        timeMinutes: 30
+        prerequisites: [mobile-security/static-analysis-walkthrough]
+        status: planned
+      - slug: network-traffic-inspection
+        title_en: "Network traffic inspection with an HTTPS proxy, on a test setup you control"
+        title_ar: "فحص حركة الشبكة بوكيل HTTPS على بيئة اختبار تملكها"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [mobile-security/dynamic-analysis-concepts, fundamentals/networking-http-json]
+        status: planned
+      - slug: hardening-android
+        title_en: "Hardening Android: R8, secrets, exported components, root detection, Play Integrity"
+        title_ar: "تحصين Android: R8 والأسرار والمكوّنات المكشوفة وكشف الروت وPlay Integrity"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [mobile-security/static-analysis-walkthrough, android/r8-and-play-release]
+        status: planned
+      - slug: hardening-ios
+        title_en: "Hardening iOS: obfuscation limits, jailbreak detection, App Attest, Keychain"
+        title_ar: "تحصين iOS: حدود التعتيم وكشف الجيلبريك وApp Attest وKeychain"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [mobile-security/hardening-android, ios/userdefaults-keychain-files]
+        status: planned
+      - slug: certificate-pinning-both-platforms
+        title_en: "Certificate pinning on both platforms"
+        title_ar: "تثبيت الشهادات على المنصتين"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [mobile-security/network-traffic-inspection, mobile-security/hardening-ios]
+        status: planned
+      - slug: applying-it-to-lnastaqim
+        title_en: "Applying it to lnastaqim: checklist, prioritized fixes, before and after"
+        title_ar: "تطبيق ذلك على lnastaqim: قائمة فحص وإصلاحات مرتبة قبل وبعد"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [mobile-security/certificate-pinning-both-platforms, fundamentals/security-basics]
+        status: planned
+  - id: I
+    folder: capstone-0-printer
+    title_en: "Capstone 0: a small native receipt-printer app"
+    title_ar: "المشروع التدريبي 0: تطبيق أصلي صغير لطابعة الإيصالات"
+    lessons:
+      - slug: overview-and-scope
+        title_en: "Capstone 0 overview: scope, architecture, ESC/POS primer (no Flutter version exists)"
+        title_ar: "نظرة عامة على المشروع 0: النطاق والعمارة ومدخل ESC/POS (لا توجد نسخة Flutter)"
+        level: intermediate
+        timeMinutes: 25
+        prerequisites: [android/bluetooth-classic-and-ble, ios/corebluetooth, android/room, ios/swiftdata]
+        status: planned
+      - slug: p1-skeleton-settings
+        title_en: "P1 Skeleton and settings screen"
+        title_ar: "الهيكل وشاشة الإعدادات"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone-0-printer/overview-and-scope]
+        status: planned
+      - slug: p2-saved-printers-history-storage
+        title_en: "P2 Saved printers and print history (Room / SwiftData)"
+        title_ar: "الطابعات المحفوظة وسجل الطباعة (Room وSwiftData)"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone-0-printer/p1-skeleton-settings]
+        status: planned
+      - slug: p3-wifi-raw-socket-escpos
+        title_en: "P3 Wi-Fi printing: raw socket and ESC/POS"
+        title_ar: "الطباعة عبر Wi-Fi: socket خام وESC/POS"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone-0-printer/p2-saved-printers-history-storage]
+        status: planned
+      - slug: p4-bluetooth-discover-connect
+        title_en: "P4 Bluetooth: discover, pair and connect (Classic and BLE)"
+        title_ar: "البلوتوث: الاكتشاف والاقتران والاتصال (Classic وBLE)"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone-0-printer/p3-wifi-raw-socket-escpos]
+        status: planned
+      - slug: p5-print-job-formatting
+        title_en: "P5 Print job formatting: text and QR code"
+        title_ar: "تنسيق مهمة الطباعة: النص ورمز QR"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone-0-printer/p4-bluetooth-discover-connect]
+        status: planned
+      - slug: p6-quality-acceptance
+        title_en: "P6 Errors, tests and acceptance checklist"
+        title_ar: "الأخطاء والاختبارات وقائمة القبول"
+        level: advanced
+        timeMinutes: 40
+        prerequisites: [capstone-0-printer/p5-print-job-formatting]
+        status: planned
+  - id: J
     folder: capstone
     title_en: "Capstone: lnastaqim native"
     title_ar: "المشروع الختامي: lnastaqim الأصلي"
@@ -1140,7 +1388,7 @@ parts:
         title_ar: "الخريطة والتاريخ"
         level: intermediate
         timeMinutes: 25
-        prerequisites: []
+        prerequisites: [capstone-0-printer/p6-quality-acceptance]
         status: planned
       - slug: m1-skeleton
         title_en: "M1 Skeleton"

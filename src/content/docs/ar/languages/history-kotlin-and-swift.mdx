@@ -1,0 +1,261 @@
+---
+title: "لماذا وُلدت Kotlin وSwift"
+description: "من صنع Kotlin وSwift، وما المشكلة التي بُنيت كل لغة لحلها، والتواريخ التي وضعتهما في كل مشروع Android وiOS اليوم. مع البرنامج الصغير نفسه مشغَّلًا بـ Dart وKotlin وSwift."
+kind: lesson
+goal: "أن تروي قصة Kotlin وSwift في دقائق بتواريخ موثّقة، وتشرح ما صُممت كل لغة لإصلاحه، وتشغّل البرنامج الصغير نفسه بـ Dart وKotlin وSwift."
+level: beginner
+timeMinutes: 25
+prerequisites: []
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-07
+concepts: [app-language]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+Kotlin وSwift حيّان جديدان بُنيا بجوار مدينتين قديمتين: شوارع Java على Android وشوارع Objective-C على iOS ما زالت مفتوحة، وبينها وبين الحيّ الجديد جسور، وكل عام يمرّ في الطرق الجديدة جزء أكبر من الحركة.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+حين صدر Android 1.0 SDK عام 2008 كانت التطبيقات تُكتب بلغة Java فوق إطار Android وتعمل على آلة افتراضية (virtual machine). وكانت تطبيقات iPhone تُكتب بلغة Objective-C. وقد روى [درس التاريخ](/ar/fundamentals/history-of-mobile-os/) في الجزء A هذه القصة من جهة المنصات. أما هذا الدرس فيرويها من جهة اللغات: من بنى Kotlin وSwift لاحقًا، وماذا وعدت به كل منهما.
+
+**Kotlin** جاءت من شركة أدوات. تقول صفحة تاريخ Kotlin لدى JetBrains: «In July 2011, JetBrains unveiled Project Kotlin, a modern, all-purpose programming language». وحين أصدرت JetBrains الإصدار 1.0 في 15 فبراير 2016 وصفت مدونتها Kotlin بأنها «a pragmatic programming language for the JVM and Android» تركّز على «interoperability, safety, clarity, and tooling support»، وقالت إن من محاور التركيز «seamless support for mixed Java+Kotlin projects». أي أن Kotlin بُنيت لتُعتمد ملفًا بعد ملف بجوار Java، لا لتحلّ محل قاعدة كود كاملة في يوم واحد. وفي 17 مايو 2017 كتب فريق Android في Google أنه «officially adding support for the Kotlin programming language». وفي 7 مايو 2019 كتبت Google أن «Android development will become increasingly Kotlin-first» وأنه «If you're starting a new project, you should write it in Kotlin».
+
+**Swift** جاءت من Apple. ففي البيان الصحفي لـ iOS 8 SDK بتاريخ 2 يونيو 2014 قدّمت Apple «Swift, a powerful new programming language» «Designed for Cocoa and Cocoa Touch»، تساعد المطورين على «write safer and more reliable code by eliminating entire categories of common programming errors» وهي «coexists with Objective-C code, so developers can easily integrate Swift into their existing apps». وتقول مدونة Swift إن مشروع المصدر المفتوح أُطلق في 3 ديسمبر 2015. وفي 25 مارس 2019 قال إعلان Swift 5 إنه «thanks to ABI stability, the Swift runtime is now included in current and future versions of Apple's platform operating systems». وفي 17 سبتمبر 2024 أضافت Swift 6 وضع لغة اختياريًا يُبلغ عن سباقات البيانات المحتملة كأخطاء ترجمة.
+
+للقصتين الشكل نفسه: لغة صُممت لتقف بجوار القديمة، والأمان فيها هدف معلن، وفيها طريق للتبنّي التدريجي. وفي المجلدات الأصلية لـ lnastaqim ستجد اللغتين الجديدتين: `MainActivity.kt` و`AppDelegate.swift`.
+
+## خطوة بخطوة
+
+أولًا خمسة مصطلحات:
+- **JVM (آلة Java الافتراضية)**: بيئة التشغيل التي تشغّل bytecode (الشيفرة الوسيطة) الخاص بـ Java. تترجم Kotlin إلى JVM bytecode، وعلى Android يُحوَّل هذا الـ bytecode لاحقًا إلى الصيغة التي يشغّلها ART (الجزء A، الدرس A2).
+- **Interoperability (التشغيل البيني)**: أن ينادي كود بلغة ما كودًا بلغة أخرى داخل المشروع نفسه.
+- **ABI (الواجهة الثنائية للتطبيق)**: قواعد تخطيط الكود المترجم وطريقة استدعائه. أعلنت Swift 5 أن الـ ABI مستقر على منصات Apple، ولهذا يمكن أن يُشحن Swift runtime داخل نظام التشغيل نفسه.
+- **Language mode (وضع اللغة)**: مترجم Swift 6 يستطيع ترجمة الكود بقواعد Swift 5 أو بقواعد Swift 6.
+- **Kotlin-first**: عبارة Google: مكتبات Android الجديدة ووثائقها تظهر بـ Kotlin قبل Java أو بدلًا منها.
+
+### 1. اقرأ الخط الزمني
+
+يضع المخطط أدناه الأحداث المؤرَّخة جنبًا إلى جنب. كل تاريخ جاء من صفحة مذكورة في «قراءات إضافية».
+
+### 2. لاحظ ما كلّفته اللغات القديمة
+
+المصادر لا تسرد «عيوب Java» ولا «عيوب Objective-C»، فلا يفعل الدرس ذلك أيضًا. ما تقوله هو ما تعد به اللغات الجديدة: Kotlin تعد بـ «safety, clarity» (JetBrains)، وSwift بـ «eliminating entire categories of common programming errors» (Apple)، ويضيف كتاب Swift أن المتغيرات تُهيَّأ دائمًا قبل الاستعمال وأن الـ optionals تجعل القيم الغائبة تُعالَج صراحة. سترى كل وعد منها عمليًا في الدروس القادمة.
+
+### 3. شغّل البرنامج الصغير نفسه
+
+في الأسفل البرنامج الصغير نفسه بثلاث لغات: أنشئ متغيرًا، واطبع تحية، واطبع الطول. لا تقلق من الفروق الآن؛ الدرس B2 يشرح فروق Kotlin، والدرس B12 يبدأ Swift.
+
+## شاهدها
+
+<Mermaid
+	caption="أحداث مؤرَّخة من المصادر المذكورة في قراءات إضافية. السلسلتان مستقلتان، ويجمعهما شكل واحد: إعلان، ثم استقرار، ثم انفتاح، ثم أمان أكبر."
+	chart={`flowchart TD
+    subgraph K["Kotlin"]
+        K1["2011-07: JetBrains unveils Project Kotlin"] --> K2["2016-02-15: Kotlin 1.0 released"]
+        K2 --> K3["2017-05-17: Android announces support"]
+        K3 --> K4["2019-05-07: Android becomes Kotlin-first"]
+    end
+    subgraph S["Swift"]
+        S1["2014-06-02: Swift introduced with iOS 8 SDK"] --> S2["2015-12-03: open source project launches"]
+        S2 --> S3["2019-03-25: Swift 5, stable ABI on Apple platforms"]
+        S3 --> S4["2024-09-17: Swift 6, data-race safety language mode"]
+    end`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['app-language']} />
+
+البرنامج الصغير نفسه بثلاث لغات. Dart لغة كود Flutter عندك، وKotlin لغة `MainActivity.kt`، وSwift لغة `AppDelegate.swift` في lnastaqim.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="hello.dart"
+void main() {
+  final name = 'Native Academy';
+  print('Hello, $name!');
+  print('Length: ${name.length}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="hello.kt"
+fun main() {
+    val name = "Native Academy"
+    println("Hello, $name!")
+    println("Length: ${name.length}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="hello.swift (Swift is taught properly from lesson B12)"
+let name = "Native Academy"
+print("Hello, \(name)!")
+print("Length: \(name.count)")
+```
+
+</TabItem>
+</Tabs>
+
+ما لوحظ عند التشغيل هنا: طبعت اللغات الثلاث السطرين نفسيهما حرفيًا:
+
+```text title="output of all three"
+Hello, Native Academy!
+Length: 14
+```
+
+شُغّل ملف Dart بالأمر `dart run hello.dart`. وتُرجم ملف Kotlin بالأمر `kotlinc hello.kt -include-runtime -d hello.jar` وشُغّل بـ `java -jar hello.jar`. وتُرجم ملف Swift بالأمر `swiftc -swift-version 5 hello.swift -o hello5` ثم مرة ثانية مع `-swift-version 6`، دون تحذيرات أو أخطاء في الوضعين، وطبع الملفان التنفيذيان السطرين نفسيهما.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="Dart هي الغريبة على الهاتف">
+كود Flutter عندك بلغة Dart، أما لغتا الهاتف نفسه فهما Kotlin وSwift (وJava وObjective-C في الكود الأقدم). والمجلدات الأصلية في lnastaqim هي المكان الوحيد الذي ستقابلهما فيه حتى الجزأين C وD. يعلّم الجزء B كل لغة على حدة وبجانبها Dart، حتى تتوقف قراءة `MainActivity.kt` عن أن تكون قفزة.
+</Callout>
+
+<Callout type="history" title="القديم لا يعني أنه رحل">
+قالت JetBrains إن أي مكتبة Java يمكن استعمالها في Kotlin «and vice versa»، وقالت Apple إن Swift «coexists with Objective-C code». والمكتبات والشروح المكتوبة باللغات القديمة موجودة في كل مكان، ولهذا ينتهي الجزء B بدرسين قصيرين عنوانهما «ما يكفي لقراءتها»: Java وObjective-C.
+</Callout>
+
+<Callout type="verify" title="ادعاءان لا يقدّمهما هذا الدرس">
+كثير من الروايات تقول إن Swift عُرضت في WWDC وإنها «حلّت محل» Objective-C. البيان الصحفي من Apple الذي فُتح لهذا الدرس مؤرَّخ 2 يونيو 2014 لكنه لا يذكر WWDC، ولا صفحة من الصفحات المفتوحة تقول إن Objective-C صارت مهجورة (deprecated). لذلك يذكر الدرس التاريخ فقط وأن Swift «coexists with Objective-C code». تحقق من صفحات Apple نفسها قبل أن تكرر أيًّا من الادعاءين.
+</Callout>
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `hello.dart` ونفّذ `dart run hello.dart`.
+
+**Kotlin**: تحتاج إلى Java runtime وإلى المترجم المستقل. تقول صفحة سطر الأوامر في Kotlin أن تنزّل ملف المترجم المضغوط من GitHub Releases وتفكّه وتضيف اختياريًا `kotlinc/bin` إلى المسار (path). ثم نفّذ `kotlinc hello.kt -include-runtime -d hello.jar` و`java -jar hello.jar`. لا حاجة إلى Android Studio في هذا الدرس.
+
+**Swift** (على Mac فيه Xcode): نفّذ `swiftc hello.swift -o hello && ./hello`. ولتجربة وضعي اللغة أضف `-swift-version 5` ثم `-swift-version 6`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أرّخ اللغات">
+دون أن تعود إلى الأعلى، رتّب هذه الأحداث الأربعة: Swift 5 مع ABI مستقر؛ Kotlin 1.0؛ iOS 8 SDK مع Swift؛ قول Google إن Android صار Kotlin-first. ثم قل لأي لغة ينتمي كل حدث.
+
+<Criteria>
+- أربعة أحداث بالترتيب الصحيح، ولغة كل منها.
+- تكفي السنوات؛ والأيام الدقيقة مكافأة.
+</Criteria>
+<Hint>اثنان منها لـ Kotlin واثنان لـ Swift، والحدثان الخاصان بـ Swift يفصل بينهما نحو خمس سنوات.</Hint>
+<Solution>
+iOS 8 SDK مع Swift (2 يونيو 2014، Swift)؛ Kotlin 1.0 (15 فبراير 2016، Kotlin)؛ Swift 5 مع ABI مستقر (25 مارس 2019، Swift)؛ قول Google إن Android صار Kotlin-first (7 مايو 2019، Kotlin). بين إعلان Swift وSwift 5 نحو أربع سنوات وتسعة أشهر.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="شغّلها بثلاث لغات">
+ثبّت الأدوات الثلاث أو حدّد مكانها، وشغّل البرنامج الصغير بـ Dart وKotlin وSwift، وغيّر نص التحية في الثلاثة إلى `"Hello, <اسمك>!"`. اكتب الأوامر التي استعملتها والناتج.
+
+<Criteria>
+- الأوامر الثلاثة وناتجها منسوخة من الطرفية عندك.
+- الناتج نفسه من اللغات الثلاث.
+- Swift مترجمة في وضعي اللغة، أو ملاحظة بأنه لا يتوفر عندك Xcode.
+</Criteria>
+<Hint>في Kotlin وDart يُستبدل `$name` داخل النص بقيمة المتغير؛ وفي Swift تُكتب الفكرة نفسها `\(name)`.</Hint>
+<Solution>
+يبيّن المختبر أعلاه الأوامر المتوقعة. إذا فشل أمر فاقرأ أول سطر خطأ: غياب `java` يعني عدم وجود Java runtime، وغياب `kotlinc` يعني أن مجلد `bin` الخاص بالمترجم ليس في المسار، وخطأ Swift عن الـ SDK يعني عادة أن أدوات سطر أوامر Xcode غير محددة. يجب أن تطبع البرامج الثلاثة النص نفسه؛ فإن لم تفعل فانظر إلى علامات الاقتباس وإلى استبدال `$` أو `\( )`.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="اعثر على اللغات في lnastaqim">
+في مستودع lnastaqim (للقراءة فقط) اذكر كل مجلد فيه كود Kotlin أو Swift كتبه المشروع بنفسه (لا الملفات المولَّدة)، وما يشغّله المشروع فعلًا على الهاتف من Dart وKotlin وSwift. وسمِّ سببين يجعلان تطبيق Flutter يحتفظ بكود أصلي.
+
+<Criteria>
+- أربعة مسارات على الأقل مع لغة كل منها.
+- سطر يقول أي المسارات مولَّد وأيها مكتوب باليد.
+- سببان مبنيان على ما وجدته.
+</Criteria>
+<Hint>الأمر `git ls-files '*.kt' '*.swift'` يعرض الملفات المتتبَّعة؛ تجاهل الأسماء التي تبدأ بـ `GeneratedPluginRegistrant`.</Hint>
+<Solution>
+ابدأ بـ `android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` (Kotlin، مكتوب باليد) و`ios/Runner/AppDelegate.swift` (Swift، مكتوب باليد). وفي الحزمة `packages/adhan_engine` اختبارات Kotlin تحت `android/src/test/kotlin`. أما ملفات `GeneratedPluginRegistrant` فمولَّدة ولا تُعدَّل. السببان: يحتاج التطبيق ميزات منصة لا تصل إليها Dart وحدها (مثل قنوات المنصة المسمّاة في `MainActivity.kt`)، وتحتاج كل منصة نقطة دخول مضيفة تبدأ Flutter. قد تختلف قائمتك: الجواب هو المسارات التي تجدها لا هذه.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أي شركة كشفت عن Project Kotlin في يوليو 2011؟"
+	options={['Google', 'JetBrains', 'Apple', 'Oracle']}
+	answer={1}
+	explain="تقول صفحة تاريخ Kotlin لدى JetBrains إنها كشفت عن Project Kotlin في يوليو 2011."
+/>
+<Question
+	id="q2"
+	prompt="ماذا أعلنت Google في 7 مايو 2019؟"
+	options={['إزالة Java من Android', 'أن تطوير Android سيصبح Kotlin-first بشكل متزايد', 'صدور Kotlin 1.0', 'أن Flutter يحل محل Compose']}
+	answer={1}
+	explain="تقول تدوينة مدونة مطوري Android من مؤتمر Google I/O 2019 إن التطوير سيصبح Kotlin-first بشكل متزايد وإن المشاريع الجديدة ينبغي أن تُكتب بـ Kotlin."
+/>
+<Question
+	id="q3"
+	prompt="ماذا قالت Apple عن Swift وكود Objective-C في بيان 2 يونيو 2014؟"
+	options={['Swift تحذف كود Objective-C', 'Swift تتعايش مع كود Objective-C', 'Swift لا تستطيع استدعاء Objective-C', 'Objective-C صارت مهجورة']}
+	answer={1}
+	explain="يقول البيان إن Swift تتعايش مع كود Objective-C، فيستطيع المطورون دمجها بسهولة في تطبيقاتهم الحالية."
+/>
+<Question
+	id="q4"
+	prompt="ما الذي صار صحيحًا لـ Swift في 25 مارس 2019 بحسب إعلان Swift 5؟"
+	options={['صارت Swift مفتوحة المصدر', 'أُعلن أن الـ ABI مستقر على منصات Apple', 'صدرت Swift 6', 'اكتسبت Swift الدالة async/await']}
+	answer={1}
+	explain="يقول الإعلان إن الـ ABI أُعلن مستقرًا لـ Swift 5 على منصات Apple وإن Swift runtime مضمَّن في أنظمة التشغيل."
+/>
+<Question
+	id="q5"
+	prompt="ماذا يفعل وضع اللغة الاختياري الجديد في Swift 6؟"
+	options={['يجعل التطبيق أسرع', 'يُبلغ عن سباقات البيانات المحتملة كأخطاء ترجمة', 'يزيل optionals', 'يترجم Dart']}
+	answer={1}
+	explain="يقول إعلان Swift 6 إن وضع اللغة يشخّص سباقات البيانات المحتملة كأخطاء ترجمة؛ وكانت الفحوص قبل ذلك تحذيرات خلف علَم."
+/>
+<Question
+	id="q6"
+	prompt="في المختبر، كيف قورنت البرامج الثلاثة؟"
+	options={['طبعت Dart نصًا مختلفًا', 'فشلت Kotlin في الترجمة', 'طبعت الثلاثة السطرين نفسيهما', 'احتاجت Swift إلى وضع Swift 6 فقط']}
+	answer={2}
+	explain="طبع كلٌّ منها Hello, Native Academy! ثم Length: 14؛ وتُرجمت Swift في وضعي اللغة."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Kotlin: a 10 year history (JetBrains)](https://kotlinlang.org/lp/10yearsofkotlin/past/)
+- [Kotlin 1.0 Released: Pragmatic Language for the JVM and Android (JetBrains blog)](https://blog.jetbrains.com/kotlin/2016/02/kotlin-1-0-released-pragmatic-language-for-jvm-and-android/)
+- [Android Announces Support for Kotlin (Android Developers Blog, 2017)](https://android-developers.googleblog.com/2017/05/android-announces-support-for-kotlin.html)
+- [Google I/O 2019: Empowering developers to build the best experiences on Android + Play (Android Developers Blog)](https://android-developers.googleblog.com/2019/05/google-io-2019-empowering-developers-to-build-experiences-on-Android-Play.html)
+- [Apple Releases iOS 8 SDK With Over 4,000 New APIs (Apple Newsroom, 2014)](https://www.apple.com/newsroom/2014/06/02Apple-Releases-iOS-8-SDK-With-Over-4-000-New-APIs/)
+- [Welcome to Swift.org (Swift blog, 2015)](https://www.swift.org/blog/welcome/)
+- [Swift 5 Released! (Swift blog, 2019)](https://www.swift.org/blog/swift-5-released/)
+- [Announcing Swift 6 (Swift blog, 2024)](https://www.swift.org/blog/announcing-swift-6/)
+- [About Swift (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/aboutswift/)
+- [Kotlin command-line compiler (Kotlin docs)](https://kotlinlang.org/docs/command-line.html)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** نصف الهيكل في Android بلغة Kotlin ونصفه في iOS بلغة Swift. ومعرفة لماذا وُجدت كل لغة، وأن كود Java وObjective-C القديم يعيش بجوارهما، هي الخطوة الأولى لقراءة المجلدات الأصلية في المشروع.
+</FeedsInto>

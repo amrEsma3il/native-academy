@@ -1,0 +1,261 @@
+---
+title: "Why Kotlin and Swift were born"
+description: "Who made Kotlin and Swift, what problem each one was built to solve, and the dates that put them on every Android and iOS project today. Includes the same tiny program run in Dart, Kotlin and Swift."
+kind: lesson
+goal: "Tell the story of Kotlin and Swift in a few minutes with dated sources, explain what each language was designed to fix, and run the same tiny program in Dart, Kotlin and Swift."
+level: beginner
+timeMinutes: 25
+prerequisites: []
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-07
+concepts: [app-language]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Kotlin and Swift are two new districts built next to old cities: Java's streets on Android and Objective-C's streets on iOS stay open, bridges connect the old and the new, and every year more of the traffic uses the new roads.
+
+## Why it exists, and a short history
+
+When the Android 1.0 SDK came out in 2008, apps were written in Java against the Android framework and ran on a virtual machine. iPhone apps were written in Objective-C. Part A's [history lesson](/en/fundamentals/history-of-mobile-os/) told that story from the platform side. This lesson tells it from the language side: who built Kotlin and Swift later, and what each promised.
+
+**Kotlin** came from a tools company. JetBrains' own Kotlin history page says: "In July 2011, JetBrains unveiled Project Kotlin, a modern, all-purpose programming language". When JetBrains released Kotlin 1.0 on February 15, 2016, its blog described Kotlin as "a pragmatic programming language for the JVM and Android" focused on "interoperability, safety, clarity, and tooling support", and said a key focus was "seamless support for mixed Java+Kotlin projects". So Kotlin was built to be adopted one file at a time next to Java, not to replace a whole codebase in a day. On May 17, 2017 Google's Android team wrote that it was "officially adding support for the Kotlin programming language". On May 7, 2019 Google wrote that "Android development will become increasingly Kotlin-first" and "If you're starting a new project, you should write it in Kotlin".
+
+**Swift** came from Apple. Apple's press release for the iOS 8 SDK on June 2, 2014 introduced "Swift, a powerful new programming language", "designed for Cocoa and Cocoa Touch", that "helps developers write safer and more reliable code by eliminating entire categories of common programming errors, and coexists with Objective-C code, so developers can easily integrate Swift into their existing apps". Swift's blog says the open source project launched on December 3, 2015. On March 25, 2019 the Swift 5 announcement said that "thanks to ABI stability, the Swift runtime is now included in current and future versions of Apple's platform operating systems". On September 17, 2024 Swift 6 added an opt-in language mode that reports potential data races as compiler errors.
+
+The two stories have the same shape: a language designed to sit beside the old one, with safety as a stated goal and a path for gradual adoption. In lnastaqim's native folders you will find both new languages: `MainActivity.kt` and `AppDelegate.swift`.
+
+## Step by step
+
+First, five terms:
+- **JVM (Java Virtual Machine)**: the runtime that runs Java bytecode. Kotlin compiles to JVM bytecode, and on Android that bytecode is later turned into the format ART runs (Part A, lesson A2).
+- **Interoperability (interop)**: code in one language calling code in another in the same project.
+- **ABI (application binary interface)**: the rules for how compiled code is laid out and called. Swift 5 declared its ABI stable on Apple platforms, which is why the Swift runtime can ship inside the operating system.
+- **Language mode**: Swift 6's compiler can compile code under Swift 5 rules or Swift 6 rules.
+- **Kotlin-first**: Google's phrase: new Android libraries and documentation appear in Kotlin before, or instead of, Java.
+
+### 1. Read the timeline
+
+The diagram below puts the dated events side by side. Every date comes from a page listed in Further reading.
+
+### 2. Notice what the old languages cost
+
+The sources do not list "bugs of Java" or "bugs of Objective-C", so this lesson does not either. What they do say is what the new languages promise: Kotlin "safety, clarity" (JetBrains), Swift "eliminating entire categories of common programming errors" (Apple), and Swift's own book adds that variables are always initialized before use and that optionals make missing values get handled explicitly. You will see each promise in action in the next lessons.
+
+### 3. Run the same tiny program
+
+Below, the same small program in three languages: make a variable, print a greeting, print the length. Do not worry about the differences yet; lesson B2 explains the Kotlin ones, and B12 starts Swift.
+
+## See it
+
+<Mermaid
+	caption="Dated events from the sources in Further reading. The two chains are independent; they only share a shape: announce, stabilise, open up, make safer."
+	chart={`flowchart TD
+    subgraph K["Kotlin"]
+        K1["2011-07: JetBrains unveils Project Kotlin"] --> K2["2016-02-15: Kotlin 1.0 released"]
+        K2 --> K3["2017-05-17: Android announces support"]
+        K3 --> K4["2019-05-07: Android becomes Kotlin-first"]
+    end
+    subgraph S["Swift"]
+        S1["2014-06-02: Swift introduced with iOS 8 SDK"] --> S2["2015-12-03: open source project launches"]
+        S2 --> S3["2019-03-25: Swift 5, stable ABI on Apple platforms"]
+        S3 --> S4["2024-09-17: Swift 6, data-race safety language mode"]
+    end`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['app-language']} />
+
+The same tiny program in the three languages. Dart is the language of your Flutter code, Kotlin is the language of `MainActivity.kt`, and Swift is the language of `AppDelegate.swift` in lnastaqim.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="hello.dart"
+void main() {
+  final name = 'Native Academy';
+  print('Hello, $name!');
+  print('Length: ${name.length}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="hello.kt"
+fun main() {
+    val name = "Native Academy"
+    println("Hello, $name!")
+    println("Length: ${name.length}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="hello.swift (Swift is taught properly from lesson B12)"
+let name = "Native Academy"
+print("Hello, \(name)!")
+print("Length: \(name.count)")
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here, all three printed exactly the same two lines:
+
+```text title="output of all three"
+Hello, Native Academy!
+Length: 14
+```
+
+The Dart file ran with `dart run hello.dart`. The Kotlin file compiled with `kotlinc hello.kt -include-runtime -d hello.jar` and ran with `java -jar hello.jar`. The Swift file compiled with `swiftc -swift-version 5 hello.swift -o hello5` and again with `-swift-version 6`, with no warnings or errors in either mode, and both binaries printed the same two lines.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Dart is the odd one out on a phone">
+Your Flutter code is Dart, but the phone's own languages are Kotlin and Swift (and Java and Objective-C in older code). The native folders of lnastaqim are the only place you will meet them until Part C and D. Part B teaches each language on its own, with Dart beside it, so that reading `MainActivity.kt` stops being a leap.
+</Callout>
+
+<Callout type="history" title="Old does not mean gone">
+JetBrains said any Java library can be used in Kotlin "and vice versa", and Apple said Swift "coexists with Objective-C code". Libraries and tutorials written in the old languages remain everywhere, which is why Part B ends with two short "just enough to read it" lessons on Java and Objective-C.
+</Callout>
+
+<Callout type="verify" title="Two claims this lesson does not make">
+Many retellings say Swift was shown at WWDC and that it "replaced" Objective-C. The Apple press release opened for this lesson is dated June 2, 2014 but does not mention WWDC, and none of the pages opened says Objective-C is deprecated. So the lesson states only the date and that Swift "coexists with Objective-C code". Check Apple's own pages before you repeat either claim.
+</Callout>
+
+## Run it yourself
+
+**Dart**: save `hello.dart` and run `dart run hello.dart`.
+
+**Kotlin**: you need a Java runtime and the standalone compiler. Kotlin's command-line page says to download the compiler zip from GitHub Releases, unzip it, and optionally add `kotlinc/bin` to your path. Then run `kotlinc hello.kt -include-runtime -d hello.jar` and `java -jar hello.jar`. Android Studio is not needed for this.
+
+**Swift** (on a Mac with Xcode): run `swiftc hello.swift -o hello && ./hello`. To try both language modes, add `-swift-version 5` and then `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Date the languages">
+Without looking back, put these four events in order: Swift 5 with a stable ABI; Kotlin 1.0; the iOS 8 SDK with Swift; Google says Android is Kotlin-first. Then say which language each belongs to.
+
+<Criteria>
+- Four events in the right order, with the language for each.
+- Years are enough; exact days are a bonus.
+</Criteria>
+<Hint>Two of them belong to Kotlin and two to Swift, and the Swift ones are separated by almost five years.</Hint>
+<Solution>
+iOS 8 SDK with Swift (June 2, 2014, Swift); Kotlin 1.0 (February 15, 2016, Kotlin); Swift 5 with a stable ABI (March 25, 2019, Swift); Google says Android is Kotlin-first (May 7, 2019, Kotlin). The Swift announcement and Swift 5 are about four years and nine months apart.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Run it in all three languages">
+Install or locate the three tools, run the tiny program in Dart, Kotlin and Swift, and change the greeting string in all three to `"Hello, <your name>!"`. Report the commands you used and the output.
+
+<Criteria>
+- The three commands and their output, copied from your terminal.
+- The same output from all three.
+- Swift compiled in both language modes, or a note that you do not have Xcode.
+</Criteria>
+<Hint>In Kotlin and Dart `$name` inside the string is replaced by the variable; in Swift the same idea is written `\(name)`.</Hint>
+<Solution>
+The lab above shows the expected commands. If a command fails, read the first error line: a missing `java` means no Java runtime, a missing `kotlinc` means the compiler's `bin` folder is not on your path, and a Swift error about the SDK usually means the Xcode command line tools are not selected. The three programs must print identical text; if they do not, look at quotes and the `$` or `\( )` interpolation.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Find the languages in lnastaqim">
+In the lnastaqim repo (read-only), list every folder that holds Kotlin or Swift code written by the project (not generated files), and every one of Dart, Kotlin and Swift that the project actually runs on a phone. Name two reasons a Flutter app still has native code.
+
+<Criteria>
+- At least four paths, with the language of each.
+- A line saying which paths are generated and which are hand-written.
+- Two reasons, based on what you find.
+</Criteria>
+<Hint>`git ls-files '*.kt' '*.swift'` lists tracked files; ignore names that start with `GeneratedPluginRegistrant`.</Hint>
+<Solution>
+Start with `android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` (Kotlin, hand-written) and `ios/Runner/AppDelegate.swift` (Swift, hand-written). The `packages/adhan_engine` plugin has Kotlin tests under `android/src/test/kotlin`. `GeneratedPluginRegistrant` files are generated and not edited. Reasons: the app needs platform features that Dart cannot reach alone (for example the platform channels named in `MainActivity.kt`), and each platform needs a host entry point that starts Flutter. Your own list may differ: the answer is the paths you find, not these.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which company unveiled Project Kotlin in July 2011?"
+	options={['Google', 'JetBrains', 'Apple', 'Oracle']}
+	answer={1}
+	explain="JetBrains' Kotlin history page says it unveiled Project Kotlin in July 2011."
+/>
+<Question
+	id="q2"
+	prompt="What did Google announce on May 7, 2019?"
+	options={['Java is removed from Android', 'Android development will become increasingly Kotlin-first', 'Kotlin 1.0 is released', 'Flutter replaces Compose']}
+	answer={1}
+	explain="The Android Developers Blog post from Google I/O 2019 says development will become increasingly Kotlin-first and that new projects should be written in Kotlin."
+/>
+<Question
+	id="q3"
+	prompt="What did Apple say about Swift and Objective-C code in the June 2, 2014 press release?"
+	options={['Swift deletes Objective-C code', 'Swift coexists with Objective-C code', 'Swift cannot call Objective-C', 'Objective-C is deprecated']}
+	answer={1}
+	explain="The press release says Swift coexists with Objective-C code, so developers can integrate Swift into existing apps."
+/>
+<Question
+	id="q4"
+	prompt="What became true for Swift on March 25, 2019, according to the Swift 5 announcement?"
+	options={['Swift became open source', 'The ABI was declared stable on Apple platforms', 'Swift 6 shipped', 'Swift gained async/await']}
+	answer={1}
+	explain="The announcement says the ABI is declared stable for Swift 5 on Apple platforms and that the Swift runtime is included in the operating systems."
+/>
+<Question
+	id="q5"
+	prompt="What does Swift 6's new opt-in language mode do?"
+	options={['Makes the app run faster', 'Reports potential data races as compiler errors', 'Removes optionals', 'Compiles Dart']}
+	answer={1}
+	explain="The Swift 6 announcement says the language mode diagnoses potential data races as compiler errors; before that the checks were warnings behind a flag."
+/>
+<Question
+	id="q6"
+	prompt="In the lab, how did the three programs compare?"
+	options={['Dart printed different text', 'Kotlin failed to compile', 'All three printed the same two lines', 'Swift needed Swift 6 mode only']}
+	answer={2}
+	explain="Each printed Hello, Native Academy! and Length: 14; Swift compiled in both language modes."
+/>
+</Quiz>
+
+## Further reading
+
+- [Kotlin: a 10 year history (JetBrains)](https://kotlinlang.org/lp/10yearsofkotlin/past/)
+- [Kotlin 1.0 Released: Pragmatic Language for the JVM and Android (JetBrains blog)](https://blog.jetbrains.com/kotlin/2016/02/kotlin-1-0-released-pragmatic-language-for-jvm-and-android/)
+- [Android Announces Support for Kotlin (Android Developers Blog, 2017)](https://android-developers.googleblog.com/2017/05/android-announces-support-for-kotlin.html)
+- [Google I/O 2019: Empowering developers to build the best experiences on Android + Play (Android Developers Blog)](https://android-developers.googleblog.com/2019/05/google-io-2019-empowering-developers-to-build-experiences-on-Android-Play.html)
+- [Apple Releases iOS 8 SDK With Over 4,000 New APIs (Apple Newsroom, 2014)](https://www.apple.com/newsroom/2014/06/02Apple-Releases-iOS-8-SDK-With-Over-4-000-New-APIs/)
+- [Welcome to Swift.org (Swift blog, 2015)](https://www.swift.org/blog/welcome/)
+- [Swift 5 Released! (Swift blog, 2019)](https://www.swift.org/blog/swift-5-released/)
+- [Announcing Swift 6 (Swift blog, 2024)](https://www.swift.org/blog/announcing-swift-6/)
+- [About Swift (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/aboutswift/)
+- [Kotlin command-line compiler (Kotlin docs)](https://kotlinlang.org/docs/command-line.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** the Android half of the shell is Kotlin and the iOS half is Swift. Knowing why each language exists, and that old Java and Objective-C code lives beside it, is the first step to reading the project's native folders.
+</FeedsInto>

@@ -132,3 +132,43 @@
   sources:
     - https://developer.android.com/privacy-and-security/security-config
     - https://developer.apple.com/documentation/security/preventing-insecure-network-connections
+
+- id: image-cache
+  area: data
+  flutter: "cached_network_image: loads network images and keeps them in the cache directory"
+  android: "Coil 3 (coil-compose AsyncImage): a memory cache of decoded bitmaps and a disk cache; network loading needs coil-network-okhttp or Ktor"
+  ios: "SwiftUI AsyncImage (iOS 15) loads through the shared URLSession; Apple documents caching of downloaded image data only from iOS 27; URLCache is the in-memory plus on-disk cache"
+  notes_en: "Flutter and Android have an explicit image cache. On iOS, plan on URLCache or a third-party loader unless your minimum iOS version is 27 or later."
+  notes_ar: "لدى Flutter وAndroid ذاكرة مؤقتة صريحة للصور. وفي iOS اعتمد على URLCache أو مكتبة خارجية ما لم يكن أدنى إصدار تدعمه 27 أو أحدث."
+  since: { ios: "AsyncImage: iOS 15; AsyncImage caching: iOS 27" }
+  status: stable
+  lessonSlug: android/images-and-http-cache
+  repo: "pubspec.yaml (cached_network_image)"
+  verify: [ios]
+  verified_on: 2026-11-07
+  sources:
+    - https://pub.dev/packages/cached_network_image
+    - https://coil-kt.github.io/coil/image_loaders/
+    - https://coil-kt.github.io/coil/network/
+    - https://developer.apple.com/documentation/swiftui/asyncimage
+    - https://developer.apple.com/documentation/foundation/urlcache
+
+- id: http-cache
+  area: data
+  flutter: "Dio caches nothing out of the box (its README points to a custom interceptor example); dio_cache_interceptor is a separate package"
+  android: "OkHttp Cache: optional, configured with OkHttpClient.Builder().cache(Cache(directory, maxSize)); conditional hits end in 304 Not Modified and the cached copy is used"
+  ios: "URLCache: in-memory plus on-disk cache; URLRequest.CachePolicy sets how a request interacts with cached responses"
+  notes_en: "None of Dio or OkHttp caches until you configure it. Server headers such as Cache-Control and ETag drive reuse; the pages checked name the 304 flow but not those headers, so the lesson must confirm them."
+  notes_ar: "لا يخزّن Dio ولا OkHttp شيئًا قبل أن تضبطهما. وترويسات الخادم مثل Cache-Control وETag هي التي تحدد إعادة الاستعمال؛ والصفحات المفحوصة تذكر مسار 304 دون هذه الترويسات، فعلى الدرس أن يتحقق منها."
+  since: { ios: "URLCache and CachePolicy: iOS 2" }
+  status: stable
+  lessonSlug: fundamentals/caching-and-offline-first
+  repo: "lib/features/7adis/data/service/dio.dart"
+  verify: [flutter, notes]
+  verified_on: 2026-11-07
+  sources:
+    - https://pub.dev/packages/dio
+    - https://pub.dev/packages/dio_cache_interceptor
+    - https://github.com/square/okhttp/blob/master/docs/features/caching.md
+    - https://developer.apple.com/documentation/foundation/urlcache
+    - https://developer.apple.com/documentation/foundation/nsurlrequest/cachepolicy-swift.enum

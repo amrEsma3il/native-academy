@@ -1,0 +1,549 @@
+---
+title: "الأمان من null في Kotlin"
+description: "كيف تضع Kotlin فكرة «قد تكون القيمة غائبة» في النوع نفسه: String وString?، والاستدعاء الآمن، وعامل Elvis، والـ smart cast، و!!، وlateinit، وأنواع Java المنصّية، جنبًا إلى جنب مع Dart وSwift."
+kind: lesson
+goal: "أن تشرح كيف تفصل Kotlin بين الأنواع القابلة لـ null وغير القابلة، وتتعامل مع قيمة قابلة لـ null بـ ?. و?: و let والـ smart cast، وتقول ما الذي يعد به !! وlateinit، وتتوقع أين يمكن أن تسبب قيم Java استثناء NullPointerException رغم ذلك."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-first-steps]
+status: stable
+appliesTo:
+  dart: "3.12 (sound null safety is enforced since Dart 3)"
+  kotlin: "2.3 (kotlinc 2.3.20 in the lab; JDK 21)"
+  swift: "6.2 (swiftc 6.2.4, compiled in Swift 5 and Swift 6 modes)"
+verified_on: 2026-11-07
+concepts: []
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+في استمارة المدرسة خانات إلزامية (اسمك) وخانات اختيارية (لقبك): تكتب Kotlin علامة `?` على الخانة الاختيارية، ولن يسمح لك المترجم بأن تقرأ خانة اختيارية كأنها إلزامية.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+تصف وثائق Kotlin الأمان من null بأنه ميزة «صُمّمت لتقليل خطر المراجع الفارغة (null references) تقليلًا كبيرًا، وتُعرف أيضًا بـ The Billion-Dollar Mistake». وفي Java تؤدي قراءة عضو من مرجع فارغ إلى استثناء `NullPointerException` (اختصارًا NPE). أما Kotlin فتجعل إمكانية الفراغ جزءًا من نظام الأنواع: إذا أعلنت متغيرًا غير قابل لـ null فالمترجم يفرض ألا يحمل null، فتُكتشف المشكلة وقت الترجمة لا وقت التشغيل.
+
+الفكرة مألوفة لك من Dart. تقول صفحة Dart إن اللغة «تفرض الأمان السليم من null (sound null safety)»، وإن الأنواع غير قابلة لـ null افتراضيًا، وإن ذلك مفروض منذ Dart 3 الذي صدر في مايو 2023. وتذكر مبدأين في التصميم: **غير قابل لـ null افتراضيًا**، و**سليم تمامًا**، أي أنه إذا قال نظام الأنواع إن القيمة غير قابلة لـ null فلا يمكن أن تكون null وقت التشغيل. وSwift لها الشكل نفسه باسم آخر: الـ **optional** نوع يحمل قيمة أو لا يحمل شيئًا، ويقول كتاب Swift إن المتغير غير الاختياري «مضمون ألا يحوي قيمة `nil` أبدًا» وإن إسناد `nil` إليه خطأ وقت الترجمة.
+
+لكن ضمان Kotlin فيه ثغرات، وتسردها وثائقها. الأسباب الوحيدة الممكنة لـ NPE هي: `throw NullPointerException()` صريحة، والعامل `!!`، وعدم اتساق البيانات أثناء التهيئة (مثل استعمال `this` قبل أن يصبح الكائن جاهزًا)، والتعامل مع Java. وهذا السبب الأخير هو ما يجعل هذا الدرس ينتهي عند Java.
+
+## خطوة بخطوة
+
+أولًا سبعة مصطلحات:
+- **النوع القابل لـ null (nullable type)**: نوع يقبل null ونكتبه بعلامة `?` بعده: `String?`.
+- **النوع غير القابل لـ null (non-nullable)**: نوع لا يحمل null أبدًا: `String`.
+- **الاستدعاء الآمن (safe call، أي `?.`)**: يستدعي العضو فقط إذا لم يكن المستقبِل null، وإلا فالتعبير كله null.
+- **عامل Elvis (أي `?:`)**: يستعمل القيمة اليسرى، أو اليمنى إذا كانت اليسرى null.
+- **الـ smart cast (التحويل الذكي)**: بعد أن تفحص القيمة من null يعاملها المترجم تلقائيًا كأنها غير فارغة.
+- **تأكيد عدم الفراغ (not-null assertion، أي `!!`)**: «ثق بي، هذه ليست null»؛ وينهار البرنامج إذا أخطأت.
+- **النوع المنصّي (platform type)**: النوع الذي تعطيه Kotlin لقيمة قادمة من Java حيث إمكانية الفراغ مجهولة. وتعرضه في الرسائل بصيغة `T!`.
+
+### 1. لكل نوع صورتان
+
+`String` لا يحمل null و`String?` يحمله. يرفض المترجم الخلط بينهما، ويرفض أن تستعمل `String?` كأنه `String`. أخطاء الترجمة الحقيقية في التبويبات أدناه. تتصرف Kotlin وDart بالطريقة نفسها هنا، وSwift تكتب الصورة القابلة لـ null بـ `String?` أيضًا.
+
+### 2. افحص ثم استعمل
+
+إذا فحصت `x != null` أولًا يتذكر المترجم النتيجة ويعامل `x` كأنه `String` داخل الـ `if`. تسميه Kotlin smart cast وتسميه Dart ترقية النوع (type promotion). ويعمل فقط حين يتأكد المترجم أن القيمة لا يمكن أن تتغير بين الفحص والاستعمال (انظر الملاحظة أدناه).
+
+### 3. الصيغ المختصرة
+
+- `x?.length` يعطي `Int?`: الطول، أو null إذا كان `x` فارغًا. والسلاسل مثل `a?.b?.c` تتوقف عند أول null.
+- `x ?: "default"` يعطي قيمة بديلة. ولا يُنفَّذ الطرف الأيمن إلا إذا كان الأيسر null.
+- `x?.let { println(it) }` ينفّذ الكتلة فقط إذا لم يكن `x` فارغًا، وداخلها يكون `it` غير فارغ.
+- يمكنك وضع `return` أو `throw` على يمين `?:` لأن كليهما تعبير. ونوع `throw` هو `Nothing`، وهو نوع فرعي من كل الأنواع ويعني «هذا لا ينتهي بصورة عادية». ولهذا يمر فحص الأنواع على `val s: String = nickname ?: fail("required")`: حين يكون الأيسر null فالطرف الأيمن لا ينتج قيمة أبدًا.
+
+تكتب Dart أول اثنين بالطريقة نفسها: `?.` و`??` (بدل `?:`). وSwift تكتب `?.` و`??` أيضًا.
+
+### 4. الوعد: `!!`
+
+`x!!` يأمر المترجم أن يعامل `x` كأنه غير فارغ. فإن أخطأت تحصل على NPE. وعلامة `!` في Dart هي الوعد نفسه وترمي خطأ نوع (type error). لا تستعملها إلا إذا استطعت أن تثبت أن القيمة موجودة والمترجم لا يستطيع (والأفضل أن تعيد ترتيب الكود ليستطيع).
+
+### 5. «سأعطيها قيمة لاحقًا»: `lateinit`
+
+أحيانًا لا يمكن إعطاء خاصية غير فارغة قيمتها في الـ constructor، كأن يُنشئ إطار العمل الكائن وتملؤه أنت بعد ذلك. تتيح `lateinit var` في Kotlin أن تعلن خاصية غير فارغة بلا قيمة. وإذا قرأتها قبل إعطائها قيمة ترمي Kotlin الاستثناء `UninitializedPropertyAccessException` مع اسم الخاصية، ويتيح `this::name.isInitialized` أن تسأل قبل القراءة. وهي تعمل فقط على `var`، وعلى الأنواع غير الفارغة، وليس على الأنواع الأولية مثل `Int`. أما `late` في Dart فمشابهة وتدعم أيضًا التهيئة الكسولة: المتغير `late` الذي له مُهيِّئ ينفّذه عند أول استعمال.
+
+### 6. حيث تكسر Java الوعد
+
+القيمة القادمة من Java لا تحمل معلومات عن إمكانية الفراغ، فتعطيها Kotlin نوعًا منصّيًا: تخفف الفحوص، وتصير السلامة «كما في Java». يمكنك إسنادها إلى `String?` بأمان. وإن أسندتها إلى `String` وكانت null ترمي Kotlin الـ NPE عند هذا الإسناد. ويُظهر المختبر في آخر التبويبات ذلك.
+
+## شاهدها
+
+<Mermaid
+	caption="ماذا تكتب حين تمسك قيمة نوعها T?. اختر السهم الذي يطابق ما ينبغي أن تعنيه القيمة الغائبة."
+	chart={`flowchart TB
+    S["You hold a value of type T?"]
+    A["x?.call() or x?.let and a lambda"]
+    B["x ?: default"]
+    C["x ?: return or throw: a missing value is a bug here"]
+    D["if (x != null) then x is a T inside"]
+    E["x!!: crashes if you are wrong"]
+    S -- "skip the work" --> A
+    S -- "use a default" --> B
+    S -- "stop now" --> C
+    S -- "I just checked" --> D
+    S -- "I am certain" --> E`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+كُتب مثال `Profile` الصغير نفسه في اللغات الثلاث: `name` لا يكون null أبدًا، و`nickname` قد يكون، والاستدعاء الآمن، والقيمة البديلة، والقيمة المُرقّاة، والخاصية «سأعطيها قيمة لاحقًا»، والانهيار من `!`/`!!`. وSwift تُدرَّس من الدرس B12؛ لذلك يعرض تبويبها المقابل الاختياري فقط لتقرأ به اللغتين الأخريين.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="null_lab.dart (dart run null_lab.dart)"
+// Dart: sound null safety. Run: dart run null_lab.dart
+class Profile {
+  Profile(this.name, this.nickname);
+  final String name; // never null
+  final String? nickname; // may be null
+  late final String badge = _makeBadge(); // computed on first use
+
+  String _makeBadge() {
+    print('  (computing badge for $name)');
+    return '[$name]';
+  }
+}
+
+late String greeting; // set before first read, or a runtime error follows
+
+int lengthOrZero(String? s) => s?.length ?? 0;
+
+void main() {
+  final p = Profile('Amr', null);
+  print('name length: ${p.name.length}');
+  print('nickname?.length: ${p.nickname?.length}');
+  print('nickname ?? "none": ${p.nickname ?? "none"}');
+  print('lengthOrZero(null): ${lengthOrZero(null)}');
+
+  final String? maybe = DateTime.now().year > 2000 ? 'hello' : null;
+  if (maybe != null) {
+    print('promoted, no ? needed: ${maybe.length}'); // flow analysis promotes maybe to String
+  }
+
+  print('badge before use: (not computed yet)');
+  print('badge: ${p.badge}');
+
+  try {
+    print(greeting);
+  } catch (e) {
+    print('late read before set -> ${e.runtimeType}: $e');
+  }
+  greeting = 'salam';
+  print('greeting after set: $greeting');
+
+  String? nothing;
+  try {
+    print(nothing!.length);
+  } catch (e) {
+    print('! on null -> ${e.runtimeType}');
+  }
+}
+```
+
+```text title="Output"
+name length: 3
+nickname?.length: null
+nickname ?? "none": none
+lengthOrZero(null): 0
+promoted, no ? needed: 5
+badge before use: (not computed yet)
+  (computing badge for Amr)
+badge: [Amr]
+late read before set -> LateError: LateInitializationError: Field 'greeting' has not been initialized.
+greeting after set: salam
+! on null -> _TypeError
+```
+
+```dart title="bad.dart (does not compile)"
+void main() {
+  String a = 'abc';
+  a = null;
+  String? b = null;
+  print(b.length);
+}
+```
+
+```text title="dart analyze bad.dart (shortened: the hint sentence after each message is left out)"
+error - bad.dart:3:7 - A value of type 'Null' can't be assigned to a variable of type 'String'. - invalid_assignment
+error - bad.dart:5:11 - The property 'length' can't be unconditionally accessed because the receiver can be 'null'. - unchecked_use_of_nullable_value
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="NullLab.kt (kotlinc NullLab.kt -d out)"
+// Kotlin: null safety. Build: kotlinc NullLab.kt -d out ; run: java -cp out:kotlin-stdlib.jar NullLabKt
+class Profile(val name: String, val nickname: String?) {   // name never null, nickname may be
+    lateinit var badge: String                              // set later; reading too early throws
+    fun makeBadge() { badge = "[$name]" }
+}
+
+fun lengthOrZero(s: String?): Int = s?.length ?: 0
+
+fun fail(message: String): Nothing = throw IllegalArgumentException(message)
+
+fun main() {
+    val p = Profile("Amr", null)
+    println("name length: ${p.name.length}")
+    println("nickname?.length: ${p.nickname?.length}")
+    println("nickname ?: \"none\": ${p.nickname ?: "none"}")
+    println("lengthOrZero(null): ${lengthOrZero(null)}")
+
+    val maybe: String? = if (System.currentTimeMillis() > 0) "hello" else null
+    if (maybe != null) {
+        println("smart cast, no ? needed: ${maybe.length}")   // maybe is String here
+    }
+    maybe?.let { println("let runs only when not null: $it") }
+
+    try {
+        println(p.badge)
+    } catch (e: UninitializedPropertyAccessException) {
+        println("lateinit read before set -> ${e::class.simpleName}: ${e.message}")
+    }
+    p.makeBadge()
+    println("badge after set: ${p.badge}")
+
+    val nothing: String? = null
+    try {
+        println(nothing!!.length)
+    } catch (e: NullPointerException) {
+        println("!! on null -> ${e::class.simpleName}")
+    }
+
+    try {
+        val s: String = p.nickname ?: fail("nickname required")  // fail() returns Nothing
+        println(s)
+    } catch (e: IllegalArgumentException) {
+        println("elvis + Nothing -> ${e::class.simpleName}: ${e.message}")
+    }
+}
+```
+
+```text title="Output"
+name length: 3
+nickname?.length: null
+nickname ?: "none": none
+lengthOrZero(null): 0
+smart cast, no ? needed: 5
+let runs only when not null: hello
+lateinit read before set -> UninitializedPropertyAccessException: lateinit property badge has not been initialized
+badge after set: [Amr]
+!! on null -> NullPointerException
+elvis + Nothing -> IllegalArgumentException: nickname required
+```
+
+```kotlin title="bad.kt (does not compile)"
+fun main() {
+    var a: String = "abc"
+    a = null
+    val b: String? = null
+    println(b.length)
+}
+```
+
+```text title="kotlinc bad.kt (full output)"
+bad.kt:3:9: error: null cannot be a value of a non-null type 'String'.
+    a = null
+        ^^^^
+bad.kt:5:14: error: only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'String?'.
+    println(b.length)
+             ^
+```
+
+```java title="Directory.java (plain Java, no nullability annotations)"
+// Plain Java: no nullability annotations, so Kotlin sees platform types (String!).
+public class Directory {
+    public static String lookup(String key) {
+        return key.equals("amr") ? "Amr" : null;   // may return null
+    }
+}
+```
+
+```kotlin title="PlatformLab.kt (javac -d out Directory.java, then kotlinc PlatformLab.kt -cp out -d out)"
+fun main() {
+    val inferred = Directory.lookup("nobody")          // inferred platform type String!
+    println("inferred is null? ${inferred == null}")  // allowed: the compiler does not stop you
+    val safe: String? = Directory.lookup("nobody")     // you choose nullable: always fine
+    println("safe?.length = ${safe?.length}")
+    try {
+        val risky: String = Directory.lookup("nobody") // you choose non-null: an assertion fires here
+        println(risky)
+    } catch (e: NullPointerException) {
+        println("assignment to String failed -> ${e::class.simpleName}: ${e.message}")
+    }
+    try {
+        println(inferred.length)                       // member access on a null platform value
+    } catch (e: NullPointerException) {
+        println("member access failed -> ${e::class.simpleName}")
+    }
+}
+```
+
+```text title="Output"
+inferred is null? true
+safe?.length = null
+assignment to String failed -> NullPointerException: lookup(...) must not be null
+member access failed -> NullPointerException
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="null_lab.swift (swiftc -swift-version 5 or 6, then run)"
+// Swift: optionals. Taught properly in lesson B13; this is only the null-safety counterpart.
+struct Profile {
+    let name: String        // never nil
+    let nickname: String?   // may be nil
+}
+
+func lengthOrZero(_ s: String?) -> Int { s?.count ?? 0 }
+
+let p = Profile(name: "Amr", nickname: nil)
+print("name length: \(p.name.count)")
+print("nickname?.count: \(String(describing: p.nickname?.count))")
+print("nickname ?? \"none\": \(p.nickname ?? "none")")
+print("lengthOrZero(nil): \(lengthOrZero(nil))")
+
+let maybe: String? = Int.random(in: 1...1) == 1 ? "hello" : nil
+if let value = maybe {                      // optional binding: value is a plain String here
+    print("bound, no ? needed: \(value.count)")
+}
+guard let value = maybe else { fatalError("unreachable") }
+print("guard let keeps it for the rest of the scope: \(value)")
+
+let parsed = Int("12x")                     // failable initializer returns Int?
+print("Int(\"12x\") = \(String(describing: parsed))")
+```
+
+```text title="Output (identical in Swift 5 and Swift 6 mode)"
+name length: 3
+nickname?.count: nil
+nickname ?? "none": none
+lengthOrZero(nil): 0
+bound, no ? needed: 5
+guard let keeps it for the rest of the scope: hello
+Int("12x") = nil
+```
+
+```swift title="bad.swift (does not compile)"
+var a: String = "abc"
+a = nil
+let b: String? = nil
+print(b.count)
+```
+
+```text title="swiftc bad.swift (first line of each error)"
+bad.swift:2:5: error: 'nil' cannot be assigned to type 'String'
+bad.swift:4:7: error: value of optional type 'String?' must be unwrapped to refer to member 'count' of wrapped base type 'String'
+```
+
+```swift title="crash.swift (compiles, then stops at run time)"
+let nothing: String? = nil
+print(nothing!.count)
+```
+
+```text title="./crash (run of crash.swift; the process stopped with exit status 132)"
+crash/crash.swift:2: Fatal error: Unexpectedly found nil while unwrapping an Optional value
+```
+
+</TabItem>
+</Tabs>
+
+الناتج الذي لوحظ عند التشغيل هنا: طبع Dart 3.12.2 (`dart run`) وKotlin 2.3.20 (kotlinc مع JDK 21) وSwift 6.2.4 (`swiftc`، وشُغّل البرنامج بعد الترجمة بوضعي Swift 5 وSwift 6 بناتج متطابق) الأسطر الظاهرة في كتل الناتج. وأخطاء الترجمة أعلاه هي الرسائل الحقيقية من `dart analyze` و`kotlinc` و`swiftc`. وتفصيلان يستحقان الانتباه: في مختبر Java وKotlin فشل الإسناد برسالة `lookup(...) must not be null` التي تذكر الاستدعاء لا اسم المتغير؛ وفي مختبر Dart لم تُحسب الشارة `late final` إلا عند قراءتها أول مرة كما يدل السطر `(computing badge for Amr)`.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="الخاصية القابلة للتغيير لا تُحوَّل تحويلًا ذكيًا، في Kotlin وفي Dart">
+بعد `if (box.label != null)` يبقى `box.label.length` مرفوضًا إذا كانت `label` خاصية `var`. تقول Kotlin: «smart cast to 'String' is impossible, because 'label' is a mutable property that could be mutated concurrently». وتقول Dart: «'label' refers to a public property so it couldn't be promoted». والحل واحد في الاثنتين: انسخها إلى متغير محلي أولًا (`val copy = box.label`) وافحص النسخة.
+</Callout>
+
+<Callout type="gotcha" title="`!!` و`!` في Dart يعدان الوعد نفسه">
+كلاهما يحوّل «ربما null» إلى «ليست null» بلا فحص، وكلاهما ينهار إذا أخطأت. ترمي Kotlin الاستثناء `NullPointerException`. وفي تشغيل Dart ظهر النوع وقت التشغيل للخطأ بالاسم `_TypeError`. والانهيار عند `!` أو `!!` أول ما تبحث عنه حين يصل خطأ متعلق بـ null إلى سجلاتك.
+</Callout>
+
+<Callout type="pitfall" title="قيم Java لا تُفحص عنك">
+القيمة القادمة من Java ليست `String?` وليست `String`: هي نوع منصّي. يسمح لك المترجم باستدعاء `inferred.length` بلا فحص، ويفشل الاستدعاء وقت التشغيل إذا كانت القيمة null. اختر النوع بنفسك، أي `String?` إلا إذا وعدت جهة Java ألا تعيد null أبدًا (وإذا وُجدت تعليقات إمكانية الفراغ في Java فهي تُحترم: ترى Kotlin حينها أنواعًا حقيقية قابلة أو غير قابلة لـ null).
+</Callout>
+
+<Callout type="gotcha" title="`lateinit` و`late` قريبتان لا توأمان">
+كلتاهما ترمي استثناءً إذا قرأت المتغير قبل إعطائه قيمة. تعمل `lateinit` في Kotlin على `var` فقط وعلى الأنواع غير الفارغة وليس على الأنواع الأولية، وترمي `UninitializedPropertyAccessException`. أما `late` في Dart فيمكن أن تكون `late final`، ويمكن أن يكون لها مُهيِّئ ينفَّذ كسولًا عند أول استعمال. وفي تشغيلنا رمت Dart الخطأ `LateError` عند القراءة المبكرة.
+</Callout>
+
+<Callout type="verify" title="نص رسائل الأخطاء ليس عقدًا">
+الرسائل المقتبسة في هذا الدرس جاءت من kotlinc 2.3.20 ومحلل Dart المرفق مع Dart 3.12.2 وswiftc 6.2.4. قد تصوغها إصدارات أخرى بصيغة مختلفة. واسم `_TypeError` في Dart ورمز الخروج 132 في Swift تفاصيل في تلك البيئات وليست وعودًا موثقة.
+</Callout>
+
+<Callout type="tip" title="اجعل القيمة قابلة لـ null مرة واحدة، عند الحافة">
+أبقِ الأنواع غير فارغة داخل كودك واسمح بـ null فقط حيث تدخل البيانات: حقل JSON بعد التحليل، أو استدعاء Java، أو extra في intent. ثم حوّلها إلى قيمة غير فارغة مرة واحدة (بـ `?:` أو فحص أو `return`) ومرّر القيمة النظيفة.
+</Callout>
+
+ماذا يفعل lnastaqim؟ في جانب Flutter حقول `late` كثيرة وحقول قابلة لـ null في فئة النموذج نفسها، وفي الجانب الأصلي الصغير صيغ Kotlin وSwift مستعملة فعلًا. هذه المقتطفات قُرئت من المستودع (للقراءة فقط).
+
+```dart title="lib/core/models/prayers_time_model.dart (excerpt, read-only)"
+class PrayersTimeModel {
+  late String fajr;
+  late String sunrise;
+  late String dhuhr;
+  late String asr;
+  late String maghrib;
+  late String isha;
+  PrayerModel? currentPrayer;
+  PrayerModel? nextPrayer;
+  String? lastThirdOfTheNight;
+```
+
+```kotlin title="android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt (excerpts, read-only)"
+    private var fullUrl: String? = null
+    private var linksReceiver: BroadcastReceiver? = null
+    // (lines omitted)
+                fullUrl?.let {
+                    result.success(it) // Send the whole URL to Flutter
+                }
+    // (lines omitted)
+        fullUrl = intent.data?.toString() // Get the full URL
+    // (lines omitted)
+                    val flutterChannel = MethodChannel(flutterEngine!!.dartExecutor.binaryMessenger, CHANNEL)
+```
+
+```swift title="ios/Runner/AppDelegate.swift (excerpt, read-only)"
+  static func registerAppChannels(with registry: FlutterPluginRegistry) {
+    guard let registrar = registry.registrar(forPlugin: "IosAdhanBridge") else { return }
+    IosAdhanBridge.register(with: registrar)
+  }
+```
+
+`fullUrl` من النوع `String?` لأن التطبيق قد يبدأ دون رابط؛ و`fullUrl?.let` لا يعمل إلا إذا وُجد رابط، و`intent.data?.toString()` تعطي null حين لا توجد بيانات. أما `flutterEngine!!` في الملف نفسه فهي وعد «ثق بي»: كاتب الملف كان يعرف أن المحرك موجود عند تلك النقطة، والمترجم لم يكن يعرف.
+
+## جرّبها بنفسك
+
+**Dart**: احفظ الملف باسم `null_lab.dart` ونفّذ `dart run null_lab.dart`. ثم نفّذ `dart analyze bad.dart` واقرأ الخطأين.
+
+**Kotlin**: ثبّت مترجم Kotlin وJDK، ثم نفّذ `kotlinc NullLab.kt -d out` و`java -cp out:$KOTLIN_HOME/lib/kotlin-stdlib.jar NullLabKt` (المتغير `KOTLIN_HOME` هو مجلد تثبيت Kotlin عندك). ولمختبر Java: `javac -d out Directory.java`، ثم `kotlinc PlatformLab.kt -cp out -d out`، ثم `java -cp out:$KOTLIN_HOME/lib/kotlin-stdlib.jar PlatformLabKt`. ونفّذ `kotlinc bad.kt -d out2` لتقرأ أخطاء الترجمة.
+
+**Swift**: نفّذ `swiftc -swift-version 5 null_lab.swift -o lab5 && ./lab5`، ثم الأمر نفسه مع `-swift-version 6`. ورجِم `bad.swift` لتقرأ الأخطاء، وشغّل برنامج `crash` لترى التوقف.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي سطر يُترجَم؟">
+دون أن تشغّل شيئًا، قل أي الأسطر الثلاثة الأخيرة يُترجَم: `val a: String = "x"` و`val b: String? = "x"`، ثم (1) `val c: String = b`، و(2) `val e: Int = b?.length ?: 0`، و(3) `val d: Int = b?.length`. ثم شغّلها وتحقق.
+
+<Criteria>
+- حكم لكل سطر من الثلاثة.
+- سبب يذكر نوع الطرف الأيمن.
+- رسائل المترجم الحقيقية للأسطر التي تفشل.
+</Criteria>
+<Hint>نوع `b?.length` هو `Int?`. ماذا يفعل `?: 0` بهذا النوع؟</Hint>
+<Solution>
+السطر (2) وحده يُترجَم. في (1) يبلّغ المترجم `initializer type mismatch: expected 'String', actual 'String?'` لأن `b` قابل لـ null. وفي (3) يبلّغ `expected 'Int', actual 'Int?'` لأن `b?.length` من النوع `Int?`. وفي (2) يستبدل عامل Elvis القيمة null بالعدد 0 فيصير النوع `Int`. وحين شُغّل السطران اللذان يُترجَمان معًا طُبع `1 x 1`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="سلسلة بدائل في Kotlin وDart">
+اكتب الدالة `describe(nickname, name)` التي تعيد اللقب إن وُجد، وإلا الاسم، وإلا النص `unknown`. اكتبها في Kotlin وفي Dart، واستدعِها بـ `("Abu", "Amr")` و`(null, "Amr")` و`(null, null)` و`("", "Amr")`، وسجّل النواتج الأربعة. واشرح السطر الرابع.
+
+<Criteria>
+- كلا النسختين تستعمل عامل Elvis (`?:` في Kotlin و`??` في Dart).
+- أربعة نواتج لكل لغة من تشغيل حقيقي.
+- جملة عن النص الفارغ.
+</Criteria>
+<Hint>النص الفارغ قيمة. وحدها null تجعل عامل Elvis يختار طرفه الأيمن.</Hint>
+<Solution>
+Kotlin: `fun describe(nickname: String?, name: String?): String = nickname ?: name ?: "unknown"`. وDart: `String describe(String? nickname, String? name) => nickname ?? name ?? 'unknown';`. طبعت النسختان `Abu` ثم `Amr` ثم `unknown`، وفي الاستدعاء الرابع نصًا فارغًا (ظهر بين قوسين معقوفين على الشكل `[]`). النص الفارغ ليس null، فيفوز اللقب ولا يُستعمل الاسم. وإذا أردت أن يُعدّ اللقب الفارغ غائبًا فاختبر صراحةً `isNullOrEmpty()` في Kotlin أو `isEmpty` في Dart.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="راجع وعود null في lnastaqim">
+اقرأ `MainActivity.kt` و`AppDelegate.swift` (دون تعديل المستودع). اذكر كل متغير قابل لـ null وكل safe call و`let` و`!!` في ملف Kotlin، وكل `guard let` في ملف Swift. وللسطر `flutterEngine!!` قل ماذا يحدث لو كان المحرك null، واكتب صيغة أأمن باستعمال `?.let` أو `return` مع Elvis. ثم ابحث عن ثلاثة استعمالات لـ `!.` في `lib/` وقل أيها تُبقي.
+
+<Criteria>
+- قائمة بأرقام الأسطر التي قرأتها.
+- جملة لكل وعد: لماذا يتحقق أو لماذا قد لا يتحقق.
+- سطر واحد معاد كتابته دون `!!`.
+- ثلاثة استعمالات لـ `!.` في Dart مع حكم إبقاء أو تغيير لكل منها.
+</Criteria>
+<Hint>`grep -n "!!" android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` و`grep -rn "[a-z]!\.[a-z]" lib --include='*.dart'` (بحثان للقراءة فقط).</Hint>
+<Solution>
+المتغيرات القابلة لـ null في ملف Kotlin هي `fullUrl: String?` و`linksReceiver: BroadcastReceiver?`؛ وتظهر الاستدعاءات الآمنة و`let` على `fullUrl` وعلى `intent.data?.toString()`؛ و`!!` الوحيدة هي `flutterEngine!!`. لو كان المحرك null لرمى هذا السطر NPE داخل ردّ استدعاء بث أو intent. وصيغة أأمن هي `flutterEngine?.let { MethodChannel(it.dartExecutor.binaryMessenger, CHANNEL).invokeMethod("navigateTo", fullUrl) }` التي تتخطى الاستدعاء (ويمكنك تسجيل ذلك). استدعاءات Android API في هذه الإجابة قورنت بالكود الذي قرأته ولم تُترجَم هنا لأنها تحتاج Android SDK. وملف Swift يستعمل `guard let registrar = ... else { return }` وهو خروج مبكر يقابل في Swift الصيغة `?: return`. أما أحكام Dart فتعتمد على الأسطر الثلاثة التي تختارها: أبقِ `!` فقط حيث يجعل السطر الذي فوقها وجود القيمة مؤكدًا، وغيّرها حيث يزيل إعادة الترتيب (نسخة محلية أو `return` مبكر) الخطر.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في Kotlin المتغير `b` من النوع `String?`. ما نوع `b?.length`؟"
+	options={['Int', 'Int?', 'String?', 'Nothing']}
+	answer={1}
+	explain="يعيد الاستدعاء الآمن null حين يكون المستقبِل null، فيجب أن يقبل النتيجة null: النوع Int?."
+/>
+<Question
+	id="q2"
+	prompt="أي مما يلي ما زال يستطيع رمي NullPointerException في Kotlin؟"
+	options={['b?.length', 'b ?: 0', 'b!!.length حين يكون b فارغًا', 'b?.let { println(it) }']}
+	answer={2}
+	explain="تأكيد عدم الفراغ !! يحوّل null إلى NPE. والاستدعاء الآمن وعامل Elvis وlet هي طرق تجنّبه."
+/>
+<Question
+	id="q3"
+	prompt="ما نوع التعبير `throw IllegalArgumentException()`؟"
+	options={['Unit', 'Any', 'Nothing', 'Exception']}
+	answer={2}
+	explain="Nothing نوع فرعي من كل الأنواع ويعلّم الكود الذي لا ينتهي بصورة عادية. ولهذا يمر فحص الأنواع على `x ?: throw ...`."
+/>
+<Question
+	id="q4"
+	prompt="في المختبر، ماذا حدث عند `val risky: String = Directory.lookup(&quot;nobody&quot;)` حين أعادت دالة Java القيمة null؟"
+	options={['طبعت null', 'لم تُترجَم', 'رُمي NullPointerException عند الإسناد', 'صارت risky نصًا فارغًا']}
+	answer={2}
+	explain="اختيار نوع غير فارغ لقيمة منصّية يجعل المترجم يضيف تأكيدًا فشل برسالة: lookup(...) must not be null."
+/>
+<Question
+	id="q5"
+	prompt="أي عبارة عن `late` في Dart و`lateinit` في Kotlin صحيحة؟"
+	options={['كلتاهما ترمي استثناءً إن قرأت المتغير قبل إعطائه قيمة', 'lateinit تدعم أيضًا التهيئة الكسولة', 'late تعمل على var فقط', 'لا يمكن قراءة أي منهما قبل انتهاء الـ constructor']}
+	answer={0}
+	explain="كلتاهما ترمي عند القراءة المبكرة (LateError في Dart وUninitializedPropertyAccessException في Kotlin). وlate في Dart وحدها تقدم التهيئة الكسولة."
+/>
+<Question
+	id="q6"
+	prompt="لماذا رُفض `box.label.length` بعد `if (box.label != null)` حين تكون `label` خاصية `var`؟"
+	options={['الخصائص دائمًا null', 'قد تتغير القيمة بين الفحص والاستعمال', 'length خاصة', 'الـ smart cast يعمل مع النصوص فقط']}
+	answer={1}
+	explain="تقول Kotlin إن الخاصية قابلة للتغيير وقد تُغيَّر بالتزامن؛ وتقول Dart إن الخاصية العامة لا يمكن ترقيتها. انسخها إلى متغير محلي وافحص النسخة."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Null safety (Kotlin)](https://kotlinlang.org/docs/null-safety.html)
+- [Calling Java from Kotlin: null-safety and platform types (Kotlin)](https://kotlinlang.org/docs/java-interop.html)
+- [Properties: late-initialized properties (Kotlin)](https://kotlinlang.org/docs/properties.html)
+- [Exceptions: the Nothing type (Kotlin)](https://kotlinlang.org/docs/exceptions.html)
+- [Type checks and casts: smart casts (Kotlin)](https://kotlinlang.org/docs/typecasts.html)
+- [Sound null safety (Dart)](https://dart.dev/null-safety)
+- [Understanding null safety (Dart)](https://dart.dev/null-safety/understanding-null-safety)
+- [Variables: late variables (Dart)](https://dart.dev/language/variables)
+- [The Basics: optionals (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تكتب أولى شاشاتك الأصلية: كل قيمة تصل من الخارج، مثل extra في intent أو إعداد محفوظ أو حقل من الخادم، تدخل بنوع قابل لـ null، وهذا الدرس هو كيف تحوّلها إلى قيمة نظيفة مرة واحدة.
+</FeedsInto>

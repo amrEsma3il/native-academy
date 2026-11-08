@@ -1,0 +1,460 @@
+---
+title: "الـ generics والواجهات"
+description: "كيف تصف Dart وKotlin وSwift عقدًا (contract) وتكتب كودًا يعمل مع أنواع كثيرة: الواجهات (interfaces) والدوال الافتراضية والـ type parameters مع حدودها، وتباين in وout، والتفويض (delegation)."
+kind: lesson
+goal: "أن تكتب واجهة Kotlin لها دالة افتراضية وخاصية، ودالة generic لها حد (bound)، وتقول ما معنى `in` و`out`، وتقابل كل فكرة بالأصناف المجرّدة وواجهات Dart وبالـ protocols في Swift."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-enums-sealed]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (interface class and mixin class need language version 3.0)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-07
+concepts: [dependency-injection]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **interface** وصف وظيفي (ما الذي يجب أن يقدر عليه كل من يشغل هذه الوظيفة)، والـ **generic** استمارة فيها فراغ تملؤه لاحقًا («صندوق من ___») مع قاعدة لما يجوز وضعه في الفراغ («أي شيء يمكن مقارنته»).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+مشكلتان تتكرران. الأولى أنك تريد أن يعتمد الكود على ما يستطيع الشيء فعله لا على اسم صنفه: محرر التقويم عندك يحتاج «شيئًا يستطيع طلب إذن التذكير»، لا إضافة إشعارات بعينها. والثانية أنك تريد دالة أو صنفًا واحدًا يعمل مع أنواع كثيرة دون نسخه لكل نوع.
+
+تقول صفحة Kotlin إن الواجهات يمكن أن تحوي دوال مجرّدة وتنفيذات دوال. والفرق بينها وبين الأصناف المجرّدة (abstract classes) أن الواجهات لا تخزّن حالة: خصائصها إما مجرّدة أو لها تنفيذات accessors. وفي Dart «كل صنف يعرّف واجهة ضمنية» تحوي كل أعضائه، والصنف الذي يريد الواجهة دون التنفيذ يستعمل `implements` ثم يقدّم كل عضو. وأضافت Dart 3 معدِّلات مثل `interface class` (يمكن تنفيذه لكن لا تمديده خارج مكتبته)، ويتيح إعلان `mixin` مشاركة مجموعة أعضاء بين أصناف. أما Swift فتسمي عقدها **protocol**: «مخطّط للدوال والخصائص وغيرها من المتطلبات»، يمكن أن يتبناه class أو struct أو enum، وتستطيع protocol extensions أن تعطيه تنفيذات افتراضية.
+
+تتيح الـ generics تعريفًا واحدًا لأنواع كثيرة. وأنواع Dart الـ generic **محفوظة وقت التشغيل** (reified) كما تعرّفها صفحتها: تحمل معلومات نوعها وقت التشغيل (`names is List<String>` تعطي `true`)، بخلاف الـ generics في Java التي تُمحى (erasure). و**الحد** (bound) يقيّد الأنواع المسموحة: في Dart تكتب `T extends Comparable<T>`، وفي Kotlin `T : Comparable<T>`، وفي Swift `T: Comparable`. وتضيف Kotlin **التباين عند الإعلان** (declaration-site variance): تعلّم الـ type parameter بـ`out` (الصنف ينتجه فقط) أو بـ`in` (يستهلكه فقط)، فيسمح المترجم بأن يحل `Box<String>` محل `Box<Any>` أو العكس. وتقول صفحة Kotlin إن Kotlin ليس فيها wildcards على طريقة Java لذلك.
+
+## خطوة بخطوة
+
+أولًا ثمانية مصطلحات:
+- **الواجهة / الـ protocol**: قائمة مسمّاة بأعضاء يجب أن يقدّمها النوع المنفِّذ.
+- **الدالة الافتراضية (default method)**: عضو له جسم داخل الواجهة؛ يستطيع المنفِّذ إبقاءه أو استبداله.
+- **الـ generic / الـ type parameter**: نوع نائب مثل `T` في `Box<T>`.
+- **الحد (bound)**: قاعدة على النائب، مثل «يجب أن يكون قابلًا للمقارنة».
+- **التباين (variance)**: هل يجوز استعمال `Box<String>` حيث يُنتظر `Box<Any>`.
+- **`out` / `in`**: علامتان في Kotlin لـ type parameter يُقرأ فقط (`out`) أو يُكتب فقط (`in`).
+- **الواجهة الوظيفية (SAM)**: واجهة فيها دالة مجرّدة واحدة بالضبط، فيمكن أن تقوم مقامها lambda.
+- **التفويض (delegation)**: تمرير أعضاء واجهة إلى كائن آخر.
+
+### 1. اكتب العقد
+
+تعدّد الواجهة ما يجب أن يوجد (`val name: String`) وقد تعطي افتراضيًا (`fun greet() = "Hello, $name"`). وكل صنف ينفّذها يحصل على `greet()` مجانًا ويستطيع استبدالها.
+
+### 2. أضف حدًا حين يحتاج الكود إلى قدرة
+
+الدالة `fun <T : Comparable<T>> larger(a: T, b: T)` تقارن بـ`>=`. وهذا لا معنى له إلا إن كان `T` قابلًا للمقارنة، فيأمر الحد المترجم برفض كل ما سواه. ولولا الحد لما ترجمت الدالة أصلًا.
+
+### 3. قل كيف يجوز أن يتغير النوع الـ generic
+
+افتراضيًا النوع الـ generic **ثابت** (invariant) في Kotlin: `Cell<String>` ليس `Cell<Any>`، لأن أحدًا قد يخزّن فيه `Int`. وإن كان الصنف لا يُخرج إلا قيمًا (`Box<out T>`) فمن الآمن معاملة `Box<String>` كأنه `Box<Any>`. وإن كان لا يأخذ إلا قيمًا (`Sink<in T>`) انعكس الاتجاه: يمكن استعمال `Sink<Number>` مكان `Sink<Int>`. اجعل هذا صغيرًا: استعمل `out` و`in` حين يطلبهما المترجم، واقرأ الخطأ.
+
+### 4. استعمل واجهة وظيفية لرد النداء ذي الدالة الواحدة
+
+`fun interface Formatter<T> { fun format(x: T): String }` تتيح لك كتابة `Formatter<String> { it.uppercase() }`. وتؤدي Dart العمل نفسه بنوع دالة: `typedef Formatter<T> = String Function(T x)`.
+
+### 5. فوّض بدل التمرير اليدوي
+
+`class Logger(clock: Clock) : Clock by clock` تجعل المترجم يكتب دوال التمرير. وليس في Dart كلمة `by`؛ تكتب كل دالة تمرير بنفسك.
+
+## شاهدها
+
+<Mermaid
+	caption="التفويض: يعد Logger بعقد Clock، لكن المترجم يمرّر now() إلى الكائن الذي مررته. أما log() فكود Logger نفسه."
+	chart={`flowchart TB
+    C["caller: logger.log('started')"]
+    L["Logger : Clock by clock<br/>log() is its own code"]
+    F["FixedClock<br/>now() returns 12:00"]
+    C --> L
+    L -->|"now() forwarded"| F`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['dependency-injection']} />
+
+المهمة الصغيرة نفسها في ثلاث لغات: عقد له دالة افتراضية، ودالة لها حد، ونوع دالة أو رد نداء، و(في Dart وKotlin) صنف يأخذ `now()` من كائن آخر. تُدرَّس Swift بشكل منهجي في B12 إلى B21 (الـ protocols والـ generics في B16)، ولذلك تبويبها قصير.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="contract_lab.dart (run with: dart run contract_lab.dart)"
+// Dart: abstract class, interface class, mixin, bounded generics, function types, covariance.
+abstract class Named {
+  String get name;                              // abstract getter
+  String greet() => 'Hello, $name';             // method with a body
+}
+
+class Reciter extends Named {
+  Reciter(this.name);
+  @override
+  final String name;
+}
+
+interface class Clock {
+  String now() => '00:00';
+}
+
+class FixedClock implements Clock {            // implements = promise to provide every member
+  @override
+  String now() => '12:00';
+}
+
+class Logger implements Clock {                // no `by`: forward by hand
+  Logger(this._clock);
+  final Clock _clock;
+  @override
+  String now() => _clock.now();
+  String log(String msg) => '[${now()}] $msg';
+}
+
+T larger<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
+
+typedef Formatter<T> = String Function(T x);   // Dart's stand-in for `fun interface`
+
+void main() {
+  print(Reciter('Mishary').greet());
+  print(larger(3, 7));
+  print(larger('apple', 'pear'));
+  final Formatter<String> shout = (s) => s.toUpperCase();
+  print(shout('allahu'));
+  print(Logger(FixedClock()).log('started'));
+
+  // Dart generics are covariant: this compiles, and fails only when it runs.
+  final List<Object> objects = <String>['a'];
+  try {
+    objects.add(42);
+  } catch (e) {
+    print(e);
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ContractLab.kt (kotlinc ContractLab.kt -d out, then java -cp out:kotlin-stdlib.jar ContractLabKt)"
+// Kotlin: interfaces, generics with a bound, variance, fun interface, delegation.
+interface Named {
+    val name: String                       // abstract property
+    fun greet() = "Hello, $name"           // default method body
+}
+
+class Reciter(override val name: String) : Named
+
+fun <T : Comparable<T>> larger(a: T, b: T): T = if (a >= b) a else b
+
+class Box<out T>(val value: T)             // producer: only gives T out
+
+class Sink<in T> {                         // consumer: only takes T in
+    private val seen = mutableListOf<Any?>()
+    fun put(x: T) { seen.add(x) }
+    fun count() = seen.size
+}
+
+fun interface Formatter<T> {
+    fun format(x: T): String
+}
+
+interface Clock { fun now(): String }
+class FixedClock : Clock { override fun now() = "12:00" }
+class Logger(clock: Clock) : Clock by clock {   // delegation: Logger gets now() from clock
+    fun log(msg: String) = "[${now()}] $msg"
+}
+
+fun main() {
+    println(Reciter("Mishary").greet())
+    println(larger(3, 7))
+    println(larger("apple", "pear"))
+    val strings: Box<String> = Box("noor")
+    val anyBox: Box<Any> = strings              // allowed because Box is `out T`
+    println(anyBox.value)
+    val sink: Sink<Number> = Sink()
+    val intSink: Sink<Int> = sink               // allowed because Sink is `in T`
+    intSink.put(1)
+    println(sink.count())
+    val shout = Formatter<String> { it.uppercase() }   // lambda becomes a Formatter
+    println(shout.format("allahu"))
+    println(Logger(FixedClock()).log("started"))
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="contract_lab.swift (swiftc contract_lab.swift -o lab)"
+// Swift: protocol with a default implementation, and a generic with a constraint (taught in B16).
+protocol Named {
+    var name: String { get }
+    func greet() -> String
+}
+
+extension Named {
+    func greet() -> String { "Hello, \(name)" }
+}
+
+struct Reciter: Named {
+    let name: String
+}
+
+func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+
+print(Reciter(name: "Mishary").greet())
+print(larger(3, 7))
+print(larger("apple", "pear"))
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج كما التُقط عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+Hello, Mishary
+7
+pear
+ALLAHU
+[12:00] started
+type 'int' is not a subtype of type 'String' of 'value'
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+Hello, Mishary
+7
+pear
+noor
+1
+ALLAHU
+[12:00] started
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+Hello, Mishary
+7
+pear
+```
+
+</TabItem>
+</Tabs>
+
+الآن اكسر الحد: نادِ `larger` بكائنين عاديين لا يمكن مقارنتهما. هذا ما قاله كل مترجم (أول أسطر كل رسالة)، كما التُقط عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+dart/bound_error.dart:4:16: Error: The argument type 'Object' can't be assigned to the parameter type 'Comparable<Comparable<Object?>>'.
+ - 'Object' is from 'dart:core'.
+ - 'Comparable' is from 'dart:core'.
+  print(larger(Object(), Object()));
+               ^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/BoundError.kt:4:13: error: cannot infer type for type parameter 'T'. Specify it explicitly.
+    println(larger(Any(), Any()))
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode"
+sw/bound_error.swift:3:7: error: global function 'larger' requires that 'Thing' conform to 'Comparable'
+1 | func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+  |      `- note: where 'T' = 'Thing'
+2 | class Thing {}
+```
+
+</TabItem>
+</Tabs>
+
+وقاعدة التباين. هذا ملف Kotlin يسند `Cell<String>` (صنف ثابت التباين فيه `var`) إلى `Cell<Any>`:
+
+```kotlin title="InvarianceError.kt (compile error)"
+class Cell<T>(var value: T)
+
+fun main() {
+    val strings: Cell<String> = Cell("a")
+    val anys: Cell<Any> = strings
+    anys.value = 42
+    println(strings.value.length)
+}
+```
+
+```text title="kotlinc"
+kt/InvarianceError.kt:5:25: error: initializer type mismatch: expected 'Cell<Any>', actual 'Cell<String>'.
+    val anys: Cell<Any> = strings
+                        ^
+```
+
+ما لوحظ عند التشغيل هنا: طبعت البرامج الثلاثة التحيات نفسها وقيم `larger` نفسها، وكان ملف Swift التنفيذي مطابقًا في وضعي Swift 5 وSwift 6. وفي Kotlin قُبل `Box<String>` على أنه `Box<Any>` وقُبل `Sink<Number>` على أنه `Sink<Int>` بفضل `out` و`in`؛ ورُفض الصنف الثابت `Cell` وقت الترجمة. أما Dart فقبلت الإسناد المقابل `List<Object> objects = <String>['a']` ولم تفشل إلا حين شُغّل البرنامج وأُضيف `42`: `type 'int' is not a subtype of type 'String' of 'value'`.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="الـ generics في Dart متغايرة تلقائيًا ويُفحص ذلك وقت التشغيل">
+تعرض صفحة نظام الأنواع في Dart إسناد `List<MaineCoon>` إلى `List<Cat>` على أنه صحيح، أي أن قوائم الأنواع الفرعية أنواع فرعية. وثمن ذلك أن إضافة العنصر الخطأ لا تُكتشف إلا وقت التشغيل، كما حدث في مختبرنا. أما Kotlin فترفض الإسناد غير الآمن وقت الترجمة. فإن نقلت تصميمًا من Dart إلى Kotlin واشتكى المترجم من `in` و`out` فهذا هو السبب.
+</Callout>
+
+<Callout type="pitfall" title="التفويض يمرّر ولا يستدعي ما استبدلته">
+تنبّه صفحة التفويض في Kotlin إلى أن الأعضاء التي تستبدلها (override) في الصنف المفوِّض «لا تُستدعى من أعضاء الكائن المفوَّض إليه»، فهو لا يرى إلا تنفيذاته الخاصة. استبدل `LoggingRepository` عندنا الدالة `all()` وفوّض `first()`: فطبع نداء `repo.first()` القيمة `fajr` دون سطر `all() called`، لأن `first()` في الكائن المفوَّض إليه نادت `all()` الخاصة به. واستبدال `first()` أيضًا أصلح الأمر.
+</Callout>
+
+<Callout type="gotcha" title="في Dart تعني implements كل عضو بنفسك، دون مشاركة">
+في Dart تأخذ `implements` الواجهة فقط. وتقدّم كل عضو بنفسك، ولذلك يمرّر `Logger` في مختبرنا `now()` يدويًا. وللمشاركة في السلوك استعمل `extends` (أب واحد) أو `with` مع mixin. أما Kotlin فلا تحتاج إلى أي منهما: الواجهة تستطيع حمل أجسام افتراضية.
+</Callout>
+
+<Callout type="tip" title="استعمل واجهة وظيفية لرد نداء بدالة واحدة">
+تقول صفحة Kotlin إن الواجهة الوظيفية قد تحوي عدة أعضاء غير مجرّدة وعضوًا مجرّدًا واحدًا فقط، وعندها تتحول إليها lambda. ويقابلها في Dart نوع دالة عادي.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-07، وقد تتغير الأعداد.
+
+- يستعمل الواجهات **منافذ** (ports): في `lib/core/ports/` أحد عشر ملفًا، و20 إعلانًا في `lib/` من نوع `abstract interface class`، مثل `CalendarReminderPort` (`lib/core/ports/calendar_reminder_port.dart`) الذي يقول تعليقه إنه ما يحتاجه محرر التقويم من آلية التذكيرات، «دون أن يعرف شيئًا عن الإشعارات». ويعلن `TafseerCubit` أنه `implements TafseerAyahPort` (`lib/features/tafaseer/business_logic/tafseer_cubit.dart` السطر 12).
+- فيه إعلان `mixin` واحد في `lib/`، ودالة generic واحدة لها حد: `T pick<T extends Enum>` في `lib/features/calender/models/calendar_entry.dart` السطر 106.
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `contract_lab.dart` وشغّل `dart run contract_lab.dart`. ثم غيّر `larger(3, 7)` إلى `larger(Object(), Object())` لتقرأ خطأ الحد.
+
+**Kotlin**: احفظ `ContractLab.kt` وترجمه بـ`kotlinc ContractLab.kt -d out`، وشغّله بـ`java -cp out:<مسار kotlin-stdlib.jar> ContractLabKt`. على هذا الجهاز المترجم هو `~/tools/kotlinc/bin/kotlinc`. ثم ترجم `InvarianceError.kt` واقرأ الخطأ.
+
+**Swift**: احفظ `contract_lab.swift` وشغّل `swiftc -swift-version 5 contract_lab.swift -o lab5 && ./lab5`، ثم الشيء نفسه بـ`-swift-version 6`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي أداة؟">
+سمِّ البنية في Kotlin وفي Dart التي تناسب كل حاجة: 1) مشاركة دالة افتراضية واحدة بين أصناف لا علاقة بينها، 2) التعهد بواجهة دون وراثة أي تنفيذ، 3) رد نداء بدالة واحدة، 4) تمرير كل أعضاء عقد إلى كائن آخر.
+
+<Criteria>
+- جواب في Kotlin وجواب في Dart لكل حاجة من الأربع.
+- في الحاجة 4 ملاحظة عن اللغة التي تكتب التمرير لك.
+</Criteria>
+<Hint>انظر الملاحظات: `by` و`fun interface` و`implements`، وما تستعمله Dart بدل `fun interface`.</Hint>
+<Solution>
+1) Kotlin: واجهة لها جسم افتراضي. Dart: `mixin` يُستعمل مع `with`، أو صنف مجرّد له جسم يُستعمل مع `extends`. 2) Kotlin: تنفيذ الواجهة. Dart: `implements`. 3) Kotlin: `fun interface`. Dart: نوع دالة (`typedef`). 4) Kotlin: التفويض بـ`by` (يكتب المترجم التمرير). Dart: اكتب كل دالة بيدك.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="توقّع ناتج التفويض ثم أصلحه">
+اكتب الواجهة `Repository<T>` (فيها `all()` و`first()` افتراضية)، و`MemoryRepository`، و`LoggingRepository` تفوّض بـ`by` وتستبدل `all()` فقط لتطبع `all() called`. وقبل أن تشغّل توقّع ناتج `repo.all()` ثم `repo.first()`. شغّل وقارن وأصلح التسجيل.
+
+<Criteria>
+- توقّع مكتوب قبل التشغيل.
+- الناتج الحقيقي.
+- إصلاح يعمل وجملة تشرحه.
+</Criteria>
+<Hint>أيّ `all()` تنادي `first()` الافتراضية في الكائن المفوَّض إليه: الخاصة به أم خاصتك؟</Hint>
+<Solution>
+كان الناتج الملتقط `all() called` ثم `[fajr, dhuhr]` ثم `--` ثم `fajr`: لا سطر تسجيل لـ`first()`. فـ`first()` في الكائن المفوَّض إليه تنادي `all()` الخاصة به، فلا يصلها استبدالك (تقول صفحة التفويض في Kotlin إن الأعضاء المستبدلة لا تُستدعى من أعضاء الكائن المفوَّض إليه). وإضافة `override fun first(): T? = all().firstOrNull()` إلى `LoggingRepository` طبعت `all() called` قبل `fajr`.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="منفذ وبديل تجريبي بثلاث لغات">
+اقرأ `CalendarReminderPort` في lnastaqim (للقراءة فقط؛ لا تعدّل المستودع). اكتب المنفذ نفسه في Kotlin واجهةً وفي Swift protocol (اجعله متزامنًا: `ensurePermission(): Boolean` و`requestReplan()`)، وبديلًا تجريبيًا (fake) يعدّ النداءات، و`EntryEditor` يأخذ المنفذ. أثبت أنه مع رفض الإذن يحفظ دون تذكير، ومع منحه يطلب إعادة تخطيط واحدة.
+
+<Criteria>
+- المنفذ والبديل التجريبي في Kotlin وفي Swift (ويمكن إعادة استعمال Dart من المختبر).
+- تشغيل واحد في كل لغة مع عرض الناتج.
+- جملة واحدة عن سبب عدم حاجة المحرر إلى معرفة الإشعارات.
+</Criteria>
+<Hint>المحرر يخزّن `CalendarReminderPort` لا `FakeReminders`. والبديل التجريبي يحتفظ بعدّاد `replans`.</Hint>
+<Solution>
+طبعت كل لغة `saved 'Fast' without reminder` و`saved 'Fast' with reminder` و`replans: denied=0 allowed=1` (Kotlin وDart وSwift في الوضعين). لاحظ أن منفذ lnastaqim الحقيقي غير متزامن (`Future<bool> ensurePermission()`)؛ ومقابله في Kotlin دالة `suspend fun` يعلّمها الدرس B10 من هذا الجزء، فلذلك يبقي هذا التمرين الدالة متزامنة. المحرر يكلّم الواجهة فقط، فيستطيع الاختبار أن يمرّر بديلًا تجريبيًا ويستطيع التطبيق الحقيقي أن يمرّر تنفيذ الإشعارات: الفكرة نفسها في صف `dependency-injection` أعلاه.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ما الذي لا تستطيعه واجهة Kotlin بحسب وثائق Kotlin؟"
+	options={['أن تحوي أجسام دوال', 'أن تعلن خصائص مجرّدة', 'أن تخزّن حالة في حقل', 'أن تنفّذها عدة أصناف']}
+	answer={2}
+	explain="الواجهات لا تخزّن حالة. وخصائصها إما مجرّدة أو لها تنفيذات accessors."
+/>
+<Question
+	id="q2"
+	prompt="ماذا تفعل `fun <T : Comparable<T>> larger(a: T, b: T)` حين تناديها بقيمتين عاديتين من `Any()`؟"
+	options={['تقارن بعنوان الذاكرة', 'ترمي استثناء وقت التشغيل', 'لا تُترجم', 'تعيد null']}
+	answer={2}
+	explain="يشترط الحد أن يكون `T` قابلًا للمقارنة، و`Any` ليس كذلك. وترفض Dart وSwift النداء نفسه وقت الترجمة أيضًا."
+/>
+<Question
+	id="q3"
+	prompt="لماذا يجوز إسناد `Box<String>` إلى `Box<Any>` حين يكون `Box` معلنًا `Box<out T>`؟"
+	options={['لأن النصوص خاصة', 'لأن Box لا ينتج إلا T، فقراءة String على أنها Any آمنة', 'لأن Kotlin تتجاهل الـ generics', 'لأن Box هو data class']}
+	answer={1}
+	explain="`out` وعد بأن الصنف لا يُخرج إلا T، فيستطيع `Box<String>` أن يقوم مقام `Box<Any>` بأمان. أما الصنف الثابت الذي فيه `var` فيرفضه المترجم."
+/>
+<Question
+	id="q4"
+	prompt="ماذا فعلت Dart في مختبرنا حين أضفنا `42` إلى `List<Object>` تحمل في الحقيقة `List<String>`؟"
+	options={['خطأ ترجمة', 'لا شيء، نجحت', 'TypeError وقت التشغيل', 'حوّلت 42 إلى نص']}
+	answer={2}
+	explain="الـ generics في Dart متغايرة تلقائيًا، فترجم الإسناد، وفشلت `add` الخاطئة وقت التشغيل بالرسالة `type 'int' is not a subtype of type 'String' of 'value'`."
+/>
+<Question
+	id="q5"
+	prompt="كتبت `class Logger(clock: Clock) : Clock by clock` واستبدلت عضوًا واحدًا. ماذا ينطبق على دوال الكائن المفوَّض إليه؟"
+	options={['تنادي استبدالك', 'لا تنادي استبدالك أبدًا', 'تُحذف', 'تعمل مرتين']}
+	answer={1}
+	explain="تقول صفحة التفويض في Kotlin إن الأعضاء المستبدلة لا تُستدعى من أعضاء الكائن المفوَّض إليه؛ فهو لا يرى إلا تنفيذاته الخاصة."
+/>
+<Question
+	id="q6"
+	prompt="كيف يصف lnastaqim ما يحتاجه محرر التقويم من كود التذكيرات؟"
+	options={['`fun interface` في Kotlin', '`abstract interface class` اسمه CalendarReminderPort', 'اتحاد freezed', 'متغير عام']}
+	answer={1}
+	explain="يعلن `lib/core/ports/calendar_reminder_port.dart` الصنف `abstract interface class CalendarReminderPort`، وهو النمط الذي يعلّمه هذا الدرس."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Interfaces (Kotlin)](https://kotlinlang.org/docs/interfaces.html)
+- [Generics: in, out, where (Kotlin)](https://kotlinlang.org/docs/generics.html)
+- [Functional (SAM) interfaces (Kotlin)](https://kotlinlang.org/docs/fun-interfaces.html)
+- [Delegation (Kotlin)](https://kotlinlang.org/docs/delegation.html)
+- [Classes, implicit interfaces (Dart)](https://dart.dev/language/classes)
+- [Class modifiers (Dart)](https://dart.dev/language/class-modifiers)
+- [Mixins (Dart)](https://dart.dev/language/mixins)
+- [Generics (Dart)](https://dart.dev/language/generics)
+- [The Dart type system](https://dart.dev/language/type-system)
+- [Typedefs (Dart)](https://dart.dev/language/typedefs)
+- [Protocols (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/protocols/)
+- [Generics (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/generics/)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تقسّم تطبيقك الأصلي إلى عقود صغيرة ليمكن اختبار كل شاشة ببديل تجريبي. ومنافذ lnastaqim تفعل ذلك أصلًا في Dart، والشكل نفسه يصلح مع واجهة Kotlin أو protocol في Swift.
+</FeedsInto>

@@ -1,0 +1,446 @@
+---
+title: "الخطوات الأولى في Kotlin (مقارنةً بـ Dart)"
+description: "المتغيرات والأنواع والدوال وقوالب النصوص وif وwhen كتعبيرات والحلقات والنطاقات في Kotlin بجانب Dart، وكل مقطع مُترجَم ومُشغَّل فعلًا."
+kind: lesson
+goal: "أن تقرأ Kotlin الأساسية وتكتبها: تعلن val وvar، وتنادي الدوال بقيم افتراضية ووسائط مسمّاة، وتستعمل if وwhen كتعبيرات، وتكرّر على نطاقات، وتقول ما يقابل كل بناء في Dart."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/history-kotlin-and-swift]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (switch expressions and patterns are Dart 3 features)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-07
+concepts: []
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Verify from '../../../../components/Verify.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+Kotlin لهجة ثانية لمن يتكلم Dart: الجمل لها الهيكل نفسه، لكن علامات الترقيم تنتقل (النوع بعد الاسم، و`val` بدل `final`، و`fun` بدل أن يأتي نوع الإرجاع أولًا)، ويُسمح لجزء أكبر من الجملة أن يكون قيمة.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+حكى الدرس B1 لماذا وُلدت Kotlin: أرادت JetBrains لغة «pragmatic» (عملية) للـ JVM وAndroid تعيش بجوار Java. وتظهر هذه العملية في أول أسطر تكتبها. فـ Kotlin تتيح لك حذف ما يستطيع المترجم استنتاجه (الأنواع والفواصل المنقوطة و`new`)، وتحوّل بُنى تكون عبارات (statements) في لغات كثيرة، مثل `if`، إلى تعبيرات (expressions) تنتج قيمة.
+
+أنت تعرف معظم الأفكار. ففي Dart لديك `final` و`const` و`late`، والمعاملات المسمّاة بقيم افتراضية، ودمج القيم في النصوص، وتعبيرات switch منذ Dart 3. يقابل هذا الدرس كل فكرة منها بصيغتها في Kotlin لتقرأ `MainActivity.kt` وتكتب Kotlin صغيرة بنفسك.
+
+## خطوة بخطوة
+
+أولًا ستة مصطلحات:
+- **Statement (عبارة)**: أمر ينفّذ شيئًا ولا قيمة له، مثل الحلقة.
+- **Expression (تعبير)**: كود له قيمة تستطيع إسنادها أو تمريرها أو إرجاعها.
+- **Type inference (استنتاج النوع)**: يستنتج المترجم النوع من القيمة التي كتبتها.
+- **String template (قالب نص)**: اسم Kotlin لدمج القيم في النص: `$name` أو `${expression}` داخل النص.
+- **Named argument (وسيط مسمّى)**: أن تكتب `unit = "surah"` عند الاستدعاء فلا يهم الترتيب.
+- **Range (نطاق)**: قيمة تمثل سلسلة أعداد، مثل `1..3`.
+
+### 1. إعلان الأسماء
+
+تقول صفحة basic-syntax في Kotlin: استعمل `val` لمتغير «assigned a value only once» أي يُسنَد مرة واحدة فقط وهو للقراءة فقط ولا يمكن إعادة إسناده، واستعمل `var` لمتغير يمكن أن يتغير. وبمصطلحات Dart فإن `val` يشبه `final` و`var` يشبه `var`.
+
+| Dart | Kotlin | المعنى |
+|---|---|---|
+| `var read = 12;` | `var read = 12` | يمكن إعادة إسناده |
+| `final title = 'Quran';` | `val title = "Quran"` | يُسنَد مرة؛ وقد تُحسب القيمة وقت التشغيل |
+| `const maxJuz = 30;` | `const val MAX_JUZ = 30` | ثابت وقت الترجمة؛ لا تسمح به Kotlin إلا في المستوى الأعلى أو داخل `object` أو companion object، ولا تقبل إلا النصوص والأنواع الأولية |
+| `late final String s;` ثم `s = ...;` | `val s: String` ثم `s = ...` (متغير محلي) | يُعلَن أولًا ويُسنَد مرة واحدة لاحقًا |
+| `late String s;` (حقل في class) | `lateinit var s: String` | تقتصر `lateinit` في Kotlin على خصائص `var` والمتغيرات المحلية |
+
+يعلن المختبر أدناه `banner` على طريقة Kotlin ويُسنده لاحقًا، ويقبل المترجم ذلك.
+
+### 2. الأنواع والاستنتاج
+
+كلتا اللغتين تستنتج الأنواع. و`val maxJuz = 30` من نوع `Int`. وهناك فرق يجب أن تتذكره: `Int` في Kotlin بعرض 32 بتًّا (تسرد صفحة الأعداد في Kotlin المدى من -2,147,483,648 إلى 2,147,483,647، وأن `Long` بعرض 64 بتًّا)، بينما `int` في Dart على المنصات الأصلية عدد صحيح بعرض 64 بتًّا. فالمجموع نفسه يتصرف بطريقة مختلفة، كما يبيّن المختبر.
+
+### 3. الدوال
+
+تبدأ الدالة في Kotlin بـ `fun`، وتضع النوع بعد الاسم بنقطتين رأسيتين، وتضع نوع الإرجاع بعد قائمة المعاملات: `fun describe(count: Int): String`. ويمكن أن يكون الجسم تعبيرًا واحدًا: `fun sum(a: Int, b: Int) = a + b` مع استنتاج نوع الإرجاع (صفحة basic-syntax في Kotlin).
+
+القيم الافتراضية تعمل مثل Dart: «You can make a function parameter optional by specifying a default value for it.» والفرق الكبير في الوسائط المسمّاة. ففي Dart لا يكون المعامل مسمّى إلا إذا أعلنته داخل أقواس معقوصة `{String unit = 'surahs'}`، ثم يكون مسمّى في كل استدعاء. أما في Kotlin فيمكن تسمية أي معامل عند الاستدعاء، «in any order» أي بأي ترتيب، سواء أُعلن بطريقة خاصة أم لا: `describe(1, unit = "surah")`.
+
+### 4. التعبيرات: `if` و`when`
+
+تقول صفحة control-flow في Kotlin إنه يمكنك كتابة `if` كتعبير، وإن «the `if` expression serves the same purpose as the ternary operator» الموجود في لغات أخرى، فيكتب كود Kotlin `if` حيث يكتب كود Dart الصيغة `? :`. وحين تكون `if` تعبيرًا يكون فرع `else` إلزاميًا. و`when` هي switch في Kotlin: مع موضوع (subject) يكون كل فرع قيمة تُقارَن، وإذا لم تغطّ كل الحالات فالمترجم «throws an error» حين تُستعمل `when` كتعبير. ولدى Dart 3 الفكرة نفسها في تعبيرات `switch`.
+
+### 5. الحلقات والنطاقات
+
+`for (i in 1..3)` تكرّر على النطاق 1 و2 و3 شاملًا الطرفين. وتقول صفحة النطاقات في Kotlin إن `..<` تستبعد القيمة الأخيرة، و`downTo` تعدّ تنازليًا، و`step` تغيّر الزيادة. وفي Dart يبني المختبر قائمة المربعات بـ `for` داخل المجموعة (collection for).
+
+### 6. التفاصيل الصغيرة
+
+نقطة الدخول هي `fun main()`. ويمكن أن تعيش الدوال في المستوى الأعلى من الملف خارج أي class، كما في Dart. وتقول صفحة الأصناف في Kotlin «there is no need for the `new` keyword when creating class instances». والفواصل المنقوطة اختيارية، وتنبّه اتفاقيات الكتابة في Kotlin إلى أنه بسبب ذلك «line breaks are significant» أي أن فواصل الأسطر لها معنى.
+
+## شاهدها
+
+<Mermaid
+	caption="كيف تختار بين val وconst val وvar. الأسئلة هي ما يهم المترجم: هل يجوز إعادة إسناد الاسم، وهل القيمة معروفة حين يُترجَم الكود."
+	chart={`flowchart TD
+    Q1["Will you reassign the name?"] -->|yes| V["var"]
+    Q1 -->|no| Q2["Known at compile time, a string or a number, at top level or in an object?"]
+    Q2 -->|yes| C["const val"]
+    Q2 -->|no| L["val"]`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+المهمة الصغيرة نفسها بكل لغة: أعلن بعض الأسماء، وناد دالة بقيمة افتراضية ووسيط مسمّى، واختر قيمة بـ `if`، وكرّر. لـ Dart وKotlin المختبر كاملًا؛ أما Swift فتُدرَّس بشكل صحيح من الدرس B12 ولذلك تبويبها قصير.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="first_steps.dart"
+// Top-level function: a default value and named parameters in braces.
+String describe(int count, {String unit = 'surahs', bool shout = false}) {
+  final text = '$count $unit';
+  return shout ? text.toUpperCase() : text;
+}
+
+void main() {
+  final title = 'Quran'; // set once, at run time
+  const maxJuz = 30; // compile-time constant
+  var read = 12; // can change
+  read += 3;
+  late final String banner; // assigned later, exactly once
+  banner = '$title: $read/$maxJuz';
+  print(banner);
+
+  print(describe(114));
+  print(describe(1, unit: 'surah'));
+  print(describe(3, shout: true));
+
+  // if is a statement in Dart; the conditional operator is the expression form.
+  final size = read > 10 ? 'big' : 'small';
+  print('size=$size');
+
+  // switch expression (Dart 3).
+  final kind = switch (read) {
+    0 => 'none',
+    1 || 2 => 'few',
+    _ => 'many',
+  };
+  print('kind=$kind');
+
+  for (var i = 1; i <= 3; i++) {
+    print('i=$i');
+  }
+  for (final d in [10, 20, 30]) {
+    print('d=$d');
+  }
+  // Dart has no range operator: a collection-for builds the list.
+  print([for (var i = 0; i < 5; i++) i * i]);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="FirstSteps.kt"
+// Top-level function: default values, and any parameter can be named at the call.
+fun describe(count: Int, unit: String = "surahs", shout: Boolean = false): String {
+    val text = "$count $unit"
+    return if (shout) text.uppercase() else text
+}
+
+fun main() {
+    val title = "Quran" // read-only variable (like final)
+    val maxJuz = 30 // inferred as Int
+    var read = 12 // can change
+    read += 3
+    val banner: String // assigned later, exactly once
+    banner = "$title: $read/$maxJuz"
+    println(banner)
+
+    println(describe(114))
+    println(describe(1, unit = "surah"))
+    println(describe(3, shout = true))
+
+    // if is an expression: it has a value.
+    val size = if (read > 10) "big" else "small"
+    println("size=$size")
+
+    // when is the switch expression.
+    val kind = when (read) {
+        0 -> "none"
+        1, 2 -> "few"
+        else -> "many"
+    }
+    println("kind=$kind")
+
+    for (i in 1..3) println("i=$i")
+    for (d in listOf(10, 20, 30)) println("d=$d")
+    // Ranges are values: 0..<5 is 0, 1, 2, 3, 4 (the end is excluded).
+    println((0..<5).map { it * it })
+    for (i in 10 downTo 1 step 4) println("down=$i")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="first_steps.swift (short; Swift is taught from lesson B12)"
+func describe(_ count: Int, unit: String = "surahs", shout: Bool = false) -> String {
+    let text = "\(count) \(unit)"
+    return shout ? text.uppercased() : text
+}
+
+let title = "Quran"
+var read = 12
+read += 3
+print("\(title): \(read)")
+print(describe(114))
+print(describe(1, unit: "surah"))
+print(describe(3, shout: true))
+let size = if read > 10 { "big" } else { "small" }
+print("size=\(size)")
+for i in 1...3 { print("i=\(i)") }
+```
+
+</TabItem>
+</Tabs>
+
+ما لوحظ عند التشغيل هنا: طبعت Dart وKotlin الأسطر الثلاثة عشر الأولى نفسها، وطبعت Kotlin ثلاثة أسطر إضافية لحلقة `downTo`:
+
+```text title="output of Kotlin (Dart is identical up to the list line)"
+Quran: 15/30
+114 surahs
+1 surah
+3 SURAHS
+size=big
+kind=many
+i=1
+i=2
+i=3
+d=10
+d=20
+d=30
+[0, 1, 4, 9, 16]
+down=10
+down=6
+down=2
+```
+
+وطبعت Swift، مترجمة بـ `swiftc -swift-version 5` ثم بـ `-swift-version 6` دون تحذيرات، النص نفسه للأسطر التي فيها:
+
+```text title="output of Swift (both language modes)"
+Quran: 15
+114 surahs
+1 surah
+3 SURAHS
+size=big
+i=1
+i=2
+i=3
+```
+
+شيئان في تبويب Swift لا يشرحهما هذا الدرس: الشرطة السفلية `_` قبل `count` (تُسقط تسمية الوسيط عند الاستدعاء)، و`if` كتعبير، وقد تُرجمت هنا في وضعي اللغة مع Swift 6.2.4 <Verify note="the Swift version that added if expressions was not looked up" />. يغطي الدرس B12 الاثنين.
+
+الآن الخطآن اللذان يلتقطهما المترجمان. الكود نفسه في اللغتين: إعادة إسناد اسم للقراءة فقط، وإسناد نص إلى رقم:
+
+```kotlin title="errors.kt"
+fun main() {
+    val a = 1
+    a = 2
+    var b = 5
+    b = "five"
+    println(a + b)
+}
+```
+
+```text title="kotlinc errors.kt (exit code 1)"
+errors.kt:3:5: error: 'val' cannot be reassigned.
+    a = 2
+    ^
+errors.kt:5:7: error: assignment type mismatch: actual type is 'String', but 'Int' was expected.
+    b = "five"
+      ^
+```
+
+```text title="dart run errors.dart (same program in Dart, exit code 254)"
+errors.dart:3:3: Error: Can't assign to the final variable 'a'.
+  a = 2;
+  ^
+errors.dart:5:7: Error: A value of type 'String' can't be assigned to a variable of type 'int'.
+  b = 'five';
+      ^
+```
+
+وأخيرًا `Int` بعرض 32 بتًّا في الأعداد:
+
+```kotlin title="numbers.kt"
+fun main() {
+    val big = Int.MAX_VALUE
+    println(big + 1)
+    val wide: Long = big.toLong() + 1
+    println(wide)
+    val half = 7 / 2
+    val exact = 7 / 2.0
+    println("$half $exact")
+}
+```
+
+```text title="output of numbers.kt"
+-2147483648
+2147483648
+3 3.5
+```
+
+وطبعت نسخة Dart (`print(2147483647 + 1)` و`print(7 ~/ 2)` و`print(7 / 2)`) القيم `2147483648` و`3` و`3.5`.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="Int يلتف حول نفسه في Kotlin">
+طبعت `Int.MAX_VALUE + 1` القيمة `-2147483648` دون تحذير ودون خطأ. وفي Dart على الهاتف طبع الحساب نفسه `2147483648`. حين يمكن أن يتجاوز العدّاد نحو ملياري (ميلي ثانية منذ تاريخ، أو أحجام ملفات) فاستعمل `Long`. ولاحظ أيضًا أن `7 / 2` تساوي `3` في Kotlin لأن العددين صحيحان؛ وفي مختبر Dart طبعت `7 / 2` القيمة `3.5` وطبعت `7 ~/ 2` القيمة `3`.
+</Callout>
+
+<Callout type="gotcha" title="`val` ليست `const`">
+`val` تقول فقط إن الاسم لن يُعاد إسناده. ويمكن أن تُحسب القيمة حين يعمل البرنامج، مثل `final` في Dart. وثابت وقت الترجمة في Kotlin هو `const val`، وهو محصور بخصائص المستوى الأعلى أو `object` التي تحمل نصوصًا أو أعدادًا أولية، فستستعمله أقل مما تستعمل `val`.
+</Callout>
+
+<Callout type="pitfall" title="الوسائط المسمّاة لا تحتاج أقواسًا، والترتيب يتوقف عن الأهمية">
+في Dart تقرر أي المعاملات مسمّاة حين تكتب الدالة. وفي Kotlin تقرر ذلك حين تناديها. فالاستدعاء `describe(count = 3, shout = true)` صحيح في Kotlin مع أن `describe` لم تعلن شيئًا خاصًا. والخطر هو إعادة التسمية الصامتة: إذا أعادت مكتبة تسمية معامل فإن الاستدعاءات التي سمّته تتوقف عن الترجمة.
+</Callout>
+
+<Callout type="pitfall" title="فواصل الأسطر مهمة حين تكون الفواصل المنقوطة اختيارية">
+تقول اتفاقيات Kotlin إن الفواصل المنقوطة اختيارية ولذلك «line breaks are significant». وضع `else` في السطر التالي بعد تعبير `if` نجح في مختبر التحدي، لكن العامل في أول السطر لا يكمل السابق: في المختبر طبعت `val total = 1` متبوعة في السطر التالي بـ `+ 2` القيمة `1`. أنهِ السطر بالعامل بدلًا من ذلك.
+</Callout>
+
+<Callout type="tip" title="اقرأ ملفك الأصلي">
+الملف `android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` ملف Kotlin حقيقي في lnastaqim. في الأسطر 14 إلى 19 منه `class MainActivity : AudioServiceActivity()` وأربع خصائص: اثنتان `private val` واثنتان `private var`. وفي السطر 25 يُبنى `MethodChannel(...)` بلا `new`.
+</Callout>
+
+## جرّبها بنفسك
+
+**Dart**: `dart run first_steps.dart` و`dart run errors.dart` و`dart run numbers.dart`.
+
+**Kotlin**: `kotlinc FirstSteps.kt -include-runtime -d fs.jar` ثم `java -jar fs.jar`. وللملفات الأخرى استعمل الأمرين نفسيهما بأسمائها (الملف `errors.kt` يتوقف عند المترجم بكود خروج 1، فلا شيء يُشغَّل).
+
+**Swift** (على Mac فيه Xcode): `swiftc -swift-version 5 first_steps.swift -o fs5 && ./fs5` ثم الأمر نفسه مع `-swift-version 6`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="ترجم خمسة أسطر من Dart">
+اكتب Kotlin المقابلة لهذه الأسطر الخمسة من Dart، ثم ترجمها في ملف واحد فيه `main` يطبعها:
+1) `final title = 'Quran';` 2) `var read = 12;` 3) `const maxJuz = 30;` 4) `String describe(int c, {String unit = 'surahs'}) => '$c $unit';` 5) `final size = read > 10 ? 'big' : 'small';`
+
+<Criteria>
+- خمسة أسطر Kotlin تستعمل `val` و`var` و`const val` و`fun` بقيمة افتراضية و`if` كتعبير.
+- الـ `const val` في المستوى الأعلى (خارج `main`).
+- يُترجَم الملف ويطبع شيئًا.
+</Criteria>
+<Hint>لا يوجد في Kotlin `? :` حيث يكون في Dart؛ استعمل تعبير `if`. والمعامل المسمّى في Dart يصبح معاملًا عاديًا بقيمة افتراضية في Kotlin.</Hint>
+<Solution>
+`val title = "Quran"` و`var read = 12` و`const val MAX_JUZ = 30` (في المستوى الأعلى) و`fun describe(c: Int, unit: String = "surahs") = "$c $unit"` و`val size = if (read > 10) "big" else "small"`. وُضعت في ملف واحد مع `main` يطبع `"$title $read $MAX_JUZ ${describe(114)} ${describe(1, unit = "surah")} $size"`، فتُرجم هنا وطبع `Quran 12 30 114 surahs 1 surah big`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اقرأ MainActivity.kt كمطور Dart">
+افتح `android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` (للقراءة فقط). في الأسطر 14 إلى 25 اذكر كل إعلان وقل هل هو `val` أم `var` وما مقابله في Dart. واعثر على موضع واحد يُنشأ فيه كائن بلا `new`.
+
+<Criteria>
+- سطرا `private val` وسطرا `private var` مسمّاة، مع مقابل Dart لكل منها (`final` أو حقل قابل للتغيير).
+- السطر الذي يبني `MethodChannel`، مع ملاحظة أن كود Dart في lnastaqim لا يستعمل `new` أيضًا.
+- جملة تقول ما لم تستطع ترجمته بعد (علامة `?` بعد `String` والنقطتان الرأسيتان بعد اسم الـ class).
+</Criteria>
+<Hint>`private val CHANNEL = "..."` لا نوع مكتوب فيه: يستنتج المترجم `String`. وعلامة `?` بعد النوع تخص الدرس B3، والنقطتان بعد اسم الـ class تقدّمان ما ترثه الـ class (الدرس B4).</Hint>
+<Solution>
+`private val CHANNEL` و`private val EVENTS` (السطران 16 و17) نصان للقراءة فقط، مثل حقل `final` في Dart. و`private var fullUrl: String? = null` و`private var linksReceiver: BroadcastReceiver? = null` (السطران 18 و19) حقلان قابلان للتغيير ويمكن ألا يحملا شيئًا، مثل حقول Dart ذات النوع القابل لـ null؛ يشرح الدرس B3 علامة `?`. والسطر 25، `MethodChannel(flutterEngine.dartExecutor, CHANNEL)`، ينشئ كائنًا بلا `new`. وكود Dart لا يحتاجها أيضًا: الأسطر الخمسة الوحيدة في `lib/` في lnastaqim التي فيها كلمة `new` متبوعة بحرف كبير تعليقات. وعبارة `: AudioServiceActivity()` في السطر 14 تقدّم ما ترثه الـ class، وهنا `AudioServiceActivity`؛ ويغطيها الدرس B4.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="دالة واحدة بلغتين">
+اكتب `prayerLabel(name, minutes, soon)` بـ Kotlin: تعيد `"Fajr: now"` حين تكون `minutes` صفرًا أو أقل، و`"Dhuhr: in 45 min"` لما دون 60 دقيقة، و`"Asr: in 2 h 10 min"` فيما عدا ذلك، مع إضافة `" (soon)"` حين تكون `soon` صحيحة. و`soon` قيمتها الافتراضية false. ناد الدالة بوسيط مسمّى في Kotlin، ثم انقلها إلى Dart وقارن بين النسختين.
+
+<Criteria>
+- تستعمل Kotlin `if` كتعبير وقيمة افتراضية، ويستعمل استدعاء واحد وسائط مسمّاة بترتيب مختلف.
+- تستعمل نسخة Dart معاملًا مسمّى بين أقواس معقوصة.
+- ناتج البرنامجين منسوخ من الطرفية عندك ومتطابق.
+- جملة واحدة عن أكبر فرق لاحظته.
+</Criteria>
+<Hint>الساعات هي `minutes / 60` والباقي `minutes % 60`. وفي Dart القسمة الصحيحة هي `~/`.</Hint>
+<Solution>
+Kotlin: `fun prayerLabel(name: String, minutes: Int, soon: Boolean = false): String { val whenText = if (minutes <= 0) "now" else if (minutes < 60) "in $minutes min" else "in ${minutes / 60} h ${minutes % 60} min"; return if (soon) "$name: $whenText (soon)" else "$name: $whenText" }`. وباستدعائها `prayerLabel("Fajr", 0)` و`prayerLabel("Dhuhr", 45, soon = true)` و`prayerLabel(minutes = 130, name = "Asr")` طبعت `Fajr: now` و`Dhuhr: in 45 min (soon)` و`Asr: in 2 h 10 min`. وتعلن نسخة Dart `{bool soon = false}` وتستعمل `? :` المتداخلة و`~/` وطبعت الأسطر الثلاثة نفسها. الفرق الأكبر: Kotlin تسمّي المعاملات عند الاستدعاء وDart عند الإعلان.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أي كلمة مفتاحية في Kotlin أقرب إلى final في Dart؟"
+	options={['var', 'val', 'const val', 'lateinit']}
+	answer={1}
+	explain="تعلن val متغيرًا يُسنَد مرة واحدة ولا يُعاد إسناده. أما const val فهي ثابت وقت الترجمة."
+/>
+<Question
+	id="q2"
+	prompt="ماذا طبعت Int.MAX_VALUE + 1 في مختبر Kotlin؟"
+	options={['2147483648', '-2147483648', 'لم تُترجَم', '0']}
+	answer={1}
+	explain="Int في Kotlin بعرض 32 بتًّا، فالتفّ المجموع إلى -2147483648. وفي Dart على المنصات الأصلية طُبع العدد نفسه 2147483648."
+/>
+<Question
+	id="q3"
+	prompt="كيف تتيح Kotlin تسمية المعامل عند الاستدعاء مقارنةً بـ Dart؟"
+	options={['لا يُسمّى إلا المعامل المعلن بين أقواس معقوصة', 'يمكن تسمية أي معامل عند الاستدعاء', 'لا توجد وسائط مسمّاة في Kotlin', 'لا يُسمّى إلا المعامل الأخير']}
+	answer={1}
+	explain="تقول صفحة الدوال في Kotlin إنك تستطيع تسمية وسيط أو أكثر عند الاستدعاء وبأي ترتيب. أما Dart فتقرر ذلك عند الإعلان بالأقواس المعقوصة."
+/>
+<Question
+	id="q4"
+	prompt="حيث تستعمل Dart العامل الثلاثي ? :، إلى ماذا تشير وثائق Kotlin؟"
+	options={['تعبير if', 'عامل elvis', 'when بلا موضوع فقط', 'حلقة for']}
+	answer={0}
+	explain="تقول صفحة control-flow في Kotlin إن تعبير if يؤدي الغرض نفسه الذي يؤديه العامل الثلاثي؛ وفرع else إلزامي."
+/>
+<Question
+	id="q5"
+	prompt="ماذا طبعت (0..<5).map { it * it } في المختبر؟"
+	options={['[1, 4, 9, 16, 25]', '[0, 1, 4, 9, 16]', '[0, 1, 4, 9, 16, 25]', 'خطأ']}
+	answer={1}
+	explain="تستبعد 0..<5 الطرف الأخير، فالقيم من 0 إلى 4 ومربعاتها 0 و1 و4 و9 و16."
+/>
+<Question
+	id="q6"
+	prompt="ماذا يبلّغ مترجم Kotlin عند val a = 1 متبوعة بـ a = 2؟"
+	options={['تحذير فقط', "'val' cannot be reassigned.", 'لا شيء، تُترجَم', 'استثناء وقت التشغيل']}
+	answer={1}
+	explain="طبع المختبر errors.kt:3:5: error: 'val' cannot be reassigned. وخرج المترجم بالكود 1."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Basic syntax (Kotlin docs)](https://kotlinlang.org/docs/basic-syntax.html)
+- [Functions (Kotlin docs)](https://kotlinlang.org/docs/functions.html)
+- [Conditions and loops (Kotlin docs)](https://kotlinlang.org/docs/control-flow.html)
+- [Ranges and progressions (Kotlin docs)](https://kotlinlang.org/docs/ranges.html)
+- [Strings and templates (Kotlin docs)](https://kotlinlang.org/docs/strings.html)
+- [Properties: const and lateinit (Kotlin docs)](https://kotlinlang.org/docs/properties.html)
+- [Numbers (Kotlin docs)](https://kotlinlang.org/docs/numbers.html)
+- [Classes, no new keyword (Kotlin docs)](https://kotlinlang.org/docs/classes.html)
+- [Coding conventions, semicolons (Kotlin docs)](https://kotlinlang.org/docs/coding-conventions.html)
+- [Variables (Dart)](https://dart.dev/language/variables)
+- [Functions (Dart)](https://dart.dev/language/functions)
+- [Branches (Dart)](https://dart.dev/language/branches)
+- [Built-in types (Dart)](https://dart.dev/language/built-in-types)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** ستقرأ النصف الخاص بـ Kotlin من هيكل المشروع وتعدّله. وكل ما في هذا الدرس، `val` و`var` و`fun` وقوالب النصوص و`if` كتعبير، موجود في أول شاشة من `MainActivity.kt`.
+</FeedsInto>

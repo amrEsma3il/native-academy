@@ -1,0 +1,446 @@
+---
+title: "Kotlin first steps (vs Dart)"
+description: "Variables, types, functions, string templates, if and when as expressions, loops and ranges in Kotlin, side by side with Dart, with every snippet compiled and run."
+kind: lesson
+goal: "Read and write basic Kotlin: declare val and var, call functions with default and named arguments, use if and when as expressions, loop over ranges, and say what each construct is called in Dart."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/history-kotlin-and-swift]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (switch expressions and patterns are Dart 3 features)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-07
+concepts: []
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Verify from '../../../../components/Verify.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Kotlin is a second dialect for a Dart speaker: the sentences have the same skeleton, but the punctuation moves (types after the name, `val` instead of `final`, `fun` instead of a return type first) and more of the sentence is allowed to be a value.
+
+## Why it exists, and a short history
+
+Lesson B1 told why Kotlin was born: JetBrains wanted a "pragmatic" language for the JVM and Android that could live next to Java. That pragmatism is visible in the first lines you write. Kotlin lets you leave out what the compiler can work out (types, semicolons, `new`), and it turns constructs that are statements in many languages, such as `if`, into expressions that produce a value.
+
+You already know most of the ideas. Dart has `final`, `const` and `late`, named parameters with defaults, string interpolation and, since Dart 3, switch expressions. This lesson maps each one to its Kotlin spelling so you can read `MainActivity.kt` and write small Kotlin yourself.
+
+## Step by step
+
+First, six terms:
+- **Statement**: a command that does something and has no value, such as a loop.
+- **Expression**: code that has a value you can assign, pass or return.
+- **Type inference**: the compiler works out a type from the value you wrote.
+- **String template**: Kotlin's name for interpolation: `$name` or `${expression}` inside a string.
+- **Named argument**: writing `unit = "surah"` at the call so the order does not matter.
+- **Range**: a value that stands for a run of numbers, such as `1..3`.
+
+### 1. Declare names
+
+Kotlin's basic-syntax page says: use `val` for a variable that is "assigned a value only once", an immutable read-only variable that can't be reassigned, and `var` for a variable that can change. In Dart terms, `val` is like `final` and `var` is like `var`.
+
+| Dart | Kotlin | What it means |
+|---|---|---|
+| `var read = 12;` | `var read = 12` | can be reassigned |
+| `final title = 'Quran';` | `val title = "Quran"` | set once; the value may be computed at run time |
+| `const maxJuz = 30;` | `const val MAX_JUZ = 30` | a compile-time constant; Kotlin only allows it at the top level or inside an `object` or companion object, and only for strings and primitive types |
+| `late final String s;` then `s = ...;` | `val s: String` then `s = ...` (a local) | declared first, assigned exactly once later |
+| `late String s;` (class field) | `lateinit var s: String` | Kotlin's `lateinit` is only for `var` properties and locals |
+
+The lab below declares `banner` in the Kotlin way and assigns it later, and the compiler accepts it.
+
+### 2. Types and inference
+
+Both languages infer types. `val maxJuz = 30` is an `Int`. A difference to remember: Kotlin's `Int` is 32 bits (Kotlin's number page lists the range from -2,147,483,648 to 2,147,483,647, and `Long` is 64 bits), while Dart's `int` on native platforms is a 64-bit integer. The same sum therefore behaves differently, as the lab shows.
+
+### 3. Functions
+
+A Kotlin function starts with `fun`, puts the type after the name with a colon, and puts the return type after the parameter list: `fun describe(count: Int): String`. A body can be one expression: `fun sum(a: Int, b: Int) = a + b`, with the return type inferred (Kotlin's basic-syntax page).
+
+Default values work like Dart's: "You can make a function parameter optional by specifying a default value for it." The big difference is named arguments. In Dart a parameter is named only if you declare it inside braces, `{String unit = 'surahs'}`, and then it is named at every call. In Kotlin every parameter can be named at the call, "in any order", whether or not it was declared in a special way: `describe(1, unit = "surah")`.
+
+### 4. Expressions: `if` and `when`
+
+Kotlin's control-flow page says you can write `if` as an expression, and that "the `if` expression serves the same purpose as the ternary operator" found in other languages, so Kotlin code uses `if` where Dart code uses `? :`. When `if` is an expression, the `else` branch is required. `when` is Kotlin's switch: with a subject, each branch is a value to compare, and if you do not cover all cases the compiler "throws an error" when the `when` is used as an expression. Dart 3 has the same idea in `switch` expressions.
+
+### 5. Loops and ranges
+
+`for (i in 1..3)` loops over the range 1, 2, 3, including both ends. Kotlin's ranges page says `..<` excludes the end value, `downTo` counts backwards, and `step` changes the increment. In Dart the lab builds the list of squares with a collection `for`.
+
+### 6. The small things
+
+The entry point is `fun main()`. Functions can live at the top level of a file, outside any class, as in Dart. Kotlin's classes page says "there is no need for the `new` keyword when creating class instances". Semicolons are optional, and Kotlin's coding conventions note that because of that, "line breaks are significant".
+
+## See it
+
+<Mermaid
+	caption="How to choose between val, const val and var. The questions are the ones the compiler cares about: may the name be reassigned, and is the value known when the code is compiled."
+	chart={`flowchart TD
+    Q1["Will you reassign the name?"] -->|yes| V["var"]
+    Q1 -->|no| Q2["Known at compile time, a string or a number, at top level or in an object?"]
+    Q2 -->|yes| C["const val"]
+    Q2 -->|no| L["val"]`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+The same small task in each language: declare some names, call a function with a default and a named argument, choose a value with `if`, loop. Dart and Kotlin have the full lab; Swift is taught properly from lesson B12, so its tab is short.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="first_steps.dart"
+// Top-level function: a default value and named parameters in braces.
+String describe(int count, {String unit = 'surahs', bool shout = false}) {
+  final text = '$count $unit';
+  return shout ? text.toUpperCase() : text;
+}
+
+void main() {
+  final title = 'Quran'; // set once, at run time
+  const maxJuz = 30; // compile-time constant
+  var read = 12; // can change
+  read += 3;
+  late final String banner; // assigned later, exactly once
+  banner = '$title: $read/$maxJuz';
+  print(banner);
+
+  print(describe(114));
+  print(describe(1, unit: 'surah'));
+  print(describe(3, shout: true));
+
+  // if is a statement in Dart; the conditional operator is the expression form.
+  final size = read > 10 ? 'big' : 'small';
+  print('size=$size');
+
+  // switch expression (Dart 3).
+  final kind = switch (read) {
+    0 => 'none',
+    1 || 2 => 'few',
+    _ => 'many',
+  };
+  print('kind=$kind');
+
+  for (var i = 1; i <= 3; i++) {
+    print('i=$i');
+  }
+  for (final d in [10, 20, 30]) {
+    print('d=$d');
+  }
+  // Dart has no range operator: a collection-for builds the list.
+  print([for (var i = 0; i < 5; i++) i * i]);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="FirstSteps.kt"
+// Top-level function: default values, and any parameter can be named at the call.
+fun describe(count: Int, unit: String = "surahs", shout: Boolean = false): String {
+    val text = "$count $unit"
+    return if (shout) text.uppercase() else text
+}
+
+fun main() {
+    val title = "Quran" // read-only variable (like final)
+    val maxJuz = 30 // inferred as Int
+    var read = 12 // can change
+    read += 3
+    val banner: String // assigned later, exactly once
+    banner = "$title: $read/$maxJuz"
+    println(banner)
+
+    println(describe(114))
+    println(describe(1, unit = "surah"))
+    println(describe(3, shout = true))
+
+    // if is an expression: it has a value.
+    val size = if (read > 10) "big" else "small"
+    println("size=$size")
+
+    // when is the switch expression.
+    val kind = when (read) {
+        0 -> "none"
+        1, 2 -> "few"
+        else -> "many"
+    }
+    println("kind=$kind")
+
+    for (i in 1..3) println("i=$i")
+    for (d in listOf(10, 20, 30)) println("d=$d")
+    // Ranges are values: 0..<5 is 0, 1, 2, 3, 4 (the end is excluded).
+    println((0..<5).map { it * it })
+    for (i in 10 downTo 1 step 4) println("down=$i")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="first_steps.swift (short; Swift is taught from lesson B12)"
+func describe(_ count: Int, unit: String = "surahs", shout: Bool = false) -> String {
+    let text = "\(count) \(unit)"
+    return shout ? text.uppercased() : text
+}
+
+let title = "Quran"
+var read = 12
+read += 3
+print("\(title): \(read)")
+print(describe(114))
+print(describe(1, unit: "surah"))
+print(describe(3, shout: true))
+let size = if read > 10 { "big" } else { "small" }
+print("size=\(size)")
+for i in 1...3 { print("i=\(i)") }
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here, Dart and Kotlin printed the same first thirteen lines, and Kotlin printed three more for the `downTo` loop:
+
+```text title="output of Kotlin (Dart is identical up to the list line)"
+Quran: 15/30
+114 surahs
+1 surah
+3 SURAHS
+size=big
+kind=many
+i=1
+i=2
+i=3
+d=10
+d=20
+d=30
+[0, 1, 4, 9, 16]
+down=10
+down=6
+down=2
+```
+
+Swift, compiled with `swiftc -swift-version 5` and again with `-swift-version 6` without warnings, printed the same text for the lines it has:
+
+```text title="output of Swift (both language modes)"
+Quran: 15
+114 surahs
+1 surah
+3 SURAHS
+size=big
+i=1
+i=2
+i=3
+```
+
+Two things in the Swift tab are not explained in this lesson: the `_` before `count` (it drops the argument label at the call), and `if` as an expression, which compiled here in both language modes with Swift 6.2.4 <Verify note="the Swift version that added if expressions was not looked up" />. Lesson B12 covers both.
+
+Now the two mistakes the compilers catch. Same code in both languages: reassign a read-only name, and assign a string to a number:
+
+```kotlin title="errors.kt"
+fun main() {
+    val a = 1
+    a = 2
+    var b = 5
+    b = "five"
+    println(a + b)
+}
+```
+
+```text title="kotlinc errors.kt (exit code 1)"
+errors.kt:3:5: error: 'val' cannot be reassigned.
+    a = 2
+    ^
+errors.kt:5:7: error: assignment type mismatch: actual type is 'String', but 'Int' was expected.
+    b = "five"
+      ^
+```
+
+```text title="dart run errors.dart (same program in Dart, exit code 254)"
+errors.dart:3:3: Error: Can't assign to the final variable 'a'.
+  a = 2;
+  ^
+errors.dart:5:7: Error: A value of type 'String' can't be assigned to a variable of type 'int'.
+  b = 'five';
+      ^
+```
+
+Last, the 32-bit `Int` in numbers:
+
+```kotlin title="numbers.kt"
+fun main() {
+    val big = Int.MAX_VALUE
+    println(big + 1)
+    val wide: Long = big.toLong() + 1
+    println(wide)
+    val half = 7 / 2
+    val exact = 7 / 2.0
+    println("$half $exact")
+}
+```
+
+```text title="output of numbers.kt"
+-2147483648
+2147483648
+3 3.5
+```
+
+The Dart version (`print(2147483647 + 1)`, `print(7 ~/ 2)`, `print(7 / 2)`) printed `2147483648`, `3` and `3.5`.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Int wraps around in Kotlin">
+`Int.MAX_VALUE + 1` printed `-2147483648` with no warning and no error. In Dart on a phone the same arithmetic printed `2147483648`. When a count can pass about two billion (milliseconds since a date, file sizes), use `Long`. Also note `7 / 2` is `3` in Kotlin because both are integers; in the Dart lab `7 / 2` printed `3.5` and `7 ~/ 2` printed `3`.
+</Callout>
+
+<Callout type="gotcha" title="`val` is not `const`">
+`val` only says the name will not be reassigned. The value can be computed when the program runs, like Dart's `final`. Kotlin's compile-time constant is `const val`, and it is limited to top-level or `object` properties holding strings or primitive numbers, so you will use it less often than you use `val`.
+</Callout>
+
+<Callout type="pitfall" title="Named arguments need no braces, and the order stops mattering">
+In Dart you decide which parameters are named when you write the function. In Kotlin you decide when you call it. A Kotlin call such as `describe(count = 3, shout = true)` is valid even though `describe` declared nothing special. The risk is silent renames: if a library renames a parameter, calls that named it stop compiling.
+</Callout>
+
+<Callout type="pitfall" title="Line breaks matter when semicolons are optional">
+Kotlin's conventions say semicolons are optional and so "line breaks are significant". Putting `else` on the next line after an `if` expression worked in the challenge lab, but an operator at the start of a line does not continue the previous one: in the lab `val total = 1` followed on the next line by `+ 2` printed `1`. End the line with the operator instead.
+</Callout>
+
+<Callout type="tip" title="Read your own native file">
+`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` is a real Kotlin file in lnastaqim. Lines 14 to 19 hold `class MainActivity : AudioServiceActivity()` and four properties: two `private val` and two `private var`. Line 25 builds a `MethodChannel(...)` with no `new`.
+</Callout>
+
+## Run it yourself
+
+**Dart**: `dart run first_steps.dart`, `dart run errors.dart`, `dart run numbers.dart`.
+
+**Kotlin**: `kotlinc FirstSteps.kt -include-runtime -d fs.jar` then `java -jar fs.jar`. For the other files use the same two commands with their names (`errors.kt` stops at the compiler with exit code 1, so there is nothing to run).
+
+**Swift** (Mac with Xcode): `swiftc -swift-version 5 first_steps.swift -o fs5 && ./fs5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Translate five Dart lines">
+Write the Kotlin for these five Dart lines, then compile them in one file with a `main` that prints them:
+1) `final title = 'Quran';` 2) `var read = 12;` 3) `const maxJuz = 30;` 4) `String describe(int c, {String unit = 'surahs'}) => '$c $unit';` 5) `final size = read > 10 ? 'big' : 'small';`
+
+<Criteria>
+- Five Kotlin lines using `val`, `var`, `const val`, `fun` with a default value, and `if` as an expression.
+- The `const val` is at the top level (outside `main`).
+- The file compiles and prints something.
+</Criteria>
+<Hint>Where Dart has `? :`, Kotlin uses an `if` expression. A named parameter in Dart becomes an ordinary parameter with a default in Kotlin.</Hint>
+<Solution>
+`val title = "Quran"`, `var read = 12`, `const val MAX_JUZ = 30` (top level), `fun describe(c: Int, unit: String = "surahs") = "$c $unit"` and `val size = if (read > 10) "big" else "small"`. Put in one file with a `main` that prints `"$title $read $MAX_JUZ ${describe(114)} ${describe(1, unit = "surah")} $size"`, it compiled here and printed `Quran 12 30 114 surahs 1 surah big`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Read MainActivity.kt as a Dart developer">
+Open `android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` (read-only). For lines 14 to 25, list each declaration and say whether it is a `val` or a `var`, and what its Dart counterpart would be. Find one place that creates an object without `new`.
+
+<Criteria>
+- The two `private val` lines and the two `private var` lines named, with a Dart counterpart each (`final` or a mutable field).
+- The line that builds a `MethodChannel`, with a note that lnastaqim's Dart code does not use `new` either.
+- A sentence that says what you could not translate yet (the `?` after `String` and the `:` after the class name).
+</Criteria>
+<Hint>`private val CHANNEL = "..."` has no type written: the compiler infers `String`. The `?` after a type belongs to lesson B3, and the `:` after the class name introduces what the class inherits from (lesson B4).</Hint>
+<Solution>
+`private val CHANNEL` and `private val EVENTS` (lines 16 and 17) are read-only strings, like a Dart `final` field. `private var fullUrl: String? = null` and `private var linksReceiver: BroadcastReceiver? = null` (lines 18 and 19) are mutable fields that may hold nothing, like Dart fields of a nullable type; lesson B3 explains the `?`. Line 25, `MethodChannel(flutterEngine.dartExecutor, CHANNEL)`, creates an object with no `new`. Dart code does not need it either: the only five lines in lnastaqim's `lib/` that contain the word `new` followed by a capital letter are comments. The `: AudioServiceActivity()` on line 14 introduces what the class inherits from, here `AudioServiceActivity`; lesson B4 covers it.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="One function, two languages">
+Write `prayerLabel(name, minutes, soon)` in Kotlin: it returns `"Fajr: now"` when `minutes` is 0 or less, `"Dhuhr: in 45 min"` for under 60 minutes, and `"Asr: in 2 h 10 min"` otherwise, with `" (soon)"` added when `soon` is true. `soon` defaults to false. Call it with a named argument in Kotlin, then port it to Dart and compare the two.
+
+<Criteria>
+- Kotlin uses `if` as an expression and a default value, and one call uses named arguments in a different order.
+- The Dart port uses a named parameter in braces.
+- Output of both programs copied from your terminal, identical.
+- One sentence on the biggest difference you noticed.
+</Criteria>
+<Hint>Hours are `minutes / 60` and the remainder is `minutes % 60`. In Dart the integer division is `~/`.</Hint>
+<Solution>
+Kotlin: `fun prayerLabel(name: String, minutes: Int, soon: Boolean = false): String { val whenText = if (minutes <= 0) "now" else if (minutes < 60) "in $minutes min" else "in ${minutes / 60} h ${minutes % 60} min"; return if (soon) "$name: $whenText (soon)" else "$name: $whenText" }`. Called as `prayerLabel("Fajr", 0)`, `prayerLabel("Dhuhr", 45, soon = true)` and `prayerLabel(minutes = 130, name = "Asr")`, it printed `Fajr: now`, `Dhuhr: in 45 min (soon)` and `Asr: in 2 h 10 min`. The Dart port declares `{bool soon = false}`, uses nested `? :` and `~/`, and printed the same three lines. The main difference: Kotlin names parameters at the call site, Dart at the declaration.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which Kotlin keyword is closest to Dart's final?"
+	options={['var', 'val', 'const val', 'lateinit']}
+	answer={1}
+	explain="val declares a variable that is assigned once and cannot be reassigned. const val is the compile-time constant."
+/>
+<Question
+	id="q2"
+	prompt="What did Int.MAX_VALUE + 1 print in the Kotlin lab?"
+	options={['2147483648', '-2147483648', 'It did not compile', '0']}
+	answer={1}
+	explain="Kotlin's Int is 32 bits, so the sum wrapped around to -2147483648. In Dart on native platforms the same number printed 2147483648."
+/>
+<Question
+	id="q3"
+	prompt="How does Kotlin let you name a parameter at the call, compared with Dart?"
+	options={['Only parameters declared in braces can be named', 'Any parameter can be named at the call', 'Named arguments do not exist in Kotlin', 'Only the last parameter can be named']}
+	answer={1}
+	explain="Kotlin's functions page says you can name one or more arguments when calling, in any order. Dart decides it in the declaration with braces."
+/>
+<Question
+	id="q4"
+	prompt="Where Dart uses the ternary operator ? :, what does Kotlin's documentation point to?"
+	options={['An if expression', 'The elvis operator', 'A when with no subject only', 'A for loop']}
+	answer={0}
+	explain="Kotlin's control-flow page says the if expression serves the same purpose as the ternary operator; the else branch is required."
+/>
+<Question
+	id="q5"
+	prompt="What does (0..<5).map { it * it } print in the lab?"
+	options={['[1, 4, 9, 16, 25]', '[0, 1, 4, 9, 16]', '[0, 1, 4, 9, 16, 25]', 'an error']}
+	answer={1}
+	explain="0..<5 excludes the end, so the values are 0 to 4, and their squares are 0, 1, 4, 9, 16."
+/>
+<Question
+	id="q6"
+	prompt="What does the Kotlin compiler report for val a = 1 followed by a = 2?"
+	options={['A warning only', "'val' cannot be reassigned.", 'Nothing, it compiles', 'A run-time exception']}
+	answer={1}
+	explain="The lab printed errors.kt:3:5: error: 'val' cannot be reassigned. and the compiler exited with code 1."
+/>
+</Quiz>
+
+## Further reading
+
+- [Basic syntax (Kotlin docs)](https://kotlinlang.org/docs/basic-syntax.html)
+- [Functions (Kotlin docs)](https://kotlinlang.org/docs/functions.html)
+- [Conditions and loops (Kotlin docs)](https://kotlinlang.org/docs/control-flow.html)
+- [Ranges and progressions (Kotlin docs)](https://kotlinlang.org/docs/ranges.html)
+- [Strings and templates (Kotlin docs)](https://kotlinlang.org/docs/strings.html)
+- [Properties: const and lateinit (Kotlin docs)](https://kotlinlang.org/docs/properties.html)
+- [Numbers (Kotlin docs)](https://kotlinlang.org/docs/numbers.html)
+- [Classes, no new keyword (Kotlin docs)](https://kotlinlang.org/docs/classes.html)
+- [Coding conventions, semicolons (Kotlin docs)](https://kotlinlang.org/docs/coding-conventions.html)
+- [Variables (Dart)](https://dart.dev/language/variables)
+- [Functions (Dart)](https://dart.dev/language/functions)
+- [Branches (Dart)](https://dart.dev/language/branches)
+- [Built-in types (Dart)](https://dart.dev/language/built-in-types)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you will read and edit the Kotlin half of the project shell. Everything in this lesson, `val`, `var`, `fun`, string templates and `if` as an expression, is on the first screen of `MainActivity.kt`.
+</FeedsInto>

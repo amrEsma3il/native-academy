@@ -147,3 +147,62 @@
     - https://docs.gradle.org/current/userguide/gradle_wrapper.html
     - https://developer.apple.com/documentation/xcode/adding-package-dependencies-to-your-app
     - https://git-scm.com/docs/gitignore
+
+- id: debugging-tools
+  area: build
+  flutter: "Flutter DevTools: inspector, performance, CPU, network, debugger, memory, logging"
+  android: "Android Studio: debugger, Logcat, Layout Inspector, and the Network Inspector inside the App Inspection window"
+  ios: "Xcode: breakpoints, Debug View Hierarchy, Debug Memory Graph; Instruments for profiling"
+  notes_en: "The loop is the same everywhere: inspect the view tree, read the logs, step through code, watch network and memory. Only the tool names differ. Apple's pages checked do not name LLDB, so the iOS lesson must confirm it."
+  notes_ar: "الحلقة واحدة في كل مكان: افحص شجرة الواجهة، واقرأ السجلات، وتتبّع الكود خطوة خطوة، وراقب الشبكة والذاكرة. تختلف أسماء الأدوات فقط. وصفحات Apple المفحوصة لا تذكر LLDB، فعلى درس iOS أن يتحقق منه."
+  status: stable
+  lessonSlug: android/debugging-tools
+  verify: [ios]
+  verified_on: 2026-11-07
+  sources:
+    - https://docs.flutter.dev/tools/devtools
+    - https://developer.android.com/studio/debug
+    - https://developer.android.com/studio/debug/layout-inspector
+    - https://developer.android.com/studio/debug/network-profiler
+    - https://developer.apple.com/documentation/xcode/diagnosing-and-resolving-bugs-in-your-running-app
+    - https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use
+
+- id: crash-reporting
+  area: build
+  flutter: "firebase_crashlytics: hook FlutterError.onError and PlatformDispatcher.onError; upload debug symbols for obfuscated builds"
+  android: "Firebase Crashlytics via the Gradle plugin com.google.firebase.crashlytics; mapping files make obfuscated traces readable; Android vitals in Play Console shows crash and ANR rates without any SDK"
+  ios: "Firebase Crashlytics: set Debug Information Format to DWARF with dSYM File and add the upload run script; Xcode Organizer and MetricKit give metrics without a third-party SDK"
+  notes_en: "Symbol files (dSYM, R8 mapping) are what make traces readable. In lnastaqim the plugin is declared, but no Dart code and no Gradle plugin line uses it; whether native crashes still reach the console was not checked."
+  notes_ar: "ملفات الرموز (dSYM وخريطة R8) هي التي تجعل الآثار مقروءة. وفي lnastaqim الإضافة معلنة، لكن لا يستعملها أي كود Dart ولا سطر Gradle؛ ولم يُفحص هل تصل الأعطال الأصلية إلى اللوحة رغم ذلك."
+  since: { ios: "MXMetricManager: iOS 13 (Apple marks it deprecated in favour of MetricManager)" }
+  status: stable
+  lessonSlug: fundamentals/crash-reporting-analytics
+  repo: "pubspec.yaml (firebase_crashlytics is declared and unused)"
+  verify: [notes]
+  verified_on: 2026-11-07
+  sources:
+    - https://firebase.google.com/docs/crashlytics/flutter/get-started
+    - https://firebase.google.com/docs/crashlytics/android/get-started
+    - https://firebase.google.com/docs/crashlytics/ios/get-started
+    - https://developer.android.com/topic/performance/vitals
+    - https://developer.apple.com/documentation/metrickit
+
+- id: certificate-pinning
+  area: build
+  flutter: "dart:io HttpClient.badCertificateCallback and SecurityContext; Dio's IOHttpClientAdapter with validateCertificate comparing a SHA-256 fingerprint"
+  android: "Network Security Config: a pin-set with SHA-256 digests, an expiration date and a backup pin"
+  ios: "URLSession delegate urlSession(_:didReceive:completionHandler:) with SecTrustEvaluateWithError; Info.plist NSPinnedDomains"
+  notes_en: "Pin a public key or an intermediate, never only the leaf, and ship a backup pin. A pin that expires, or a certificate you cannot rotate, can lock users out."
+  notes_ar: "ثبّت مفتاحًا عامًا أو شهادة وسيطة لا الورقة وحدها، وأرسل مع التطبيق دبوسًا احتياطيًا. فالدبوس المنتهي أو الشهادة التي لا تستطيع تدويرها قد يقفلان المستخدمين خارج التطبيق."
+  since: { ios: "NSPinnedDomains: iOS 14; SecTrustEvaluateWithError: iOS 12" }
+  status: stable
+  lessonSlug: mobile-security/certificate-pinning-both-platforms
+  verify: [notes]
+  verified_on: 2026-11-07
+  sources:
+    - https://api.dart.dev/stable/dart-io/HttpClient/badCertificateCallback.html
+    - https://api.dart.dev/stable/dart-io/SecurityContext-class.html
+    - https://pub.dev/packages/dio
+    - https://developer.android.com/privacy-and-security/security-config
+    - https://developer.apple.com/documentation/security/sectrustevaluatewitherror(_:_:)
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains

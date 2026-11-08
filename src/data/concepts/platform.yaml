@@ -270,3 +270,101 @@
     - https://developer.apple.com/documentation/xcode/gathering-information-about-memory-use
     - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting/
 
+
+- id: camera-capture
+  area: platform
+  flutter: "camera plugin (Android uses its CameraX implementation); needs camera and microphone usage strings on iOS"
+  android: "CameraX (androidx.camera): Preview, ImageCapture, ImageAnalysis and VideoCapture use cases; permission CAMERA"
+  ios: "AVFoundation: AVCaptureSession with inputs and outputs, AVCapturePhotoOutput for stills; Info.plist NSCameraUsageDescription"
+  notes_en: "All three bind a preview and one or more outputs (photo, analysis, video) to a camera session, and each needs a camera permission with a user-facing reason."
+  notes_ar: "المنصات الثلاث تربط معاينة ومخرجًا أو أكثر (صورة أو تحليل أو فيديو) بجلسة كاميرا، وكل منها تحتاج إذن كاميرا مع سبب يراه المستخدم."
+  since: { ios: "AVCaptureSession: iOS 4; AVCapturePhotoOutput: iOS 10; NSCameraUsageDescription: iOS 7" }
+  status: stable
+  lessonSlug: android/camerax
+  repo: "android/app/src/main/AndroidManifest.xml (CAMERA permission is declared)"
+  verify: [android]
+  verified_on: 2026-11-07
+  sources:
+    - https://pub.dev/packages/camera
+    - https://developer.android.com/media/camera/camerax/architecture
+    - https://developer.android.com/reference/android/Manifest.permission
+    - https://developer.apple.com/documentation/avfoundation/avcapturesession
+    - https://developer.apple.com/documentation/avfoundation/avcapturephotooutput
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/nscamerausagedescription
+
+- id: biometric-auth
+  area: platform
+  flutter: "local_auth plugin (Android needs FlutterFragmentActivity)"
+  android: "androidx.biometric BiometricPrompt with setAllowedAuthenticators (BIOMETRIC_STRONG, DEVICE_CREDENTIAL); setNegativeButtonText cannot be combined with DEVICE_CREDENTIAL"
+  ios: "LocalAuthentication: LAContext.evaluatePolicy; Info.plist NSFaceIDUsageDescription for Face ID"
+  notes_en: "Ask for strong biometrics for sensitive actions and allow a device-credential fallback only if your threat model accepts it. A plain yes or no from the prompt is weaker than a key that is bound to the authentication."
+  notes_ar: "اطلب بيومترية قوية للإجراءات الحساسة، ولا تسمح ببديل بيانات الجهاز إلا إذا قبله نموذج التهديد عندك. والنتيجة المجردة نعم أو لا أضعف من مفتاح مرتبط بالمصادقة."
+  since: { ios: "LAContext: iOS 8; NSFaceIDUsageDescription: iOS 11" }
+  status: stable
+  lessonSlug: android/biometric-prompt
+  verify: [android]
+  verified_on: 2026-11-07
+  sources:
+    - https://pub.dev/packages/local_auth
+    - https://developer.android.com/identity/sign-in/biometric-auth
+    - https://developer.apple.com/documentation/localauthentication/lacontext
+    - https://developer.apple.com/documentation/bundleresources/information-property-list/nsfaceidusagedescription
+
+- id: bluetooth-le
+  area: platform
+  flutter: "flutter_blue_plus: BLE central role only; its README says Bluetooth Classic is not supported (a separate flutter_blue_classic package exists); its license asks for a commercial licence for for-profit use"
+  android: "BLE: BluetoothLeScanner then BluetoothGatt; Classic: BluetoothAdapter with RFCOMM BluetoothSocket; runtime permissions BLUETOOTH_SCAN, BLUETOOTH_CONNECT, BLUETOOTH_ADVERTISE from Android 12"
+  ios: "CoreBluetooth: CBCentralManager scans and connects, CBPeripheral is the remote device; Info.plist NSBluetoothAlwaysUsageDescription"
+  notes_en: "BLE is the portable choice across all three. Android 12 split Bluetooth into scan, connect and advertise permissions, while iOS asks once through a usage string. Whether a generic iOS app can use Bluetooth Classic is not settled by the pages checked: Apple lists a Core Bluetooth Classic article, and the ExternalAccessory framework is for MFi accessories."
+  notes_ar: "BLE هو الخيار المشترك بين الثلاث. قسّم Android 12 البلوتوث إلى أذونات مسح واتصال وإعلان، بينما يسأل iOS مرة واحدة عبر نص الاستخدام. أما هل يستطيع تطبيق iOS عام استعمال البلوتوث الكلاسيكي فلم تحسمه الصفحات التي فُحصت: لدى Apple مقال عن Core Bluetooth الكلاسيكي، وإطار ExternalAccessory مخصص لملحقات MFi."
+  since: { android: "BLUETOOTH_* runtime permissions: Android 12", ios: "CBCentralManager: iOS 5; NSBluetoothAlwaysUsageDescription: iOS 13" }
+  status: stable
+  lessonSlug: android/bluetooth-classic-and-ble
+  verify: [ios, notes]
+  verified_on: 2026-11-07
+  sources:
+    - https://pub.dev/packages/flutter_blue_plus
+    - https://developer.android.com/develop/connectivity/bluetooth/bt-permissions
+    - https://developer.android.com/develop/connectivity/bluetooth/ble/find-ble-devices
+    - https://developer.android.com/develop/connectivity/bluetooth/connect-bluetooth-devices
+    - https://developer.apple.com/documentation/corebluetooth
+    - https://developer.apple.com/documentation/corebluetooth/cbcentralmanager
+
+- id: push-notifications
+  area: platform
+  flutter: "firebase_messaging (the Flutter plugin for Firebase Cloud Messaging)"
+  android: "Firebase Cloud Messaging: a service extending FirebaseMessagingService; Android 13 and later need the POST_NOTIFICATIONS runtime permission"
+  ios: "APNs: UNUserNotificationCenter for permission, registerForRemoteNotifications for the device token, the Push Notifications capability; FCM on iOS delivers through APNs"
+  notes_en: "The system delivers the push, not your app. Each platform needs a permission step and a token. Firebase hides the APNs token handling behind one API, but you upload an APNs key in the Firebase console."
+  notes_ar: "النظام هو الذي يوصل الإشعار البعيد لا تطبيقك. وتحتاج كل منصة إلى خطوة إذن ورمز (token). ويخفي Firebase التعامل مع رمز APNs خلف واجهة واحدة، لكنك ترفع مفتاح APNs في لوحة Firebase."
+  since: { android: "POST_NOTIFICATIONS: Android 13", ios: "UNUserNotificationCenter: iOS 10; registerForRemoteNotifications: iOS 8" }
+  status: stable
+  lessonSlug: android/push-notifications-fcm
+  verify: [android]
+  verified_on: 2026-11-07
+  sources:
+    - https://pub.dev/packages/firebase_messaging
+    - https://firebase.google.com/docs/cloud-messaging/android/client
+    - https://developer.android.com/guide/topics/ui/notifiers/notification-permission
+    - https://firebase.google.com/docs/cloud-messaging/ios/client
+    - https://developer.apple.com/documentation/usernotifications/unusernotificationcenter
+    - https://developer.apple.com/documentation/uikit/uiapplication/registerforremotenotifications()
+
+- id: app-attestation
+  area: platform
+  flutter: "No first-party plugin; third-party packages exist on pub.dev (none vetted here)"
+  android: "Play Integrity API: app and device integrity verdicts (for example MEETS_DEVICE_INTEGRITY)"
+  ios: "App Attest (DCAppAttestService) validates the app instance; DeviceCheck (DCDevice) gives a per-device token and two bits your server manages"
+  notes_en: "Attestation shows your server that a request comes from a genuine app on a genuine device. It proves nothing alone: your backend must verify the result."
+  notes_ar: "الـ attestation يُري خادمك أن الطلب جاء من تطبيق أصلي على جهاز أصلي. ولا يثبت شيئًا وحده: يجب أن يتحقق خلفيّتك من النتيجة."
+  since: { ios: "DCAppAttestService: iOS 14; DCDevice: iOS 11" }
+  status: stable
+  lessonSlug: mobile-security/hardening-android
+  verify: [flutter, android]
+  verified_on: 2026-11-07
+  sources:
+    - https://developer.android.com/google/play/integrity
+    - https://developer.android.com/google/play/integrity/verdicts
+    - https://developer.apple.com/documentation/devicecheck/dcappattestservice
+    - https://developer.apple.com/documentation/devicecheck/dcdevice
+    - https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity

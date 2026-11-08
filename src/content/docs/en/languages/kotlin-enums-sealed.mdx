@@ -1,0 +1,424 @@
+---
+title: "Enums and sealed types"
+description: "How Dart, Kotlin and Swift model a fixed set of choices: enums with fields and methods, sealed hierarchies, and the compiler check that makes you handle every case."
+kind: lesson
+goal: "Model a screen state (loading, success, error) as a sealed type in Kotlin, read the compiler error when a case is missing, and map it to Dart 3 sealed classes and Swift enums with associated values."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-classes-data-objects]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (sealed classes and switch patterns need language version 3.0)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-07
+concepts: [immutable-state-model, typed-failure]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+An **enum** is a light switch with a fixed set of positions, and a **sealed type** is a restaurant menu printed once and for all: the kitchen (the compiler) knows every dish, so a waiter (your `when` or `switch`) that forgets one gets stopped before the restaurant opens.
+
+## Why it exists, and a short history
+
+Many values in an app are not "any string" or "any number" but one of a short, known list: a prayer, a theme mode, a playback phase. Kotlin's documentation describes enum classes as representing "a fixed set of possible values", and says each value is an **enum constant** that behaves like a singleton object, so it can have properties, functions and custom behavior. Dart's page on enumerated types says the same about its **enhanced enums**: they can declare fields, methods and `const` constructors, "limited to a fixed number of known constant instances", and they need a language version of at least 2.17.
+
+An enum is not enough when each choice carries different data: a loading state has nothing, a success state has a list, an error state has a message. Kotlin's enum page says it directly: if you need to hold different data or have a different structure for each case, use sealed classes or interfaces. A **sealed** type is the answer. Kotlin's page says all direct subclasses of a sealed class "are known at compile time" and that no other subclass can appear outside the module and package where it is defined. Dart's class modifiers page says a `sealed` class "prevents a class from being extended or implemented outside its own library" and that the compiler "is aware of any possible direct subtypes", so it can warn you when a `switch` does not handle all of them. Dart's class modifiers need a language version of at least 3.0. Swift reached the same goal differently: an enum case can carry **associated values** of other types, and Swift's guide says a `switch` on an enum must be exhaustive.
+
+## Step by step
+
+First, five terms:
+- **Enum constant (entry)**: one of the fixed values of an enum.
+- **Sealed type**: a type whose full list of subtypes the compiler knows.
+- **Exhaustive**: a `when` or `switch` that covers every possible case.
+- **Associated data**: values stored inside one case (the list in `Success`, the message in `Failure`).
+- **Branch**: one arm of a `when` or `switch`.
+
+### 1. Start with a plain enum
+
+All three languages let an enum carry fields and methods. In Kotlin you list the entries and call `Prayer.entries`; in Dart you call `Prayer.values`. Both give the constants in declaration order.
+
+### 2. Move to a sealed type when cases carry different data
+
+A `Success` holds a list and a `Failure` holds a message, so they cannot be one enum. Declare a `sealed` parent and one subtype per case. In Kotlin a `data class` gives each case `equals`, `hashCode` and `toString`, and a `data object` is the right choice for a case with no data: Kotlin's object page says it makes `toString()` return the name of the object.
+
+### 3. Let the compiler check every branch
+
+Use the sealed value in a `when` expression (Kotlin) or a `switch` expression (Dart). With a sealed parent, Kotlin's page says you "don't need to add an else clause", and Dart's branches page says the exhaustiveness check reports "a compile-time error if it's possible for a value to enter a switch but not match any of the cases". Remove a branch in the lab below and the code stops compiling.
+
+### 4. Beware the escape hatch
+
+`else` (Kotlin) and `_` or `default` (Dart) cover everything, so the compiler stops checking. When you add a new state later, those branches take it silently. Prefer listing every case.
+
+## See it
+
+<Mermaid
+	caption="A sealed UiState has a closed list of children. The switch has one branch for each, and the compiler checks that none is missing."
+	chart={`flowchart TB
+    S["sealed UiState"]
+    L["Loading"]
+    OK["Success(items)"]
+    F["Failure(message)"]
+    W["when / switch: one branch per child"]
+    S --> L
+    S --> OK
+    S --> F
+    L --> W
+    OK --> W
+    F --> W`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['immutable-state-model', 'typed-failure']} />
+
+The same small task in all three languages: a Prayer enum with fields and a method (Dart and Kotlin), and a screen state with three cases, rendered by an exhaustive `when` or `switch`. Swift is taught properly in lessons B12 to B21; its tab is short on purpose, and its enums with associated values come back in B15.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="state_lab.dart (run with: dart run state_lab.dart)"
+// Dart 3: enhanced enum + sealed class + exhaustive switch expression.
+enum Prayer {
+  fajr(2, 'Fajr'),
+  dhuhr(4, 'Dhuhr'),
+  maghrib(3, 'Maghrib');
+
+  const Prayer(this.rakaat, this.label);
+  final int rakaat;
+  final String label;
+
+  String describe() => '$label has $rakaat rakaat';
+}
+
+sealed class UiState {
+  const UiState();
+}
+
+class Loading extends UiState {
+  const Loading();
+}
+
+class Success extends UiState {
+  const Success(this.items);
+  final List<String> items;
+}
+
+class Failure extends UiState {
+  const Failure(this.message);
+  final String message;
+}
+
+String render(UiState state) => switch (state) {
+      Loading() => 'spinner',
+      Success(:final items) => 'list of ${items.length}: ${items.join(', ')}',
+      Failure(:final message) => 'error: $message',
+    };
+
+void main() {
+  for (final p in Prayer.values) {
+    print(p.describe());
+  }
+  print(Prayer.fajr.name);
+  print(Prayer.values.byName('maghrib').rakaat);
+  final states = <UiState>[const Loading(), const Success(['a', 'b']), const Failure('offline')];
+  for (final s in states) {
+    print(render(s));
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="StateLab.kt (kotlinc StateLab.kt -d out, then java -cp out:kotlin-stdlib.jar StateLabKt)"
+// Kotlin: enum class + sealed interface + exhaustive when.
+enum class Prayer(val rakaat: Int, val label: String) {
+    FAJR(2, "Fajr"),
+    DHUHR(4, "Dhuhr"),
+    MAGHRIB(3, "Maghrib");
+
+    fun describe() = "$label has $rakaat rakaat"
+}
+
+sealed interface UiState {
+    data object Loading : UiState
+    data class Success(val items: List<String>) : UiState
+    data class Failure(val message: String) : UiState
+}
+
+fun render(state: UiState): String = when (state) {
+    UiState.Loading -> "spinner"
+    is UiState.Success -> "list of ${state.items.size}: ${state.items.joinToString(", ")}"
+    is UiState.Failure -> "error: ${state.message}"
+}
+
+fun main() {
+    for (p in Prayer.entries) println(p.describe())
+    println(Prayer.FAJR.name)
+    println(Prayer.valueOf("MAGHRIB").rakaat)
+    val states = listOf(UiState.Loading, UiState.Success(listOf("a", "b")), UiState.Failure("offline"))
+    for (s in states) println(render(s))
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="state_lab.swift (swiftc state_lab.swift -o lab)"
+// Swift: enum with associated values + exhaustive switch (taught in B15).
+enum UiState {
+    case loading
+    case success([String])
+    case failure(String)
+}
+
+func render(_ state: UiState) -> String {
+    switch state {
+    case .loading: return "spinner"
+    case .success(let items): return "list of \(items.count): \(items.joined(separator: ", "))"
+    case .failure(let message): return "error: \(message)"
+    }
+}
+
+let states: [UiState] = [.loading, .success(["a", "b"]), .failure("offline")]
+for s in states { print(render(s)) }
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+Fajr has 2 rakaat
+Dhuhr has 4 rakaat
+Maghrib has 3 rakaat
+fajr
+3
+spinner
+list of 2: a, b
+error: offline
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+Fajr has 2 rakaat
+Dhuhr has 4 rakaat
+Maghrib has 3 rakaat
+FAJR
+3
+spinner
+list of 2: a, b
+error: offline
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+spinner
+list of 2: a, b
+error: offline
+```
+
+</TabItem>
+</Tabs>
+
+Now delete one branch (the `Failure` branch) from each `render` function. This is what each compiler said, captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+dart/missing_branch.dart:19:41: Error: The type 'UiState' is not exhaustively matched by the switch cases since it doesn't match 'Failure()'.
+ - 'UiState' is from 'dart/missing_branch.dart'.
+Try adding a wildcard pattern or cases that match 'Failure()'.
+String render(UiState state) => switch (state) {
+                                        ^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/MissingBranch.kt:7:38: error: 'when' expression must be exhaustive. Add the 'is Failure' branch or an 'else' branch.
+fun render(state: UiState): String = when (state) {
+                                     ^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode (Swift 5 mode printed the same error)"
+sw/missing_case.swift:8:5: error: switch must be exhaustive
+ 6 | 
+ 7 | func render(_ state: UiState) -> String {
+ 8 |     switch state {
+   |     |- error: switch must be exhaustive
+   |     `- note: add missing case: '.failure(_)'
+ 9 |     case .loading: return "spinner"
+10 |     case .success(let items): return "list of \(items.count)"
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: all three programs printed the same three render lines; the Swift binary printed identical output in Swift 5 and Swift 6 mode. Every missing branch was a compile error, and all three messages name the missing case. Two more Kotlin results: a `when` used as a statement on a sealed value is also an error ("`when` expression must be exhaustive"), and a `when` over the `Prayer` enum with one entry missing fails the same way. Dart's `switch` over an enum with one value missing fails with "not exhaustively matched ... `Prayer.maghrib`".
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Sealed means different things at the edges">
+Dart's `sealed` is about libraries: only files in the same library can extend the class. Kotlin's `sealed` is about the package and module: direct subclasses must be in the same package and module. Swift enums have no subclasses at all: the cases are written inside the enum.
+</Callout>
+
+<Callout type="pitfall" title="An else branch hides the next state you add">
+We added an `Empty` state to a Kotlin sealed interface whose `when` still had `else -> "something else"`. It compiled, and running it printed `something else`: the new state was swallowed by the catch-all. Without the `else`, adding `Empty` was a compile error that named it (`Add the 'Empty' branch or an 'else' branch`).
+</Callout>
+
+<Callout type="tip" title="data object for states with no data">
+Write `data object Loading : UiState` instead of a plain `object`. Kotlin's documentation says a `data object` makes `toString()` return the object's name and gives it `equals` and `hashCode`, so logs and tests read well.
+</Callout>
+
+<Callout type="gotcha" title="Dart enums are already sealed">
+Dart's enum page notes that all enums automatically extend `Enum` and are sealed: they cannot be subclassed, implemented or mixed in. That is why a `switch` over an enum can be exhaustive without a default.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-07, and counts may drift.
+
+- Its screen states are plain `abstract class` hierarchies, not sealed ones. `HadithState` (`lib/features/7adis/business_logic/a7adiths_state.dart`) has `HadithInitial`, `HadithLoading`, `HadithLoaded`, `HadithError` and `HadithDownloadProgress`, and the screen reads it with a chain of `is` checks (`lib/features/7adis/presentation/view/a7adith_screen.dart`, for example `if (state is HadithLoaded)`). Adding a sixth state there would not break the build.
+- Its one-shot effects are sealed: 11 files declare a `sealed class` (for example `RadioEffect` in `lib/features/radio_stream_channels/business_logic/radio_state.dart`), and `radio_screen.dart` reads it with `switch (state.effect)` and a `case null`. This is the pattern this lesson teaches, already in use.
+- It declares 58 top-level `enum`s outside generated files, for example `RadioPhase` in the same radio file.
+
+## Run it yourself
+
+**Dart**: save `state_lab.dart` and run `dart run state_lab.dart`. Then delete the `Failure(:final message)` line and run again to read the compile error.
+
+**Kotlin**: save `StateLab.kt`, compile it with `kotlinc StateLab.kt -d out`, and run it with `java -cp out:<path to kotlin-stdlib.jar> StateLabKt` (the jar is in the `lib` folder of your Kotlin compiler). On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`.
+
+**Swift**: save `state_lab.swift` and run `swiftc -swift-version 5 state_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`. Delete the `.failure` case from the `switch` to read the error.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Enum or sealed?">
+For each item say whether an enum or a sealed type fits better, and why: 1) the four prayer-time calculation methods, 2) a network call that is idle, loading, loaded with a list, or failed with a message, 3) a theme mode of light, dark or system, 4) a search result that is a verse (with number and text) or a hadith (with book and number).
+
+<Criteria>
+- A choice for each of the four items.
+- One reason per item that mentions whether the cases carry different data.
+</Criteria>
+<Hint>Ask whether every case has the same shape. If every case is just a name, an enum is enough.</Hint>
+<Solution>
+1) Enum: just names. 2) Sealed: `Loaded` has a list and `Failed` has a message, `Idle` and `Loading` have nothing. 3) Enum: three names. 4) Sealed: the two results have different fields. A rule of thumb: same shape means enum, different shapes means sealed.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Add a state and read three compiler errors">
+Start from the three programs. Add an `Empty` state (no data) to the sealed type in Dart and Kotlin and to the enum in Swift, without touching `render`. Compile each one and copy the three error messages. Then, in the Kotlin version only, add `else -> "something else"` and run it.
+
+<Criteria>
+- Three compile errors, each naming the missing `Empty` case.
+- The Kotlin `else` version compiles and prints `something else`.
+- One sentence on which version you would rather ship, and why.
+</Criteria>
+<Hint>In Kotlin write `data object Empty : UiState`. In Dart write `class Empty extends UiState { const Empty(); }`. In Swift add `case empty`.</Hint>
+<Solution>
+Kotlin printed: `'when' expression must be exhaustive. Add the 'Empty' branch or an 'else' branch.` Dart printed: `The type 'UiState' is not exhaustively matched by the switch cases since it doesn't match 'Empty()'.` Swift printed `switch must be exhaustive` with the note `add missing case: '.empty'`. With `else -> "something else"` the Kotlin file compiled and printed `something else`. Ship the version without `else`: the error is the reminder to decide what the new state should show.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Make lnastaqim's HadithState sealed">
+Read `HadithState` and how `a7adith_screen.dart` consumes it (read only, do not edit the repo). Write the same five states as a sealed hierarchy in Kotlin and in Dart, with one exhaustive `when` and one exhaustive `switch` that turn a state into a short title. Compile and run both, and list what the compiler would now catch that the `is` chain does not.
+
+<Criteria>
+- Five states in each language, with `DownloadProgress` carrying a slug and a progress value.
+- One exhaustive `when` and one exhaustive `switch`, run, with output shown.
+- At least two things the compiler now catches (a new state, a forgotten case).
+</Criteria>
+<Hint>Copy the field names from the repo file: `hadiths`, `message`, `slug`, `progress`. Use `data object` for the two states with no data.</Hint>
+<Solution>
+A working answer prints `start`, `loading`, `2 hadiths`, `error: offline` and `bukhari 50%` in both languages (we ran a Kotlin `sealed interface HadithState` with `data object Initial`, `data object Loading`, and `data class` for `Loaded`, `Error` and `DownloadProgress`, and a Dart `sealed class HadithState` with five subclasses; the Kotlin `data class` also made two equal `DownloadProgress` values compare equal, which the repo writes by hand with `operator ==` and `hashCode`). The compiler now catches: a sixth state added later that a screen forgot to handle, and a branch deleted by mistake. The `is` chain never complains in either case.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which fits better for a state with Loading, Success(items) and Failure(message)?"
+	options={['An enum', 'A sealed type', 'A typedef', 'A string constant']}
+	answer={1}
+	explain="The cases carry different data, which an enum cannot do. A sealed type has one subtype per case and a closed list the compiler knows."
+/>
+<Question
+	id="q2"
+	prompt="What happens in Kotlin when a `when` expression on a sealed interface misses a subtype and has no else?"
+	options={['It runs and returns null', 'It throws at run time', 'It does not compile', 'It prints a warning only']}
+	answer={2}
+	explain="The compiler reports that the `when` expression must be exhaustive and names the missing branch."
+/>
+<Question
+	id="q3"
+	prompt="You add a new subtype to a sealed type, but one `when` has an `else` branch. What happens?"
+	options={['A compile error in that `when`', 'The new subtype goes to the else branch silently', 'Kotlin removes the else', 'The program crashes at start']}
+	answer={1}
+	explain="`else` covers every case, so the exhaustiveness check has nothing left to report. Our lab printed `something else` for the new `Empty` state."
+/>
+<Question
+	id="q4"
+	prompt="In Dart, what does the `sealed` modifier stop code outside the library from doing?"
+	options={['Calling the class', 'Extending or implementing it', 'Importing it', 'Printing it']}
+	answer={1}
+	explain="Dart's class modifiers page says it prevents a class from being extended or implemented outside its own library, which is why the compiler can list every subtype."
+/>
+<Question
+	id="q5"
+	prompt="How does Swift attach different data to the different cases of one type?"
+	options={['With a sealed modifier', 'With associated values on enum cases', 'With a data class', 'With a typedef']}
+	answer={1}
+	explain="A Swift enum case can store values of other types alongside it, such as `.success([String])` or `.failure(String)`. Lesson B15 covers this."
+/>
+<Question
+	id="q6"
+	prompt="Which is true of lnastaqim's `HadithState` today?"
+	options={['It is a sealed class', 'It is an abstract class read with `is` checks', 'It is a Kotlin enum', 'It is a freezed union']}
+	answer={1}
+	explain="`HadithState` is declared `abstract class`, and the screen checks `state is HadithLoaded` and similar. Its one-shot effects, such as `RadioEffect`, are the sealed ones."
+/>
+</Quiz>
+
+## Further reading
+
+- [Enum classes (Kotlin)](https://kotlinlang.org/docs/enum-classes.html)
+- [Sealed classes and interfaces (Kotlin)](https://kotlinlang.org/docs/sealed-classes.html)
+- [Object declarations and expressions, data objects (Kotlin)](https://kotlinlang.org/docs/object-declarations.html)
+- [Enumerated types (Dart)](https://dart.dev/language/enums)
+- [Class modifiers, sealed (Dart)](https://dart.dev/language/class-modifiers)
+- [Branches and exhaustiveness checking (Dart)](https://dart.dev/language/branches)
+- [Enumerations (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/enumerations/)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** your native screens each get a state type. A sealed state (Kotlin) or an enum with associated values (Swift) gives you the compiler's help that lnastaqim's `abstract class` states do not.
+</FeedsInto>

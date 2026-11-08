@@ -2,10 +2,10 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 171 · done: 21 · planned: 150.
+Lessons: 205 · done: 27 · planned: 178.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
-## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 21/21 done)
+## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 21/25 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -30,17 +30,21 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A19 | `testing-pyramid` | The testing pyramid on mobile | هرم الاختبارات في الموبايل | beginner | 30 | `fundamentals/localization-and-rtl` | done |
 | A20 | `ci-basics` | CI basics for mobile | أساسيات CI للموبايل | beginner | 30 | `fundamentals/testing-pyramid` | done |
 | A21 | `git-for-native-projects` | Git for native projects | Git في المشاريع الأصلية | beginner | 30 | `fundamentals/ci-basics` | done |
+| A22 | `sql-fundamentals` | SQL fundamentals: SELECT, JOIN, indexes, transactions, migrations | أساسيات SQL: SELECT وJOIN والفهارس والمعاملات والترحيل | beginner | 40 | `fundamentals/persistence-kinds` | planned |
+| A23 | `caching-and-offline-first` | Caching and offline-first: HTTP cache, ETag, TTL, single source of truth | التخزين المؤقت والعمل دون اتصال: ذاكرة HTTP وETag وTTL ومصدر الحقيقة الواحد | intermediate | 40 | `fundamentals/networking-http-json`, `fundamentals/sql-fundamentals` | planned |
+| A24 | `api-design-auth-pagination` | API design for mobile: REST conventions, auth and token refresh, pagination, retry, errors | تصميم الـ API للموبايل: REST والمصادقة وتجديد الرمز والترقيم وإعادة المحاولة والأخطاء | intermediate | 40 | `fundamentals/networking-http-json`, `fundamentals/security-basics` | planned |
+| A25 | `crash-reporting-analytics` | Crash reporting and analytics (Crashlytics as the running example) | تقارير الأعطال والتحليلات (مع Crashlytics مثالًا) | beginner | 30 | `fundamentals/anr-and-watchdog`, `fundamentals/packaging-signing-distribution` | planned |
 
-## B. Languages · اللغات من الصفر (`languages/`, 0/23 done)
+## B. Languages · اللغات من الصفر (`languages/`, 6/23 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
-| B1 | `history-kotlin-and-swift` | Why Kotlin and Swift were born | لماذا وُلدت Kotlin وSwift | beginner | 25 | – | planned |
-| B2 | `kotlin-first-steps` | Kotlin first steps (vs Dart) | الخطوات الأولى في Kotlin | beginner | 30 | `languages/history-kotlin-and-swift` | planned |
-| B3 | `kotlin-null-safety` | Kotlin null safety | الأمان من null في Kotlin | beginner | 30 | `languages/kotlin-first-steps` | planned |
-| B4 | `kotlin-classes-data-objects` | Classes, data classes, objects | الأصناف وdata classes والـ objects | beginner | 30 | `languages/kotlin-null-safety` | planned |
-| B5 | `kotlin-enums-sealed` | Enums and sealed types | الـ enums والأنواع المختومة | beginner | 30 | `languages/kotlin-classes-data-objects` | planned |
-| B6 | `kotlin-generics-interfaces` | Generics and interfaces | الـ generics والواجهات | beginner | 30 | `languages/kotlin-enums-sealed` | planned |
+| B1 | `history-kotlin-and-swift` | Why Kotlin and Swift were born | لماذا وُلدت Kotlin وSwift | beginner | 25 | – | done |
+| B2 | `kotlin-first-steps` | Kotlin first steps (vs Dart) | الخطوات الأولى في Kotlin | beginner | 30 | `languages/history-kotlin-and-swift` | done |
+| B3 | `kotlin-null-safety` | Kotlin null safety | الأمان من null في Kotlin | beginner | 30 | `languages/kotlin-first-steps` | done |
+| B4 | `kotlin-classes-data-objects` | Classes, data classes, objects | الأصناف وdata classes والـ objects | beginner | 30 | `languages/kotlin-null-safety` | done |
+| B5 | `kotlin-enums-sealed` | Enums and sealed types | الـ enums والأنواع المختومة | beginner | 30 | `languages/kotlin-classes-data-objects` | done |
+| B6 | `kotlin-generics-interfaces` | Generics and interfaces | الـ generics والواجهات | beginner | 30 | `languages/kotlin-enums-sealed` | done |
 | B7 | `kotlin-extensions-lambdas` | Extensions, lambdas, scope functions | الامتدادات والـ lambdas ودوال النطاق | beginner | 30 | `languages/kotlin-generics-interfaces` | planned |
 | B8 | `kotlin-collections` | Collections and sequences | المجموعات والـ sequences | beginner | 30 | `languages/kotlin-extensions-lambdas` | planned |
 | B9 | `kotlin-errors` | Error handling: exceptions, Result, sealed results | معالجة الأخطاء في Kotlin | beginner | 30 | `languages/kotlin-collections` | planned |
@@ -59,7 +63,7 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | B22 | `reading-java` | Just enough Java to read legacy Android | ما يكفي من Java لقراءة الكود القديم | beginner | 30 | `languages/swift-property-wrappers-macros` | planned |
 | B23 | `reading-objective-c` | Just enough Objective-C to read legacy iOS | ما يكفي من Objective-C لقراءة الكود القديم | beginner | 30 | `languages/reading-java` | planned |
 
-## C. Android native · Android الأصلي (`android/`, 0/39 done)
+## C. Android native · Android الأصلي (`android/`, 0/45 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -85,25 +89,31 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | C20 | `dependency-injection` | DI: manual, Hilt, Koin | حقن الاعتماديات | intermediate | 30 | `android/navigation-compose` | planned |
 | C21 | `networking-retrofit-okhttp` | Retrofit + OkHttp | الشبكات مع Retrofit وOkHttp | intermediate | 30 | `android/dependency-injection` | planned |
 | C22 | `networking-ktor-serialization` | Ktor client + kotlinx.serialization | Ktor وkotlinx.serialization | intermediate | 30 | `android/networking-retrofit-okhttp` | planned |
-| C23 | `room` | Room database | قاعدة بيانات Room | intermediate | 30 | `android/networking-ktor-serialization` | planned |
-| C24 | `datastore-and-files` | DataStore and files | DataStore والملفات | intermediate | 30 | `android/room` | planned |
-| C25 | `workmanager` | WorkManager | WorkManager | intermediate | 30 | `android/datastore-and-files` | planned |
-| C26 | `notifications` | Notifications and channels | الإشعارات والقنوات | intermediate | 30 | `android/workmanager` | planned |
-| C27 | `exact-alarms` | Exact alarms | المنبهات الدقيقة | intermediate | 30 | `android/notifications` | planned |
-| C28 | `foreground-services` | Foreground services | خدمات الواجهة | intermediate | 30 | `android/exact-alarms` | planned |
-| C29 | `media3-playback` | Media3 + MediaSession audio playback | تشغيل الصوت بـ Media3 | intermediate | 30 | `android/foreground-services` | planned |
-| C30 | `sensors-location` | Sensors and location | الحساسات والموقع | intermediate | 30 | `android/media3-playback` | planned |
-| C31 | `glance-widgets` | Home-screen widgets with Glance | ودجات الشاشة الرئيسية بـ Glance | intermediate | 30 | `android/sensors-location` | planned |
-| C32 | `deep-links` | Deep links and App Links | الروابط العميقة | intermediate | 30 | `android/glance-widgets` | planned |
-| C33 | `testing` | Testing on Android | الاختبارات في Android | intermediate | 30 | `android/deep-links` | planned |
-| C34 | `profiling` | Profiling and performance | قياس الأداء | intermediate | 30 | `android/testing` | planned |
-| C35 | `r8-and-play-release` | R8, signing and Play Console release | R8 والتوقيع والنشر على Play | intermediate | 30 | `android/profiling` | planned |
-| C36 | `legacy-xml-views` | Legacy: XML Views | القديم: واجهات XML | intermediate | 30 | `android/r8-and-play-release` | planned |
-| C37 | `legacy-fragments` | Legacy: Fragments | القديم: الـ Fragments | intermediate | 30 | `android/legacy-xml-views` | planned |
-| C38 | `legacy-recyclerview` | Legacy: RecyclerView | القديم: RecyclerView | intermediate | 30 | `android/legacy-fragments` | planned |
-| C39 | `legacy-asynctask-livedata` | Legacy: AsyncTask and LiveData | القديم: AsyncTask وLiveData | intermediate | 30 | `android/legacy-recyclerview` | planned |
+| C23 | `debugging-tools` | Debugging tools: Logcat, debugger, Layout Inspector, network inspector | أدوات التصحيح: Logcat والـ debugger وLayout Inspector ومفتش الشبكة | intermediate | 30 | `android/networking-ktor-serialization` | planned |
+| C24 | `images-and-http-cache` | Images and the HTTP cache: Coil + OkHttp cache | الصور وذاكرة HTTP المؤقتة: Coil مع OkHttp | intermediate | 30 | `android/debugging-tools`, `fundamentals/caching-and-offline-first` | planned |
+| C25 | `room` | Room database | قاعدة بيانات Room | intermediate | 30 | `android/images-and-http-cache` | planned |
+| C26 | `datastore-and-files` | DataStore and files | DataStore والملفات | intermediate | 30 | `android/room` | planned |
+| C27 | `workmanager` | WorkManager | WorkManager | intermediate | 30 | `android/datastore-and-files` | planned |
+| C28 | `notifications` | Notifications and channels | الإشعارات والقنوات | intermediate | 30 | `android/workmanager` | planned |
+| C29 | `push-notifications-fcm` | Push notifications with Firebase Cloud Messaging | الإشعارات البعيدة مع Firebase Cloud Messaging | intermediate | 30 | `android/notifications` | planned |
+| C30 | `exact-alarms` | Exact alarms | المنبهات الدقيقة | intermediate | 30 | `android/push-notifications-fcm` | planned |
+| C31 | `foreground-services` | Foreground services | خدمات الواجهة | intermediate | 30 | `android/exact-alarms` | planned |
+| C32 | `media3-playback` | Media3 + MediaSession audio playback | تشغيل الصوت بـ Media3 | intermediate | 30 | `android/foreground-services` | planned |
+| C33 | `sensors-location` | Sensors and location | الحساسات والموقع | intermediate | 30 | `android/media3-playback` | planned |
+| C34 | `camerax` | CameraX: preview, capture, analysis | CameraX: المعاينة والالتقاط والتحليل | intermediate | 30 | `android/sensors-location`, `fundamentals/permissions-privacy` | planned |
+| C35 | `biometric-prompt` | BiometricPrompt | BiometricPrompt | intermediate | 30 | `android/camerax`, `fundamentals/security-basics` | planned |
+| C36 | `bluetooth-classic-and-ble` | Bluetooth Classic and BLE: discovery, pairing, GATT, permissions | البلوتوث الكلاسيكي وBLE: الاكتشاف والاقتران وGATT والأذونات | advanced | 40 | `android/biometric-prompt`, `fundamentals/permissions-privacy` | planned |
+| C37 | `glance-widgets` | Home-screen widgets with Glance | ودجات الشاشة الرئيسية بـ Glance | intermediate | 30 | `android/bluetooth-classic-and-ble` | planned |
+| C38 | `deep-links` | Deep links and App Links | الروابط العميقة | intermediate | 30 | `android/glance-widgets` | planned |
+| C39 | `testing` | Testing on Android | الاختبارات في Android | intermediate | 30 | `android/deep-links` | planned |
+| C40 | `profiling` | Profiling and performance | قياس الأداء | intermediate | 30 | `android/testing` | planned |
+| C41 | `r8-and-play-release` | R8, signing and Play Console release | R8 والتوقيع والنشر على Play | intermediate | 30 | `android/profiling` | planned |
+| C42 | `legacy-xml-views` | Legacy: XML Views | القديم: واجهات XML | intermediate | 30 | `android/r8-and-play-release` | planned |
+| C43 | `legacy-fragments` | Legacy: Fragments | القديم: الـ Fragments | intermediate | 30 | `android/legacy-xml-views` | planned |
+| C44 | `legacy-recyclerview` | Legacy: RecyclerView | القديم: RecyclerView | intermediate | 30 | `android/legacy-fragments` | planned |
+| C45 | `legacy-asynctask-livedata` | Legacy: AsyncTask and LiveData | القديم: AsyncTask وLiveData | intermediate | 30 | `android/legacy-recyclerview` | planned |
 
-## D. iOS native · iOS الأصلي (`ios/`, 0/37 done)
+## D. iOS native · iOS الأصلي (`ios/`, 0/43 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -127,23 +137,29 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | D18 | `concurrency-in-apps` | async/await, Task, MainActor in apps | التزامن داخل التطبيقات | intermediate | 30 | `ios/uikit-swiftui-interop` | planned |
 | D19 | `swift6-strict-concurrency` | Swift 6 strict concurrency | التزامن الصارم في Swift 6 | intermediate | 30 | `ios/concurrency-in-apps` | planned |
 | D20 | `urlsession-codable` | URLSession + Codable | URLSession وCodable | intermediate | 30 | `ios/swift6-strict-concurrency` | planned |
-| D21 | `userdefaults-keychain-files` | UserDefaults, Keychain, files | UserDefaults وKeychain والملفات | intermediate | 30 | `ios/urlsession-codable` | planned |
-| D22 | `swiftdata` | SwiftData | SwiftData | intermediate | 30 | `ios/userdefaults-keychain-files` | planned |
-| D23 | `core-data-basics` | Core Data basics | أساسيات Core Data | intermediate | 30 | `ios/swiftdata` | planned |
-| D24 | `string-catalogs-rtl` | String Catalogs and RTL | String Catalogs والـ RTL | intermediate | 30 | `ios/core-data-basics` | planned |
-| D25 | `user-notifications` | Local notifications | الإشعارات المحلية | intermediate | 30 | `ios/string-catalogs-rtl` | planned |
-| D26 | `background-execution` | Background execution | التنفيذ في الخلفية | intermediate | 30 | `ios/user-notifications` | planned |
-| D27 | `avfoundation-now-playing` | AVFoundation, Now Playing, remote commands | تشغيل الصوت وNow Playing | intermediate | 30 | `ios/background-execution` | planned |
-| D28 | `corelocation-coremotion` | CoreLocation and CoreMotion | CoreLocation وCoreMotion | intermediate | 30 | `ios/avfoundation-now-playing` | planned |
-| D29 | `widgetkit` | WidgetKit | WidgetKit | intermediate | 30 | `ios/corelocation-coremotion` | planned |
-| D30 | `app-intents` | App Intents | App Intents | intermediate | 30 | `ios/widgetkit` | planned |
-| D31 | `swift-package-manager` | Swift Package Manager | Swift Package Manager | intermediate | 30 | `ios/app-intents` | planned |
-| D32 | `testing` | Testing on iOS | الاختبارات في iOS | intermediate | 30 | `ios/swift-package-manager` | planned |
-| D33 | `instruments` | Instruments and profiling | Instruments وقياس الأداء | intermediate | 30 | `ios/testing` | planned |
-| D34 | `testflight-app-store` | TestFlight, App Store Connect, review | TestFlight والنشر والمراجعة | intermediate | 30 | `ios/instruments` | planned |
-| D35 | `legacy-storyboards` | Legacy: storyboards | القديم: الـ Storyboards | intermediate | 30 | `ios/testflight-app-store` | planned |
-| D36 | `legacy-combine-observableobject` | Legacy: Combine and ObservableObject | القديم: Combine وObservableObject | intermediate | 30 | `ios/legacy-storyboards` | planned |
-| D37 | `legacy-cocoapods` | Legacy: CocoaPods | القديم: CocoaPods | intermediate | 30 | `ios/legacy-combine-observableobject` | planned |
+| D21 | `debugging-xcode-lldb` | Debugging in Xcode: breakpoints, LLDB, view debugger, memory graph | التصحيح في Xcode: نقاط التوقف وLLDB ومصحح الواجهة ورسم الذاكرة | intermediate | 30 | `ios/urlsession-codable` | planned |
+| D22 | `images-and-urlcache` | Images and URLCache: AsyncImage and the URL cache | الصور وURLCache: AsyncImage وذاكرة الروابط | intermediate | 30 | `ios/debugging-xcode-lldb`, `fundamentals/caching-and-offline-first` | planned |
+| D23 | `userdefaults-keychain-files` | UserDefaults, Keychain, files | UserDefaults وKeychain والملفات | intermediate | 30 | `ios/images-and-urlcache` | planned |
+| D24 | `swiftdata` | SwiftData | SwiftData | intermediate | 30 | `ios/userdefaults-keychain-files` | planned |
+| D25 | `core-data-basics` | Core Data basics | أساسيات Core Data | intermediate | 30 | `ios/swiftdata` | planned |
+| D26 | `string-catalogs-rtl` | String Catalogs and RTL | String Catalogs والـ RTL | intermediate | 30 | `ios/core-data-basics` | planned |
+| D27 | `user-notifications` | Local notifications | الإشعارات المحلية | intermediate | 30 | `ios/string-catalogs-rtl` | planned |
+| D28 | `push-notifications-apns` | Push notifications with APNs | الإشعارات البعيدة مع APNs | intermediate | 30 | `ios/user-notifications` | planned |
+| D29 | `background-execution` | Background execution | التنفيذ في الخلفية | intermediate | 30 | `ios/push-notifications-apns` | planned |
+| D30 | `avfoundation-now-playing` | AVFoundation, Now Playing, remote commands | تشغيل الصوت وNow Playing | intermediate | 30 | `ios/background-execution` | planned |
+| D31 | `corelocation-coremotion` | CoreLocation and CoreMotion | CoreLocation وCoreMotion | intermediate | 30 | `ios/avfoundation-now-playing` | planned |
+| D32 | `camera-avfoundation` | Camera with AVFoundation | الكاميرا مع AVFoundation | intermediate | 30 | `ios/corelocation-coremotion`, `fundamentals/permissions-privacy` | planned |
+| D33 | `local-authentication` | Local Authentication: Face ID and Touch ID | المصادقة المحلية: Face ID وTouch ID | intermediate | 30 | `ios/camera-avfoundation`, `fundamentals/security-basics` | planned |
+| D34 | `corebluetooth` | CoreBluetooth: central and peripheral roles, scanning, characteristics | CoreBluetooth: دورا central وperipheral والمسح والخصائص | advanced | 40 | `ios/local-authentication`, `fundamentals/permissions-privacy` | planned |
+| D35 | `widgetkit` | WidgetKit | WidgetKit | intermediate | 30 | `ios/corebluetooth` | planned |
+| D36 | `app-intents` | App Intents | App Intents | intermediate | 30 | `ios/widgetkit` | planned |
+| D37 | `swift-package-manager` | Swift Package Manager | Swift Package Manager | intermediate | 30 | `ios/app-intents` | planned |
+| D38 | `testing` | Testing on iOS | الاختبارات في iOS | intermediate | 30 | `ios/swift-package-manager` | planned |
+| D39 | `instruments` | Instruments and profiling | Instruments وقياس الأداء | intermediate | 30 | `ios/testing` | planned |
+| D40 | `testflight-app-store` | TestFlight, App Store Connect, review | TestFlight والنشر والمراجعة | intermediate | 30 | `ios/instruments` | planned |
+| D41 | `legacy-storyboards` | Legacy: storyboards | القديم: الـ Storyboards | intermediate | 30 | `ios/testflight-app-store` | planned |
+| D42 | `legacy-combine-observableobject` | Legacy: Combine and ObservableObject | القديم: Combine وObservableObject | intermediate | 30 | `ios/legacy-storyboards` | planned |
+| D43 | `legacy-cocoapods` | Legacy: CocoaPods | القديم: CocoaPods | intermediate | 30 | `ios/legacy-combine-observableobject` | planned |
 
 ## E. Flutter ↔ Native bridge · الجسر بين Flutter والأصلي (`bridge/`, 0/10 done)
 
@@ -196,22 +212,50 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | G11 | `kmp-shared-architecture` | Shared logic with KMP | منطق مشترك بـ KMP | advanced | 30 | `architectures/ios-hybrid` | planned |
 | G12 | `choosing-matrix` | The "when to choose it" matrix | مصفوفة الاختيار | advanced | 30 | `architectures/kmp-shared-architecture` | planned |
 
-## H. Capstone: lnastaqim native · المشروع الختامي: lnastaqim الأصلي (`capstone/`, 0/15 done)
+## H. Mobile security: how your own apps can be inspected, so you can secure them · أمان التطبيقات: كيف يمكن فحص تطبيقاتك لتحصّنها (`mobile-security/`, 0/11 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
-| H1 | `overview-and-history` | lnastaqim: feature map and the codebase's own history (from git log, since 2024-02-15) | الخريطة والتاريخ | intermediate | 25 | – | planned |
-| H2 | `m1-skeleton` | M1 Skeleton | الهيكل | advanced | 40 | `capstone/overview-and-history` | planned |
-| H3 | `m2-settings-storage-theme` | M2 Settings, storage, theme | الإعدادات والتخزين والمظهر | advanced | 40 | `capstone/m1-skeleton` | planned |
-| H4 | `m3-azkar-sibha` | M3 Azkar and sibha | الأذكار والسبحة | advanced | 40 | `capstone/m2-settings-storage-theme` | planned |
-| H5 | `m4-prayer-times-qibla` | M4 Prayer times, calendar, qibla | مواقيت الصلاة والقبلة | advanced | 40 | `capstone/m3-azkar-sibha` | planned |
-| H6 | `m5-bookmarks-notes-favourites` | M5 Bookmarks, notes, favourites | العلامات والملاحظات والمفضلة | advanced | 40 | `capstone/m4-prayer-times-qibla` | planned |
-| H7 | `m6-networking-content` | M6 Networking, caching, error states | الشبكات والتخزين المؤقت | advanced | 40 | `capstone/m5-bookmarks-notes-favourites` | planned |
-| H8 | `m7a-mushaf-paging` | M7a Mushaf: paged RTL reader | قارئ المصحف | advanced | 40 | `capstone/m6-networking-content` | planned |
-| H9 | `m7b-mushaf-fonts` | M7b Mushaf: per-page fonts on demand | خطوط الصفحات عند الطلب | advanced | 40 | `capstone/m7a-mushaf-paging` | planned |
-| H10 | `m7c-mushaf-search-tafseer` | M7c Mushaf: search and tafseer | البحث والتفسير | advanced | 40 | `capstone/m7b-mushaf-fonts` | planned |
-| H11 | `m8a-audio-playback` | M8a Recitation playback | تشغيل التلاوة | advanced | 40 | `capstone/m7c-mushaf-search-tafseer` | planned |
-| H12 | `m8b-background-controls` | M8b Background playback and controls | التشغيل في الخلفية | advanced | 40 | `capstone/m8a-audio-playback` | planned |
-| H13 | `m9-adhan-reminders` | M9 Adhan and scheduled reminders | الأذان والتذكيرات | advanced | 40 | `capstone/m8b-background-controls` | planned |
-| H14 | `m10-widgets-deep-links` | M10 Widgets and deep links | الودجات والروابط | advanced | 40 | `capstone/m9-adhan-reminders` | planned |
-| H15 | `m11-quality-release` | M11 Accessibility, profiling, tests, release | الجودة والنشر | advanced | 40 | `capstone/m10-widgets-deep-links` | planned |
+| H1 | `history-of-mobile-reverse-engineering` | History of mobile app analysis and hardening | تاريخ تحليل تطبيقات الموبايل وتحصينها | beginner | 25 | `fundamentals/security-basics`, `fundamentals/packaging-signing-distribution` | planned |
+| H2 | `android-app-anatomy-for-analysis` | Android app anatomy for analysis: APK, DEX, manifest, signing block | تشريح تطبيق Android للتحليل: APK وDEX والـ manifest وكتلة التوقيع | intermediate | 40 | `mobile-security/history-of-mobile-reverse-engineering`, `android/project-anatomy` | planned |
+| H3 | `ios-app-anatomy-for-analysis` | iOS app anatomy for analysis: IPA, Mach-O, code signature, entitlements | تشريح تطبيق iOS للتحليل: IPA وMach-O وتوقيع الكود والـ entitlements | intermediate | 40 | `mobile-security/android-app-anatomy-for-analysis`, `ios/project-anatomy` | planned |
+| H4 | `flutter-apps-under-analysis` | Flutter apps under analysis: what an AOT build exposes | تطبيقات Flutter تحت التحليل: ما يكشفه البناء المترجم | intermediate | 40 | `mobile-security/ios-app-anatomy-for-analysis`, `fundamentals/flutter-engine-vs-native-ui` | planned |
+| H5 | `static-analysis-walkthrough` | Static analysis walkthrough on a real debug build | جولة في التحليل الساكن على بناء debug حقيقي | advanced | 40 | `mobile-security/flutter-apps-under-analysis` | planned |
+| H6 | `dynamic-analysis-concepts` | Dynamic analysis concepts (docs-only): Frida, objection, MobSF and why they need special setups | مفاهيم التحليل الديناميكي (توثيقي فقط): Frida وobjection وMobSF ولماذا تحتاج إعدادًا خاصًا | advanced | 30 | `mobile-security/static-analysis-walkthrough` | planned |
+| H7 | `network-traffic-inspection` | Network traffic inspection with an HTTPS proxy, on a test setup you control | فحص حركة الشبكة بوكيل HTTPS على بيئة اختبار تملكها | advanced | 40 | `mobile-security/dynamic-analysis-concepts`, `fundamentals/networking-http-json` | planned |
+| H8 | `hardening-android` | Hardening Android: R8, secrets, exported components, root detection, Play Integrity | تحصين Android: R8 والأسرار والمكوّنات المكشوفة وكشف الروت وPlay Integrity | advanced | 40 | `mobile-security/static-analysis-walkthrough`, `android/r8-and-play-release` | planned |
+| H9 | `hardening-ios` | Hardening iOS: obfuscation limits, jailbreak detection, App Attest, Keychain | تحصين iOS: حدود التعتيم وكشف الجيلبريك وApp Attest وKeychain | advanced | 40 | `mobile-security/hardening-android`, `ios/userdefaults-keychain-files` | planned |
+| H10 | `certificate-pinning-both-platforms` | Certificate pinning on both platforms | تثبيت الشهادات على المنصتين | advanced | 40 | `mobile-security/network-traffic-inspection`, `mobile-security/hardening-ios` | planned |
+| H11 | `applying-it-to-lnastaqim` | Applying it to lnastaqim: checklist, prioritized fixes, before and after | تطبيق ذلك على lnastaqim: قائمة فحص وإصلاحات مرتبة قبل وبعد | advanced | 40 | `mobile-security/certificate-pinning-both-platforms`, `fundamentals/security-basics` | planned |
+
+## I. Capstone 0: a small native receipt-printer app · المشروع التدريبي 0: تطبيق أصلي صغير لطابعة الإيصالات (`capstone-0-printer/`, 0/7 done)
+
+| # | slug | English | العربية | level | min | prerequisites | status |
+|---|---|---|---|---|---|---|---|
+| I1 | `overview-and-scope` | Capstone 0 overview: scope, architecture, ESC/POS primer (no Flutter version exists) | نظرة عامة على المشروع 0: النطاق والعمارة ومدخل ESC/POS (لا توجد نسخة Flutter) | intermediate | 25 | `android/bluetooth-classic-and-ble`, `ios/corebluetooth`, `android/room`, `ios/swiftdata` | planned |
+| I2 | `p1-skeleton-settings` | P1 Skeleton and settings screen | الهيكل وشاشة الإعدادات | advanced | 40 | `capstone-0-printer/overview-and-scope` | planned |
+| I3 | `p2-saved-printers-history-storage` | P2 Saved printers and print history (Room / SwiftData) | الطابعات المحفوظة وسجل الطباعة (Room وSwiftData) | advanced | 40 | `capstone-0-printer/p1-skeleton-settings` | planned |
+| I4 | `p3-wifi-raw-socket-escpos` | P3 Wi-Fi printing: raw socket and ESC/POS | الطباعة عبر Wi-Fi: socket خام وESC/POS | advanced | 40 | `capstone-0-printer/p2-saved-printers-history-storage` | planned |
+| I5 | `p4-bluetooth-discover-connect` | P4 Bluetooth: discover, pair and connect (Classic and BLE) | البلوتوث: الاكتشاف والاقتران والاتصال (Classic وBLE) | advanced | 40 | `capstone-0-printer/p3-wifi-raw-socket-escpos` | planned |
+| I6 | `p5-print-job-formatting` | P5 Print job formatting: text and QR code | تنسيق مهمة الطباعة: النص ورمز QR | advanced | 40 | `capstone-0-printer/p4-bluetooth-discover-connect` | planned |
+| I7 | `p6-quality-acceptance` | P6 Errors, tests and acceptance checklist | الأخطاء والاختبارات وقائمة القبول | advanced | 40 | `capstone-0-printer/p5-print-job-formatting` | planned |
+
+## J. Capstone: lnastaqim native · المشروع الختامي: lnastaqim الأصلي (`capstone/`, 0/15 done)
+
+| # | slug | English | العربية | level | min | prerequisites | status |
+|---|---|---|---|---|---|---|---|
+| J1 | `overview-and-history` | lnastaqim: feature map and the codebase's own history (from git log, since 2024-02-15) | الخريطة والتاريخ | intermediate | 25 | `capstone-0-printer/p6-quality-acceptance` | planned |
+| J2 | `m1-skeleton` | M1 Skeleton | الهيكل | advanced | 40 | `capstone/overview-and-history` | planned |
+| J3 | `m2-settings-storage-theme` | M2 Settings, storage, theme | الإعدادات والتخزين والمظهر | advanced | 40 | `capstone/m1-skeleton` | planned |
+| J4 | `m3-azkar-sibha` | M3 Azkar and sibha | الأذكار والسبحة | advanced | 40 | `capstone/m2-settings-storage-theme` | planned |
+| J5 | `m4-prayer-times-qibla` | M4 Prayer times, calendar, qibla | مواقيت الصلاة والقبلة | advanced | 40 | `capstone/m3-azkar-sibha` | planned |
+| J6 | `m5-bookmarks-notes-favourites` | M5 Bookmarks, notes, favourites | العلامات والملاحظات والمفضلة | advanced | 40 | `capstone/m4-prayer-times-qibla` | planned |
+| J7 | `m6-networking-content` | M6 Networking, caching, error states | الشبكات والتخزين المؤقت | advanced | 40 | `capstone/m5-bookmarks-notes-favourites` | planned |
+| J8 | `m7a-mushaf-paging` | M7a Mushaf: paged RTL reader | قارئ المصحف | advanced | 40 | `capstone/m6-networking-content` | planned |
+| J9 | `m7b-mushaf-fonts` | M7b Mushaf: per-page fonts on demand | خطوط الصفحات عند الطلب | advanced | 40 | `capstone/m7a-mushaf-paging` | planned |
+| J10 | `m7c-mushaf-search-tafseer` | M7c Mushaf: search and tafseer | البحث والتفسير | advanced | 40 | `capstone/m7b-mushaf-fonts` | planned |
+| J11 | `m8a-audio-playback` | M8a Recitation playback | تشغيل التلاوة | advanced | 40 | `capstone/m7c-mushaf-search-tafseer` | planned |
+| J12 | `m8b-background-controls` | M8b Background playback and controls | التشغيل في الخلفية | advanced | 40 | `capstone/m8a-audio-playback` | planned |
+| J13 | `m9-adhan-reminders` | M9 Adhan and scheduled reminders | الأذان والتذكيرات | advanced | 40 | `capstone/m8b-background-controls` | planned |
+| J14 | `m10-widgets-deep-links` | M10 Widgets and deep links | الودجات والروابط | advanced | 40 | `capstone/m9-adhan-reminders` | planned |
+| J15 | `m11-quality-release` | M11 Accessibility, profiling, tests, release | الجودة والنشر | advanced | 40 | `capstone/m10-widgets-deep-links` | planned |

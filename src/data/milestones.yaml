@@ -1,5 +1,7 @@
 # Capstone milestones. Lessons point here with `feedsInto: [M1, …]`.
 # `flutter_ref` = folders in the lnastaqim repo (read-only reference).
+# M1–M11: the lnastaqim capstone. P1–P6: Capstone 0 (receipt printer). Capstone 0 has NO Flutter version,
+# so its `flutter_ref` is empty on purpose (DECISIONS D-033); nothing is invented in its place.
 - id: M1
   slug: capstone/m1-skeleton
   title_en: "Skeleton: project, theme, RTL, Arabic, splash, 5-tab shell"
@@ -55,3 +57,33 @@
   title_en: "Accessibility, profiling, tests, release to Play and TestFlight"
   title_ar: "إمكانية الوصول وقياس الأداء والاختبارات والنشر على Play وTestFlight"
   flutter_ref: [test]
+- id: P1
+  slug: capstone-0-printer/p1-skeleton-settings
+  title_en: "Skeleton and settings screen (native only)"
+  title_ar: "الهيكل وشاشة الإعدادات (أصلي فقط)"
+  flutter_ref: []
+- id: P2
+  slug: capstone-0-printer/p2-saved-printers-history-storage
+  title_en: "Saved printers and print history in Room and SwiftData"
+  title_ar: "الطابعات المحفوظة وسجل الطباعة في Room وSwiftData"
+  flutter_ref: []
+- id: P3
+  slug: capstone-0-printer/p3-wifi-raw-socket-escpos
+  title_en: "Print over Wi-Fi: raw socket and ESC/POS"
+  title_ar: "الطباعة عبر Wi-Fi: socket خام وESC/POS"
+  flutter_ref: []
+- id: P4
+  slug: capstone-0-printer/p4-bluetooth-discover-connect
+  title_en: "Bluetooth: discover, connect, send bytes"
+  title_ar: "البلوتوث: الاكتشاف والاتصال وإرسال البايتات"
+  flutter_ref: []
+- id: P5
+  slug: capstone-0-printer/p5-print-job-formatting
+  title_en: "Format a print job: text and QR code"
+  title_ar: "تنسيق مهمة الطباعة: النص ورمز QR"
+  flutter_ref: []
+- id: P6
+  slug: capstone-0-printer/p6-quality-acceptance
+  title_en: "Error states, tests and the acceptance checklist"
+  title_ar: "حالات الخطأ والاختبارات وقائمة القبول"
+  flutter_ref: []

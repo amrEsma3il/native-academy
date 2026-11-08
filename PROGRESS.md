@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-07. State: **Part A complete (A1–A21 written, close-out done); waiting for approval. Part B NOT started.** Compare the gate against Baseline 4 below.
+Last updated: 2026-11-07. State: **Part B batch 1 (B1 to B6) done; gate passed, waiting for approval.** Part B batches 2 to 4 NOT started. Compare the next gate against Baseline 6 below.
 
 ## Git baseline (use for every gate report)
 
@@ -73,6 +73,34 @@ Gate check, 2026-11-03 (end of Phase 1): HEAD is now `6b06809` ("feat(calendar):
  M pubspec.lock
 ?? docs/calendar_plan.md
 ```
+
+## Part B, batch 1 (B1 to B6), gate report (2026-11-07)
+
+Owner answers recorded first: no rooted or jailbroken device or emulator; the attached device (41bdebfb) is not to be rooted or touched. `mobile-security/dynamic-analysis-concepts` is docs-only on both platforms (D-035).
+
+| Lesson | Slug | Status |
+|---|---|---|
+| B1 | history-kotlin-and-swift | done (en + ar); hello in Dart, Kotlin, Swift run |
+| B2 | kotlin-first-steps | done; Dart, Kotlin, Swift labs run; real `val`/`final` reassignment errors captured |
+| B3 | kotlin-null-safety | done; null errors captured in Dart, Kotlin, Swift |
+| B4 | kotlin-classes-data-objects | done; Swift 6 mode rejects the mutable `static let shared` (error shown) |
+| B5 | kotlin-enums-sealed | done; missing-branch compile errors captured |
+| B6 | kotlin-generics-interfaces | done; bound violation errors in all three languages |
+
+Method: three forks wrote B1+B2, B3+B4 and B5+B6 in parallel under isolation rules (own files and own research logs only); every snippet was compiled and run (Dart 3.12.2; kotlinc 2.3.20 on JRE 21.0.12; swiftc 6.2.4 in `-swift-version 5` and `6`) and the real output is in the lessons. Logs: research/part-b-batch1-*.md, summarised in research/part-b.md. Part B comparison tabs use `syncKey="language"` and ConceptTable is optional under `languages/` (D-036).
+
+Gate: `npm run check` passed after one retry (D-037): astro check, build, 9 content checks, Playwright 315 passed, 56 skipped (screenshots only), 0 failed. The first run had 10 search failures caused by an incomplete Pagefind index (three zero-byte files) written while the machine load average was above 200 from other processes; a rebuild produced a complete index and the whole Playwright suite then passed.
+
+Git: Baseline 6 (retaken at this gate with `git status --porcelain` plus HEAD): HEAD `ecddddb` ("Merge pull request #76 from amrEsma3il/fixes/batch-1") on branch `v2`; the working tree is clean (empty `git status --porcelain`). Versus Baseline 5 (HEAD 98470c9, six modified files and `docs/fixes_plan.md` untracked): HEAD moved through your own commits and merge (including 5c136bb, 2adbf1c) and the previously uncommitted files are now committed or gone. These differences are your work on the app, not mine. Nothing outside `_study/native-academy/` was written by this work (the forks wrote only inside it and the scratchpad); `git status` is empty, so nothing in the repo is modified.
+
+Known gaps for the Part B close-out list: Swift `if` expression version unlooked-up (verify badge in B2); "Swift replaced Objective-C" dropped as unsourced (verify callout in B1); Dart primary constructors need Dart 3.13 and were not run (B4, verify callout); B3 Android API calls, B4 `ThemeState` Kotlin/Swift and `AdhanPlayer.swift` Swift 6 mode were not compiled. Proposed concept ids `null-safety`, `value-class`, `singleton` and repo-snapshot keys for state modelling and ports were NOT added (B3 uses `concepts: []`); add them if you want RepoSnapshot cards there.
+
+## Session 2026-11-07 (curriculum update and toolchain check)
+
+Baseline 5 (session start, `git status --porcelain` plus HEAD): HEAD `98470c9` ("refactor(calendar): one entry type in the add and edit sheet"); modified: ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved, macos/Flutter/GeneratedPluginRegistrant.swift, macos/Podfile, macos/Runner.xcodeproj/project.pbxproj, pubspec.lock; untracked: docs/fixes_plan.md. Versus Baseline 4: HEAD moved from 975144f to 98470c9 and the `lib/` and `test/` modifications are gone; those are the owner's own commits, not mine.
+
+Done: (1) curriculum update, planning only (DECISIONS D-032, D-033): 171 to 205 lessons, 6 440 min (107.3 h); order A, B, C, D, E, F, G, H mobile-security, I capstone-0-printer, J capstone (old H); new milestones P1 to P6; 10 concept rows with sources in concepts/{platform,data,build}.yaml; CONTENT_MAP.md regenerated; index.mdx updated (en, ar). (2) Toolchain check in `research/part-b.md`: kotlinc 2.3.20 (= app KGP 2.3.20), JRE 21.0.12, kotlinx-coroutines-core-jvm 1.11.0 verified by SHA-1, jadx 1.5.6 and Apktool 3.0.3 run on the installed Java.
+Open: one question to the owner about a rooted device or a non-Play emulator (dynamic-analysis lesson).
 
 ## Part A, batch 4 (A18–A21) and close-out (2026-11-07)
 

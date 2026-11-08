@@ -1,0 +1,549 @@
+---
+title: "Kotlin null safety"
+description: "How Kotlin puts 'can be missing' into the type: String and String?, safe calls, the Elvis operator, smart casts, !!, lateinit and Java platform types, side by side with Dart and Swift."
+kind: lesson
+goal: "Explain how Kotlin separates nullable from non-nullable types, handle a nullable value with ?., ?:, let and smart casts, say what !! and lateinit promise, and predict where Java values can still cause a NullPointerException."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-first-steps]
+status: stable
+appliesTo:
+  dart: "3.12 (sound null safety is enforced since Dart 3)"
+  kotlin: "2.3 (kotlinc 2.3.20 in the lab; JDK 21)"
+  swift: "6.2 (swiftc 6.2.4, compiled in Swift 5 and Swift 6 modes)"
+verified_on: 2026-11-07
+concepts: []
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A school form has required boxes (your name) and optional boxes (your nickname): Kotlin writes a `?` on the optional box, and the compiler will not let you read an optional box as if it were required.
+
+## Why it exists, and a short history
+
+Kotlin's documentation describes null safety as a feature "designed to significantly reduce the risk of null references, also known as The Billion-Dollar Mistake". In Java, reading a member of a null reference throws a `NullPointerException` (an NPE). Kotlin makes nullability part of the type system: when a variable is declared non-null, the compiler enforces that it cannot hold null, so the problem is caught at compile time instead of at run time.
+
+You already know the idea from Dart. Dart's page says the language "enforces sound null safety", that types are non-nullable by default, and that it has done so since Dart 3, released in May 2023. It lists two design principles: **non-nullable by default**, and **fully sound**, meaning that if the type system says a value is non-nullable it can never be null at run time. Swift has the same shape under another name: an **optional** is a type that holds either a value or nothing, and Swift's book says a non-optional variable "is guaranteed to never contain a `nil` value" and that assigning `nil` to it is a compile-time error.
+
+Kotlin's guarantee has holes, and its documentation lists them. The only possible causes of an NPE are: an explicit `throw NullPointerException()`, the `!!` operator, data inconsistency during initialization (for example using `this` before the object is ready), and Java interoperation. That last cause is why this lesson ends with Java.
+
+## Step by step
+
+First, seven terms:
+- **Nullable type**: a type that accepts null, written with a `?` after it: `String?`.
+- **Non-nullable type**: a type that can never hold null: `String`.
+- **Safe call** (`?.`): call a member only if the receiver is not null; otherwise the whole expression is null.
+- **Elvis operator** (`?:`): use the left value, or the right one if the left is null.
+- **Smart cast**: after you check a value for null, the compiler treats it as non-null for you.
+- **Not-null assertion** (`!!`): "trust me, this is not null"; it crashes if you are wrong.
+- **Platform type**: the type Kotlin gives to a value that comes from Java, where nullability is unknown. Kotlin shows it as `T!` in messages.
+
+### 1. Every type comes in two kinds
+
+`String` cannot hold null and `String?` can. The compiler refuses to mix them, and it refuses to let you use a `String?` as if it were a `String`. The compile errors are in the tabs below. Kotlin and Dart behave the same here, and Swift writes the nullable form `String?` too.
+
+### 2. Check, then use
+
+If you check `x != null` first, the compiler remembers the result and treats `x` as a `String` inside the `if`. Kotlin calls this a smart cast and Dart calls it type promotion. It works only when the compiler can be sure the value cannot change between the check and the use (see the gotcha below).
+
+### 3. The short forms
+
+- `x?.length` gives `Int?`: the length, or null if `x` is null. Chains such as `a?.b?.c` stop at the first null.
+- `x ?: "default"` gives a fallback. The right side runs only when the left is null.
+- `x?.let { println(it) }` runs the block only when `x` is not null, and inside it `it` is non-null.
+- On the right of `?:` you can put `return` or `throw`, because both are expressions. A `throw` has the type `Nothing`, a type that is a subtype of every other type and means "this never finishes normally". That is why `val s: String = nickname ?: fail("required")` type-checks: when the left is null, the right side never produces a value.
+
+Dart spells the first two the same way, `?.` and `??` (instead of `?:`). Swift writes `?.` and `??` too.
+
+### 4. The promise: `!!`
+
+`x!!` tells the compiler to treat `x` as non-null. If you are wrong, you get an NPE. Dart's `!` is the same promise and throws a type error. Use it only when you can prove the value is there and the compiler cannot (it is better to restructure the code, so it can).
+
+### 5. "I will set it later": `lateinit`
+
+Sometimes a non-null property cannot be set in the constructor, for example when a framework creates the object and you fill it in later. Kotlin's `lateinit var` lets you declare a non-null property without a value. If you read it before setting it, Kotlin throws `UninitializedPropertyAccessException` with the property's name, and `this::name.isInitialized` lets you ask first. It works only on `var`, only on non-null types, and not on primitive types such as `Int`. Dart's `late` is similar and also supports lazy initialisation: a `late` variable with an initializer runs it on first use.
+
+### 6. Where Java breaks the promise
+
+A value that comes from Java has no nullability information, so Kotlin gives it a platform type: it relaxes the checks, and the safety is "the same as in Java". You can assign it to `String?` safely. If you assign it to a `String` and it is null, Kotlin throws an NPE at that assignment. The lab at the end of the tabs shows it.
+
+## See it
+
+<Mermaid
+	caption="What to write when you hold a value of type T?. Pick the arrow that matches what a missing value should mean."
+	chart={`flowchart TB
+    S["You hold a value of type T?"]
+    A["x?.call() or x?.let and a lambda"]
+    B["x ?: default"]
+    C["x ?: return or throw: a missing value is a bug here"]
+    D["if (x != null) then x is a T inside"]
+    E["x!!: crashes if you are wrong"]
+    S -- "skip the work" --> A
+    S -- "use a default" --> B
+    S -- "stop now" --> C
+    S -- "I just checked" --> D
+    S -- "I am certain" --> E`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+The same small `Profile` example is written in all three languages: a `name` that is never null, a `nickname` that may be, the safe call, the fallback, the promoted value, the "set it later" property, and the crash from `!`/`!!`. Swift is taught from lesson B12; its tab only shows the optional counterpart, so you can read the two other languages against it.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="null_lab.dart (dart run null_lab.dart)"
+// Dart: sound null safety. Run: dart run null_lab.dart
+class Profile {
+  Profile(this.name, this.nickname);
+  final String name; // never null
+  final String? nickname; // may be null
+  late final String badge = _makeBadge(); // computed on first use
+
+  String _makeBadge() {
+    print('  (computing badge for $name)');
+    return '[$name]';
+  }
+}
+
+late String greeting; // set before first read, or a runtime error follows
+
+int lengthOrZero(String? s) => s?.length ?? 0;
+
+void main() {
+  final p = Profile('Amr', null);
+  print('name length: ${p.name.length}');
+  print('nickname?.length: ${p.nickname?.length}');
+  print('nickname ?? "none": ${p.nickname ?? "none"}');
+  print('lengthOrZero(null): ${lengthOrZero(null)}');
+
+  final String? maybe = DateTime.now().year > 2000 ? 'hello' : null;
+  if (maybe != null) {
+    print('promoted, no ? needed: ${maybe.length}'); // flow analysis promotes maybe to String
+  }
+
+  print('badge before use: (not computed yet)');
+  print('badge: ${p.badge}');
+
+  try {
+    print(greeting);
+  } catch (e) {
+    print('late read before set -> ${e.runtimeType}: $e');
+  }
+  greeting = 'salam';
+  print('greeting after set: $greeting');
+
+  String? nothing;
+  try {
+    print(nothing!.length);
+  } catch (e) {
+    print('! on null -> ${e.runtimeType}');
+  }
+}
+```
+
+```text title="Output"
+name length: 3
+nickname?.length: null
+nickname ?? "none": none
+lengthOrZero(null): 0
+promoted, no ? needed: 5
+badge before use: (not computed yet)
+  (computing badge for Amr)
+badge: [Amr]
+late read before set -> LateError: LateInitializationError: Field 'greeting' has not been initialized.
+greeting after set: salam
+! on null -> _TypeError
+```
+
+```dart title="bad.dart (does not compile)"
+void main() {
+  String a = 'abc';
+  a = null;
+  String? b = null;
+  print(b.length);
+}
+```
+
+```text title="dart analyze bad.dart (shortened: the hint sentence after each message is left out)"
+error - bad.dart:3:7 - A value of type 'Null' can't be assigned to a variable of type 'String'. - invalid_assignment
+error - bad.dart:5:11 - The property 'length' can't be unconditionally accessed because the receiver can be 'null'. - unchecked_use_of_nullable_value
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="NullLab.kt (kotlinc NullLab.kt -d out)"
+// Kotlin: null safety. Build: kotlinc NullLab.kt -d out ; run: java -cp out:kotlin-stdlib.jar NullLabKt
+class Profile(val name: String, val nickname: String?) {   // name never null, nickname may be
+    lateinit var badge: String                              // set later; reading too early throws
+    fun makeBadge() { badge = "[$name]" }
+}
+
+fun lengthOrZero(s: String?): Int = s?.length ?: 0
+
+fun fail(message: String): Nothing = throw IllegalArgumentException(message)
+
+fun main() {
+    val p = Profile("Amr", null)
+    println("name length: ${p.name.length}")
+    println("nickname?.length: ${p.nickname?.length}")
+    println("nickname ?: \"none\": ${p.nickname ?: "none"}")
+    println("lengthOrZero(null): ${lengthOrZero(null)}")
+
+    val maybe: String? = if (System.currentTimeMillis() > 0) "hello" else null
+    if (maybe != null) {
+        println("smart cast, no ? needed: ${maybe.length}")   // maybe is String here
+    }
+    maybe?.let { println("let runs only when not null: $it") }
+
+    try {
+        println(p.badge)
+    } catch (e: UninitializedPropertyAccessException) {
+        println("lateinit read before set -> ${e::class.simpleName}: ${e.message}")
+    }
+    p.makeBadge()
+    println("badge after set: ${p.badge}")
+
+    val nothing: String? = null
+    try {
+        println(nothing!!.length)
+    } catch (e: NullPointerException) {
+        println("!! on null -> ${e::class.simpleName}")
+    }
+
+    try {
+        val s: String = p.nickname ?: fail("nickname required")  // fail() returns Nothing
+        println(s)
+    } catch (e: IllegalArgumentException) {
+        println("elvis + Nothing -> ${e::class.simpleName}: ${e.message}")
+    }
+}
+```
+
+```text title="Output"
+name length: 3
+nickname?.length: null
+nickname ?: "none": none
+lengthOrZero(null): 0
+smart cast, no ? needed: 5
+let runs only when not null: hello
+lateinit read before set -> UninitializedPropertyAccessException: lateinit property badge has not been initialized
+badge after set: [Amr]
+!! on null -> NullPointerException
+elvis + Nothing -> IllegalArgumentException: nickname required
+```
+
+```kotlin title="bad.kt (does not compile)"
+fun main() {
+    var a: String = "abc"
+    a = null
+    val b: String? = null
+    println(b.length)
+}
+```
+
+```text title="kotlinc bad.kt (full output)"
+bad.kt:3:9: error: null cannot be a value of a non-null type 'String'.
+    a = null
+        ^^^^
+bad.kt:5:14: error: only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'String?'.
+    println(b.length)
+             ^
+```
+
+```java title="Directory.java (plain Java, no nullability annotations)"
+// Plain Java: no nullability annotations, so Kotlin sees platform types (String!).
+public class Directory {
+    public static String lookup(String key) {
+        return key.equals("amr") ? "Amr" : null;   // may return null
+    }
+}
+```
+
+```kotlin title="PlatformLab.kt (javac -d out Directory.java, then kotlinc PlatformLab.kt -cp out -d out)"
+fun main() {
+    val inferred = Directory.lookup("nobody")          // inferred platform type String!
+    println("inferred is null? ${inferred == null}")  // allowed: the compiler does not stop you
+    val safe: String? = Directory.lookup("nobody")     // you choose nullable: always fine
+    println("safe?.length = ${safe?.length}")
+    try {
+        val risky: String = Directory.lookup("nobody") // you choose non-null: an assertion fires here
+        println(risky)
+    } catch (e: NullPointerException) {
+        println("assignment to String failed -> ${e::class.simpleName}: ${e.message}")
+    }
+    try {
+        println(inferred.length)                       // member access on a null platform value
+    } catch (e: NullPointerException) {
+        println("member access failed -> ${e::class.simpleName}")
+    }
+}
+```
+
+```text title="Output"
+inferred is null? true
+safe?.length = null
+assignment to String failed -> NullPointerException: lookup(...) must not be null
+member access failed -> NullPointerException
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="null_lab.swift (swiftc -swift-version 5 or 6, then run)"
+// Swift: optionals. Taught properly in lesson B13; this is only the null-safety counterpart.
+struct Profile {
+    let name: String        // never nil
+    let nickname: String?   // may be nil
+}
+
+func lengthOrZero(_ s: String?) -> Int { s?.count ?? 0 }
+
+let p = Profile(name: "Amr", nickname: nil)
+print("name length: \(p.name.count)")
+print("nickname?.count: \(String(describing: p.nickname?.count))")
+print("nickname ?? \"none\": \(p.nickname ?? "none")")
+print("lengthOrZero(nil): \(lengthOrZero(nil))")
+
+let maybe: String? = Int.random(in: 1...1) == 1 ? "hello" : nil
+if let value = maybe {                      // optional binding: value is a plain String here
+    print("bound, no ? needed: \(value.count)")
+}
+guard let value = maybe else { fatalError("unreachable") }
+print("guard let keeps it for the rest of the scope: \(value)")
+
+let parsed = Int("12x")                     // failable initializer returns Int?
+print("Int(\"12x\") = \(String(describing: parsed))")
+```
+
+```text title="Output (identical in Swift 5 and Swift 6 mode)"
+name length: 3
+nickname?.count: nil
+nickname ?? "none": none
+lengthOrZero(nil): 0
+bound, no ? needed: 5
+guard let keeps it for the rest of the scope: hello
+Int("12x") = nil
+```
+
+```swift title="bad.swift (does not compile)"
+var a: String = "abc"
+a = nil
+let b: String? = nil
+print(b.count)
+```
+
+```text title="swiftc bad.swift (first line of each error)"
+bad.swift:2:5: error: 'nil' cannot be assigned to type 'String'
+bad.swift:4:7: error: value of optional type 'String?' must be unwrapped to refer to member 'count' of wrapped base type 'String'
+```
+
+```swift title="crash.swift (compiles, then stops at run time)"
+let nothing: String? = nil
+print(nothing!.count)
+```
+
+```text title="./crash (run of crash.swift; the process stopped with exit status 132)"
+crash/crash.swift:2: Fatal error: Unexpectedly found nil while unwrapping an Optional value
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here. Dart 3.12.2 (`dart run`), Kotlin 2.3.20 (kotlinc, JDK 21) and Swift 6.2.4 (`swiftc`, run after compiling in both Swift 5 and Swift 6 mode, with identical output) all printed the lines in the output blocks. The compile errors above are the real messages from `dart analyze`, `kotlinc` and `swiftc`. Two details worth noticing: in the Kotlin Java-interop lab the failing assignment reported `lookup(...) must not be null`, naming the call, not the variable; and in the Dart lab the `late final` badge was computed only when it was first read, as the line `(computing badge for Amr)` shows.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A mutable property is not smart-cast, in Kotlin and in Dart">
+After `if (box.label != null)`, `box.label.length` is still rejected when `label` is a `var` property. Kotlin says: "smart cast to 'String' is impossible, because 'label' is a mutable property that could be mutated concurrently." Dart says: "'label' refers to a public property so it couldn't be promoted." The fix is the same in both: copy it to a local first (`val copy = box.label`) and check the copy.
+</Callout>
+
+<Callout type="gotcha" title="`!!` and Dart's `!` make the same promise">
+Both turn "maybe null" into "not null" with no check, and both crash if you are wrong. Kotlin throws `NullPointerException`. In our Dart run the error's runtime type printed as `_TypeError`. A crash at `!` or `!!` is the first thing to look for when a null-related error reaches your logs.
+</Callout>
+
+<Callout type="pitfall" title="Java values are not checked for you">
+A value from Java is not `String?` and not `String`: it is a platform type. The compiler lets you call `inferred.length` without a check, and the call fails at run time if the value was null. Choose the type yourself, with `String?` unless the Java side promises it never returns null (Java's nullability annotations, when present, are respected: Kotlin then sees real nullable or non-null types).
+</Callout>
+
+<Callout type="gotcha" title="`lateinit` and `late` are cousins, not twins">
+Both throw if you read the variable before it is set. Kotlin's `lateinit` works only on `var`, on non-null types, and not on primitives; it throws `UninitializedPropertyAccessException`. Dart's `late` can also be `late final`, and it can carry an initializer that runs lazily on first use. In our run Dart threw a `LateError` for the early read.
+</Callout>
+
+<Callout type="verify" title="Error wording is not a contract">
+The messages quoted in this lesson come from kotlinc 2.3.20, the Dart analyzer shipped with Dart 3.12.2, and swiftc 6.2.4. Other versions may word them differently. The Dart `_TypeError` name and the Swift exit status 132 are details of those runtimes, not documented promises.
+</Callout>
+
+<Callout type="tip" title="Make a value nullable once, at the edge">
+Keep types non-null inside your code and allow null only where data enters: a parsed JSON field, a Java call, an intent extra. Then turn it into a non-null value once (with `?:`, a check or `return`) and pass the clean value around.
+</Callout>
+
+What does lnastaqim do? The Flutter side has many `late` fields and nullable fields in the same model class, and the small native side already uses the Kotlin and Swift forms. These excerpts were read from the repo (read-only).
+
+```dart title="lib/core/models/prayers_time_model.dart (excerpt, read-only)"
+class PrayersTimeModel {
+  late String fajr;
+  late String sunrise;
+  late String dhuhr;
+  late String asr;
+  late String maghrib;
+  late String isha;
+  PrayerModel? currentPrayer;
+  PrayerModel? nextPrayer;
+  String? lastThirdOfTheNight;
+```
+
+```kotlin title="android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt (excerpts, read-only)"
+    private var fullUrl: String? = null
+    private var linksReceiver: BroadcastReceiver? = null
+    // (lines omitted)
+                fullUrl?.let {
+                    result.success(it) // Send the whole URL to Flutter
+                }
+    // (lines omitted)
+        fullUrl = intent.data?.toString() // Get the full URL
+    // (lines omitted)
+                    val flutterChannel = MethodChannel(flutterEngine!!.dartExecutor.binaryMessenger, CHANNEL)
+```
+
+```swift title="ios/Runner/AppDelegate.swift (excerpt, read-only)"
+  static func registerAppChannels(with registry: FlutterPluginRegistry) {
+    guard let registrar = registry.registrar(forPlugin: "IosAdhanBridge") else { return }
+    IosAdhanBridge.register(with: registrar)
+  }
+```
+
+`fullUrl` is a `String?` because the app may be started without a link; `fullUrl?.let` runs only when a link exists, and `intent.data?.toString()` yields null when there is no data. The `flutterEngine!!` in the same file is the "trust me" promise: the file's author knew the engine exists at that point, and the compiler could not.
+
+## Run it yourself
+
+**Dart**: save the file as `null_lab.dart` and run `dart run null_lab.dart`. Then run `dart analyze bad.dart` and read the two errors.
+
+**Kotlin**: install a Kotlin compiler and a JDK, then run `kotlinc NullLab.kt -d out` and `java -cp out:$KOTLIN_HOME/lib/kotlin-stdlib.jar NullLabKt` (`KOTLIN_HOME` is the folder of your Kotlin install). For the Java lab: `javac -d out Directory.java`, then `kotlinc PlatformLab.kt -cp out -d out`, then `java -cp out:$KOTLIN_HOME/lib/kotlin-stdlib.jar PlatformLabKt`. Run `kotlinc bad.kt -d out2` to read the compile errors.
+
+**Swift**: run `swiftc -swift-version 5 null_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`. Compile `bad.swift` to read the errors, and run the `crash` program to see the stop.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which line compiles?">
+Without running anything, say which of the last three lines compile: `val a: String = "x"`, `val b: String? = "x"`, then (1) `val c: String = b`, (2) `val e: Int = b?.length ?: 0`, (3) `val d: Int = b?.length`. Then run them and check.
+
+<Criteria>
+- A verdict for each of the three lines.
+- A reason that names the type of the right-hand side.
+- The real compiler messages for the lines that fail.
+</Criteria>
+<Hint>`b?.length` has the type `Int?`. What does `?: 0` do to that type?</Hint>
+<Solution>
+Only (2) compiles. In (1) the compiler reports `initializer type mismatch: expected 'String', actual 'String?'`, because `b` is nullable. In (3) it reports `expected 'Int', actual 'Int?'`, because `b?.length` is `Int?`. In (2) the Elvis operator replaces null by 0, so the type is `Int`. Run together, the compiling pair printed `1 x 1`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="A fallback chain in Kotlin and Dart">
+Write `describe(nickname, name)` that returns the nickname if there is one, otherwise the name, otherwise the text `unknown`. Write it in Kotlin and in Dart, call it with `("Abu", "Amr")`, `(null, "Amr")`, `(null, null)` and `("", "Amr")`, and report the four outputs. Explain the fourth line.
+
+<Criteria>
+- Both versions use the Elvis operator (`?:` in Kotlin, `??` in Dart).
+- Four outputs for each language, captured from real runs.
+- A sentence about the empty string.
+</Criteria>
+<Hint>An empty string is a value. Only null makes the Elvis operator choose its right side.</Hint>
+<Solution>
+Kotlin: `fun describe(nickname: String?, name: String?): String = nickname ?: name ?: "unknown"`. Dart: `String describe(String? nickname, String? name) => nickname ?? name ?? 'unknown';`. Both printed `Abu`, `Amr`, `unknown` and, for the fourth call, an empty string (shown as `[]` between brackets). The empty string is not null, so the nickname wins and the name is never used. If you want an empty nickname to count as missing, test `isNullOrEmpty()` in Kotlin or `isEmpty` in Dart explicitly.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Audit the null promises in lnastaqim">
+Read `MainActivity.kt` and `AppDelegate.swift` (do not edit the repo). List every nullable variable, every safe call, `let` and `!!` in the Kotlin file, and every `guard let` in the Swift file. For the `flutterEngine!!` line, say what would happen if the engine were null, and write a safer version using `?.let` or an Elvis `return`. Then find three uses of `!.` in `lib/` and say which ones you would keep.
+
+<Criteria>
+- A list with the line numbers you read.
+- A sentence for each promise: why it holds, or why it might not.
+- One rewritten line that avoids `!!`.
+- Three Dart `!.` uses with a keep or change verdict each.
+</Criteria>
+<Hint>`grep -n "!!" android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` and `grep -rn "[a-z]!\.[a-z]" lib --include='*.dart'` (read-only searches).</Hint>
+<Solution>
+In the Kotlin file the nullable variables are `fullUrl: String?` and `linksReceiver: BroadcastReceiver?`; safe calls and `let` appear on `fullUrl` and on `intent.data?.toString()`; the single `!!` is `flutterEngine!!`. If the engine were null that line would throw an NPE inside a broadcast or intent callback. A safer form is `flutterEngine?.let { MethodChannel(it.dartExecutor.binaryMessenger, CHANNEL).invokeMethod("navigateTo", fullUrl) }`, which skips the call (and you may log it). The Android API calls in this answer were checked against the code you read and not compiled here, because they need the Android SDK. The Swift file uses `guard let registrar = ... else { return }`, an early exit that is the Swift equivalent of `?: return`. The Dart verdicts depend on the three lines you pick: keep a `!` only where the line just above makes the value provably present, and change it where a refactor (a local copy, an early `return`) removes the risk.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In Kotlin, `b` is a `String?`. What is the type of `b?.length`?"
+	options={['Int', 'Int?', 'String?', 'Nothing']}
+	answer={1}
+	explain="A safe call returns null when the receiver is null, so the result must be able to hold null: Int?."
+/>
+<Question
+	id="q2"
+	prompt="Which of these can still throw a NullPointerException in Kotlin?"
+	options={['b?.length', 'b ?: 0', 'b!!.length with b null', 'b?.let { println(it) }']}
+	answer={2}
+	explain="The not-null assertion !! turns null into an NPE. Safe calls, the Elvis operator and let are the ways to avoid one."
+/>
+<Question
+	id="q3"
+	prompt="What is the type of the expression `throw IllegalArgumentException()`?"
+	options={['Unit', 'Any', 'Nothing', 'Exception']}
+	answer={2}
+	explain="Nothing is a subtype of every type and marks code that never completes normally. That is why `x ?: throw ...` type-checks."
+/>
+<Question
+	id="q4"
+	prompt="In the lab, what happened at `val risky: String = Directory.lookup(&quot;nobody&quot;)`, where the Java method returned null?"
+	options={['It printed null', 'It did not compile', 'A NullPointerException was thrown at the assignment', 'risky became an empty string']}
+	answer={2}
+	explain="Choosing a non-null type for a platform value makes the compiler emit an assertion, which failed with: lookup(...) must not be null."
+/>
+<Question
+	id="q5"
+	prompt="Which statement about Dart's `late` and Kotlin's `lateinit` is true?"
+	options={['Both throw if you read the variable before it is set', 'lateinit can also initialise lazily', 'late works only on var', 'Neither can be read before the constructor ends']}
+	answer={0}
+	explain="Both throw on an early read (a LateError in Dart, UninitializedPropertyAccessException in Kotlin). Only Dart's late also offers lazy initialisation."
+/>
+<Question
+	id="q6"
+	prompt="Why was `box.label.length` rejected after `if (box.label != null)` when `label` is a `var` property?"
+	options={['Properties are always null', 'The value could change between the check and the use', 'length is private', 'Smart casts only work on strings']}
+	answer={1}
+	explain="Kotlin says the property is mutable and could be mutated concurrently; Dart says a public property cannot be promoted. Copy it to a local and check the copy."
+/>
+</Quiz>
+
+## Further reading
+
+- [Null safety (Kotlin)](https://kotlinlang.org/docs/null-safety.html)
+- [Calling Java from Kotlin: null-safety and platform types (Kotlin)](https://kotlinlang.org/docs/java-interop.html)
+- [Properties: late-initialized properties (Kotlin)](https://kotlinlang.org/docs/properties.html)
+- [Exceptions: the Nothing type (Kotlin)](https://kotlinlang.org/docs/exceptions.html)
+- [Type checks and casts: smart casts (Kotlin)](https://kotlinlang.org/docs/typecasts.html)
+- [Sound null safety (Dart)](https://dart.dev/null-safety)
+- [Understanding null safety (Dart)](https://dart.dev/null-safety/understanding-null-safety)
+- [Variables: late variables (Dart)](https://dart.dev/language/variables)
+- [The Basics: optionals (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you write the first native screens: every value that arrives from outside, such as an intent extra, a saved setting or a server field, enters as a nullable type, and this lesson is how you turn it into a clean value once.
+</FeedsInto>

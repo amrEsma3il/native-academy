@@ -134,8 +134,11 @@ const checks = {
 			for (const [, p] of byLocale[locale]) {
 				if (p.data.kind !== 'lesson') continue;
 				const b = p.body;
-				if (!/<ConceptTable\b/.test(b)) errs.push(`${p.path}: no <ConceptTable> (generated comparison)`);
-				if (!/<Tabs\b[^>]*syncKey="platform"/.test(b)) errs.push(`${p.path}: no <Tabs syncKey="platform"> code comparison`);
+				// Part B (languages/) compares Dart, Kotlin and Swift: Tabs use syncKey="language" and a
+				// ConceptTable is optional there (D-036). Every other Part keeps the platform comparison.
+				const isLanguage = p.path.includes('/languages/');
+				if (!isLanguage && !/<ConceptTable\b/.test(b)) errs.push(`${p.path}: no <ConceptTable> (generated comparison)`);
+				if (!new RegExp(`<Tabs\\b[^>]*syncKey="${isLanguage ? 'language' : 'platform'}"`).test(b)) errs.push(`${p.path}: no <Tabs syncKey="${isLanguage ? 'language' : 'platform'}"> code comparison`);
 				if (!new RegExp(`<(Mermaid|svg|StartupStacks|${WIDGETS.join('|')})\\b|figures/`).test(b)) errs.push(`${p.path}: no visual`);
 				for (const tier of ['warmup', 'core', 'challenge']) if (!new RegExp(`<Task\\b[^>]*tier="${tier}"`).test(b)) errs.push(`${p.path}: no ${tier} task`);
 				for (const t of b.split('<Task ').slice(1)) {

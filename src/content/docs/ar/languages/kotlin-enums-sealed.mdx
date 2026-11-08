@@ -1,0 +1,424 @@
+---
+title: "الـ enums والأنواع المختومة"
+description: "كيف تمثّل Dart وKotlin وSwift مجموعة ثابتة من الخيارات: enums لها حقول ودوال، وتسلسلات مختومة (sealed)، وفحص المترجم الذي يجبرك على معالجة كل حالة."
+kind: lesson
+goal: "أن تمثّل حالة شاشة (تحميل ونجاح وخطأ) بنوع مختوم في Kotlin، وتقرأ خطأ المترجم حين تنقص حالة، وتقابل ذلك بالـ sealed classes في Dart 3 وبالـ enums ذات القيم المرفقة في Swift."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-classes-data-objects]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (sealed classes and switch patterns need language version 3.0)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-07
+concepts: [immutable-state-model, typed-failure]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **enum** مفتاح إضاءة له أوضاع ثابتة لا يزيد عليها وضع، والنوع **المختوم** (sealed) قائمة طعام طُبعت مرة واحدة: المطبخ (المترجم) يعرف كل طبق، فإن نسي النادل (عبارة `when` أو `switch` عندك) طبقًا منعه المترجم قبل أن يفتح المطعم.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+كثير من القيم في التطبيق ليست «أي نص» ولا «أي رقم»، بل واحدة من قائمة قصيرة معروفة: صلاة، أو وضع مظهر، أو مرحلة تشغيل. وتصف وثائق Kotlin الـ enum classes بأنها تمثّل «مجموعة ثابتة من القيم الممكنة»، وتقول إن كل قيمة هي **ثابت enum** (enum constant) يتصرف كأنه كائن وحيد (singleton)، فيمكن أن يكون له خصائص ودوال وسلوك خاص. وتقول صفحة الأنواع المعدّدة في Dart الشيء نفسه عن **الـ enums المحسّنة** (enhanced enums): يمكن أن تعلن حقولًا ودوالَّ وconstructors من نوع `const`، «محدودة بعدد ثابت من النسخ الثابتة المعروفة»، وتحتاج إصدار لغة 2.17 على الأقل.
+
+لا يكفي الـ enum حين تحمل كل حالة بيانات مختلفة: حالة التحميل لا تحمل شيئًا، وحالة النجاح تحمل قائمة، وحالة الخطأ تحمل رسالة. وتقول صفحة الـ enum في Kotlin ذلك صراحة: إن احتجت إلى بيانات مختلفة أو بنية مختلفة لكل حالة فاستعمل sealed classes أو interfaces. فالنوع **المختوم** هو الجواب. وتقول وثائق Kotlin إن كل الأصناف الفرعية المباشرة للصنف المختوم «معروفة وقت الترجمة»، وإنه لا يمكن أن يظهر صنف فرعي آخر خارج الـ module والـ package الذي عُرّف فيه. وتقول صفحة معدِّلات الأصناف في Dart إن الصنف `sealed` «يمنع تمديده أو تنفيذه خارج مكتبته»، وإن المترجم «يعرف كل الأنواع الفرعية المباشرة الممكنة»، فيستطيع أن ينبّهك حين لا يعالجها `switch` كلها. وتحتاج معدِّلات الأصناف في Dart إصدار لغة 3.0 على الأقل. أما Swift فبلغت الهدف نفسه بطريقة أخرى: حالة الـ enum يمكن أن تحمل **قيمًا مرفقة** (associated values) من أنواع أخرى، ويقول دليل Swift إن `switch` على enum يجب أن يكون شاملًا.
+
+## خطوة بخطوة
+
+أولًا خمسة مصطلحات:
+- **ثابت enum (entry)**: إحدى القيم الثابتة في الـ enum.
+- **النوع المختوم (sealed type)**: نوع يعرف المترجم القائمة الكاملة لأنواعه الفرعية.
+- **شامل (exhaustive)**: عبارة `when` أو `switch` تغطي كل حالة ممكنة.
+- **بيانات مرفقة (associated data)**: قيم مخزّنة داخل حالة واحدة (القائمة في `Success` والرسالة في `Failure`).
+- **فرع (branch)**: ذراع واحدة من `when` أو `switch`.
+
+### 1. ابدأ بـ enum بسيط
+
+تسمح اللغات الثلاث للـ enum بحمل حقول ودوال. في Kotlin تعدّد القيم وتنادي `Prayer.entries`، وفي Dart تنادي `Prayer.values`. وكلاهما يعيد الثوابت بترتيب إعلانها.
+
+### 2. انتقل إلى نوع مختوم حين تحمل الحالات بيانات مختلفة
+
+`Success` تحمل قائمة و`Failure` تحمل رسالة، فلا يمكن أن تكونا enum واحدًا. أعلن أبًا `sealed` ونوعًا فرعيًا لكل حالة. في Kotlin يعطي `data class` كل حالة `equals` و`hashCode` و`toString`، ويصلح `data object` للحالة التي لا بيانات فيها: تقول صفحة الـ object في Kotlin إنه يجعل `toString()` يعيد اسم الكائن.
+
+### 3. دع المترجم يفحص كل فرع
+
+استعمل القيمة المختومة في تعبير `when` (Kotlin) أو تعبير `switch` (Dart). ومع أب مختوم تقول صفحة Kotlin إنك «لا تحتاج إلى فرع else»، وتقول صفحة الفروع في Dart إن فحص الشمول يبلغ عن «خطأ وقت الترجمة إن أمكن أن تدخل قيمة إلى switch ولا تطابق أي حالة». احذف فرعًا في المختبر أدناه فيتوقف الكود عن الترجمة.
+
+### 4. احذر باب الهروب
+
+الفرع `else` (في Kotlin) و`_` أو `default` (في Dart) يغطي كل شيء، فيتوقف المترجم عن الفحص. وحين تضيف حالة جديدة لاحقًا تلتقطها هذه الفروع بصمت. فضّل أن تعدّد كل الحالات.
+
+## شاهدها
+
+<Mermaid
+	caption="الـ UiState المختوم له قائمة مغلقة من الأبناء. وفي الـ switch فرع لكل ابن، ويتحقق المترجم من أنه لم ينقص أي فرع."
+	chart={`flowchart TB
+    S["sealed UiState"]
+    L["Loading"]
+    OK["Success(items)"]
+    F["Failure(message)"]
+    W["when / switch: one branch per child"]
+    S --> L
+    S --> OK
+    S --> F
+    L --> W
+    OK --> W
+    F --> W`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['immutable-state-model', 'typed-failure']} />
+
+المهمة الصغيرة نفسها في اللغات الثلاث: enum اسمه Prayer له حقول ودالة (في Dart وKotlin)، وحالة شاشة بثلاث حالات تعرضها `when` أو `switch` شاملة. تُدرَّس Swift بشكل منهجي في الدروس من B12 إلى B21، ولذلك تبويبها قصير عمدًا، وتعود enums القيم المرفقة في الدرس B15.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="state_lab.dart (run with: dart run state_lab.dart)"
+// Dart 3: enhanced enum + sealed class + exhaustive switch expression.
+enum Prayer {
+  fajr(2, 'Fajr'),
+  dhuhr(4, 'Dhuhr'),
+  maghrib(3, 'Maghrib');
+
+  const Prayer(this.rakaat, this.label);
+  final int rakaat;
+  final String label;
+
+  String describe() => '$label has $rakaat rakaat';
+}
+
+sealed class UiState {
+  const UiState();
+}
+
+class Loading extends UiState {
+  const Loading();
+}
+
+class Success extends UiState {
+  const Success(this.items);
+  final List<String> items;
+}
+
+class Failure extends UiState {
+  const Failure(this.message);
+  final String message;
+}
+
+String render(UiState state) => switch (state) {
+      Loading() => 'spinner',
+      Success(:final items) => 'list of ${items.length}: ${items.join(', ')}',
+      Failure(:final message) => 'error: $message',
+    };
+
+void main() {
+  for (final p in Prayer.values) {
+    print(p.describe());
+  }
+  print(Prayer.fajr.name);
+  print(Prayer.values.byName('maghrib').rakaat);
+  final states = <UiState>[const Loading(), const Success(['a', 'b']), const Failure('offline')];
+  for (final s in states) {
+    print(render(s));
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="StateLab.kt (kotlinc StateLab.kt -d out, then java -cp out:kotlin-stdlib.jar StateLabKt)"
+// Kotlin: enum class + sealed interface + exhaustive when.
+enum class Prayer(val rakaat: Int, val label: String) {
+    FAJR(2, "Fajr"),
+    DHUHR(4, "Dhuhr"),
+    MAGHRIB(3, "Maghrib");
+
+    fun describe() = "$label has $rakaat rakaat"
+}
+
+sealed interface UiState {
+    data object Loading : UiState
+    data class Success(val items: List<String>) : UiState
+    data class Failure(val message: String) : UiState
+}
+
+fun render(state: UiState): String = when (state) {
+    UiState.Loading -> "spinner"
+    is UiState.Success -> "list of ${state.items.size}: ${state.items.joinToString(", ")}"
+    is UiState.Failure -> "error: ${state.message}"
+}
+
+fun main() {
+    for (p in Prayer.entries) println(p.describe())
+    println(Prayer.FAJR.name)
+    println(Prayer.valueOf("MAGHRIB").rakaat)
+    val states = listOf(UiState.Loading, UiState.Success(listOf("a", "b")), UiState.Failure("offline"))
+    for (s in states) println(render(s))
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="state_lab.swift (swiftc state_lab.swift -o lab)"
+// Swift: enum with associated values + exhaustive switch (taught in B15).
+enum UiState {
+    case loading
+    case success([String])
+    case failure(String)
+}
+
+func render(_ state: UiState) -> String {
+    switch state {
+    case .loading: return "spinner"
+    case .success(let items): return "list of \(items.count): \(items.joined(separator: ", "))"
+    case .failure(let message): return "error: \(message)"
+    }
+}
+
+let states: [UiState] = [.loading, .success(["a", "b"]), .failure("offline")]
+for s in states { print(render(s)) }
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج كما التُقط عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+Fajr has 2 rakaat
+Dhuhr has 4 rakaat
+Maghrib has 3 rakaat
+fajr
+3
+spinner
+list of 2: a, b
+error: offline
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+Fajr has 2 rakaat
+Dhuhr has 4 rakaat
+Maghrib has 3 rakaat
+FAJR
+3
+spinner
+list of 2: a, b
+error: offline
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+spinner
+list of 2: a, b
+error: offline
+```
+
+</TabItem>
+</Tabs>
+
+الآن احذف فرعًا واحدًا (فرع `Failure`) من دالة `render` في كل لغة. هذا ما قاله كل مترجم، كما التُقط عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+dart/missing_branch.dart:19:41: Error: The type 'UiState' is not exhaustively matched by the switch cases since it doesn't match 'Failure()'.
+ - 'UiState' is from 'dart/missing_branch.dart'.
+Try adding a wildcard pattern or cases that match 'Failure()'.
+String render(UiState state) => switch (state) {
+                                        ^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/MissingBranch.kt:7:38: error: 'when' expression must be exhaustive. Add the 'is Failure' branch or an 'else' branch.
+fun render(state: UiState): String = when (state) {
+                                     ^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode (Swift 5 mode printed the same error)"
+sw/missing_case.swift:8:5: error: switch must be exhaustive
+ 6 | 
+ 7 | func render(_ state: UiState) -> String {
+ 8 |     switch state {
+   |     |- error: switch must be exhaustive
+   |     `- note: add missing case: '.failure(_)'
+ 9 |     case .loading: return "spinner"
+10 |     case .success(let items): return "list of \(items.count)"
+```
+
+</TabItem>
+</Tabs>
+
+ما لوحظ عند التشغيل هنا: طبعت البرامج الثلاثة سطور العرض الثلاثة نفسها، وطبع ملف Swift التنفيذي ناتجًا مطابقًا في وضعي Swift 5 وSwift 6. وكان كل فرع ناقص خطأ ترجمة، وكل الرسائل الثلاث تسمّي الحالة الناقصة. ونتيجتان أخريان في Kotlin: `when` المستعملة كعبارة (statement) على قيمة مختومة هي أيضًا خطأ («`when` expression must be exhaustive»)، و`when` على enum الـ `Prayer` ينقصها قيمة واحدة تفشل بالطريقة نفسها. و`switch` في Dart على enum تنقصه قيمة واحدة يفشل بالرسالة «not exhaustively matched ... `Prayer.maghrib`».
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="كلمة sealed تعني أشياء مختلفة عند الحدود">
+في Dart تتعلق `sealed` بالمكتبات (libraries): لا يستطيع تمديد الصنف إلا ملفات المكتبة نفسها. وفي Kotlin تتعلق بالـ package والـ module: يجب أن تكون الأصناف الفرعية المباشرة في الـ package والـ module نفسيهما. أما enums في Swift فلا أصناف فرعية لها أصلًا: الحالات تُكتب داخل الـ enum.
+</Callout>
+
+<Callout type="pitfall" title="فرع else يخفي الحالة التالية التي تضيفها">
+أضفنا حالة `Empty` إلى sealed interface في Kotlin وكانت `when` فيها ما زالت تحوي `else -> "something else"`. ترجم الكود، وطبع التشغيل `something else`: ابتلع الفرع الشامل الحالة الجديدة. وبدون `else` صارت إضافة `Empty` خطأ ترجمة يسمّيها (`Add the 'Empty' branch or an 'else' branch`).
+</Callout>
+
+<Callout type="tip" title="استعمل data object للحالات التي لا بيانات فيها">
+اكتب `data object Loading : UiState` بدل `object` عاديّ. تقول وثائق Kotlin إن `data object` يجعل `toString()` يعيد اسم الكائن ويعطيه `equals` و`hashCode`، فتصير السجلات والاختبارات أوضح.
+</Callout>
+
+<Callout type="gotcha" title="الـ enums في Dart مختومة أصلًا">
+تذكر صفحة الـ enum في Dart أن كل enum يمدّد `Enum` تلقائيًا وأنه مختوم: لا يمكن تفريعه ولا تنفيذه ولا خلطه (mixin). ولهذا يمكن أن يكون `switch` على enum شاملًا دون default.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-07، وقد تتغير الأعداد.
+
+- حالات الشاشات فيه تسلسلات `abstract class` عادية لا مختومة. فـ`HadithState` (`lib/features/7adis/business_logic/a7adiths_state.dart`) فيه `HadithInitial` و`HadithLoading` و`HadithLoaded` و`HadithError` و`HadithDownloadProgress`، وتقرؤه الشاشة بسلسلة فحوص `is` (`lib/features/7adis/presentation/view/a7adith_screen.dart`، مثل `if (state is HadithLoaded)`). فإضافة حالة سادسة هناك لن تكسر البناء.
+- أما تأثيراته لمرة واحدة (one-shot effects) فمختومة: 11 ملفًا يعلن `sealed class` (مثل `RadioEffect` في `lib/features/radio_stream_channels/business_logic/radio_state.dart`)، وتقرؤه `radio_screen.dart` بـ`switch (state.effect)` مع `case null`. هذا هو النمط الذي يعلّمه هذا الدرس، وهو مستعمل فعلًا.
+- ويعلن 58 `enum` من المستوى الأعلى خارج الملفات المولّدة، مثل `RadioPhase` في ملف الراديو نفسه.
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `state_lab.dart` وشغّل `dart run state_lab.dart`. ثم احذف سطر `Failure(:final message)` وشغّل مرة أخرى لتقرأ خطأ الترجمة.
+
+**Kotlin**: احفظ `StateLab.kt` وترجمه بـ`kotlinc StateLab.kt -d out`، وشغّله بـ`java -cp out:<مسار kotlin-stdlib.jar> StateLabKt` (الملف في مجلد `lib` داخل مترجم Kotlin عندك). على هذا الجهاز المترجم هو `~/tools/kotlinc/bin/kotlinc`.
+
+**Swift**: احفظ `state_lab.swift` وشغّل `swiftc -swift-version 5 state_lab.swift -o lab5 && ./lab5`، ثم الشيء نفسه بـ`-swift-version 6`. احذف الحالة `.failure` من `switch` لتقرأ الخطأ.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="enum أم sealed؟">
+قل في كل بند هل يناسبه enum أم نوع مختوم، ولماذا: 1) طرق حساب مواقيت الصلاة الأربع، 2) نداء شبكة يكون خاملًا أو قيد التحميل أو محمّلًا بقائمة أو فاشلًا برسالة، 3) وضع مظهر: فاتح أو داكن أو حسب النظام، 4) نتيجة بحث هي آية (برقمها ونصها) أو حديث (بكتابه ورقمه).
+
+<Criteria>
+- اختيار لكل بند من البنود الأربعة.
+- سبب واحد لكل بند يذكر هل تحمل الحالات بيانات مختلفة.
+</Criteria>
+<Hint>اسأل: هل لكل الحالات الشكل نفسه؟ إن كانت كلها أسماء فقط فيكفي enum.</Hint>
+<Solution>
+1) enum: أسماء فقط. 2) مختوم: `Loaded` فيه قائمة و`Failed` فيه رسالة، و`Idle` و`Loading` لا شيء فيهما. 3) enum: ثلاثة أسماء. 4) مختوم: للنتيجتين حقول مختلفة. قاعدة عملية: الشكل نفسه يعني enum، والأشكال المختلفة تعني مختومًا.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أضف حالة واقرأ ثلاثة أخطاء ترجمة">
+ابدأ من البرامج الثلاثة. أضف حالة `Empty` (بلا بيانات) إلى النوع المختوم في Dart وKotlin وإلى الـ enum في Swift، دون أن تلمس `render`. ترجم كلًّا منها وانسخ رسائل الخطأ الثلاث. ثم أضف في نسخة Kotlin فقط `else -> "something else"` وشغّلها.
+
+<Criteria>
+- ثلاثة أخطاء ترجمة، كل منها يسمّي الحالة الناقصة `Empty`.
+- نسخة Kotlin ذات `else` تُترجم وتطبع `something else`.
+- جملة واحدة عن النسخة التي تفضّل شحنها ولماذا.
+</Criteria>
+<Hint>في Kotlin اكتب `data object Empty : UiState`. وفي Dart اكتب `class Empty extends UiState { const Empty(); }`. وفي Swift أضف `case empty`.</Hint>
+<Solution>
+طبعت Kotlin: `'when' expression must be exhaustive. Add the 'Empty' branch or an 'else' branch.` وطبعت Dart: `The type 'UiState' is not exhaustively matched by the switch cases since it doesn't match 'Empty()'.` وطبعت Swift `switch must be exhaustive` مع الملاحظة `add missing case: '.empty'`. ومع `else -> "something else"` تُرجم ملف Kotlin وطبع `something else`. اشحن النسخة بلا `else`: الخطأ تذكير بأن تقرر ماذا تعرض الحالة الجديدة.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="اجعل HadithState في lnastaqim مختومًا">
+اقرأ `HadithState` وكيف تستهلكه `a7adith_screen.dart` (للقراءة فقط، لا تعدّل المستودع). اكتب الحالات الخمس نفسها تسلسلًا مختومًا في Kotlin وفي Dart، مع `when` شاملة و`switch` شاملة تحوّلان الحالة إلى عنوان قصير. ترجم الاثنين وشغّلهما، وعدّد ما سيلتقطه المترجم الآن مما لا تلتقطه سلسلة `is`.
+
+<Criteria>
+- خمس حالات في كل لغة، وتحمل `DownloadProgress` معرّفًا (slug) وقيمة تقدّم.
+- `when` شاملة و`switch` شاملة، مشغّلتان، مع عرض الناتج.
+- شيئان على الأقل يلتقطهما المترجم الآن (حالة جديدة، فرع منسي).
+</Criteria>
+<Hint>انسخ أسماء الحقول من ملف المستودع: `hadiths` و`message` و`slug` و`progress`. واستعمل `data object` للحالتين اللتين لا بيانات فيهما.</Hint>
+<Solution>
+الإجابة الصحيحة تطبع `start` و`loading` و`2 hadiths` و`error: offline` و`bukhari 50%` في اللغتين (شغّلنا `sealed interface HadithState` في Kotlin فيه `data object Initial` و`data object Loading` و`data class` للحالات `Loaded` و`Error` و`DownloadProgress`، وفي Dart `sealed class HadithState` بخمسة أصناف فرعية؛ وجعل الـ `data class` في Kotlin قيمتين متساويتين من `DownloadProgress` متساويتين في المقارنة، وهو ما يكتبه المستودع يدويًا بـ`operator ==` و`hashCode`). والمترجم يلتقط الآن: حالة سادسة تُضاف لاحقًا وتنساها شاشة، وفرعًا حُذف بالخطأ. أما سلسلة `is` فلا تشتكي في الحالتين.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أيهما يناسب أكثر حالة فيها Loading وSuccess(items) وFailure(message)؟"
+	options={['enum', 'نوع مختوم (sealed)', 'typedef', 'ثابت نصي']}
+	answer={1}
+	explain="الحالات تحمل بيانات مختلفة، وهذا ما لا يستطيعه الـ enum. أما النوع المختوم فله نوع فرعي لكل حالة وقائمة مغلقة يعرفها المترجم."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يحدث في Kotlin حين تفوّت `when` على sealed interface نوعًا فرعيًا ولا يوجد else؟"
+	options={['تعمل وتعيد null', 'ترمي استثناء وقت التشغيل', 'لا تُترجم', 'تطبع تحذيرًا فقط']}
+	answer={2}
+	explain="يبلغ المترجم أن تعبير `when` يجب أن يكون شاملًا ويسمّي الفرع الناقص."
+/>
+<Question
+	id="q3"
+	prompt="أضفت نوعًا فرعيًا جديدًا إلى نوع مختوم، لكن إحدى عبارات `when` فيها فرع `else`. ماذا يحدث؟"
+	options={['خطأ ترجمة في تلك الـ `when`', 'يذهب النوع الجديد إلى فرع else بصمت', 'Kotlin تحذف الـ else', 'يتعطل البرنامج عند البدء']}
+	answer={1}
+	explain="الفرع `else` يغطي كل حالة، فلا يبقى للفحص الشامل ما يبلغ عنه. طبع مختبرنا `something else` للحالة الجديدة `Empty`."
+/>
+<Question
+	id="q4"
+	prompt="في Dart، ما الذي يمنع المعدِّل `sealed` الكود خارج المكتبة من فعله؟"
+	options={['استدعاء الصنف', 'تمديده أو تنفيذه', 'استيراده', 'طباعته']}
+	answer={1}
+	explain="تقول صفحة معدِّلات الأصناف في Dart إنه يمنع تمديد الصنف أو تنفيذه خارج مكتبته، ولهذا يستطيع المترجم أن يعدّد كل الأنواع الفرعية."
+/>
+<Question
+	id="q5"
+	prompt="كيف تُرفق Swift بيانات مختلفة بحالات مختلفة من النوع نفسه؟"
+	options={['بمعدِّل sealed', 'بقيم مرفقة (associated values) على حالات الـ enum', 'بـ data class', 'بـ typedef']}
+	answer={1}
+	explain="يمكن لحالة enum في Swift أن تخزّن قيمًا من أنواع أخرى معها، مثل `.success([String])` أو `.failure(String)`. ويغطي الدرس B15 ذلك."
+/>
+<Question
+	id="q6"
+	prompt="أيّ العبارات صحيحة عن `HadithState` في lnastaqim اليوم؟"
+	options={['صنف sealed', 'صنف abstract يُقرأ بفحوص `is`', 'enum في Kotlin', 'اتحاد freezed']}
+	answer={1}
+	explain="`HadithState` معلن `abstract class`، والشاشة تفحص `state is HadithLoaded` وما شابهه. أما تأثيراته لمرة واحدة مثل `RadioEffect` فهي المختومة."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Enum classes (Kotlin)](https://kotlinlang.org/docs/enum-classes.html)
+- [Sealed classes and interfaces (Kotlin)](https://kotlinlang.org/docs/sealed-classes.html)
+- [Object declarations and expressions, data objects (Kotlin)](https://kotlinlang.org/docs/object-declarations.html)
+- [Enumerated types (Dart)](https://dart.dev/language/enums)
+- [Class modifiers, sealed (Dart)](https://dart.dev/language/class-modifiers)
+- [Branches and exhaustiveness checking (Dart)](https://dart.dev/language/branches)
+- [Enumerations (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/enumerations/)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تحصل كل شاشة أصلية على نوع حالة. والحالة المختومة (Kotlin) أو الـ enum ذو القيم المرفقة (Swift) يعطيك مساعدة المترجم التي لا تعطيها حالات lnastaqim من نوع `abstract class`.
+</FeedsInto>
