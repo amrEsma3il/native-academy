@@ -91,42 +91,42 @@ parts:
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/concurrency-models]
-        status: planned
+        status: done
       - slug: persistence-kinds
         title_en: "Kinds of persistence: key-value, files, SQL, object stores"
         title_ar: "أنواع التخزين المحلي"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/networking-http-json]
-        status: planned
+        status: done
       - slug: permissions-privacy
         title_en: "Permissions and privacy"
         title_ar: "الأذونات والخصوصية"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/persistence-kinds]
-        status: planned
+        status: done
       - slug: security-basics
         title_en: "Security basics: secrets, secure storage, transport"
         title_ar: "أساسيات الأمان"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/permissions-privacy]
-        status: planned
+        status: done
       - slug: packaging-signing-distribution
         title_en: "Packaging, signing and distribution"
         title_ar: "التغليف والتوقيع والتوزيع"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/security-basics]
-        status: planned
+        status: done
       - slug: accessibility-fundamentals
         title_en: "Accessibility fundamentals"
         title_ar: "أساسيات إمكانية الوصول"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/packaging-signing-distribution]
-        status: planned
+        status: done
       - slug: localization-and-rtl
         title_en: "Localization and RTL"
         title_ar: "التعريب والاتجاه من اليمين لليسار"

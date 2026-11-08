@@ -1,0 +1,380 @@
+---
+title: "Accessibility fundamentals"
+description: "How screen readers, text size and touch targets work on Flutter, Android and iOS: labels, semantics, contrast, minimum sizes, and how to test them in code."
+kind: lesson
+goal: "Explain what a semantics tree is, label controls that have no visible text, check tap-target size and colour contrast with numbers, and write a Flutter guideline test that fails on a bad control."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/packaging-signing-distribution]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Semantics, meetsGuideline)"
+  android: "API 24+ (TalkBack, Compose semantics)"
+  ios: "15+ (VoiceOver, SwiftUI accessibility modifiers)"
+verified_on: 2026-11-07
+concepts: [accessible-label, tap-target-size, layout-direction]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A screen reader sees your app the way a person who cannot see it would: not pixels but a list of named, actionable things, so an icon with no name is a locked door with no sign, and a button too small for a finger is a door too narrow to enter.
+
+## Why it exists, and a short history
+
+Many people use phones differently: a screen reader reads the interface aloud, switch devices replace touch, larger text helps low vision. Android describes TalkBack as helping people who have low vision or are blind, and Switch Access as helping people with motor disabilities. Apple's accessibility overview says accessibility features help a wide range of people, and gives the example that captions are necessary for someone who is deaf but also useful in a noisy place.
+
+All of these tools read the same thing: not your pixels, but a tree of **semantics**, a description of what each element is, what it is called and what you can do with it. Flutter's `Semantics` widget "annotates the widget tree with a description of the meaning of the widgets", used by assistive technologies. Compose and SwiftUI build the same kind of tree from their own views.
+
+Flutter's accessibility page lists the basics: label important controls so descriptions are intelligible when tapped, test with TalkBack (Android) and VoiceOver (iOS), keep a contrast ratio of at least 4.5:1 between controls or text and the background (disabled components excepted), and make all tappable targets at least 48x48.
+
+## Step by step
+
+First, six terms:
+- **Screen reader**: software that speaks what is on screen (TalkBack, VoiceOver).
+- **Semantics tree**: the description of the UI that assistive technology reads.
+- **Label**: the spoken name of an element.
+- **Tap target**: the area that responds to a touch.
+- **Contrast ratio**: how different the brightness of two colours is, from 1:1 to 21:1.
+- **Dynamic text size**: the user's system setting for how big text is.
+
+### 1. Names
+
+A control with visible text is named by its text. An icon button has no text, so you give it one: in Flutter a `tooltip` or a `Semantics(label: ...)`; in Compose `contentDescription` in the `semantics` modifier; in SwiftUI `.accessibilityLabel("Play")`. Apple's page adds a rule: do not repeat information the user already has, so "Play" rather than "Play button", because a button already has a trait that says it is a button.
+
+### 2. Size
+
+Android's principles page says any on-screen element someone can touch must be large enough, with a minimum size of 48dp; Material components such as Checkbox, RadioButton, Switch and Slider set this internally when they can receive user actions. Flutter's guideline tests check 48 by 48 for Android and 44 by 44 for iOS.
+
+### 3. Contrast
+
+The WCAG relative-luminance formula turns each colour into a number and the ratio is `(L1 + 0.05) / (L2 + 0.05)`, with L1 the lighter colour. WCAG's Contrast (Minimum) criterion asks for at least 4.5:1, or 3:1 for large-scale text, with exceptions for disabled components, decoration and logos.
+
+### 4. Text size
+
+Users set a system text size. Flutter exposes it through `MediaQuery.textScalerOf(context)`. This lesson did not open the Android or iOS pages on dynamic text sizes; check them before you design for large text.
+
+### 5. Test it in code
+
+Flutter's accessibility-testing page shows guideline matchers for widget tests: `androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline` and `textContrastGuideline`. They run in CI without a device and fail with a message that names the element.
+
+## See it
+
+<Mermaid
+	caption="One UI, two audiences. The visual tree is what you see; the semantics tree is what a screen reader reads, and it is built from your labels."
+	chart={`flowchart LR
+    W["Widget / view tree"] --> P["Pixels on screen"]
+    W --> S["Semantics tree"]
+    S --> T["TalkBack / VoiceOver"]
+    S --> SW["Switch Access / other services"]
+    S --> TEST["Guideline tests in CI"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['accessible-label', 'tap-target-size', 'layout-direction']} />
+
+The lab on each platform: Flutter runs real guideline tests on a good and two bad controls and computes WCAG contrast; the Android and iOS tabs show the equivalent code, compile-checked or docs-only.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="a11y_lab_test.dart (run with flutter test in a scratch project)"
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Widget _app(Widget child) => MaterialApp(home: Scaffold(body: Center(child: child)));
+
+void main() {
+  testWidgets('good: labeled icon button, 48 x 48', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_app(
+      IconButton(
+        onPressed: () {},
+        icon: const Icon(Icons.play_arrow),
+        tooltip: 'Play', // gives the button its accessible label
+      ),
+    ));
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    handle.dispose();
+  });
+
+  testWidgets('bad: tiny tap target', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_app(
+      GestureDetector(
+        onTap: () {},
+        child: const SizedBox(width: 20, height: 20, child: Icon(Icons.play_arrow, size: 16)),
+      ),
+    ));
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    handle.dispose();
+  });
+
+  testWidgets('bad: tap target without a label', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_app(
+      GestureDetector(
+        onTap: () {},
+        child: const SizedBox(width: 56, height: 56, child: Icon(Icons.play_arrow)),
+      ),
+    ));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    handle.dispose();
+  });
+}
+```
+
+```dart title="contrast_lab.dart (run with dart run contrast_lab.dart)"
+import 'dart:math' as math;
+
+// WCAG 2.2 relative luminance and contrast ratio, for 8-bit sRGB colours.
+double _channel(int v8) {
+  final s = v8 / 255;
+  return s <= 0.04045 ? s / 12.92 : math.pow((s + 0.055) / 1.055, 2.4).toDouble();
+}
+
+double luminance(int r, int g, int b) =>
+    0.2126 * _channel(r) + 0.7152 * _channel(g) + 0.0722 * _channel(b);
+
+double contrast((int, int, int) a, (int, int, int) b) {
+  final la = luminance(a.$1, a.$2, a.$3);
+  final lb = luminance(b.$1, b.$2, b.$3);
+  final lighter = math.max(la, lb);
+  final darker = math.min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+void main() {
+  const white = (255, 255, 255);
+  final pairs = <String, ((int, int, int), (int, int, int))>{
+    'black on white': ((0, 0, 0), white),
+    'grey #767676 on white': ((118, 118, 118), white),
+    'grey #999999 on white': ((153, 153, 153), white),
+    'light grey #CCCCCC on white': ((204, 204, 204), white),
+  };
+  pairs.forEach((name, p) {
+    final r = contrast(p.$1, p.$2);
+    final verdict = r >= 4.5 ? 'passes 4.5:1' : (r >= 3 ? 'passes only 3:1 (large text)' : 'fails');
+    print('$name -> ${r.toStringAsFixed(2)}:1 $verdict');
+  });
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="PlayButton.kt (Compose; docs only, not compiled here)"
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun PlayButton(onClick: () -> Unit) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp), // 48dp minimum target
+    ) {
+        // The icon carries the spoken name through contentDescription.
+        Icon(Icons.Filled.PlayArrow, contentDescription = "Play")
+    }
+}
+```
+
+```text title="Try it with TalkBack"
+Settings > Accessibility > TalkBack: turn it on, then explore your screen by touch.
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="PlayButton.swift (SwiftUI; compile-checked only)"
+import SwiftUI
+
+struct PlayButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "play.fill")
+        }
+        .accessibilityLabel("Play")        // not "Play button": the button trait says that
+        .frame(minWidth: 44, minHeight: 44) // 44 x 44 matches Flutter's iOS guideline
+    }
+}
+
+struct Title: View {
+    var body: some View {
+        Text("Al-Fatihah")
+            .font(.title)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+```
+
+```text title="Try it with VoiceOver"
+Settings > Accessibility > VoiceOver: turn it on (on a device), then swipe through your screen.
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here (Flutter, scratch project): the good test passed all three guidelines. The tiny-target test failed with `Expected: Tappable objects should be at least Size(48.0, 48.0)` and the node's rectangle (a 20 by 20 box), and the unlabeled test failed with `Expected: Tappable widgets should have a semantic label ... expected tappable node to have semantic label, but none was found`. The contrast lab printed `black on white -> 21.00:1`, `grey #767676 on white -> 4.54:1 passes 4.5:1`, `grey #999999 on white -> 2.85:1 fails` and `light grey #CCCCCC on white -> 1.61:1 fails`. The SwiftUI view compiles in Swift 5 and Swift 6 modes (`swiftc -c -parse-as-library`, D-025). I did not run TalkBack or VoiceOver here.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="The visible text is not always the spoken text">
+A `GestureDetector` with an icon has actions but no label, as the third test shows. Material buttons such as `IconButton` can take a `tooltip`, which the test above counted as the label. When you build a custom control, wrap it in `Semantics` and say what it is.
+</Callout>
+
+<Callout type="gotcha" title="Two numbers for the same idea">
+Flutter's page says 48x48 for all tappable targets, its guideline tests use 48 by 48 for Android and 44 by 44 for iOS, and WCAG's minimum is 24 by 24 CSS pixels (for the web) as an absolute floor. They are different standards; pick the platform's number as your design target.
+</Callout>
+
+<Callout type="pitfall" title="Capping the text size caps accessibility">
+lnastaqim clamps the text scale inside the home header (see the snapshot). Capping can keep a fixed-height layout from breaking, but it also stops users who need large text from getting it there. Prefer layouts that grow; cap only where you have to and keep the cap generous. Whether the app's cap is generous is not something this lesson measured.
+</Callout>
+
+<Callout type="tip" title="Run the guideline tests in CI">
+Guideline tests need no device. Add the three matchers to the screens that matter most, as Flutter's testing page suggests, and the build fails when someone ships an unlabeled or tiny control. There are none in lnastaqim's `test/` today (see the snapshot).
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['accessibility_usage']} />
+
+## Run it yourself
+
+**Flutter**: in a scratch Flutter project **outside** the lnastaqim repo save the test as `test/a11y_lab_test.dart` and run `flutter test test/a11y_lab_test.dart`. Read the three results. Save the contrast code in a folder with Dart and run it. Then turn on TalkBack or VoiceOver on a real device and use an app you wrote.
+
+**Android**, in Android Studio: put `PlayButton` in a Compose test project, run it on a device, turn TalkBack on and touch the button: you should hear "Play". Remove the `contentDescription` and listen again.
+
+**iOS**, in Xcode: put the SwiftUI views in a test app, run it on a device, turn VoiceOver on and touch the button. Remove the `.accessibilityLabel` and listen again.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Fix the controls">
+For each control, say what a screen reader would say and what is wrong: 1) an `Icon(Icons.delete)` inside a `GestureDetector`, 2) an `IconButton` with `tooltip: 'Delete'` of size 32, 3) light-grey `#CCCCCC` caption text on a white background, 4) a `Switch` with the label on a separate `Text` widget.
+
+<Criteria>
+- A problem per item (no label, small target, low contrast, label not associated).
+- A fix per item.
+</Criteria>
+<Hint>Use the three guidelines from the test: label, size, contrast. For item 4 think about what the switch is called when focused alone.</Hint>
+<Solution>
+1) No label: the reader says nothing useful; wrap in `Semantics(label: 'Delete', button: true)` or use `IconButton` with a tooltip, and make the target 48x48. 2) The label is there; the target is smaller than 48x48, so make it 48x48 (the default `IconButton` is larger). 3) 1.61:1 is below 4.5:1 (lab result); use at least `#767676` (4.54:1) or darker. 4) The switch is focused without its name; wrap the text and the switch in `MergeSemantics` (named on the Semantics docs page) so they are one element, or use a control that takes a label.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Make a guideline test fail, then pass">
+Run the Flutter lab. Then fix the two bad controls so that all three tests pass, without changing the test code. Report the final output and what you changed.
+
+<Criteria>
+- The first run shows 1 pass, 2 failures.
+- The fixed widgets (size and label) with a one-line reason each.
+- All tests passing after the change.
+</Criteria>
+<Hint>Replace the `GestureDetector` with something that meets both guidelines, or wrap it: `Semantics(label: ..., child: ...)` and a 48x48 `SizedBox`.</Hint>
+<Solution>
+First run: the good test passes, the tiny one fails the 48x48 size check, the unlabeled one fails the label check. Fix: make the first target 48x48 (`SizedBox(width: 48, height: 48, ...)`), and wrap the second in `Semantics(label: 'Play', button: true, child: ...)`. I ran this fixed version and both tests passed. The test code must stay the same; the widgets changed.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Accessibility audit of a lnastaqim screen">
+Pick one lnastaqim screen from the Qibla, calendar or home features. Using the snapshot, list the Semantics already present, find two controls without a label or with a small target by reading the code, estimate the contrast of one text/background pair with the lab's formula, and write the guideline test you would add. Do not edit the repo.
+
+<Criteria>
+- Screen named and Semantics found, with file references.
+- Two candidate problems with a reason each, or an honest "none found".
+- One contrast number with its colour pair.
+- A test sketch using `meetsGuideline`.
+</Criteria>
+<Hint>`git grep -n "Semantics(" lib/features/qibla` shows where labels exist. `AppColors` holds the colours.</Hint>
+<Solution>
+A good answer cites e.g. `qibla_messages.dart` and `calendar_month_view.dart` for existing `Semantics`, names two interactive widgets in the chosen screen whose label or size you could not find, gives a measured ratio such as `3.1:1` computed from two hex colours in the theme, and sketches a test that pumps the screen with `tester.ensureSemantics()` and expects `meetsGuideline(labeledTapTargetGuideline)`. Findings must come from reading the files; this lesson did not audit the app.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does Flutter's Semantics widget do?"
+	options={['Draws the widget', 'Annotates the widget tree with a description of the meaning of the widgets for assistive technologies', 'Changes the theme', 'Loads fonts']}
+	answer={1}
+	explain="The Semantics class docs: a widget that annotates the widget tree with a description of the meaning of the widgets, used by assistive technologies."
+/>
+<Question
+	id="q2"
+	prompt="According to Apple's accessibilityLabel documentation, which label is better for a play button?"
+	options={['"Play button"', '"Play"', '"Button"', '"Icon"']}
+	answer={1}
+	explain="Apple says not to repeat what the button trait already announces, so use Play, not Play button."
+/>
+<Question
+	id="q3"
+	prompt="What minimum size does Android's principles page give for touch targets?"
+	options={['24dp', '36dp', '48dp', '72dp']}
+	answer={2}
+	explain="Set the minimum size to 48dp to follow the Material Design accessibility guidelines."
+/>
+<Question
+	id="q4"
+	prompt="What does WCAG ask for normal text contrast, and for large-scale text?"
+	options={['2:1 and 1:1', '4.5:1 and 3:1', '7:1 and 7:1', '21:1 and 21:1']}
+	answer={1}
+	explain="WCAG 2.2 Contrast (Minimum): at least 4.5:1, and 3:1 for large-scale text."
+/>
+<Question
+	id="q5"
+	prompt="In the contrast lab, what was the ratio of #767676 on white?"
+	options={['1.61:1', '2.85:1', '4.54:1', '21:1']}
+	answer={2}
+	explain="The lab printed 4.54:1, which passes 4.5:1."
+/>
+<Question
+	id="q6"
+	prompt="Which Flutter matcher checks that tappable nodes are labeled?"
+	options={['androidTapTargetGuideline', 'labeledTapTargetGuideline', 'textContrastGuideline', 'iOSTapTargetGuideline']}
+	answer={1}
+	explain="labeledTapTargetGuideline checks that touch targets with a tap or long press action are labeled."
+/>
+</Quiz>
+
+## Further reading
+
+- [Accessibility (Flutter)](https://docs.flutter.dev/ui/accessibility)
+- [Accessibility testing (Flutter)](https://docs.flutter.dev/ui/accessibility/accessibility-testing)
+- [Semantics class (Flutter)](https://api.flutter.dev/flutter/widgets/Semantics-class.html)
+- [Accessibility principles (Android)](https://developer.android.com/guide/topics/ui/accessibility/principles)
+- [Semantics in Compose (Android)](https://developer.android.com/develop/ui/compose/accessibility/semantics)
+- [accessibilityLabel(_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/accessibilitylabel(_:))
+- [Accessibility (Apple)](https://developer.apple.com/documentation/accessibility)
+- [Contrast (Minimum) (WCAG 2.2)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+- [Target Size (Minimum) (WCAG 2.2)](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** the shell you build needs labels, sizes and layout direction right from the start. In **M11** accessibility is part of the release checklist, and these guideline tests belong in CI.
+</FeedsInto>

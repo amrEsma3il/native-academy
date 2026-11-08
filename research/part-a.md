@@ -256,3 +256,86 @@ Written by the lesson author while drafting. Every URL was fetched (HTTP 200) an
 | A11 compile | Counter actor Swift | `swiftc -c` Swift 5 and 6 PASS, run prints 1000 | |
 | A11 compile | `CounterLab.kt` | none (docs only) | |
 | A11 repo | notification_media_handler.dart / font_download_notification_coordinator.dart use IsolateNameServer ports | READ; isolate separation of the two sides NOT VERIFIED | repo files (read only) |
+
+## Part A, batch 3 source log (A12-A17)
+
+| lesson | claim | status | source |
+|---|---|---|---|
+| A12 | HTTP is a client-server request/response protocol; stateless, cookies add stateful sessions | CONFIRMED | https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview |
+| A12 | TLS gives encryption, integrity, authentication; HTTPS defends against a manipulator in the middle | CONFIRMED | https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security |
+| A12 | Android cleartext default: enabled up to API 27, disabled from API 28; domain-config can opt in per domain | CONFIRMED | https://developer.android.com/privacy-and-security/security-config |
+| A12 | ATS default since iOS 9 SDK; TLS 1.2+, strong certificates; does not apply to lower-level interfaces; default trust evaluation checks | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/security/preventing-insecure-network-connections |
+| A12 | INTERNET and ACCESS_NETWORK_STATE are normal permissions granted at install; NetworkOnMainThreadException on the main thread; Retrofit, Ktor listed | CONFIRMED | https://developer.android.com/develop/connectivity/network-ops/connecting |
+| A12 | Flutter recipe: INTERNET permission, macOS network client entitlement, jsonDecode, pattern-matching fromJson with FormatException, avoid dart:io directly | CONFIRMED | https://docs.flutter.dev/cookbook/networking/fetch-data |
+| A12 | HttpURLConnection: 404 can cause FileNotFoundException in connect (getErrorStream docs) | CONFIRMED | https://developer.android.com/reference/java/net/HttpURLConnection |
+| A12 | Json.decodeFromString, @Serializable | CONFIRMED | https://kotlinlang.org/docs/serialization-get-started.html |
+| A12 | ATS applied to dart:io sockets; precedence of usesCleartextTraffic vs network security config; kotlinx.serialization unknown keys; SerializationException name | NOT VERIFIED (stated as such in the lesson; SerializationException is from library API knowledge, not an opened page) | none |
+| A12 compile | `net_lab.dart` | `dart analyze` (avoid_print infos only), run PASS | scratch flutter_lab/tool |
+| A12 compile | `a12m/main.swift` | `swiftc -c` Swift 5 and 6 PASS; run PASS | scratch |
+| A12 compile | `RecitersClient.kt` | none (docs only) | |
+| A12 repo | DioClient timeouts, INTERNET, usesCleartextTraffic, network_security_config, no ATS key, no retrofit/json_serializable imports | READ, HEAD d02b349 | repo files (read only) |
+| A13 | shared_preferences wraps NSUserDefaults/SharedPreferences; types; writes may be async with no guarantee, not for critical data; SharedPreferencesAsync/WithCache since 2.3.0, legacy API; cache stale with isolates/engines/native changes, reload | CONFIRMED | https://pub.dev/packages/shared_preferences |
+| A13 | Flutter recipes: path_provider + dart:io; temporary (cache) cleared any time; documents cleared only when app deleted; not on web; setters update memory then persist | CONFIRMED | https://docs.flutter.dev/cookbook/persistence/reading-writing-files , .../key-value |
+| A13 | Android storage options (app-specific, shared, preferences, databases); internal storage private, encrypted API 29+, removed on uninstall | CONFIRMED | https://developer.android.com/training/data-storage , .../app-specific |
+| A13 | DataStore: Flow/coroutines, async consistent transactional; ideal for small data, no partial updates or referential integrity; migrate from SharedPreferences; use Room for large | CONFIRMED | https://developer.android.com/topic/libraries/architecture/datastore |
+| A13 | Room: compile-time SQL verification, less boilerplate, migration paths, abstraction over SQLite | CONFIRMED | https://developer.android.com/training/data-storage/room |
+| A13 | UserDefaults: nonsensitive settings; unencrypted on disk; sensitive data to Keychain | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/foundation/userdefaults |
+| A13 | SwiftData: @Model macro, model context, combines Core Data persistence with Swift concurrency; introduced iOS 17, macOS 14 | CONFIRMED (DocC JSON metadata) | https://developer.apple.com/documentation/swiftdata |
+| A13 | iOS directories: Documents (user content, shared, backed up), Library/Application Support and Caches hidden, Caches not backed up, tmp may be purged | CONFIRMED | https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html |
+| A13 | sqflite, drift, Isar as options; how to exclude from iOS backup | NOT VERIFIED (the lesson says so) | none |
+| A13 compile | `persist_lab.dart` | analyze PASS, run x3 | scratch dart_lab |
+| A13 compile | `prefs_lab.dart` | analyze PASS (not run) | scratch flutter_lab/tool |
+| A13 compile | `a13m` counter, `a13u` UserDefaults, `a13d` SwiftData | `swiftc -c` Swift 5 and 6 PASS; counter run x2 | scratch |
+| A13 compile | `Persistence.kt` | none (docs only) | |
+| A13 repo | shared_preferences in 24 files; 9 Hive openBox calls; no SQL package; path_provider dirs | READ, HEAD d02b349 | repo files (read only) |
+| A14 | Android permission types: install-time (normal, signature), runtime (dangerous), special (settings toggles, e.g. drawing over other apps) | CONFIRMED | https://developer.android.com/guide/topics/permissions/overview |
+| A14 | Request guide: explain why before requesting; shouldShowRequestPermissionRationale; deny more than once = no dialog, treated as permanent; may be denied automatically, re-check each time; ActivityResultContracts flow | CONFIRMED | https://developer.android.com/training/permissions/requesting |
+| A14 | POST_NOTIFICATIONS runtime permission (Android 13+); not needed to launch a foreground service but a notification is still required | CONFIRMED | https://developer.android.com/develop/ui/views/notifications/notification-permission |
+| A14 | Core Location: one-time interruption then status stored; request when the feature is engaged; When in Use preferred, Always only when necessary; usage string required for When in Use | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services |
+| A14 | NSLocationWhenInUseUsageDescription: message why location is requested in foreground; required for foreground location APIs | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/bundleresources/information-property-list/nslocationwheninuseusagedescription |
+| A14 | PrivacyInfo.xcprivacy records data collected and required-reasons APIs | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/bundleresources/privacy-manifest-files |
+| A14 | permission_handler: Android permanent denial only from request(); notification shows no dialog; systemAlertWindow opens settings; iOS SPM compiles a permission in only when its Info.plist key is present | CONFIRMED | https://pub.dev/packages/permission_handler |
+| A14 | Protection levels of WAKE_LOCK/VIBRATE/RECEIVE_BOOT_COMPLETED/SCHEDULE_EXACT_ALARM/FGS permissions; iOS notification authorization API | NOT VERIFIED (the lesson says so) | none |
+| A14 compile | `perm_lab.dart` | analyze PASS (not run) | scratch flutter_lab/tool |
+| A14 compile | `a14m/main.swift` | `swiftc -c` Swift 5 and 6 PASS; run prints notDetermined | scratch |
+| A14 compile | `CameraPermission.kt` | none (docs only) | |
+| A14 repo | 12 uses-permission, camera required=false, 2 iOS purpose strings, Geolocator flow with deniedForever dialog, no PrivacyInfo.xcprivacy tracked | READ, HEAD d02b349 | repo files (read only) |
+| A15 | Hard-coded secrets retrievable easily with reverse engineering tools; use KeyChain or Android Keystore provider; AES-GCM KeyGenParameterSpec sample | CONFIRMED | https://developer.android.com/privacy-and-security/risks/hardcoded-cryptographic-secrets |
+| A15 | Keystore: keys non-exportable, usage restrictions, user authentication, StrongBox KeyMint API 28+ | CONFIRMED | https://developer.android.com/privacy-and-security/keystore |
+| A15 | Internal storage files accessible only to your app by default | CONFIRMED | https://developer.android.com/privacy-and-security/security-tips |
+| A15 | Keychain: encrypted database for small secrets; best place for passwords and keys; SecItemAdd; generic password class; WhenUnlockedThisDeviceOnly does not migrate to a new device | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/security/keychain-services , .../storing-keys-in-the-keychain , .../secitemadd(_:_:) , .../ksecclassgenericpassword , .../ksecattraccessiblewhenunlockedthisdeviceonly |
+| A15 | flutter_secure_storage: Keychain on iOS/macOS; RSA OAEP + AES-GCM defaults on Android 10+; encryptedSharedPreferences no longer recommended; auto backup can cause Failed to unwrap key; allowBackup=false | CONFIRMED | https://pub.dev/packages/flutter_secure_storage |
+| A15 | Obfuscation: release builds only, renames symbols, does not encrypt resources; storing secrets in an app is poor practice | CONFIRMED | https://docs.flutter.dev/deployment/obfuscate |
+| A15 | Firebase API keys: not used to control access; Security Rules and App Check do; OK in code/checked-in config; restrict other API keys | CONFIRMED | https://firebase.google.com/docs/projects/api-keys |
+| A15 | Project's non-Firebase API-key restrictions; release minify defaults | NOT VERIFIED (the lesson says so) | none |
+| A15 compile | `leak.dart` | `dart compile exe` + grep: string found | scratch sec_lab |
+| A15 compile | `leak` Swift | `swiftc -O` + grep: string found | scratch sec_lab |
+| A15 compile | `a15m` Keychain | `swiftc -c` Swift 5 and 6 PASS (not run) | scratch |
+| A15 compile | `secure_lab.dart` | analyze PASS (not run) | scratch flutter_lab/tool |
+| A15 compile | `TokenCrypto.kt` | none (docs only) | |
+| A15 repo | no flutter_secure_storage; Firebase config tracked; key.properties/*.jks ignored and untracked; no allowBackup attribute; no minify option in build.gradle.kts | READ, HEAD d02b349 | repo files (read only) |
+| A16 | Android uses an upload key and an app signing key; users download APK signed with the app signing key; key.properties fields; versionCode/versionName from pubspec version; AAB preferred; code shrinking always on in release | CONFIRMED | https://docs.flutter.dev/deployment/android |
+| A16 | iOS: Bundle ID registered with Apple plus App Store Connect record; build name/number from pubspec, overridable on flutter build ipa | CONFIRMED | https://docs.flutter.dev/deployment/ios |
+| A16 | Sign AAB with upload key and Play App Signing handles the rest | CONFIRMED | https://developer.android.com/studio/publish/app-signing |
+| A16 | AAB is a publishing format deferring APK generation and signing to Google Play; new apps required to use AAB since Aug 2021 | CONFIRMED | https://developer.android.com/guide/app-bundle |
+| A16 | versionCode: positive integer, internal, anti-downgrade, must increase, max 2100000000; versionName shown to users | CONFIRMED | https://developer.android.com/studio/publish/versioning |
+| A16 | Xcode cloud-managed signing certificates; Developer Program for TestFlight/App Store; archive via Product > Archive; Validate App | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases |
+| A16 | Lost-upload-key procedure; `--flavor` flag; why some codesign offsets are not detected; jar rename effect | NOT VERIFIED (the lesson says so) | none |
+| A16 compile | `ver_lab.dart` | analyze PASS, run | scratch |
+| A16 compile | keytool/jarsigner and codesign terminal blocks | RUN in scratch sign_lab (throwaway keystore) | scratch |
+| A16 compile | Gradle snippet | none (docs only) | |
+| A16 repo | version 1.0.0+1, two flavors, release signing with debug fallback, proguardFiles, no DEVELOPMENT_TEAM | READ, HEAD d02b349 | repo files (read only) |
+| A17 | Flutter accessibility basics: label controls, test with TalkBack/VoiceOver, contrast >= 4.5:1, tappable targets >= 48x48 | CONFIRMED | https://docs.flutter.dev/ui/accessibility |
+| A17 | Guideline matchers: androidTapTargetGuideline (48x48), iOSTapTargetGuideline (44x44), labeledTapTargetGuideline, textContrastGuideline | CONFIRMED and RUN locally | https://docs.flutter.dev/ui/accessibility/accessibility-testing |
+| A17 | Semantics widget annotates the widget tree with the meaning of widgets for assistive technologies; MergeSemantics | CONFIRMED | https://api.flutter.dev/flutter/widgets/Semantics-class.html |
+| A17 | TalkBack and Switch Access descriptions; 48dp minimum touch target; Material components set it internally; contentDescription via semantics modifier | CONFIRMED | https://developer.android.com/guide/topics/ui/accessibility/principles |
+| A17 | Compose semantics: Icon contentDescription, clearAndSetSemantics | CONFIRMED | https://developer.android.com/develop/ui/compose/accessibility/semantics |
+| A17 | accessibilityLabel: label for views without text; do not write "Play button" | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/swiftui/view/accessibilitylabel(_:) |
+| A17 | Apple accessibility overview, captions example | CONFIRMED (DocC JSON) | https://developer.apple.com/documentation/accessibility |
+| A17 | WCAG 2.2: contrast 4.5:1 / 3:1 large; relative luminance and contrast ratio formulas; target size minimum 24x24 CSS px | CONFIRMED | https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html , https://www.w3.org/TR/WCAG22/ , .../target-size-minimum.html |
+| A17 | Android and iOS dynamic text size behaviour; Apple 44 pt minimum; generosity of the app's text-scale cap | NOT VERIFIED (the lesson says so) | none |
+| A17 compile | `a11y_lab_test.dart`, `a11y_fixed_test.dart` | `flutter test` RUN (1 pass + 2 expected failures; fixed: 2 pass) | scratch flutter_lab/test |
+| A17 compile | `contrast_lab.dart` | analyze PASS, run | scratch dart_lab |
+| A17 compile | `a17m` SwiftUI | `swiftc -c -parse-as-library` Swift 5 and 6 PASS | scratch |
+| A17 compile | `PlayButton.kt` | none (docs only) | |
+| A17 repo | Semantics in 10 files, tooltip in 19, text scale clamp in home_header, 48 dp constraints, no meetsGuideline tests | READ, HEAD d02b349 | repo files (read only) |

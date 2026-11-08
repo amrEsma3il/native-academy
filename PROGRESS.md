@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-07. State: **Part A, batch 2 (A6–A11) done; gate passed, waiting for approval.** Batch 1 (A1–A4, plus A5) approved. Compare the gate against Baseline 2 (HEAD 3fd96da).
+Last updated: 2026-11-07. State: **Part A, batch 3 (A12–A17) done; gate passed, waiting for approval.** Batch 1 (A1–A4, plus A5) approved. Compare the gate against Baseline 2 (HEAD 3fd96da).
 
 ## Git baseline (use for every gate report)
 
@@ -86,6 +86,17 @@ Gate check, 2026-11-03 (end of Phase 1): HEAD is now `6b06809` ("feat(calendar):
 | A11 `concurrency-models` | done (ar + en), 2026-11-07 | same set passes |
 
 Batch 2 gate (2026-11-07): `npm run check` passed (129 passed, 24 skipped); `git status --porcelain` equals the baseline; HEAD moved 3fd96da to d02b349 by owner commits.
+
+## Part A, batch 3 (A12–A17)
+
+| lesson | state | fast checks |
+|---|---|---|
+| A12 `networking-http-json` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl, build pass |
+| A13 `persistence-kinds` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl, build pass |
+| A14 `permissions-privacy` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl, build pass |
+| A15 `security-basics` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl, build pass |
+| A16 `packaging-signing-distribution` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl, build pass |
+| A17 `accessibility-fundamentals` | done (ar + en), 2026-11-07 | parity, frontmatter, content, placeholders, links, bidi, data, contentmap, rtl, build pass |
 
 A1 independent fact-check done (research/part-a.md): two unverifiable claims removed (iOS 15 release date, "App Store apps in Objective-C"), four wordings softened.
 
@@ -184,3 +195,20 @@ sed -n 1,80p lib/core/bootstrap/app_initializer.dart
 ```
 
 Then update `src/data/repo-snapshot.yaml` (scanned_on, commit, facts) and record the old-vs-new differences in DECISIONS.md.
+
+A12 added: concept `transport-security-policy` (data.yaml, verify: flutter); repo-snapshot key `network_setup` (read at HEAD d02b349). Snippets checked: Dart `net_lab.dart` (`dart analyze` only avoid_print infos; run against a local HttpServer: 200, 404 without exception, FormatException), Swift `loadReciters` (`swiftc -c` Swift 5 and 6 PASS; run against a local static server: list, 404, DecodingError). The Kotlin RecitersClient is docs-only. Unverified and stated as such in the lesson: how ATS applies to dart:io sockets; which of usesCleartextTraffic and the network security config wins; kotlinx.serialization unknown-key behaviour.
+
+A13 added: repo-snapshot key `persistence_usage` (HEAD d02b349). No new concept (reuses key-value-store, app-files, local-database, app-sandbox). Snippets checked: Dart `persist_lab.dart` (analyze, run 3 times: launch 1, 2, 3), `prefs_lab.dart` (flutter_lab, analyze only), Swift launch counter (swiftc -c Swift 5 and 6; run twice: 1, 2), Swift UserDefaults and SwiftData snippets (compile only, not run so no preferences were written outside the lab). The Kotlin DataStore/Room/File snippet is docs-only. Note: the Swift run wrote to the macOS per-user temp folder (TMPDIR was ignored); I deleted that persist_lab folder afterwards. Unverified and stated as such: sqflite/drift/Isar/Hive claims, how to exclude large files from iOS backup.
+
+A14 added: repo-snapshot key `permission_setup` (HEAD d02b349). No new concept (reuses runtime-permissions, local-notifications, location). Snippets checked: Dart `perm_lab.dart` (analyze only, scratch flutter_lab), Swift CLLocationManager status reader (swiftc -c Swift 5 and 6 PASS; run: notDetermined; it never requests). The Kotlin CameraActivity is docs-only. Not verified, and said so in the lesson: protection levels of WAKE_LOCK, VIBRATE, RECEIVE_BOOT_COMPLETED, SCHEDULE_EXACT_ALARM and the foreground-service permissions; iOS notification authorization; an iOS counterpart of the overlay permission.
+
+A15 added: repo-snapshot key `secrets_setup` (HEAD d02b349; no key values copied. Note: while reading the repo I printed Firebase option keys to my terminal once; they are tracked client config and are not reproduced anywhere in the site). No new concept (reuses secure-storage, transport-security-policy, app-sandbox). Snippets checked: Dart/Swift hard-coded-secret labs (compiled, then `grep -a -o` found the demo string in both binaries; an earlier Dart variant using only the key length did not contain it, cause not investigated), Swift Keychain snippet (swiftc -c Swift 5 and 6; NOT run: it would write to the login keychain), flutter_secure_storage snippet (analyze only). The Kotlin Keystore snippet follows Android's sample and is docs-only. Not verified: whether the project's non-Firebase Google API keys are restricted; the release build's default minify/obfuscation.
+
+A16 added: repo-snapshot key `release_setup` (HEAD d02b349). No new concept (reuses app-identity, build-flavors, project-manifest). Labs run in a scratch folder with throwaway credentials: Dart `ver_lab.dart` (analyze, run), `keytool`+`jarsigner` sign/verify/tamper (jar verified; tampered: SHA-384 digest error), `codesign` ad-hoc sign/verify/tamper (offset 1000 and 5000 detected, 12000 and 17000 not; the tampered executable still ran). `apksigner` is not installed, so the Android tab uses jarsigner as a stand-in and says so. The Gradle snippet is docs-only. Not verified, and said so: lost-upload-key procedure, `--flavor` flag form, Apple team/provisioning state, why some offsets are not detected.
+
+A17 added: concepts `accessible-label` and `tap-target-size` (ui.yaml; the second has verify: [ios] because Apple's own size page was not opened); repo-snapshot key `accessibility_usage` (HEAD d02b349). Snippets checked: Flutter guideline tests (flutter test in scratch flutter_lab: good control passes 3 guidelines, tiny and unlabeled controls fail with the quoted messages; a fixed version of both bad controls passes), Dart WCAG contrast lab (analyze, run: 21.00, 4.54, 2.85, 1.61), SwiftUI PlayButton/Title (exact lesson text compiled with swiftc -c -parse-as-library, Swift 5 and 6). The Compose PlayButton is docs-only. TalkBack and VoiceOver were not run. Not verified: Android/iOS dynamic text size pages, Apple's 44 pt page, whether lnastaqim's text-scale cap is generous.
+
+Batch 3 gate (2026-11-07): `npm run check` passed (astro check 0 errors, build, 9 content checks, Playwright 179 passed, 24 skipped). The first run had 14 failures in the 390 px overflow test (lesson-header chips did not wrap); fixed in LessonHeader.astro (D-026) and re-run clean. `git status --porcelain` at the repo root is NOT equal to Baseline 2: HEAD moved to 01aea54 and the owner has uncommitted calendar and surah-slider changes in lib/ and test/ (file times 12:02 to 12:57, written while I only wrote under `_study/native-academy/` and the scratchpad). Nothing in those files was written by this work.
+
+Baseline 3 (taken at the batch 3 gate): HEAD 01aea54; modified: ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved, lib/features/calender/business_logic/calendar_entries_cubit.dart, lib/features/calender/business_logic/calendar_entries_state.dart, lib/features/calender/presentation/view/screens/calender_view.dart, lib/features/calender/presentation/widgets/calendar_texts.dart, lib/features/quran_sound_player/presentation/widgets/surah_slider_widget.dart, macos/Podfile, macos/Runner.xcodeproj/project.pbxproj, pubspec.lock; untracked: docs/fixes_plan.md, lib/features/calender/presentation/widgets/undo_countdown_ring.dart, test/features/calender/calendar_undo_test.dart.
+

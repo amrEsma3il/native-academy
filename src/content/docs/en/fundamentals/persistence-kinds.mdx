@@ -1,0 +1,382 @@
+---
+title: "Kinds of persistence: key-value, files, SQL, object stores"
+description: "Four ways to keep data between launches, what each is for, where the files really live on Android and iOS, and how to pick one."
+kind: lesson
+goal: "Name the kinds of local persistence, say what each is for and what it is not for, locate the app-private folders on Android and iOS, and choose a store for a given piece of data."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/networking-http-json]
+status: stable
+appliesTo:
+  flutter: "3.29+ (shared_preferences 2.x, path_provider)"
+  android: "API 24+ (DataStore, Room, app-specific storage)"
+  ios: "15+ (UserDefaults, FileManager; SwiftData needs iOS 17)"
+verified_on: 2026-11-07
+concepts: [key-value-store, app-files, local-database, app-sandbox]
+feedsInto: [M2, M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Persistence is where you put things so they survive the app being closed: a sticky note on the fridge for a setting (key-value), a document in a drawer for a file, and a filing cabinet with an index for records you search (a database).
+
+## Why it exists, and a short history
+
+When the OS ends your process (lesson A6), everything in memory is gone. Anything the user expects to find again, such as the theme, a bookmark or a downloaded file, must be written somewhere durable first. The platforms offer a few kinds, each shaped for a different job:
+
+- **Key-value store**: a small dictionary of settings. Android's overview calls it "Preferences: store private, primitive data in key-value pairs".
+- **Files**: bytes at a path inside your app's private area. Good for downloads, exports and cached blobs.
+- **Relational database (SQL)**: structured records you query and relate. On Android that is Room, an abstraction over SQLite.
+- **Object store / object database**: you save your own model objects without writing SQL. SwiftData on iOS, Hive boxes in your Flutter app.
+
+Android's own documentation has moved its preferred key-value API: it says that if you use `SharedPreferences` you should consider migrating to Jetpack DataStore, which stores data "asynchronously, consistently, and transactionally" with Kotlin coroutines and Flow.
+
+## Step by step
+
+First, five terms:
+- **Persistence**: data that outlives the process.
+- **App sandbox**: the private area the OS gives your app; other apps cannot read it (see the lesson on how a phone runs your app).
+- **Key-value store**: string keys mapped to small values.
+- **Schema**: the fixed shape of tables or models.
+- **Migration**: converting stored data when the schema changes between app versions.
+
+### 1. Key-value: small and non-sensitive
+
+- **Flutter**: `shared_preferences`, which wraps `NSUserDefaults` on iOS and macOS and `SharedPreferences` on Android. Supported types are `int`, `double`, `bool`, `String` and `List<String>`. The package page warns that data may be written to disk asynchronously and that there is no guarantee a write has reached disk after the call returns, so it "must not be used for storing critical data". Since version 2.3.0 it offers `SharedPreferencesAsync` and `SharedPreferencesWithCache`, and the plain `SharedPreferences` is described as a legacy API that will be deprecated.
+- **Android**: Jetpack DataStore (Preferences). Reads are a `Flow`, so they are asynchronous. DataStore is "ideal for small datasets and does not support partial updates or referential integrity"; for large or complex data use Room.
+- **iOS**: `UserDefaults`. Apple says to use it for nonsensitive information, and that "the defaults system stores information on disk in an unencrypted format"; personal or sensitive information belongs in the Keychain (lesson A15).
+
+### 2. Files
+
+- **Flutter**: `path_provider` finds the folder and `dart:io` reads and writes. The recipe lists two locations: the temporary (cache) directory that the system can clear at any time (iOS `NSCachesDirectory`, Android `getCacheDir()`), and the documents directory, which the system clears only when the app is deleted (iOS `NSDocumentDirectory`, Android's AppData directory). The recipe does not work on the web.
+- **Android**: app-specific storage. Internal storage is inaccessible to other apps, is encrypted on Android 10 (API 29) and higher, and is removed when the app is uninstalled. External app-specific directories can be read by other apps with the right permissions.
+- **iOS**: `FileManager`. Apple's file-system guide says `Documents/` is for user-generated content, is exposed to file sharing and is backed up; `Library/Application Support` and `Library/Caches` are hidden from the user (`Caches` is not backed up); and `tmp/` is for files that need not survive between launches and may be purged when the app is not running.
+
+### 3. Database
+
+- **Android**: Room provides compile-time verification of SQL queries, annotations that remove boilerplate and streamlined migration paths. It is the recommended way to store structured data in a private database.
+- **iOS**: SwiftData. You attach the `@Model` macro to a class to make it persistable and use a model context to insert, update and delete. It needs iOS 17 (lnastaqim's deployment target is lower, see the snapshot below).
+- **Flutter**: the `sqflite` and `drift` packages are SQL options; Hive and Isar are object stores. This lesson does not verify them against their pages and uses Hive only because your app does. See the snapshot.
+
+### 4. How to choose
+
+| Data | Reach for | Why |
+|---|---|---|
+| a toggle or the last tab | key-value | tiny, fast to read, no schema |
+| a token, password or key | a secure store, not these (lesson A15) | key-value is unencrypted |
+| a downloaded audio file or font | a file in the app's private folder | big, opaque bytes |
+| bookmarks and notes | database or object store | many records, queried and sorted |
+| a cache you can rebuild | the cache directory | the system may clear it |
+
+## See it
+
+<Mermaid
+	caption="A way to choose. Start from the shape of the data, then ask if it is secret or rebuildable."
+	chart={`flowchart TD
+    A["Need to keep data after the app closes"] --> B{"Secret?"}
+    B -- yes --> S["Secure store (Keystore / Keychain)"]
+    B -- no --> C{"One small value?"}
+    C -- yes --> K["Key-value store"]
+    C -- no --> D{"Many records you query?"}
+    D -- yes --> DB["Database or object store"]
+    D -- no --> F{"Can it be rebuilt?"}
+    F -- yes --> CA["File in the cache directory"]
+    F -- no --> FI["File in the private files directory"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['key-value-store', 'app-files', 'local-database', 'app-sandbox']} />
+
+The lab on each platform: write a file that counts launches, run the program twice, and see the second run read what the first wrote. The settings and database snippets are compile-checked only.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="persist_lab.dart (run twice with dart run persist_lab.dart)"
+import 'dart:convert';
+import 'dart:io';
+
+// A launch counter stored in a JSON file in the system temp directory.
+// Run it twice: the second run sees what the first one wrote.
+void main() {
+  final dir = Directory('${Directory.systemTemp.path}/persist_lab')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/state.json');
+
+  var launches = 0;
+  if (file.existsSync()) {
+    final map = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    launches = map['launches'] as int;
+  }
+  launches++;
+  file.writeAsStringSync(jsonEncode({'launches': launches}));
+
+  print('launch number $launches (file: ${file.path})');
+}
+```
+
+```dart title="prefs_lab.dart (inside a Flutter app: flutter pub add shared_preferences)"
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> saveTheme(bool dark) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('darkMode', dark); // updates memory, then persists to disk
+}
+
+Future<bool> loadTheme() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getBool('darkMode') ?? false; // null until something was saved
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Persistence.kt (docs only, not compiled here)"
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.io.File
+
+// 1. Key-value (DataStore Preferences)
+val Context.settings by preferencesDataStore(name = "settings")
+val DARK_MODE = booleanPreferencesKey("darkMode")
+
+suspend fun saveTheme(context: Context, dark: Boolean) {
+    context.settings.edit { it[DARK_MODE] = dark }
+}
+fun themeFlow(context: Context): Flow<Boolean> =
+    context.settings.data.map { it[DARK_MODE] ?: false }
+
+// 2. A file in the app-private internal storage
+fun writeNote(context: Context, text: String) {
+    File(context.filesDir, "note.txt").writeText(text)
+}
+
+// 3. Room: an entity and a DAO
+@Entity
+data class Bookmark(@PrimaryKey(autoGenerate = true) val id: Int = 0,
+                    val surah: Int, val ayah: Int)
+
+@Dao
+interface BookmarkDao {
+    @Query("SELECT * FROM Bookmark ORDER BY surah, ayah")
+    fun all(): Flow<List<Bookmark>>
+
+    @Insert
+    suspend fun add(bookmark: Bookmark)
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool; run twice)"
+import Foundation
+
+// A launch counter stored in a JSON file in the temporary directory.
+// Run it twice: the second run sees what the first one wrote.
+struct State: Codable { var launches: Int }
+
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("persist_lab")
+try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+let url = dir.appendingPathComponent("state.json")
+
+var state = State(launches: 0)
+if let data = try? Data(contentsOf: url) {
+    state = try JSONDecoder().decode(State.self, from: data)
+}
+state.launches += 1
+try JSONEncoder().encode(state).write(to: url, options: .atomic)
+print("launch number \(state.launches)")
+```
+
+```swift title="Settings.swift and Bookmark.swift (compile-checked only)"
+import Foundation
+import SwiftData
+
+// Key-value: UserDefaults, for small non-sensitive settings.
+func saveTheme(dark: Bool) {
+    UserDefaults.standard.set(dark, forKey: "darkMode")
+}
+func loadTheme() -> Bool {
+    UserDefaults.standard.bool(forKey: "darkMode") // false until something was saved
+}
+
+// Database: a SwiftData model (iOS 17 / macOS 14 and later).
+@available(macOS 14, iOS 17, *)
+@Model
+final class Bookmark {
+    var surah: Int
+    var ayah: Int
+    init(surah: Int, ayah: Int) { self.surah = surah; self.ayah = ayah }
+}
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: the Dart lab printed `launch number 1`, `2`, `3` on three runs, and the Swift tool printed `launch number 1` and `2` on two runs. Each wrote to its own temporary folder. The Swift compile checks passed in both language modes (`swiftc -c`, D-025), including the `UserDefaults` and SwiftData snippets, which were not run so that no preferences were written outside the lab.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="The temporary folder is not a safe place">
+The Flutter recipe says the temporary directory is a cache the system can clear at any time, and Apple says the system may purge `tmp/` when your app is not running. The lab uses it because the data is disposable. Anything the user would miss goes in the documents or app-support area.
+</Callout>
+
+<Callout type="pitfall" title="Key-value stores are not for secrets or critical data">
+`UserDefaults` is unencrypted on disk, according to Apple, and the `shared_preferences` page says its writes are not guaranteed to reach disk and that it must not store critical data. Tokens and passwords go to a secure store (lesson A15); data you cannot lose goes to files or a database.
+</Callout>
+
+<Callout type="pitfall" title="Plugins have caches">
+`shared_preferences` keeps a local cache so reads can be synchronous. The package page says the cache can be stale when you use it from several isolates, from several engine instances (including background contexts that plugins create), or when native code changes the same store. Call `reload` before reading, or use `SharedPreferencesAsync`. Lesson A11 explains why each isolate has its own copy.
+</Callout>
+
+<Callout type="legacy" title="SwiftData is newer than your deployment target">
+SwiftData needs iOS 17. An app whose deployment target is lower, like lnastaqim's, cannot use it without version checks. Core Data is the older technology SwiftData is built on, according to Apple's SwiftData page, which says it combines Core Data's persistence technology with Swift's concurrency features.
+</Callout>
+
+What does lnastaqim use?
+
+<RepoSnapshot keys={['persistence_usage', 'ios_deployment_target']} />
+
+## Run it yourself
+
+**Flutter**: in any folder **outside** the lnastaqim repo save the first Dart block as `persist_lab.dart` and run `dart run persist_lab.dart` three times. Then delete the `persist_lab` folder printed in the path and run once more.
+
+**Android**, in Android Studio: add DataStore and Room to a test project, put `Persistence.kt` in it, and call `saveTheme` and `writeNote`. Use **Device Explorer** to see `files/note.txt` under the app's data folder.
+
+**iOS**, in Xcode: **New Project → macOS → Command Line Tool**, paste the file counter into `main.swift`, run it twice and read the number. Then add the second block to a new file and read the compiler's availability messages by setting a lower deployment target.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Pick the store">
+For each item pick a kind of storage on each platform and justify it: 1) the selected font size, 2) a 20 MB downloaded recitation, 3) 500 bookmarks with notes, 4) a login token, 5) a list of search suggestions fetched from the server that can be fetched again.
+
+<Criteria>
+- One kind per item, per platform.
+- Item 4 is not in a key-value store.
+- Item 5 mentions that it can be rebuilt, so a cache location is acceptable.
+</Criteria>
+<Hint>Use the "How to choose" table: size, shape, secrecy, rebuildable.</Hint>
+<Solution>
+1) key-value (`shared_preferences`, DataStore, `UserDefaults`). 2) a file in the private files directory (Dart `path_provider` documents, Android `filesDir`, iOS `Application Support` or `Documents`). 3) a database or object store (Hive boxes, Room, SwiftData where available). 4) a secure store (lesson A15), never key-value. 5) a file or cache entry in the cache directory, since the system may clear it and you can fetch it again.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Survive a restart">
+Run the launch-counter lab (Dart and Swift, or Dart and a Kotlin file write on a device) three times each. Then change the code so the file lives in the system's cache location and describe what guarantees you lose.
+
+<Criteria>
+- Output of three runs on each platform you used.
+- The new location named for each platform.
+- One sentence on what the system may do to cache files, citing the Flutter recipe or Apple's guide.
+</Criteria>
+<Hint>Flutter: `getTemporaryDirectory()`. Android: `cacheDir`. iOS: `Library/Caches` or `tmp`.</Hint>
+<Solution>
+The counter keeps increasing as long as the file stays. Moving it to the cache location (Flutter's temporary directory, Android `getCacheDir()`, iOS `NSCachesDirectory`) means the system may clear it at any time (the Flutter recipe) or purge `tmp/` when the app is not running (Apple), so the counter can silently restart at 1. Hence caches only hold data you can rebuild.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Map the storage of lnastaqim">
+Using the snapshot above and `lib/core/bootstrap/app_initializer.dart`, list the persistent stores lnastaqim opens at startup, say which are key-value and which are object stores, and propose where a new feature "download recitation for offline" should keep its audio files and its metadata, with one risk of your proposal.
+
+<Criteria>
+- The stores found, separated by kind.
+- A location for the audio (file) and one for metadata (database or Hive), on both platforms in terms of their real folders.
+- A risk, for example size, backup or the system clearing it.
+</Criteria>
+<Hint>Look for `Hive.openBox` and `SharedPreferences.getInstance` in the initializer and the files it calls.</Hint>
+<Solution>
+Key-value: `shared_preferences` (settings, config cache, flags). Object stores: nine Hive boxes (bookmarks, notes, several favourites, reciters, and two String caches). No SQL package. For the new feature, audio files go to the app-private files area (Android `filesDir`, iOS `Application Support`), and per-file metadata (reciter, surah, size, path) goes into a Hive box or a database. A risk: 20 MB files add up, and iOS backs up `Documents` and `Application Support`, so a large library may need excluding from backup, which this lesson did not verify how to do. Another: if the files were put in a cache folder the system could delete them while the metadata still points to them.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does Apple say about UserDefaults and sensitive data?"
+	options={['It is encrypted, so it is safe', 'It stores data unencrypted on disk, so sensitive data belongs in the Keychain', 'It can only hold strings', 'It is cleared on every launch']}
+	answer={1}
+	explain="Apple's UserDefaults page: the defaults system stores information on disk in an unencrypted format; use the Keychain for sensitive information."
+/>
+<Question
+	id="q2"
+	prompt="Which Flutter directory can the system clear at any time?"
+	options={['The documents directory', 'The temporary (cache) directory', 'Neither', 'Both']}
+	answer={1}
+	explain="The Flutter recipe: the temporary directory is a cache that the system can clear at any time; the documents directory is cleared only when the app is deleted."
+/>
+<Question
+	id="q3"
+	prompt="What does Room give you that raw SQLite access does not, according to Android's documentation?"
+	options={['Compile-time verification of SQL queries', 'Automatic cloud sync', 'Encryption of every column', 'A web interface']}
+	answer={0}
+	explain="Android lists compile-time verification of SQL queries, less boilerplate and streamlined migration paths."
+/>
+<Question
+	id="q4"
+	prompt="DataStore is described as ideal for which kind of data?"
+	options={['Large relational datasets', 'Small datasets, without partial updates or referential integrity', 'Video files', 'Cloud-synced documents']}
+	answer={1}
+	explain="Android says DataStore is ideal for small datasets and does not support partial updates or referential integrity; use Room for larger or complex data."
+/>
+<Question
+	id="q5"
+	prompt="What does the shared_preferences page say about its writes?"
+	options={['They are always on disk when the call returns', 'There is no guarantee they are persisted after returning, so it must not store critical data', 'They are encrypted', 'They only work on Android']}
+	answer={1}
+	explain="The package page says data may be persisted asynchronously with no guarantee after returning, so the plugin must not be used for critical data."
+/>
+<Question
+	id="q6"
+	prompt="Which iOS version does SwiftData need?"
+	options={['iOS 13', 'iOS 15', 'iOS 17', 'iOS 9']}
+	answer={2}
+	explain="Apple's SwiftData documentation lists it as introduced in iOS 17 (and macOS 14)."
+/>
+</Quiz>
+
+## Further reading
+
+- [Store key-value data on disk (Flutter)](https://docs.flutter.dev/cookbook/persistence/key-value)
+- [Read and write files (Flutter)](https://docs.flutter.dev/cookbook/persistence/reading-writing-files)
+- [shared_preferences (pub.dev)](https://pub.dev/packages/shared_preferences)
+- [Data and file storage overview (Android)](https://developer.android.com/training/data-storage)
+- [Access app-specific files (Android)](https://developer.android.com/training/data-storage/app-specific)
+- [DataStore (Android)](https://developer.android.com/topic/libraries/architecture/datastore)
+- [Save data in a local database using Room (Android)](https://developer.android.com/training/data-storage/room)
+- [UserDefaults (Apple)](https://developer.apple.com/documentation/foundation/userdefaults)
+- [FileManager (Apple)](https://developer.apple.com/documentation/foundation/filemanager)
+- [SwiftData (Apple)](https://developer.apple.com/documentation/swiftdata)
+- [File System Basics (Apple)](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M2** you store settings and the theme mode. In **M5** bookmarks, notes and favourites need a database or object store.
+</FeedsInto>

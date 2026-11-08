@@ -1,0 +1,329 @@
+---
+title: "Permissions and privacy"
+description: "How Android and iOS decide what an app may touch: install-time and runtime permissions, purpose strings, the one-time prompt, denial that sticks, and the privacy manifest."
+kind: lesson
+goal: "Tell the Android permission types apart, explain what iOS needs besides a prompt (a purpose string), design a request flow that handles denial, and read the permission setup of a real app."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/persistence-kinds]
+status: stable
+appliesTo:
+  flutter: "3.29+ (permission_handler 12, geolocator)"
+  android: "API 33+ for notification permission"
+  ios: "15+ (Info.plist purpose strings, Core Location authorization)"
+verified_on: 2026-11-07
+concepts: [runtime-permissions, local-notifications, location]
+feedsInto: [M4, M8, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A permission is a key to a locked room: some keys the building hands out when you move in (install-time), for others a guard asks the owner each time (runtime), and the owner may say no, so your app must still work when the room stays locked.
+
+## Why it exists, and a short history
+
+Your app lives in a sandbox (lesson on how a phone runs your app). Reaching beyond it, to the location, the camera or the notification bar, touches the user's privacy, so the OS makes the user decide. Both platforms moved from "grant everything at install" towards "ask in context, and let the user change their mind":
+
+- **Android** groups permissions by protection level. Its overview describes install-time permissions (normal and signature) that the system grants automatically when the app is installed, runtime (dangerous) permissions that you must request before accessing the restricted data, and special permissions that map to toggles in system settings, such as drawing over other apps. Android 13 added a runtime permission for notifications, `POST_NOTIFICATIONS`.
+- **iOS** shows a system prompt the first time you use a protected framework, and you must supply a human-readable **purpose string** in `Info.plist` that the prompt displays. Core Location's page says the authorization process involves a one-time interruption, after which the system stores the status and does not prompt again.
+- **Privacy manifests**: Apple's `PrivacyInfo.xcprivacy` file records the data your app or SDK collects and the "required reasons" APIs it uses.
+
+## Step by step
+
+First, six terms:
+- **Permission**: the user's grant, or the OS's, for a protected capability.
+- **Normal / install-time permission** (Android): low risk, granted automatically at install.
+- **Runtime / dangerous permission** (Android): must be requested while the app runs.
+- **Special permission** (Android): a toggle in system settings, for powerful operations.
+- **Purpose string** (iOS): the `Info.plist` text explaining why you need a capability.
+- **Authorization status** (iOS): the current state, for example not determined, denied, when in use.
+
+### 1. Declare
+
+- **Android**: add `<uses-permission android:name="..."/>` to `AndroidManifest.xml`. For `POST_NOTIFICATIONS` Android's notification page shows this exact declaration.
+- **iOS**: add the purpose-string key for the capability, for example `NSLocationWhenInUseUsageDescription`. Apple's page for that key says it is a message telling people why the app requests location while it is running in the foreground, and that it is required if your app uses APIs that access location in the foreground.
+
+### 2. Explain, then ask
+
+Android's request guide says the system dialog says what permission the app wants but not why, and recommends explaining why before you call `requestPermissions()`. It also describes `shouldShowRequestPermissionRationale()`: if the check says `PERMISSION_DENIED` and the method returns `true`, show an educational UI. Apple's Core Location page says to make the authorization request only when someone engages a part of your app that requires the data, because a request at launch or in an unrelated part of the app may be misread and denied.
+
+### 3. Handle every answer
+
+The request guide says that if a user denies a request more than once (the user's action implies "don't ask again"), the system dialog no longer appears, which Android treats as a permanent denial, and that a permission may also be denied automatically without user action. So each time you need the feature you must check that you still hold the permission. On iOS the system stores the status and does not prompt again; to change it the person goes to Settings.
+
+### 4. Levels of access
+
+Core Location has two levels: **When in Use**, "the preferred choice" for better privacy and battery life, and **Always**, which lets the system launch the app quietly for some updates and should be requested only when necessary.
+
+### 5. Flutter on top
+
+`permission_handler` unifies the calls (`Permission.camera.request()`). Its page notes details you should know: on Android only the result of `request()` can be permanently denied, while `status` reports plain denied; some permissions such as notifications show no dialog of their own; and on iOS with Swift Package Manager a permission is compiled in only when its Info.plist usage key is present.
+
+## See it
+
+<Mermaid
+	caption="A permission flow that survives every answer. The two boxes at the bottom are the ones many apps forget."
+	chart={`flowchart TD
+    A["User taps the feature"] --> B{"Already granted?"}
+    B -- yes --> G["Use the feature"]
+    B -- no --> C["Explain why (your own screen)"]
+    C --> D["System prompt"]
+    D --> E{"Answer"}
+    E -- allow --> G
+    E -- deny --> F["Feature stays off, app still works"]
+    F --> H["Next tap: still denied? Show a way to Settings"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['runtime-permissions', 'local-notifications', 'location']} />
+
+The lab on each platform: check the status first, ask only when needed, and treat a permanent denial by pointing to Settings. The Dart and Kotlin snippets need a device and are compile- or docs-checked only.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="perm_lab.dart (in a Flutter app: flutter pub add permission_handler)"
+import 'package:permission_handler/permission_handler.dart';
+
+enum CameraAccess { granted, askAgain, openSettings }
+
+Future<CameraAccess> ensureCamera() async {
+  var status = await Permission.camera.status;
+  if (status.isGranted) return CameraAccess.granted;
+
+  if (status.isDenied) {
+    // Explain why first (your own screen), then ask the system.
+    status = await Permission.camera.request();
+    if (status.isGranted) return CameraAccess.granted;
+  }
+
+  // On Android only the result of request() can say "permanently denied".
+  if (status.isPermanentlyDenied) {
+    await openAppSettings(); // the only way left to change it
+    return CameraAccess.openSettings;
+  }
+  return CameraAccess.askAgain;
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="CameraPermission.kt (docs only, not compiled here)"
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+
+class CameraActivity : AppCompatActivity() {
+
+    // Register the callback in the activity's initialization, keep the launcher.
+    private val requestCamera =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startCamera() else showFeatureOffMessage()
+        }
+
+    fun onCameraButton() {
+        when {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED -> startCamera()
+
+            shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ->
+                showWhyScreen { requestCamera.launch(Manifest.permission.CAMERA) }
+
+            else -> requestCamera.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun startCamera() { /* use the camera */ }
+    private fun showFeatureOffMessage() { /* the app still works */ }
+    private fun showWhyScreen(onContinue: () -> Unit) { onContinue() }
+}
+```
+
+```xml title="AndroidManifest.xml (inside <manifest>)"
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-feature android:name="android.hardware.camera" android:required="false" />
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool: it reads, it never asks)"
+import CoreLocation
+
+let manager = CLLocationManager()
+switch manager.authorizationStatus {
+case .notDetermined: print("notDetermined: the system has not asked yet")
+case .restricted: print("restricted: a policy forbids it")
+case .denied: print("denied: send the person to Settings")
+case .authorizedWhenInUse: print("authorizedWhenInUse")
+case .authorizedAlways: print("authorizedAlways")
+@unknown default: print("unknown status")
+}
+// To ask (iOS app with NSLocationWhenInUseUsageDescription in Info.plist):
+//   manager.requestWhenInUseAuthorization()
+```
+
+```xml title="Info.plist (the prompt shows this text)"
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>We use your location to work out the Qibla direction from where you are.</string>
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: the Swift tool printed `notDetermined: the system has not asked yet` (a command-line process that never asked). It compiles in Swift 5 and Swift 6 modes (`swiftc -c`, D-025). The Dart snippet passed `dart analyze` in a scratch Flutter project outside the repo; the Kotlin snippet was not compiled.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Declaring is not asking">
+On Android the manifest line only makes the permission requestable. A runtime permission still needs a request, and one you never declared cannot be requested. On iOS the purpose string is required, but the prompt appears only when your code first uses the protected API or asks explicitly.
+</Callout>
+
+<Callout type="gotcha" title="Android does not tell you about permanent denial">
+The `permission_handler` page says that Android does not expose whether a permission is permanently denied: a permission never requested, one the user reset to "Ask every time" in the app settings, and a permanently denied one all look the same to the app. Only the result of `request()` can be reported as permanently denied. Design the screen so a second "denied" leads to Settings.
+</Callout>
+
+<Callout type="pitfall" title="Special permissions are not requested like the others">
+The overview says special permissions correspond to toggles in system settings (such as drawing over other apps). `permission_handler` says `systemAlertWindow` shows no dialog but opens the corresponding settings screen. Your app can only send the person there and re-check on return.
+</Callout>
+
+<Callout type="tip" title="Notifications changed twice">
+Android 13 introduced `POST_NOTIFICATIONS` as a runtime permission; Android's page says apps do not need it to launch a foreground service, but must still show a notification when they start one. iOS asks for notification authorization through the notification framework, which this lesson did not open; check lesson M8 when you get there.
+</Callout>
+
+What does lnastaqim ask for?
+
+<RepoSnapshot keys={['permission_setup']} />
+
+## Run it yourself
+
+**Flutter**: in a scratch Flutter project **outside** the lnastaqim repo run `flutter pub add permission_handler`, put the function in a button handler, and watch what happens on the first tap, after denying, and after denying a second time (Android).
+
+**Android**, in Android Studio: put the manifest lines and `CameraActivity` in a test project and call `onCameraButton()` from a button. Then open **Settings → Apps → your app → Permissions** and toggle the camera to see how the callback reacts.
+
+**iOS**, in Xcode: create **macOS → Command Line Tool**, paste the Swift tab and run it to read the status. For a real prompt create an iOS app with the purpose string above, call `requestWhenInUseAuthorization()` from a button and read the text in the prompt.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which kind is it?">
+Classify as normal (install-time), runtime (dangerous) or special on Android, and say what iOS needs for each: 1) `INTERNET`, 2) `CAMERA`, 3) `POST_NOTIFICATIONS`, 4) drawing over other apps.
+
+<Criteria>
+- A class for each Android item.
+- For iOS, the purpose string or authorization call, or "not applicable" with a reason.
+</Criteria>
+<Hint>The lesson on networking said `INTERNET` is granted at install time. Special permissions are toggles in settings.</Hint>
+<Solution>
+`INTERNET`: normal, granted at install; none of the iOS pages read for this lesson asks for a purpose string for ordinary HTTPS. `CAMERA`: runtime; iOS needs `NSCameraUsageDescription` and a camera authorization request. `POST_NOTIFICATIONS`: runtime (Android 13 and later); iOS asks through the notification framework (not opened in this lesson). Drawing over other apps: special permission (a settings toggle); there is no direct iOS counterpart that this lesson verified.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Design the denial path">
+Take the Qibla camera feature. Write the request flow as steps: first use, user allows, user denies once, user denies and chose "don't ask again", user revokes later in Settings while the app runs in the background. For each, say what the screen shows and what the code checks.
+
+<Criteria>
+- Five scenarios with a screen state.
+- The check that runs each time the feature is used.
+- A path to system settings for the permanent denial.
+- No scenario leaves the app unusable.
+</Criteria>
+<Hint>Re-check the permission every time. Android's guide says not to assume anything about automatic behaviour.</Hint>
+<Solution>
+First use: show a "why we need the camera" screen, then the system prompt. Allow: open the camera. Deny once: keep the feature off, offer the non-camera Qibla method, and allow a retry. Deny with "don't ask again": the next tap cannot show a dialog, so show a message with a button to the app settings. Revoked while in the background: the next use of the feature re-checks the status, finds it denied and returns to the previous states. Every path ends with the compass method still working.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Audit lnastaqim's permissions">
+Using the snapshot above, `AndroidManifest.xml`, `Info.plist` and `lib/core/utilits/services/location_service.dart`, make a table: each Android permission, its type (normal, runtime or special), the feature that needs it, and whether the app handles denial. Find one thing that is declared but you cannot justify from the files, and one place where iOS and Android differ in what is asked.
+
+<Criteria>
+- All 12 Android entries classified, with at least four justified by a feature or a code comment.
+- Location denial handling traced (denied, deniedForever).
+- One honest "cannot tell from the files" item.
+- One Android-vs-iOS difference (for example the overlay permission has no purpose string).
+</Criteria>
+<Hint>Comments in the manifest explain the camera and the overlay permission. Android's overview lists the three types.</Hint>
+<Solution>
+Runtime (confirmed on the pages read): `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` (location is named by Android's guide among the sensitive ones), `CAMERA`, `POST_NOTIFICATIONS` (Android 13 and later). Special: `SYSTEM_ALERT_WINDOW`; the manifest comment says the user grants it in Settings and that it is off by default, and the overview names drawing over other apps as a special permission. `INTERNET` is a normal permission (the networking lesson's source). The protection levels of `WAKE_LOCK`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` and the two foreground-service entries were not checked here, so look each up on the permissions reference before writing them in your table. Location: the code checks the status, requests if it is denied, shows a dialog for `deniedForever`, and returns false for plain denied. iOS: `Info.plist` has only two purpose strings (location when in use, camera); whether other features need strings on iOS is not decided by the files. One Android-vs-iOS difference you can state from the files: the overlay permission is a settings toggle on Android, and no iOS key in `Info.plist` corresponds to it.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What are runtime permissions on Android also called?"
+	options={['Signature permissions', 'Dangerous permissions', 'Install permissions', 'Special permissions']}
+	answer={1}
+	explain="Android's overview: runtime permissions, also known as dangerous permissions, must be requested before accessing restricted data."
+/>
+<Question
+	id="q2"
+	prompt="What does a user's repeated denial of a permission mean on Android, according to the request guide?"
+	options={['The system keeps asking forever', 'The dialog no longer appears: it is treated as a permanent denial ("don\'t ask again")', 'The app is uninstalled', 'The permission is granted']}
+	answer={1}
+	explain="After the user denies more than once, the user's action implies don't ask again and the dialog no longer appears for that permission."
+/>
+<Question
+	id="q3"
+	prompt="What must an iOS app provide besides calling the authorization API?"
+	options={['A signed certificate', 'A purpose string in Info.plist', 'A Play Console form', 'A privacy manifest only']}
+	answer={1}
+	explain="Core Location's prompt shows the usage description string you put in the Information Property List; the location key is required for foreground location."
+/>
+<Question
+	id="q4"
+	prompt="When does Apple recommend making the location authorization request?"
+	options={['At app launch', 'Immediately before the data is needed, when someone engages the related feature', 'Never', 'In the background']}
+	answer={1}
+	explain="Apple's page: make requests only when someone engages a part of your app that requires the data."
+/>
+<Question
+	id="q5"
+	prompt="Which Core Location level does Apple call the preferred choice?"
+	options={['Always', 'When in Use', 'Background only', 'Precise only']}
+	answer={1}
+	explain="When in Use gives better privacy and battery life implications."
+/>
+<Question
+	id="q6"
+	prompt="According to the permission_handler page, what does Android not expose?"
+	options={['Whether a permission is granted', 'Whether a permission is permanently denied', 'The app name', 'The list of permissions']}
+	answer={1}
+	explain="A never-requested permission, one reset to Ask every time, and a permanently denied one all look the same to the app."
+/>
+</Quiz>
+
+## Further reading
+
+- [Permissions on Android](https://developer.android.com/guide/topics/permissions/overview)
+- [Request runtime permissions (Android)](https://developer.android.com/training/permissions/requesting)
+- [Notification runtime permission (Android)](https://developer.android.com/develop/ui/views/notifications/notification-permission)
+- [Requesting authorization to use location services (Apple)](https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services)
+- [NSLocationWhenInUseUsageDescription (Apple)](https://developer.apple.com/documentation/bundleresources/information-property-list/nslocationwheninuseusagedescription)
+- [Privacy manifest files (Apple)](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)
+- [permission_handler (pub.dev)](https://pub.dev/packages/permission_handler)
+
+## Feeds into
+
+<FeedsInto>
+In **M4** you ask for location and the camera and handle every answer. In **M8** audio and scheduled reminders bring foreground-service and notification rules. In **M11** the release needs your purpose strings and privacy declarations to be correct.
+</FeedsInto>

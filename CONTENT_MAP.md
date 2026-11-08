@@ -2,10 +2,10 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 171 · done: 11 · planned: 160.
+Lessons: 171 · done: 17 · planned: 154.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
-## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 11/21 done)
+## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 17/21 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -20,12 +20,12 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A9 | `memory-gc-vs-arc` | Memory: ART garbage collection vs Swift ARC | الذاكرة: جامع القمامة في ART مقابل ARC في Swift | beginner | 30 | `fundamentals/flutter-engine-vs-native-ui` | done |
 | A10 | `memory-leaks` | Memory leaks: how they happen and how to find them | تسريبات الذاكرة: كيف تحدث وكيف تكتشفها | beginner | 30 | `fundamentals/memory-gc-vs-arc` | done |
 | A11 | `concurrency-models` | Concurrency models: threads, event loops, coroutines, actors, isolates | نماذج التزامن | beginner | 30 | `fundamentals/memory-leaks` | done |
-| A12 | `networking-http-json` | Networking from zero: HTTP, TLS, JSON | الشبكات من الصفر | beginner | 30 | `fundamentals/concurrency-models` | planned |
-| A13 | `persistence-kinds` | Kinds of persistence: key-value, files, SQL, object stores | أنواع التخزين المحلي | beginner | 30 | `fundamentals/networking-http-json` | planned |
-| A14 | `permissions-privacy` | Permissions and privacy | الأذونات والخصوصية | beginner | 30 | `fundamentals/persistence-kinds` | planned |
-| A15 | `security-basics` | Security basics: secrets, secure storage, transport | أساسيات الأمان | beginner | 30 | `fundamentals/permissions-privacy` | planned |
-| A16 | `packaging-signing-distribution` | Packaging, signing and distribution | التغليف والتوقيع والتوزيع | beginner | 30 | `fundamentals/security-basics` | planned |
-| A17 | `accessibility-fundamentals` | Accessibility fundamentals | أساسيات إمكانية الوصول | beginner | 30 | `fundamentals/packaging-signing-distribution` | planned |
+| A12 | `networking-http-json` | Networking from zero: HTTP, TLS, JSON | الشبكات من الصفر | beginner | 30 | `fundamentals/concurrency-models` | done |
+| A13 | `persistence-kinds` | Kinds of persistence: key-value, files, SQL, object stores | أنواع التخزين المحلي | beginner | 30 | `fundamentals/networking-http-json` | done |
+| A14 | `permissions-privacy` | Permissions and privacy | الأذونات والخصوصية | beginner | 30 | `fundamentals/persistence-kinds` | done |
+| A15 | `security-basics` | Security basics: secrets, secure storage, transport | أساسيات الأمان | beginner | 30 | `fundamentals/permissions-privacy` | done |
+| A16 | `packaging-signing-distribution` | Packaging, signing and distribution | التغليف والتوقيع والتوزيع | beginner | 30 | `fundamentals/security-basics` | done |
+| A17 | `accessibility-fundamentals` | Accessibility fundamentals | أساسيات إمكانية الوصول | beginner | 30 | `fundamentals/packaging-signing-distribution` | done |
 | A18 | `localization-and-rtl` | Localization and RTL | التعريب والاتجاه من اليمين لليسار | beginner | 30 | `fundamentals/accessibility-fundamentals` | planned |
 | A19 | `testing-pyramid` | The testing pyramid on mobile | هرم الاختبارات في الموبايل | beginner | 30 | `fundamentals/localization-and-rtl` | planned |
 | A20 | `ci-basics` | CI basics for mobile | أساسيات CI للموبايل | beginner | 30 | `fundamentals/testing-pyramid` | planned |

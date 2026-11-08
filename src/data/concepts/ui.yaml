@@ -248,3 +248,38 @@
     - https://developer.apple.com/documentation/quartzcore/cadisplaylink
     - https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange
     - https://developer.apple.com/documentation/bundleresources/information-property-list/cadisableminimumframedurationonphone
+
+- id: accessible-label
+  area: ui
+  flutter: "Semantics(label: ...) / tooltip / semanticsLabel"
+  android: "contentDescription (Compose: Modifier.semantics { contentDescription = ... })"
+  ios: "accessibilityLabel(_:) (SwiftUI)"
+  notes_en: "The text a screen reader says for a control that has no visible text, such as an icon button. Flutter's Semantics widget annotates the tree with the meaning of the widgets for assistive technologies. Android says to use the semantics modifier and contentDescription, and Apple's accessibilityLabel docs say not to add words the button trait already announces, for example \"Play\" not \"Play button\"."
+  notes_ar: "النص الذي يقرؤه قارئ الشاشة لعنصر ليس له نص ظاهر، مثل زر أيقونة. ودجة Semantics في Flutter تعلّق على الشجرة وصف معنى الودجات لتقنيات المساعدة. ويقول Android استعمل المعدِّل semantics وcontentDescription، وتقول وثائق accessibilityLabel عند Apple ألا تضيف كلمات يعلنها trait الزر أصلًا، مثل «تشغيل» لا «زر تشغيل»."
+  status: stable
+  lessonSlug: fundamentals/accessibility-fundamentals
+  repo: "lib/features/qibla/presentation/widgets/qibla_messages.dart"
+  verified_on: 2026-11-07
+  sources:
+    - https://api.flutter.dev/flutter/widgets/Semantics-class.html
+    - https://developer.android.com/guide/topics/ui/accessibility/principles
+    - https://developer.android.com/develop/ui/compose/accessibility/semantics
+    - https://developer.apple.com/documentation/swiftui/view/accessibilitylabel(_:)
+
+- id: tap-target-size
+  area: ui
+  flutter: "48 x 48 (Android guideline) / 44 x 44 (iOS guideline) in meetsGuideline tests"
+  android: "48dp minimum touch target"
+  ios: "44 x 44 (Flutter's iOS guideline; Apple's own page not opened)"
+  notes_en: "How big something tappable must be. Flutter's accessibility page says all tappable targets should be at least 48x48; its guideline tests check 48 by 48 for Android and 44 by 44 for iOS. Android says to set the minimum size to 48dp. WCAG 2.2 sets a 24 by 24 CSS pixel minimum as an absolute floor for web."
+  notes_ar: "ما أصغر حجم لعنصر قابل للّمس. تقول صفحة إمكانية الوصول في Flutter إن كل الأهداف القابلة للّمس يجب ألا تقل عن 48x48؛ واختبارات الإرشادات فيها تفحص 48 في 48 لـ Android و44 في 44 لـ iOS. ويقول Android اضبط الحد الأدنى على 48dp. وتضع WCAG 2.2 حدًّا أدنى مطلقًا هو 24 في 24 بكسل CSS للويب."
+  verify: [ios]
+  status: stable
+  lessonSlug: fundamentals/accessibility-fundamentals
+  repo: "lib/core/utilits/widgets/setting_switch_tile.dart"
+  verified_on: 2026-11-07
+  sources:
+    - https://docs.flutter.dev/ui/accessibility
+    - https://docs.flutter.dev/ui/accessibility/accessibility-testing
+    - https://developer.android.com/guide/topics/ui/accessibility/principles
+    - https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html

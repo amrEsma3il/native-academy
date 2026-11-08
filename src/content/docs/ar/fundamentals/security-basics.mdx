@@ -1,0 +1,361 @@
+---
+title: "أساسيات الأمان: الأسرار والتخزين الآمن والنقل"
+description: "ما الذي يجوز وجوده داخل التطبيق وما لا يجوز، وأين يمكن تخزين الـ tokens والمفاتيح بأمان في Android وiOS، ولماذا لا يكون السر المدمج سرًّا، وكيف يرتبط ذلك بقواعد النقل من درس الشبكات."
+kind: lesson
+goal: "أن تقول لماذا يمكن قراءة السر المشحون داخل التطبيق، وتختار مخزنًا آمنًا لـ token على كل منصة، وتشرح ما يحميه Keystore وKeychain، وتراجع مستودع تطبيق وإعداداته بحثًا عن أسرار."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/permissions-privacy]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter_secure_storage 10+)"
+  android: "API 24+ (Android Keystore)"
+  ios: "15+ (Keychain Services)"
+verified_on: 2026-11-07
+concepts: [secure-storage, transport-security-policy, app-sandbox]
+feedsInto: [M6, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+كل ما تشحنه داخل التطبيق يصبح في يد من يثبّته، كورقة تلصقها داخل علبة غداء ثم تهديها، فالسر يجب أن يعيش على خادم أو في خزنة الهاتف (Keystore أو Keychain) وليس في الكود أبدًا.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+تختبئ ثلاثة أسئلة مختلفة داخل كلمة «الأمان»:
+
+1. **ما الذي يجب ألا يكون في التطبيق؟** الأسرار التي تحمي خادمك. تقول صفحة المخاطر في Android عن الأسرار التشفيرية المدمجة إن المهاجم الذي يملك أدوات الهندسة العكسية يستطيع استرجاع السر المدمج بسهولة بالغة. وتحذّر صفحة التعمية (obfuscation) في Flutter من أن تخزين الأسرار في التطبيق ممارسة أمنية سيئة، وأن التعمية تعيد تسمية الرموز فقط ولا تشفّر الموارد.
+2. **أين تعيش أسرار المستخدم على الجهاز؟** الـ tokens والمفاتيح التي تصلك وقت التشغيل مكانها المخزن الآمن للمنصة: **Android Keystore** (مفاتيح في حاوية «يصعب استخراجها» وغير قابلة للتصدير) أو **iOS Keychain** (قاعدة بيانات مشفّرة لـ«الأسرار الصغيرة مثل كلمات المرور والمفاتيح التشفيرية»).
+3. **كيف تنتقل؟** عبر TLS وبقواعد المنصات من درس الشبكات.
+
+وهناك فخ رابع: ليس كل ما يسمى «مفتاحًا» سرًّا. تقول وثائق Firebase إن مفاتيح API لخدمات Firebase تختلف عن المفاتيح المعتادة: هي تعرّف مشروعك وتطبيقك فقط، والتفويض تتولاه Security Rules وApp Check، ولا بأس بوضع هذه المفاتيح في الكود أو في ملفات الإعداد المرفوعة إلى المستودع.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Secret (السر)**: قيمة إفشاؤها يتيح لشخص أن يتصرف باسمك أو باسم مستخدمك (كلمة مرور أو token أو مفتاح توقيع).
+- **Token**: قيمة قصيرة العمر تثبت تسجيل الدخول.
+- **Encryption at rest**: تُشفَّر البيانات حين تُخزَّن.
+- **Keystore / Keychain**: الحاوية المحمية في المنصة للمفاتيح (Android) أو للأسرار الصغيرة (iOS).
+- **Hard-coded secret**: سر مكتوب في الكود أو الموارد.
+- **Obfuscation (التعمية)**: إعادة تسمية رموز الكود لتصعيب قراءته؛ وليست تشفيرًا.
+
+### 1. اختبار السر المدمج
+
+ترجم برنامجًا يحوي «سرًّا» تجريبيًا وابحث في الملف الثنائي. يجده مختبرا الدرس كلاهما بأمر `grep` من سطر واحد. وهذه هي الحجة كلها: المترجمات لا تخفي الثوابت النصية، والتطبيق المثبَّت ملف يملكه المستخدم.
+
+### 2. ما يوضع أين
+
+| القيمة | المكان | السبب |
+|---|---|---|
+| token تسجيل الدخول أو التحديث | مخزن آمن (مدعوم بـ Keystore أو Keychain) | سر يصدر وقت التشغيل |
+| مفتاح يحمي خادمك (مثل سر توقيع) | خادمك فقط | أي شيء في التطبيق يمكن استخراجه |
+| إعداد Firebase ومفتاح API | في التطبيق مقبول، واحمِ الخلفية بـ Security Rules وApp Check | تقول Firebase إن مفاتيحها تعرّف المشروع فقط |
+| الثيم أو آخر تبويب | key-value store (الدرس السابق) | ليس سرًّا |
+| مفتاح تبديل وقت البناء (URL أو flavor) | `--dart-define` أو إعداد البناء | ليس سرًّا أيضًا |
+
+### 3. Android
+
+صفحة Keystore: المفاتيح الموجودة في الـ keystore يمكن استعمالها في العمليات التشفيرية بينما تبقى مادة المفتاح غير قابلة للتصدير، ويستطيع النظام تقييد متى وكيف يُستعمل المفتاح، كاشتراط مصادقة المستخدم. والأجهزة التي تعمل بـ Android 9 (API 28) أو أحدث قد تتضمن StrongBox KeyMint الذي يصفه Android بعزل أقوى ومقاومة أكبر للعبث مقارنة ببيئة التنفيذ الموثوقة (TEE). وتولّد عينة Android مفتاح AES-256 بوضع GCM باستعمال `KeyGenParameterSpec` وتشفّر بـ `Cipher`.
+
+وملفات التخزين الداخلي خاصة بتطبيقك افتراضيًا (صفحة نصائح الأمان)، وهذا ما اعتمد عليه الدرس السابق. وهذا يحمي من التطبيقات الأخرى، لا ممن يملك جهازًا مفتوح الصلاحيات (rooted) أو نسخة احتياطية.
+
+### 4. iOS
+
+تخزن Keychain Services الأسرار الصغيرة في قاعدة بيانات مشفّرة. تضيف العناصر بـ `SecItemAdd` وتستعلم بـ `SecItemCopyMatching`، وتستعمل صنف العنصر `kSecClassGenericPassword` للسر العام وسمة قابلية الوصول. وتقول Apple عن `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` إن البيانات لا يمكن الوصول إليها إلا والجهاز مفتوح، وإن العناصر لا تنتقل إلى جهاز جديد عند الاستعادة من نسخة احتياطية لجهاز آخر.
+
+### 5. Flutter
+
+تخزّن `flutter_secure_storage` أزواج مفتاح وقيمة باستعمال Keychain في iOS وmacOS، وفي Android بشِفرات مخصصة (RSA OAEP للمفتاح وAES-GCM للبيانات افتراضيًا من الإصدار 10). وتقول صفحة الحزمة أيضًا إن `encryptedSharedPreferences` من Jetpack Security المهجورة لم تعد موصى بها، وإن النسخ الاحتياطي التلقائي في Android قد يسبب الاستثناء `Failed to unwrap key`، وتعرض `android:allowBackup="false"` في الـ manifest طريقةً لتعطيله.
+
+## شاهدها
+
+<Mermaid
+	caption="أين يعيش كل سر. الخط بين «داخل التطبيق» و«على الجهاز» أهم من أي خوارزمية تشفير."
+	chart={`flowchart LR
+    S["Your server secrets"] --> SV["Server only"]
+    T["User token at run time"] --> K["Keystore / Keychain"]
+    P["Public config (Firebase keys, URLs)"] --> A["Inside the app: OK"]
+    X["Anything compiled into the app"] --> R["Readable by whoever installs it"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['secure-storage', 'transport-security-policy', 'app-sandbox']} />
+
+المختبر على كل منصة: أثبت أن السر المدمج مقروء، ثم انظر كيف تخزن كل منصة الـ token بالطريقة الصحيحة. لا يُشغَّل إلا الأول؛ ومقاطع التخزين مفحوصة بالترجمة أو بالتوثيق لأن تشغيلها سيمس keychain أو keystore حقيقيًا.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="leak.dart (compile it, then search the binary)"
+// A demo "secret" baked into the program. It is not a real key.
+const apiKey = 'DEMO-KEY-7f3a91c2-not-a-real-secret';
+
+void main() {
+  print('Authorization: Bearer $apiKey');
+}
+```
+
+```text title="Terminal"
+dart compile exe leak.dart -o leak_dart
+grep -a -o "DEMO-KEY[A-Za-z0-9-]*" leak_dart
+```
+
+```dart title="secure_lab.dart (in a Flutter app: flutter pub add flutter_secure_storage)"
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+const _storage = FlutterSecureStorage();
+
+Future<void> saveToken(String token) => _storage.write(key: 'token', value: token);
+
+Future<String?> loadToken() => _storage.read(key: 'token'); // null if never saved
+
+Future<void> signOut() => _storage.delete(key: 'token');
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="TokenCrypto.kt (docs only, not compiled here; follows Android's Keystore sample)"
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private const val PROVIDER = "AndroidKeyStore"
+private const val ALIAS = "token_key"
+
+fun createKeyOnce() {
+    val spec = KeyGenParameterSpec.Builder(
+        ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+    )
+        .setKeySize(256)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setRandomizedEncryptionRequired(true)
+        .build()
+    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+        .apply { init(spec) }
+        .generateKey()
+}
+
+private fun key(): SecretKey {
+    val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
+    return (store.getEntry(ALIAS, null) as KeyStore.SecretKeyEntry).secretKey
+}
+
+// Returns IV + ciphertext: keep both, the IV is needed to decrypt.
+fun encrypt(plain: String): ByteArray {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+    return cipher.iv + cipher.doFinal(plain.toByteArray())
+}
+
+fun decrypt(data: ByteArray): String {
+    val iv = data.copyOfRange(0, 12)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        .apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv)) }
+    return String(cipher.doFinal(data, 12, data.size - 12))
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (compile it with -O, then search the binary)"
+// A demo "secret" baked into the program. It is not a real key.
+let apiKey = "DEMO-KEY-7f3a91c2-not-a-real-secret"
+print("Authorization: Bearer \(apiKey)")
+```
+
+```text title="Terminal"
+swiftc -O main.swift -o leak_swift
+grep -a -o "DEMO-KEY[A-Za-z0-9-]*" leak_swift
+```
+
+```swift title="Keychain.swift (compile-checked only: running it writes to your login keychain)"
+import Foundation
+import Security
+
+func saveToken(_ token: String, account: String) -> OSStatus {
+    let attributes: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrAccount as String: account,
+        kSecValueData as String: Data(token.utf8),
+        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    return SecItemAdd(attributes as CFDictionary, nil)
+}
+
+func loadToken(account: String) -> String? {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrAccount as String: account,
+        kSecReturnData as String: true,
+        kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+          let data = item as? Data else { return nil }
+    return String(decoding: data, as: UTF8.self)
+}
+```
+
+</TabItem>
+</Tabs>
+
+الناتج الذي لوحظ عند التشغيل هنا: طبع أمرا `grep` كلاهما `DEMO-KEY-7f3a91c2-not-a-real-secret` من ملف Dart التنفيذي المترجم ومن ملف Swift التنفيذي المترجم. وفي محاولة Dart سابقة استعملت طول المفتاح فقط لم يحتوِ الملف التنفيذي على النص، ولم أبحث عن السبب؛ فبرنامج لا يستعمل نص السر ليس حماية، لأن أي استعمال حقيقي للمفتاح يعيد نصه إلى الملف. ويُترجم مقطع Keychain في Swift في وضعي Swift 5 وSwift 6 (`swiftc -c`، D-025)، ونجح مقطع تخزين Dart في `dart analyze`، ومقطع Kotlin من التوثيق فقط.
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="التعمية ليست تشفيرًا">
+تعمل تعمية Flutter على نسخ release فقط وتعيد تسمية الرموز؛ وتقول الصفحة إنها لا تشفّر الموارد ولا تحمي من الهندسة العكسية. وجد المختبر الثابت في نسخة عادية، ولا شيء في الصفحة يقول إن التعمية تزيل ثابتًا نصيًا، فلا تعتمد عليها لذلك.
+</Callout>
+
+<Callout type="pitfall" title="النسخ الاحتياطي والتخزين الآمن قد يتعارضان في Android">
+تقول صفحة `flutter_secure_storage` إن Android ينسخ البيانات احتياطيًا إلى Google Drive افتراضيًا، وقد يسبب ذلك `InvalidKeyException: Failed to unwrap key` بعد الاستعادة، وتطلب تعطيل النسخ التلقائي (`android:allowBackup="false"`) واستبعاد shared preferences الخاصة بالإضافة. قرّر بشأن النسخ الاحتياطي عن قصد: تعطيله يزيل أيضًا بيانات تطبيقك الأخرى من النسخة.
+</Callout>
+
+<Callout type="pitfall" title="`ThisDeviceOnly` يعني أن الـ token لن يتبع المستخدم إلى هاتف جديد">
+تقول وثيقة Apple عن `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` إن هذه العناصر لا توجد بعد الاستعادة من نسخة احتياطية لجهاز مختلف. وهذا مقبول للـ token: يسجل المستخدم الدخول من جديد. أما ما لا يستطيع المستخدم إعادة إنشائه فاختر له غير ذلك.
+</Callout>
+
+<Callout type="tip" title="مفاتيح Firebase استثناء لا قاعدة">
+تقول Firebase إن مفاتيحها عامة بالتصميم ولا بأس برفعها، لأن Security Rules وApp Check هما اللذان يحميان. هذه حقيقة عن Firebase وليست إذنًا برفع مفاتيح أخرى. أما مفاتيح واجهات Google الأخرى في المشروع نفسه فتحتاج قيودًا، وتقول الصفحة ذلك أيضًا.
+</Callout>
+
+ماذا يفعل lnastaqim؟
+
+<RepoSnapshot keys={['secrets_setup']} />
+
+## شغّلها بنفسك
+
+**Flutter**: في مجلد تجريبي **خارج** المستودع احفظ `leak.dart`، ونفّذ `dart compile exe leak.dart -o leak_dart` ثم سطر `grep`. غيّر البرنامج بحيث يُستعمل المفتاح لطوله فقط وابحث ثانية. وفي تطبيق Flutter أضف `flutter_secure_storage` وانادِ `saveToken` ثم `loadToken`.
+
+**Android**، في Android Studio: أضف `TokenCrypto.kt` إلى مشروع تجريبي، وانادِ `createKeyOnce()` ثم `encrypt("token")` و`decrypt(...)` وتأكد أن الدورة تعيد النص. وابحث في APK نسخة debug عن أي نص كتبته مدمجًا (فك الضغط ثم `grep -a`).
+
+**iOS**: ترجم `main.swift` وابحث كما في كتلة Terminal. وفي تطبيق iOS تجريبي أضف `Keychain.swift` وانادِ `saveToken` و`loadToken` واقرأ قيمة `OSStatus` عند النداء الثاني لـ `saveToken` بالحساب نفسه.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أين يذهب؟">
+قرر أين تذهب كل قيمة: 1) token جلسة المستخدم، 2) كلمة مرور مدير الخادم، 3) مفتاح Firebase API، 4) مفتاح وضع الظلام، 5) cache لصفحات القرآن المنزَّلة.
+
+<Criteria>
+- مكان واحد لكل قيمة مع سبب.
+- البند 2 ليس في التطبيق إطلاقًا.
+- البند 3 يذكر Security Rules وApp Check كالحماية الفعلية.
+</Criteria>
+<Hint>استعمل جدول «ما يوضع أين»: هل هو سر، ومن يصدره؟</Hint>
+<Solution>
+1) مخزن آمن (مدعوم بـ Keystore أو Keychain). 2) ليس في التطبيق أبدًا؛ مكانه جانب الخادم. 3) يجوز أن يكون في التطبيق أو في ملف إعداد مرفوع؛ والحماية من Security Rules وApp Check. 4) key-value store. 5) ملف في مجلد الـ cache (الدرس السابق)؛ ليس سرًّا ويمكن إعادة بنائه.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اعثر عليه في الملف الثنائي">
+شغّل مختبري Dart وSwift. ثم غيّر كل برنامج بحيث يُبنى المفتاح من نصفين يُجمعان وقت التشغيل، وأعد الترجمة وابحث ثانية. اذكر ما وجدت وهل يغيّر ذلك استنتاجك.
+
+<Criteria>
+- ناتج البحثين للبرنامج الأصلي.
+- نتيجة النسخة المقسومة.
+- استنتاج لا يزعم أن النسخة المقسومة آمنة.
+</Criteria>
+<Hint>`const a = 'DEMO-KEY'; const b = '-7f3a91c2'; print(a + b);`. والبحث عن كل نصف على حدة ما زال ينفع.</Hint>
+<Solution>
+الأصلي يوجد في الملفين. وقد لا تظهر النسخة المقسومة نصًّا واحدًا، لكن كل نصف ثابت في الملف، والبرنامج يعيد بناء المفتاح كاملًا وقت التشغيل، فيستطيع من يشغّله أو يقرؤه بمنقّح أن يراه. التقسيم تعمية لا حماية، وقاعدة الدرس باقية: لا تشحن أسرارًا تحمي خادمك.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="تدقيق الأسرار في lnastaqim">
+من اللقطة والملفات المسماة فيها اسرد كل ما يبدو سرًّا في المستودع، وصنّف كلًّا منها: سر حقيقي أو عام بالتصميم أو ليس سرًّا، واذكر تغييرًا واحدًا تقترحه للمشروع. لا تنسخ قيم أي مفاتيح إلى ملاحظاتك.
+
+<Criteria>
+- جدول بخمسة بنود على الأقل (خيارات Firebase وgoogle-services وplist وkey.properties و`API_BASE_URL` والـ tokens).
+- كل بند مصنف بمصدر: صفحة مفاتيح Firebase أو `.gitignore` في المستودع أو الكود.
+- تغيير واحد محدد ومبرر أو «لا حاجة لتغيير» صريحة.
+</Criteria>
+<Hint>`git check-ignore -v android/key.properties` يخبرك هل هو مُتجاهَل، و`git ls-files` هل يُتتبَّع شيء.</Hint>
+<Solution>
+خيارات Firebase و`google-services.json` و`GoogleService-Info.plist`: عامة بالتصميم بحسب صفحة Firebase، مع أن مفاتيح الواجهات الأخرى تحتاج قيودًا، وهذا ما لم يتحقق منه الدرس للمشروع. `key.properties` و`*.jks`: مواد توقيع سرية حقًا؛ يتجاهلها `android/.gitignore` وليست متتبَّعة. `API_BASE_URL`: عنوان يُمرَّر وقت البناء وليس سرًّا. الـ tokens: لم يجد `grep` تخزين tokens لتسجيل دخول، فلا شيء لنقله إلى مخزن آمن الآن. تغيير معقول: إذا أدخلت ميزة لاحقة tokens فأضف مخزنًا آمنًا حينها؛ وأما اليوم فتحقق في Google Cloud console من أن مفاتيح API غير الخاصة بـ Firebase مقيَّدة. وهذا الفحص في الـ console خارج ما تحقق منه الدرس.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا تقول صفحة المخاطر في Android عن السر المدمج؟"
+	options={['آمن ما دام الكود مترجمًا', 'المهاجم بأدوات الهندسة العكسية يسترجعه بسهولة بالغة', 'يشفّره المترجم', 'يُقرأ على الأجهزة المفتوحة الصلاحيات فقط']}
+	answer={1}
+	explain="تقول صفحة الأسرار التشفيرية المدمجة ذلك بالضبط: المهاجم بأدوات الهندسة العكسية يسترجعه بسهولة بالغة."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يفعل Android Keystore بمادة المفتاح؟"
+	options={['يصدّرها إلى الخادم', 'يبقيها غير قابلة للتصدير مع السماح باستعمالها في العمليات التشفيرية', 'يخزنها نصًّا صريحًا', 'يحذفها عند كل تشغيل']}
+	answer={1}
+	explain="بعد دخول المفاتيح إلى الـ keystore تستعملها في العمليات وتبقى مادة المفتاح غير قابلة للتصدير."
+/>
+<Question
+	id="q3"
+	prompt="ماذا تسمي Apple أفضل مكان لتخزين الأسرار الصغيرة مثل كلمات المرور والمفاتيح التشفيرية؟"
+	options={['UserDefaults', 'الـ keychain', 'مجلد tmp', 'Info.plist']}
+	answer={1}
+	explain="Apple: الـ keychain هو أفضل مكان لتخزين الأسرار الصغيرة مثل كلمات المرور والمفاتيح التشفيرية."
+/>
+<Question
+	id="q4"
+	prompt="ماذا تعني kSecAttrAccessibleWhenUnlockedThisDeviceOnly لعناصر بعد استعادة نسخة احتياطية من جهاز مختلف؟"
+	options={['موجودة', 'غير موجودة', 'يعاد تشفيرها برمز المرور الجديد', 'تصبح عامة']}
+	answer={1}
+	explain="Apple: العناصر بهذه السمة لا تنتقل إلى جهاز جديد، فلا توجد بعد الاستعادة من نسخة جهاز آخر."
+/>
+<Question
+	id="q5"
+	prompt="ماذا تقول Firebase عن مفاتيح API الخاصة بها؟"
+	options={['يجب حفظها في خزنة', 'تعرّف المشروع والتطبيق فقط، والأمان من Security Rules وApp Check، ولا بأس بها في الكود أو ملفات الإعداد المرفوعة', 'تمنح صلاحيات المدير', 'تنتهي يوميًا']}
+	answer={1}
+	explain="تصف صفحة Firebase مفاتيحها بأنها عامة بالتصميم وأن التفويض تتولاه Security Rules وApp Check."
+/>
+<Question
+	id="q6"
+	prompt="ماذا تقول صفحة التعمية في Flutter عنها؟"
+	options={['تشفّر الموارد', 'تعيد تسمية الرموز لكنها لا تشفّر الموارد ولا تحمي من الهندسة العكسية', 'تزيل كل النصوص', 'تعمل على نسخ debug']}
+	answer={1}
+	explain="تقول الصفحة إنها تعيد تسمية الرموز فقط، وتعمل على نسخ release فقط، ولا تشفّر الموارد."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Hardcoded cryptographic secrets (Android)](https://developer.android.com/privacy-and-security/risks/hardcoded-cryptographic-secrets)
+- [Android Keystore system](https://developer.android.com/privacy-and-security/keystore)
+- [Security tips (Android)](https://developer.android.com/privacy-and-security/security-tips)
+- [Keychain services (Apple)](https://developer.apple.com/documentation/security/keychain-services)
+- [Storing keys in the keychain (Apple)](https://developer.apple.com/documentation/security/storing-keys-in-the-keychain)
+- [flutter_secure_storage (pub.dev)](https://pub.dev/packages/flutter_secure_storage)
+- [Obfuscate Dart code (Flutter)](https://docs.flutter.dev/deployment/obfuscate)
+- [API keys for Firebase](https://firebase.google.com/docs/projects/api-keys)
+
+## يغذّي
+
+<FeedsInto>
+في **M6** يشكّل الـ token وقواعد الاتصال من هذا الدرس ودرس الشبكات عميل الـ API. وفي **M11** تغطي قائمة الإصدار مواد التوقيع وما يُشحن داخل الملف الثنائي.
+</FeedsInto>

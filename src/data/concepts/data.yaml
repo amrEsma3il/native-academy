@@ -116,3 +116,19 @@
     - https://pub.dev/packages/cached_network_image
     - https://coil-kt.github.io/coil/compose/
     - https://developer.apple.com/documentation/swiftui/asyncimage
+
+- id: transport-security-policy
+  area: networking
+  flutter: "the platform rules apply; how they apply to dart:io is not verified"
+  android: "Network Security Configuration (cleartext off by default from API 28)"
+  ios: "App Transport Security (HTTPS required by default for URLSession)"
+  notes_en: "Which connections the OS lets your app open. Android: up to API 27 cleartext is allowed by default, from API 28 it is not, and a network security config can opt in per domain. iOS: ATS requires TLS 1.2 or later with strong ciphers for the standard URL loading system and denies other connections unless you add exceptions. ATS does not apply to lower-level networking interfaces."
+  notes_ar: "أي الاتصالات يسمح بها النظام لتطبيقك. في Android كان النص الصريح (cleartext) مسموحًا افتراضيًا حتى API 27 وصار غير مسموح من API 28، ويستطيع ملف network security config أن يسمح به لنطاقات محددة. في iOS يفرض ATS بروتوكول TLS 1.2 فأعلى مع تشفير قوي على نظام تحميل الروابط القياسي ويرفض غيره ما لم تضف استثناءات، ولا ينطبق ATS على واجهات الشبكة منخفضة المستوى."
+  status: stable
+  lessonSlug: fundamentals/networking-http-json
+  repo: "android/app/src/main/res/xml/network_security_config.xml"
+  verified_on: 2026-11-07
+  verify: [flutter]
+  sources:
+    - https://developer.android.com/privacy-and-security/security-config
+    - https://developer.apple.com/documentation/security/preventing-insecure-network-connections

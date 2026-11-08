@@ -53,4 +53,6 @@ const verified = d.verified_on ? d.verified_on.toISOString().slice(0, 10) : unde
 	dt::after { content: ':'; }
 	dd { margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
 	.badges { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+	/* A long "appliesTo" note must wrap inside a narrow screen instead of widening the page. */
+	.badges .na-chip { white-space: normal; max-width: 100%; border-radius: 0.9rem; }
 </style>

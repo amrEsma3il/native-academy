@@ -1,0 +1,361 @@
+---
+title: "Security basics: secrets, secure storage, transport"
+description: "What belongs in the app and what must never be, where tokens and keys can be stored safely on Android and iOS, why a baked-in secret is not a secret, and how it ties to the transport rules from the networking lesson."
+kind: lesson
+goal: "Say why a secret shipped inside an app can be read, choose a secure store for a token on each platform, explain what the Keystore and Keychain protect, and audit an app's repository and configuration for secrets."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/permissions-privacy]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter_secure_storage 10+)"
+  android: "API 24+ (Android Keystore)"
+  ios: "15+ (Keychain Services)"
+verified_on: 2026-11-07
+concepts: [secure-storage, transport-security-policy, app-sandbox]
+feedsInto: [M6, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Anything you ship inside the app is in the hands of whoever installs it, like a note taped inside a lunch box you give away, so a secret must live on a server or in the phone's safe (Keystore or Keychain), never in the code.
+
+## Why it exists, and a short history
+
+Three different questions hide inside "security":
+
+1. **What must not be in the app?** Secrets that protect your server. Android's risk page on hard-coded cryptographic secrets says that an attacker with reverse engineering tools can retrieve a hard-coded secret very easily. Flutter's obfuscation page warns that storing secrets in an app is poor security practice and that obfuscation only renames symbols; it does not encrypt resources.
+2. **Where do the user's secrets live on the device?** Tokens and keys you receive at run time belong in the platform's secure store: the **Android Keystore** (keys in a container, "more difficult to extract", non-exportable) or the **iOS Keychain** (an encrypted database for "small secrets, like passwords and cryptographic keys").
+3. **How do they travel?** Over TLS, with the platform rules from the networking lesson.
+
+There is a fourth trap: not everything called a "key" is secret. Firebase's documentation says API keys for Firebase services are different from typical API keys: they only identify your project and app, authorization is handled by Security Rules and App Check, and such keys are OK to include in code or checked-in config files.
+
+## Step by step
+
+First, six terms:
+- **Secret**: a value whose disclosure lets someone act as you or as your user (a password, a token, a signing key).
+- **Token**: a short-lived value that proves a login.
+- **Encryption at rest**: data is encrypted when stored.
+- **Keystore / Keychain**: the platform's protected container for keys (Android) or small secrets (iOS).
+- **Hard-coded secret**: a secret written into code or resources.
+- **Obfuscation**: renaming code symbols to make reading harder; not encryption.
+
+### 1. The hard-coded secret test
+
+Compile a program that contains a demo "secret" and search the binary. Both labs below find it with a one-line `grep`. That is the whole argument: compilers do not hide string constants, and an installed app is a file the user owns.
+
+### 2. What belongs where
+
+| Value | Where | Why |
+|---|---|---|
+| User's login token / refresh token | secure store (Keystore-backed or Keychain) | secret, issued at run time |
+| A key that protects your server (for example a signing secret) | your server only | anything in the app can be extracted |
+| Firebase client config and API key | in the app is fine, protect the backend with Security Rules and App Check | Firebase says its keys only identify the project |
+| A theme or a last-opened tab | key-value store (previous lesson) | not secret |
+| A build-time switch (URL, flavor) | `--dart-define` or build config | not a secret either |
+
+### 3. Android
+
+The Keystore page: keys in the keystore can be used for cryptographic operations while the key material stays non-exportable, and the system can restrict when and how a key is used, such as requiring user authentication. Devices running Android 9 (API 28) or higher can include a StrongBox KeyMint, which Android describes as stronger isolation and tamper resistance than the trusted execution environment. Android's own sample generates an AES-256 key in GCM mode with `KeyGenParameterSpec` and encrypts with `Cipher`.
+
+Internal storage files are private to your app by default (the security tips page), which is what the previous lesson relied on. That protects against other apps, not against someone with a rooted device or a backup.
+
+### 4. iOS
+
+Keychain Services stores small secrets in an encrypted database. You add items with `SecItemAdd` and query with `SecItemCopyMatching`, using the item class `kSecClassGenericPassword` for a generic secret, and an accessibility attribute. For `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, Apple says the data can be accessed only while the device is unlocked, and the items do not migrate to a new device when restoring from a backup of a different device.
+
+### 5. Flutter
+
+`flutter_secure_storage` stores key-value pairs using Keychain on iOS and macOS and, on Android, custom ciphers (RSA OAEP for the key and AES-GCM for the data by default in version 10 and later). The package page also says the deprecated Jetpack Security `encryptedSharedPreferences` is no longer recommended, that Android auto backup can cause a `Failed to unwrap key` exception, and shows `android:allowBackup="false"` in the manifest as the way to disable it.
+
+## See it
+
+<Mermaid
+	caption="Where each secret lives. The line between 'in the app' and 'on the device' matters more than any cipher."
+	chart={`flowchart LR
+    S["Your server secrets"] --> SV["Server only"]
+    T["User token at run time"] --> K["Keystore / Keychain"]
+    P["Public config (Firebase keys, URLs)"] --> A["Inside the app: OK"]
+    X["Anything compiled into the app"] --> R["Readable by whoever installs it"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['secure-storage', 'transport-security-policy', 'app-sandbox']} />
+
+The lab on each platform: prove that a baked-in secret is readable, then see how each platform stores a token properly. Only the first is run; the storage snippets are compile- or docs-checked because running them would touch a real keychain or keystore.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="leak.dart (compile it, then search the binary)"
+// A demo "secret" baked into the program. It is not a real key.
+const apiKey = 'DEMO-KEY-7f3a91c2-not-a-real-secret';
+
+void main() {
+  print('Authorization: Bearer $apiKey');
+}
+```
+
+```text title="Terminal"
+dart compile exe leak.dart -o leak_dart
+grep -a -o "DEMO-KEY[A-Za-z0-9-]*" leak_dart
+```
+
+```dart title="secure_lab.dart (in a Flutter app: flutter pub add flutter_secure_storage)"
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+const _storage = FlutterSecureStorage();
+
+Future<void> saveToken(String token) => _storage.write(key: 'token', value: token);
+
+Future<String?> loadToken() => _storage.read(key: 'token'); // null if never saved
+
+Future<void> signOut() => _storage.delete(key: 'token');
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="TokenCrypto.kt (docs only, not compiled here; follows Android's Keystore sample)"
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+private const val PROVIDER = "AndroidKeyStore"
+private const val ALIAS = "token_key"
+
+fun createKeyOnce() {
+    val spec = KeyGenParameterSpec.Builder(
+        ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+    )
+        .setKeySize(256)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .setRandomizedEncryptionRequired(true)
+        .build()
+    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+        .apply { init(spec) }
+        .generateKey()
+}
+
+private fun key(): SecretKey {
+    val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
+    return (store.getEntry(ALIAS, null) as KeyStore.SecretKeyEntry).secretKey
+}
+
+// Returns IV + ciphertext: keep both, the IV is needed to decrypt.
+fun encrypt(plain: String): ByteArray {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+    return cipher.iv + cipher.doFinal(plain.toByteArray())
+}
+
+fun decrypt(data: ByteArray): String {
+    val iv = data.copyOfRange(0, 12)
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        .apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv)) }
+    return String(cipher.doFinal(data, 12, data.size - 12))
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (compile it with -O, then search the binary)"
+// A demo "secret" baked into the program. It is not a real key.
+let apiKey = "DEMO-KEY-7f3a91c2-not-a-real-secret"
+print("Authorization: Bearer \(apiKey)")
+```
+
+```text title="Terminal"
+swiftc -O main.swift -o leak_swift
+grep -a -o "DEMO-KEY[A-Za-z0-9-]*" leak_swift
+```
+
+```swift title="Keychain.swift (compile-checked only: running it writes to your login keychain)"
+import Foundation
+import Security
+
+func saveToken(_ token: String, account: String) -> OSStatus {
+    let attributes: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrAccount as String: account,
+        kSecValueData as String: Data(token.utf8),
+        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    return SecItemAdd(attributes as CFDictionary, nil)
+}
+
+func loadToken(account: String) -> String? {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrAccount as String: account,
+        kSecReturnData as String: true,
+        kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+          let data = item as? Data else { return nil }
+    return String(decoding: data, as: UTF8.self)
+}
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: both `grep` commands printed `DEMO-KEY-7f3a91c2-not-a-real-secret` from the compiled Dart executable and the compiled Swift executable. An earlier Dart attempt that used only the key's length did not contain the string in the executable, and I did not investigate why; a program that never uses the secret's text is not protection, because any real use of a key puts its text back in. The Swift Keychain snippet compiles in Swift 5 and Swift 6 modes (`swiftc -c`, D-025), the Dart storage snippet passes `dart analyze`, and the Kotlin snippet is docs-only.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Obfuscation is not encryption">
+Flutter's obfuscation works only on release builds and renames symbols; the page says it does not encrypt resources and does not protect against reverse engineering. The lab found the constant in a plain build, and nothing in the page says obfuscation would remove a string constant, so do not rely on it for that.
+</Callout>
+
+<Callout type="pitfall" title="Backups and secure storage can clash on Android">
+The `flutter_secure_storage` page says Android backs up data on Google Drive by default, which can cause `InvalidKeyException: Failed to unwrap key` after a restore, and tells you to disable auto backup (`android:allowBackup="false"`) and exclude the plugin's shared preferences. Decide on backups deliberately: disabling them also removes your other app data from the backup.
+</Callout>
+
+<Callout type="pitfall" title="`ThisDeviceOnly` means the token will not follow the user to a new phone">
+Apple's `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` doc says those items are not present after restoring from a backup of a different device. For a token that is fine: sign in again. For something the user cannot recreate, choose differently.
+</Callout>
+
+<Callout type="tip" title="Firebase keys are the exception, not the rule">
+Firebase says its API keys are public by design and safe to check in, because Security Rules and App Check do the protecting. That is a fact about Firebase, not a licence to commit other keys. Keys for other Google APIs in the same project need restrictions, which the page also says.
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['secrets_setup']} />
+
+## Run it yourself
+
+**Flutter**: in a scratch folder **outside** the repo save `leak.dart`, run `dart compile exe leak.dart -o leak_dart`, then the `grep` line. Change the program so the key is only used for `.length` and search again. In a Flutter app, add `flutter_secure_storage` and call `saveToken` then `loadToken`.
+
+**Android**, in Android Studio: add `TokenCrypto.kt` to a test project, call `createKeyOnce()` then `encrypt("token")` and `decrypt(...)` and check that the round trip returns the text. Search the APK of a debug build for any string you hard-coded (unzip it and `grep -a`).
+
+**iOS**: compile and search `main.swift` as in the Terminal block. In an iOS test app add `Keychain.swift`, call `saveToken` and `loadToken`, and read the `OSStatus` value on the second `saveToken` call with the same account.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Where does it go?">
+Decide where each value goes: 1) the user's session token, 2) a backend admin password, 3) the Firebase API key, 4) the "dark mode" switch, 5) a downloaded Quran page cache.
+
+<Criteria>
+- One place per value, with a reason.
+- Item 2 is not in the app at all.
+- Item 3 mentions Security Rules / App Check as the real protection.
+</Criteria>
+<Hint>Use the "What belongs where" table: is it secret, and who issues it?</Hint>
+<Solution>
+1) Secure store (Keystore-backed or Keychain). 2) Never in the app; it belongs on the server side. 3) May be in the app or checked-in config; protection comes from Security Rules and App Check. 4) Key-value store. 5) A file in the cache directory (previous lesson); it is not secret and can be rebuilt.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Find it in the binary">
+Run the Dart and Swift leak labs. Then change each program so that the key is built from two halves joined at run time, recompile and search again. Report what you find and say whether this changes your conclusion.
+
+<Criteria>
+- Output of both searches for the original program.
+- A result for the split version.
+- A conclusion that does not claim the split version is safe.
+</Criteria>
+<Hint>`const a = 'DEMO-KEY'; const b = '-7f3a91c2'; print(a + b);`. Searching for each half separately still works.</Hint>
+<Solution>
+The original is found in both binaries. The split version may no longer appear as one string, but each half is still a constant in the binary, and the program must reconstruct the whole key at run time, so anyone who runs the program or reads it with a debugger can see it too. Splitting is obfuscation, not protection; the lesson's rule stands: do not ship secrets that protect your server.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Secret audit of lnastaqim">
+From the snapshot and the files it names, list everything in the repo that looks like a secret, classify each as truly secret, public by design, or not a secret, and name one change you would make to the project. Do not copy any key values into your notes.
+
+<Criteria>
+- A table with at least five items (Firebase options, google-services, plist, key.properties, `API_BASE_URL`, tokens).
+- Each classified with a source: Firebase's key page, the repository's `.gitignore`, or the code.
+- One concrete, justified change or an explicit "no change needed".
+</Criteria>
+<Hint>`git check-ignore -v android/key.properties` tells you whether it is ignored, and `git ls-files` whether anything is tracked.</Hint>
+<Solution>
+Firebase options, `google-services.json` and `GoogleService-Info.plist`: public by design according to Firebase's page, though keys for other APIs need restrictions, which this lesson did not check for the project. `key.properties` and `*.jks`: truly secret signing material; ignored by `android/.gitignore` and not tracked. `API_BASE_URL`: a URL passed at build time, not a secret. Tokens: grep found no login-token storage, so there is nothing to move into a secure store yet. A reasonable change: if a feature later introduces login tokens, add a secure store then; today, check in the Google Cloud console that the non-Firebase API keys are restricted. That console check is outside what this lesson verified.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does Android's risk page say about a hard-coded secret?"
+	options={['It is safe if the code is compiled', 'An attacker with reverse engineering tools can retrieve it very easily', 'It is encrypted by the compiler', 'It is only readable on rooted devices']}
+	answer={1}
+	explain="The page on hard-coded cryptographic secrets says exactly that an attacker with reverse engineering tools can retrieve it very easily."
+/>
+<Question
+	id="q2"
+	prompt="What does the Android Keystore do to key material?"
+	options={['Exports it to the server', 'Keeps it non-exportable while letting you use it for cryptographic operations', 'Stores it as plain text', 'Deletes it on every launch']}
+	answer={1}
+	explain="Once keys are in the keystore you can use them for operations while the key material remains non-exportable."
+/>
+<Question
+	id="q3"
+	prompt="What does Apple call the best place to store small secrets like passwords and cryptographic keys?"
+	options={['UserDefaults', 'The keychain', 'The tmp directory', 'Info.plist']}
+	answer={1}
+	explain="Apple: the keychain is the best place to store small secrets, like passwords and cryptographic keys."
+/>
+<Question
+	id="q4"
+	prompt="What does kSecAttrAccessibleWhenUnlockedThisDeviceOnly mean for items after restoring a backup from a different device?"
+	options={['They are present', 'They are not present', 'They are re-encrypted with the new passcode', 'They become public']}
+	answer={1}
+	explain="Apple: items with this attribute do not migrate to a new device, so they are not present after restoring from another device's backup."
+/>
+<Question
+	id="q5"
+	prompt="What does Firebase say about its API keys?"
+	options={['They must be kept in a vault', 'They only identify the project and app; security comes from Security Rules and App Check, and they are OK in code or checked-in config', 'They grant admin access', 'They expire daily']}
+	answer={1}
+	explain="Firebase's page calls its keys public by design and says authorization is handled by Security Rules and App Check."
+/>
+<Question
+	id="q6"
+	prompt="What does Flutter's obfuscation page say obfuscation does?"
+	options={['Encrypts resources', 'Renames symbols but does not encrypt resources or protect against reverse engineering', 'Removes all strings', 'Works on debug builds']}
+	answer={1}
+	explain="The page says obfuscation only renames symbols with more obscure names, works only on release builds and does not encrypt resources."
+/>
+</Quiz>
+
+## Further reading
+
+- [Hardcoded cryptographic secrets (Android)](https://developer.android.com/privacy-and-security/risks/hardcoded-cryptographic-secrets)
+- [Android Keystore system](https://developer.android.com/privacy-and-security/keystore)
+- [Security tips (Android)](https://developer.android.com/privacy-and-security/security-tips)
+- [Keychain services (Apple)](https://developer.apple.com/documentation/security/keychain-services)
+- [Storing keys in the keychain (Apple)](https://developer.apple.com/documentation/security/storing-keys-in-the-keychain)
+- [flutter_secure_storage (pub.dev)](https://pub.dev/packages/flutter_secure_storage)
+- [Obfuscate Dart code (Flutter)](https://docs.flutter.dev/deployment/obfuscate)
+- [API keys for Firebase](https://firebase.google.com/docs/projects/api-keys)
+
+## Feeds into
+
+<FeedsInto>
+In **M6** the token and the connection rules from this lesson and the networking lesson shape the API client. In **M11** the release checklist covers signing material and what ships inside the binary.
+</FeedsInto>

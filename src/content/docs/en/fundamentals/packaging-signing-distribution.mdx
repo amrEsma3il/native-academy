@@ -1,0 +1,314 @@
+---
+title: "Packaging, signing and distribution"
+description: "What a release actually is: the file you ship (AAB, APK, IPA), the identity and version it carries, the signature that proves who built it, and the stores and test channels it goes through on Android and iOS."
+kind: lesson
+goal: "Say what an app bundle, an APK and an archive are, explain upload key versus app signing key and what Xcode signing does, read and bump a version correctly on both platforms, and trace a release path for a real project."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/security-basics]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter build appbundle / ipa)"
+  android: "API 24+ (Play App Signing, AAB)"
+  ios: "15+ (Xcode archive, TestFlight)"
+verified_on: 2026-11-07
+concepts: [app-identity, build-flavors, project-manifest]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Shipping an app is posting a parcel: the package is the file format (bundle or archive), the label is the app identity and version, the wax seal is the signature that proves who sealed it, and the post office is the store or test channel that checks the seal before delivering.
+
+## Why it exists, and a short history
+
+During development a tool installs a debug build on your own device. A release must be installed by strangers on millions of devices, so the platforms need three guarantees: *what* the app is (identity), *which version* it is (so updates and downgrades can be judged), and *who made it* (so an update can only come from the same author).
+
+- **Android**: Flutter's Android guide says that before you publish you must sign the app with a digital certificate, and that Android uses two signing keys, an **upload key** and an **app signing key**. You upload an `.aab` or `.apk` signed with the upload key; end users download an `.apk` signed with the app signing key. Android's signing page adds that when you release with Android App Bundles you sign the bundle with an upload key and Play App Signing takes care of the rest.
+- **App Bundle**: an Android App Bundle is a publishing format that contains all your compiled code and resources and defers APK generation and signing to Google Play, which serves optimized APKs per device configuration. Android says new apps have been required to publish with an App Bundle on Google Play since August 2021.
+- **iOS**: you need the Apple Developer Program to use TestFlight and the App Store. Xcode "uses cloud-managed signing certificates to automatically code sign your app", associated with your developer account. You build an **archive** (Product > Archive), validate it, and upload to App Store Connect, where TestFlight distributes beta builds.
+
+## Step by step
+
+First, seven terms:
+- **APK**: Android's installable package.
+- **AAB (Android App Bundle)**: the publishing format Google Play turns into APKs.
+- **Archive**: Xcode's build of your app, with debugging information, kept in an archive bundle for distribution.
+- **Signing**: attaching a cryptographic signature made with a private key, so changes to the contents can be detected.
+- **Upload key / app signing key**: Android's two keys; the second is held by Play when you use Play App Signing.
+- **Bundle ID / application ID**: the unique identifier of the app (`com.company.app`).
+- **Version name and build number**: the human version and the monotonically increasing integer for ordering.
+
+### 1. Identity
+
+Flutter's iOS guide says every iOS app is associated with a Bundle ID, a unique identifier registered with Apple, and that releasing needs both a registered Bundle ID and an application record on App Store Connect. On Android the equivalent is the `applicationId` in Gradle. These are set natively (concept table below), not in Dart.
+
+### 2. Version
+
+Android's versioning page defines two values. **`versionCode`** is a positive integer used as an internal version number: higher means more recent, it is not shown to users, and the system uses it to prevent installing an APK with a lower `versionCode` than the one installed; each release must use a greater value, and Google Play allows at most 2100000000. **`versionName`** is the string shown to users. Flutter's Android guide says both are set from the `version: 1.0.0+1` field of `pubspec.yaml`; the iOS guide says the part before `+` is the version number and the part after is the build number, both overridable with `--build-name` and `--build-number` on `flutter build ipa`.
+
+### 3. Signing, concretely
+
+Signing computes a digest of the contents and signs it with your private key. Anyone can check the result with the certificate. Change the contents and the check fails. The labs below do exactly that: `jarsigner` for a jar on the Android/Java side, and `codesign` for a Mach-O executable on Apple.
+
+### 4. Android release path
+
+1. Create an upload keystore with `keytool` and keep it out of Git.
+2. Reference it from `android/key.properties` (Flutter's guide shows `storePassword`, `keyPassword`, `keyAlias`, `storeFile`).
+3. Build the preferred format: `flutter build appbundle`.
+4. Upload to the Play Console; Play re-signs for users with the app signing key.
+
+### 5. iOS release path
+
+1. Register the Bundle ID and create the app record in App Store Connect.
+2. Set the version and build number.
+3. Archive in Xcode, **Validate App**, then upload.
+4. Distribute to TestFlight testers first, then submit.
+
+## See it
+
+<Mermaid
+	caption="The two release paths. The signing step is different in each, and in both the store re-checks it."
+	chart={`flowchart LR
+    subgraph And["Android"]
+        A1["flutter build appbundle"] --> A2["AAB signed with the UPLOAD key"]
+        A2 --> A3["Play Console"]
+        A3 --> A4["Play re-signs APKs with the APP SIGNING key"]
+    end
+    subgraph Ios["iOS"]
+        I1["Xcode: Product > Archive"] --> I2["Validate App"]
+        I2 --> I3["Upload to App Store Connect"]
+        I3 --> I4["TestFlight, then App Store"]
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-identity', 'build-flavors', 'project-manifest']} />
+
+The lab on each platform: split a Flutter version string, then sign something and prove that tampering is detected. These are stand-ins that run without a store account: the Android tab signs a jar with `jarsigner` because `apksigner` is not installed here, and the iOS tab ad-hoc signs a command-line executable.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="ver_lab.dart (run with dart run ver_lab.dart)"
+// Splits a pubspec "version:" value into the user-facing name and the build number.
+void main() {
+  for (final v in ['1.0.0+1', '2.3.1+27', '1.4.0']) {
+    final parts = v.split('+');
+    final name = parts[0];
+    final build = parts.length > 1 ? int.parse(parts[1]) : null;
+    print('$v -> name (Android versionName): $name, '
+        'build number (Android versionCode): ${build ?? "(not set in the string)"}');
+  }
+}
+```
+
+```text title="Terminal (Flutter release builds, from the guides)"
+flutter build appbundle     # Android, signed with the key from android/key.properties
+flutter build ipa           # iOS, needs Xcode and signing set up
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```text title="Terminal: sign a jar and tamper with it (use a scratch folder)"
+mkdir app && echo "hello v1" > app/data.txt
+(cd app && jar cf ../app.jar data.txt)
+keytool -genkeypair -keystore lab.jks -storepass labpass123 -keypass labpass123 \
+  -alias upload -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Native Academy Lab"
+jarsigner -keystore lab.jks -storepass labpass123 app.jar upload
+jarsigner -verify app.jar                  # prints: jar verified.
+
+mkdir t && (cd t && jar xf ../app.jar && echo "hello EVIL" > data.txt)
+cp app.jar tampered.jar && (cd t && jar uf ../tampered.jar data.txt)
+jarsigner -verify tampered.jar             # fails with a digest error
+```
+
+```kotlin title="build.gradle.kts (docs only: the version and signing wiring, as in Flutter's guide)"
+android {
+    defaultConfig {
+        applicationId = "com.example.app"
+        // versionCode and versionName come from pubspec.yaml when you build with Flutter
+    }
+    signingConfigs {
+        create("release") {
+            // values read from key.properties
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="Terminal (macOS): sign an executable and tamper with it (use a scratch folder)"
+printf 'print("hello")\n' > main.swift && swiftc main.swift -o hello
+codesign -dv hello                     # "code object is not signed at all"
+codesign -s - -f hello                 # "-" means an ad-hoc signature, no identity
+codesign -dv hello                     # Signature=adhoc
+codesign --verify --verbose hello      # valid on disk
+# flip one byte inside the signed code, then verify again
+python3 -c "b=bytearray(open('hello','rb').read()); b[1000]^=0xFF; open('hello_t','wb').write(b)"
+codesign --verify --verbose hello_t    # invalid signature (code or signature have been modified)
+```
+
+```text title="Xcode (iOS release, from Apple's distribution page)"
+Product > Archive  ->  Window > Organizer  ->  Validate App  ->  Distribute App
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: the Dart lab printed the three splits (`1.0.0+1` gave name `1.0.0` and build `1`). `jarsigner -verify` printed `jar verified.` for the signed jar and `SecurityException: SHA-384 digest error for data.txt` for the tampered one. `codesign` reported `code object is not signed at all` before, `Signature=adhoc` and `valid on disk` after signing, and `invalid signature (code or signature have been modified)` after flipping one byte at offset 1000 (flipping a byte at offset 12000 or 17000 was not detected, probably because those bytes are outside what the signature covers; I did not investigate). Running the tampered file still printed `hello` on this Mac, so this lab shows detection by verification, not enforcement at launch. No store, signing identity or Apple account was used.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Lose the upload key, not the app">
+Flutter's guide has you create an *upload* keystore and leave the app signing key to Play App Signing, so the key on your machine is only the one you use to upload. I did not read the procedure for replacing a lost upload key, so check Android's signing page and the Play Console help before you need it.
+</Callout>
+
+<Callout type="pitfall" title="A debug-signed release is easy to produce by accident">
+The Flutter guide has you build the release signing config from `key.properties`. If that file is absent, a Gradle script can silently fall back to debug signing so the build still succeeds. Look at the snapshot below: lnastaqim's build script does exactly that fallback. A debug-signed APK is not something you can upload as a release, so make the fallback visible (a log line or a failing build) in CI.
+</Callout>
+
+<Callout type="pitfall" title="The build number only goes up">
+Android uses `versionCode` to prevent downgrades, and each release must use a greater value. Bump the number after `+` in `pubspec.yaml` for every upload, even for the same version name.
+</Callout>
+
+<Callout type="legacy" title="APK uploads versus AAB">
+Flutter's guide still describes building an APK, but Android states that new apps have been required to use the App Bundle on Google Play since August 2021. Use `flutter build appbundle` for Play; APKs remain useful for direct installs and other stores.
+</Callout>
+
+What does lnastaqim's release setup look like?
+
+<RepoSnapshot keys={['release_setup', 'application_id', 'ios_bundle_id']} />
+
+## Run it yourself
+
+**Flutter**: save `ver_lab.dart` in a scratch folder **outside** the repo and run it. Then read the Flutter Android guide's "Build the app for release" section and list which files it tells you to change.
+
+**Android**: run the jar-signing terminal block in a scratch folder and read both outputs. Then find the `keytool -list -v -keystore lab.jks` fingerprint and write it down; it identifies the signer.
+
+**iOS**: run the `codesign` block in a scratch folder and read each line. In Xcode, open any iOS project, choose **Product → Archive** and look at what appears in the Organizer (a signing identity is needed to complete it).
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Name the file">
+For each, name the file and its signer: 1) what you upload to Google Play, 2) what a user's phone installs from Google Play, 3) what you upload to App Store Connect from Xcode, 4) the value `1.4.0+9` in `pubspec.yaml`: which part is `versionName` and which `versionCode`?
+
+<Criteria>
+- 1) AAB (or APK) signed with the upload key.
+- 2) APK signed with the app signing key.
+- 3) An archive validated and uploaded from Xcode (cloud-managed signing).
+- 4) `1.4.0` is the name, `9` the build number.
+</Criteria>
+<Hint>Re-read the first bullet list of "Why it exists".</Hint>
+<Solution>
+1) An `.aab` (or `.apk`) signed with the upload key. 2) An `.apk` signed with the app signing key, which Play uses when you enable Play App Signing. 3) An archive built with Product > Archive, validated and uploaded; Xcode signs with certificates associated with your developer account. 4) `1.4.0` is the version name (Android `versionName`); `9` is the build number (Android `versionCode`).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Catch the tamper">
+Run the Android-side and the Apple-side signing labs. Then change what you flip: for `codesign`, flip bytes at three different offsets and record which are detected; for `jarsigner`, change only the file name inside the jar instead of the contents and record what happens.
+
+<Criteria>
+- A table of offsets and verify results.
+- The outcome for the renamed file inside the jar.
+- A sentence on what signing proves and what it does not (it does not say the code is safe).
+</Criteria>
+<Hint>The Mach-O signature covers the pages listed in the code directory; bytes outside are not hashed. Do not draw a conclusion about the jar rename before you run it.</Hint>
+<Solution>
+Offsets inside the signed pages (1000, 5000) are detected; bytes further on (12000, 17000 in this lab's 27 KB binary) were not, probably because they lie outside the hashed region. The jar rename result must come from your own run; this lesson did not test it. Signing proves the contents are the ones the key holder signed and that they were not changed afterwards; it does not prove the code is harmless or correct.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Write the release checklist for lnastaqim">
+From the snapshot, `android/app/build.gradle.kts` and the iOS project, write a numbered checklist to ship a production Android build and an iOS TestFlight build, including: the flavor, the version bump, where the signing material comes from, and the check that prevents a debug-signed upload. Mark anything you cannot verify from the files.
+
+<Criteria>
+- Both platforms, each at least six steps.
+- The prod flavor identifiers (`com.islam.lnastaqim`) used correctly.
+- A step that detects the debug-signing fallback.
+- A list of at least two "cannot tell from the files" items (for example the iOS team and profile).
+</Criteria>
+<Hint>The fallback sits in the `buildTypes { release { ... } }` block. For iOS, remember `project.pbxproj` has no `DEVELOPMENT_TEAM`.</Hint>
+<Solution>
+Android: choose the prod flavor; bump the `+N` in `pubspec.yaml`; ensure `android/key.properties` exists with the upload keystore (kept out of Git, as `android/.gitignore` does); build `flutter build appbundle --flavor lnastaqim_prod` (the flag form comes from the flavors concept, not verified here); check the signature of the output before uploading so a debug-signed fallback is caught; upload to Play Console; roll out to a test track. iOS: choose the prod scheme; bump version and build; select the signing team in Xcode (the project file does not record one); Product > Archive; Validate App; upload; distribute via TestFlight. Cannot tell from the files: the Apple team and provisioning state, Play Console setup (tracks, Play App Signing enrollment), and the exact Flutter command flags for flavors.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="According to Flutter's Android guide, what do end users download from Google Play?"
+	options={['An AAB signed with the upload key', 'An APK signed with the app signing key', 'The Gradle project', 'An unsigned APK']}
+	answer={1}
+	explain="Developers upload an AAB or APK signed with an upload key; end users download the APK signed with an app signing key."
+/>
+<Question
+	id="q2"
+	prompt="What is an Android App Bundle?"
+	options={['A zip of source code', 'A publishing format that defers APK generation and signing to Google Play', 'An iOS archive', 'A debug build']}
+	answer={1}
+	explain="Android: a publishing format that includes all compiled code and resources and defers APK generation and signing to Google Play."
+/>
+<Question
+	id="q3"
+	prompt="What does Android use versionCode for?"
+	options={['The text shown to users', 'Ordering versions and preventing downgrades to a lower value', 'Naming the package', 'Choosing the minSdk']}
+	answer={1}
+	explain="versionCode is an internal integer; the system uses it to prevent installing an APK with a lower versionCode than the installed one."
+/>
+<Question
+	id="q4"
+	prompt="In `version: 2.3.1+27`, what is 27 according to Flutter's guides?"
+	options={['The major version', 'The build number (Android versionCode)', 'The bundle ID', 'The minimum iOS']}
+	answer={1}
+	explain="Flutter sets versionCode from the number after the plus; the iOS guide calls it the build number."
+/>
+<Question
+	id="q5"
+	prompt="How does Xcode sign your app for distribution, according to Apple's distribution page?"
+	options={['It never signs', 'With cloud-managed signing certificates associated with your Apple Developer account', 'With a jarsigner key', 'With a Play upload key']}
+	answer={1}
+	explain="Apple: Xcode uses cloud-managed signing certificates to automatically code sign your app, associated with your developer account."
+/>
+<Question
+	id="q6"
+	prompt="What did the codesign lab show after one signed byte was flipped?"
+	options={['valid on disk', 'invalid signature (code or signature have been modified)', 'The file was deleted', 'Nothing was printed']}
+	answer={1}
+	explain="At offset 1000 the verification reported an invalid signature; some offsets outside the signed pages were not detected."
+/>
+</Quiz>
+
+## Further reading
+
+- [Build and release an Android app (Flutter)](https://docs.flutter.dev/deployment/android)
+- [Build and release an iOS app (Flutter)](https://docs.flutter.dev/deployment/ios)
+- [Sign your app (Android)](https://developer.android.com/studio/publish/app-signing)
+- [About Android App Bundles](https://developer.android.com/guide/app-bundle)
+- [Version your app (Android)](https://developer.android.com/studio/publish/versioning)
+- [Distributing your app for beta testing and releases (Apple)](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you set the identity and flavors that every later build depends on. In **M11** you ship to Play and TestFlight and use this checklist.
+</FeedsInto>

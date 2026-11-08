@@ -1,0 +1,382 @@
+---
+title: "أنواع التخزين المحلي: key-value والملفات وSQL ومخازن الكائنات"
+description: "أربع طرق لحفظ البيانات بين مرات التشغيل، وما تصلح له كل منها، وأين تقع المجلدات الخاصة بالتطبيق فعلًا في Android وiOS، وكيف تختار."
+kind: lesson
+goal: "أن تسمّي أنواع التخزين المحلي، وتقول لماذا تصلح كل منها ولماذا لا تصلح، وتحدد المجلدات الخاصة بالتطبيق في Android وiOS، وتختار مخزنًا لبيان معيّن."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/networking-http-json]
+status: stable
+appliesTo:
+  flutter: "3.29+ (shared_preferences 2.x, path_provider)"
+  android: "API 24+ (DataStore, Room, app-specific storage)"
+  ios: "15+ (UserDefaults, FileManager; SwiftData needs iOS 17)"
+verified_on: 2026-11-07
+concepts: [key-value-store, app-files, local-database, app-sandbox]
+feedsInto: [M2, M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+التخزين هو المكان الذي تضع فيه الأشياء لتبقى بعد إغلاق التطبيق: ورقة لاصقة على الثلاجة للإعداد (key-value)، ومستند في درج للملف، وخزانة ملفات لها فهرس للسجلات التي تبحث فيها (قاعدة بيانات).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+حين ينهي النظام عمليتك (الدرس A6) يضيع كل ما في الذاكرة. وأي شيء يتوقع المستخدم أن يجده ثانية، كالثيم أو علامة مرجعية أو ملف نُزّل، يجب أن يُكتب أولًا في مكان دائم. وتقدم المنصات عدة أنواع، لكل منها عمل:
+
+- **Key-value store**: قاموس صغير للإعدادات. يصفه دليل Android بأنه «Preferences: تخزين بيانات خاصة بدائية في أزواج مفتاح وقيمة».
+- **الملفات**: بايتات في مسار داخل المنطقة الخاصة بتطبيقك. تصلح للتنزيلات والتصدير والكتل المخزّنة مؤقتًا.
+- **قاعدة بيانات علائقية (SQL)**: سجلات منظّمة تستعلم عنها وتربط بينها. في Android هي Room، طبقة تجريد فوق SQLite.
+- **مخزن كائنات (object store)**: تحفظ كائنات نماذجك دون كتابة SQL. SwiftData في iOS، وصناديق Hive في تطبيق Flutter عندك.
+
+وقد انتقلت توصية Android إلى واجهة أخرى: يقول التوثيق إنك إن كنت تستعمل `SharedPreferences` ففكّر في الانتقال إلى Jetpack DataStore الذي يخزّن البيانات «بصورة غير متزامنة ومتسقة ومعاملاتية» باستعمال Kotlin coroutines وFlow.
+
+## خطوة بخطوة
+
+أولًا، خمسة مصطلحات:
+- **Persistence (الاستمرارية)**: بيانات تعيش أطول من العملية.
+- **App sandbox**: المنطقة الخاصة التي يمنحها النظام لتطبيقك؛ لا تستطيع التطبيقات الأخرى قراءتها (انظر الدرس عن كيف يشغّل الهاتف تطبيقك).
+- **Key-value store**: مفاتيح نصية تقابل قيمًا صغيرة.
+- **Schema (المخطط)**: الشكل الثابت للجداول أو النماذج.
+- **Migration (الترحيل)**: تحويل البيانات المخزنة حين يتغير المخطط بين إصدارات التطبيق.
+
+### 1. Key-value: صغير وغير حساس
+
+- **Flutter**: `shared_preferences`، وهي تغلّف `NSUserDefaults` في iOS وmacOS و`SharedPreferences` في Android. الأنواع المدعومة `int` و`double` و`bool` و`String` و`List<String>`. وتحذّر صفحة الحزمة من أن البيانات قد تُكتب على القرص بصورة غير متزامنة وأنه لا ضمان بأن الكتابة وصلت إلى القرص بعد عودة الدالة، ولذلك «يجب ألا تُستعمل لتخزين البيانات الحرجة». ومنذ الإصدار 2.3.0 تقدم `SharedPreferencesAsync` و`SharedPreferencesWithCache`، وتوصف `SharedPreferences` العادية بأنها واجهة قديمة سيتوقف دعمها مستقبلًا.
+- **Android**: Jetpack DataStore (Preferences). القراءة عبر `Flow` فهي غير متزامنة. وDataStore «مثالي للبيانات الصغيرة ولا يدعم التحديثات الجزئية ولا السلامة المرجعية»؛ أما البيانات الكبيرة أو المعقدة فاستعمل لها Room.
+- **iOS**: `UserDefaults`. تقول Apple استعملها للمعلومات غير الحساسة، وإن «نظام defaults يخزن المعلومات على القرص بصيغة غير مشفّرة»؛ والمعلومات الشخصية أو الحساسة مكانها Keychain (الدرس A15).
+
+### 2. الملفات
+
+- **Flutter**: يجد `path_provider` المجلد ويقرأ `dart:io` ويكتب. تذكر الوصفة موقعين: مجلد مؤقت (cache) يستطيع النظام مسحه في أي وقت (في iOS هو `NSCachesDirectory` وفي Android `getCacheDir()`)، ومجلد المستندات الذي لا يمسحه النظام إلا عند حذف التطبيق (في iOS `NSDocumentDirectory` وفي Android مجلد AppData). والوصفة لا تعمل على الويب.
+- **Android**: التخزين الخاص بالتطبيق. التخزين الداخلي لا تصل إليه التطبيقات الأخرى، ومشفّر من Android 10 (API 29) فأعلى، ويُحذف عند إزالة التطبيق. أما المجلدات الخارجية الخاصة بالتطبيق فتستطيع تطبيقات أخرى قراءتها إن امتلكت الإذن المناسب.
+- **iOS**: `FileManager`. يقول دليل نظام الملفات عند Apple إن `Documents/` لمحتوى ينشئه المستخدم، ويُتاح لمشاركة الملفات ويُنسخ احتياطيًا؛ وإن `Library/Application Support` و`Library/Caches` غير ظاهرين للمستخدم (و`Caches` لا يُنسخ احتياطيًا)؛ وإن `tmp/` لملفات لا يلزم بقاؤها بين مرات التشغيل وقد يمسحها النظام حين لا يكون التطبيق قيد التشغيل.
+
+### 3. قاعدة البيانات
+
+- **Android**: توفر Room تحققًا وقت الترجمة من استعلامات SQL، وتعليقات توضيحية تزيل الكود المتكرر، ومسارات ترحيل مبسطة. وهي الطريقة الموصى بها لتخزين البيانات المنظمة في قاعدة خاصة.
+- **iOS**: SwiftData. تضع الماكرو `@Model` على صنف ليصبح قابلًا للحفظ، وتستعمل model context للإدراج والتحديث والحذف. وتتطلب iOS 17 (الحد الأدنى في lnastaqim أقل، انظر اللقطة أدناه).
+- **Flutter**: حزمتا `sqflite` و`drift` خياران لـ SQL؛ وHive وIsar مخزنا كائنات. لم يتحقق هذا الدرس منها من صفحاتها، ويستعمل Hive فقط لأن تطبيقك يستعمله. انظر اللقطة.
+
+### 4. كيف تختار
+
+| البيانات | استعمل | السبب |
+|---|---|---|
+| مفتاح تبديل أو آخر تبويب | key-value | صغير وسريع القراءة بلا مخطط |
+| token أو كلمة مرور أو مفتاح | مخزن آمن لا هذه (الدرس A15) | الـ key-value غير مشفّر |
+| ملف صوت أو خط منزَّل | ملف في المجلد الخاص بالتطبيق | بايتات كبيرة معتمة |
+| علامات مرجعية وملاحظات | قاعدة بيانات أو مخزن كائنات | سجلات كثيرة تُستعلم وتُرتَّب |
+| تخزين مؤقت يمكن إعادة بنائه | مجلد الـ cache | قد يمسحه النظام |
+
+## شاهدها
+
+<Mermaid
+	caption="طريقة للاختيار. ابدأ من شكل البيانات، ثم اسأل هل هي سرية وهل يمكن إعادة بنائها."
+	chart={`flowchart TD
+    A["Need to keep data after the app closes"] --> B{"Secret?"}
+    B -- yes --> S["Secure store (Keystore / Keychain)"]
+    B -- no --> C{"One small value?"}
+    C -- yes --> K["Key-value store"]
+    C -- no --> D{"Many records you query?"}
+    D -- yes --> DB["Database or object store"]
+    D -- no --> F{"Can it be rebuilt?"}
+    F -- yes --> CA["File in the cache directory"]
+    F -- no --> FI["File in the private files directory"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['key-value-store', 'app-files', 'local-database', 'app-sandbox']} />
+
+المختبر على كل منصة: اكتب ملفًا يعدّ مرات التشغيل، وشغّل البرنامج مرتين، وانظر كيف تقرأ المرة الثانية ما كتبته الأولى. أما مقاطع الإعدادات وقاعدة البيانات فمفحوصة بالترجمة فقط.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="persist_lab.dart (run twice with dart run persist_lab.dart)"
+import 'dart:convert';
+import 'dart:io';
+
+// A launch counter stored in a JSON file in the system temp directory.
+// Run it twice: the second run sees what the first one wrote.
+void main() {
+  final dir = Directory('${Directory.systemTemp.path}/persist_lab')
+    ..createSync(recursive: true);
+  final file = File('${dir.path}/state.json');
+
+  var launches = 0;
+  if (file.existsSync()) {
+    final map = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    launches = map['launches'] as int;
+  }
+  launches++;
+  file.writeAsStringSync(jsonEncode({'launches': launches}));
+
+  print('launch number $launches (file: ${file.path})');
+}
+```
+
+```dart title="prefs_lab.dart (inside a Flutter app: flutter pub add shared_preferences)"
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> saveTheme(bool dark) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('darkMode', dark); // updates memory, then persists to disk
+}
+
+Future<bool> loadTheme() async {
+  final prefs = await SharedPreferences.getInstance();
+  return prefs.getBool('darkMode') ?? false; // null until something was saved
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Persistence.kt (docs only, not compiled here)"
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.io.File
+
+// 1. Key-value (DataStore Preferences)
+val Context.settings by preferencesDataStore(name = "settings")
+val DARK_MODE = booleanPreferencesKey("darkMode")
+
+suspend fun saveTheme(context: Context, dark: Boolean) {
+    context.settings.edit { it[DARK_MODE] = dark }
+}
+fun themeFlow(context: Context): Flow<Boolean> =
+    context.settings.data.map { it[DARK_MODE] ?: false }
+
+// 2. A file in the app-private internal storage
+fun writeNote(context: Context, text: String) {
+    File(context.filesDir, "note.txt").writeText(text)
+}
+
+// 3. Room: an entity and a DAO
+@Entity
+data class Bookmark(@PrimaryKey(autoGenerate = true) val id: Int = 0,
+                    val surah: Int, val ayah: Int)
+
+@Dao
+interface BookmarkDao {
+    @Query("SELECT * FROM Bookmark ORDER BY surah, ayah")
+    fun all(): Flow<List<Bookmark>>
+
+    @Insert
+    suspend fun add(bookmark: Bookmark)
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool; run twice)"
+import Foundation
+
+// A launch counter stored in a JSON file in the temporary directory.
+// Run it twice: the second run sees what the first one wrote.
+struct State: Codable { var launches: Int }
+
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("persist_lab")
+try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+let url = dir.appendingPathComponent("state.json")
+
+var state = State(launches: 0)
+if let data = try? Data(contentsOf: url) {
+    state = try JSONDecoder().decode(State.self, from: data)
+}
+state.launches += 1
+try JSONEncoder().encode(state).write(to: url, options: .atomic)
+print("launch number \(state.launches)")
+```
+
+```swift title="Settings.swift and Bookmark.swift (compile-checked only)"
+import Foundation
+import SwiftData
+
+// Key-value: UserDefaults, for small non-sensitive settings.
+func saveTheme(dark: Bool) {
+    UserDefaults.standard.set(dark, forKey: "darkMode")
+}
+func loadTheme() -> Bool {
+    UserDefaults.standard.bool(forKey: "darkMode") // false until something was saved
+}
+
+// Database: a SwiftData model (iOS 17 / macOS 14 and later).
+@available(macOS 14, iOS 17, *)
+@Model
+final class Bookmark {
+    var surah: Int
+    var ayah: Int
+    init(surah: Int, ayah: Int) { self.surah = surah; self.ayah = ayah }
+}
+```
+
+</TabItem>
+</Tabs>
+
+الناتج الذي لوحظ عند التشغيل هنا: طبع مختبر Dart القيم `launch number 1` ثم `2` ثم `3` في ثلاث مرات تشغيل، وطبعت أداة Swift القيمتين `launch number 1` و`2` في مرتين. وكتب كلٌّ في مجلده المؤقت الخاص. ونجح فحص ترجمة Swift في الوضعين (`swiftc -c`، D-025)، ومنه مقطعا `UserDefaults` وSwiftData اللذان لم يُشغَّلا حتى لا تُكتب تفضيلات خارج المختبر.
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="المجلد المؤقت ليس مكانًا آمنًا">
+تقول وصفة Flutter إن المجلد المؤقت cache يستطيع النظام مسحه في أي وقت، وتقول Apple إن النظام قد يمسح `tmp/` حين لا يكون التطبيق قيد التشغيل. يستعمله المختبر لأن بياناته يمكن التخلص منها. وأي شيء سيفتقده المستخدم يوضع في منطقة المستندات أو منطقة دعم التطبيق.
+</Callout>
+
+<Callout type="pitfall" title="الـ key-value ليس للأسرار ولا للبيانات الحرجة">
+`UserDefaults` غير مشفّر على القرص بحسب Apple، وتقول صفحة `shared_preferences` إن كتاباتها لا يُضمن وصولها إلى القرص وإنها يجب ألا تخزن بيانات حرجة. الـ tokens وكلمات المرور تذهب إلى مخزن آمن (الدرس A15)؛ والبيانات التي لا تحتمل ضياعها تذهب إلى ملفات أو قاعدة بيانات.
+</Callout>
+
+<Callout type="pitfall" title="للإضافات (plugins) ذاكرة مؤقتة">
+تحتفظ `shared_preferences` بـ cache محلي لتكون القراءة متزامنة. وتقول صفحة الحزمة إن هذا الـ cache قد يكون قديمًا إذا استعملتها من عدة isolates، أو من عدة نسخ engine (ومنها السياقات الخلفية التي تنشئها الإضافات)، أو إذا غيّر الكود الأصلي المخزن نفسه. استدعِ `reload` قبل القراءة أو استعمل `SharedPreferencesAsync`. ويشرح الدرس A11 لماذا يملك كل isolate نسخته.
+</Callout>
+
+<Callout type="legacy" title="SwiftData أحدث من الحد الأدنى للنشر عندك">
+تتطلب SwiftData نظام iOS 17. والتطبيق الذي حده الأدنى أقل، مثل lnastaqim، لا يستطيع استعمالها دون فحوص للإصدار. وCore Data هي التقنية الأقدم التي بُنيت عليها SwiftData بحسب صفحة SwiftData عند Apple، وتقول إنها تجمع تقنية الحفظ في Core Data مع ميزات التزامن في Swift.
+</Callout>
+
+ماذا يستعمل lnastaqim؟
+
+<RepoSnapshot keys={['persistence_usage', 'ios_deployment_target']} />
+
+## شغّلها بنفسك
+
+**Flutter**: في أي مجلد **خارج** مستودع lnastaqim احفظ أول كتلة Dart باسم `persist_lab.dart` ونفّذ `dart run persist_lab.dart` ثلاث مرات. ثم احذف مجلد `persist_lab` المطبوع في المسار وشغّل مرة أخرى.
+
+**Android**، في Android Studio: أضف DataStore وRoom إلى مشروع تجريبي، وضع فيه `Persistence.kt`، وانادِ `saveTheme` و`writeNote`. استعمل **Device Explorer** لترى `files/note.txt` تحت مجلد بيانات التطبيق.
+
+**iOS**، في Xcode: **New Project → macOS → Command Line Tool**، والصق عدّاد الملف في `main.swift`، وشغّله مرتين واقرأ الرقم. ثم أضف الكتلة الثانية في ملف جديد واقرأ رسائل المترجم عن التوفر بضبط حد أدنى أقل للنشر.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اختر المخزن">
+لكل بند اختر نوع تخزين على كل منصة مع التبرير: 1) حجم الخط المختار، 2) تلاوة منزَّلة حجمها 20 MB، 3) 500 علامة مرجعية مع ملاحظات، 4) token لتسجيل الدخول، 5) قائمة اقتراحات بحث جُلبت من الخادم ويمكن جلبها ثانية.
+
+<Criteria>
+- نوع واحد لكل بند ولكل منصة.
+- البند 4 ليس في key-value.
+- البند 5 يذكر أنه يمكن إعادة بنائه فيجوز وضعه في موقع cache.
+</Criteria>
+<Hint>استعمل جدول «كيف تختار»: الحجم والشكل والسرية وإمكانية إعادة البناء.</Hint>
+<Solution>
+1) key-value (`shared_preferences` وDataStore و`UserDefaults`). 2) ملف في مجلد الملفات الخاص (في Dart مجلد المستندات من `path_provider`، وفي Android `filesDir`، وفي iOS `Application Support` أو `Documents`). 3) قاعدة بيانات أو مخزن كائنات (صناديق Hive وRoom وSwiftData حيث تتوفر). 4) مخزن آمن (الدرس A15) وليس key-value أبدًا. 5) ملف أو مدخل في مجلد الـ cache لأن النظام قد يمسحه ويمكنك جلبه ثانية.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="انجُ من إعادة التشغيل">
+شغّل مختبر عدّاد التشغيل (Dart مع Swift، أو Dart مع كتابة ملف في Kotlin على جهاز) ثلاث مرات لكل منهما. ثم غيّر الكود ليكون الملف في موقع الـ cache في النظام، وصف الضمانات التي تفقدها.
+
+<Criteria>
+- ناتج ثلاث مرات تشغيل على كل منصة استعملتها.
+- الموقع الجديد مسمًّى لكل منصة.
+- جملة عمّا يجوز للنظام فعله بملفات الـ cache، تستشهد بوصفة Flutter أو بدليل Apple.
+</Criteria>
+<Hint>Flutter: `getTemporaryDirectory()`. Android: `cacheDir`. iOS: `Library/Caches` أو `tmp`.</Hint>
+<Solution>
+يستمر العدّاد في الزيادة ما دام الملف باقيًا. ونقله إلى موقع الـ cache (المجلد المؤقت في Flutter، و`getCacheDir()` في Android، و`NSCachesDirectory` في iOS) يعني أن للنظام أن يمسحه في أي وقت (وصفة Flutter) أو أن يمسح `tmp/` حين لا يعمل التطبيق (Apple)، فيعود العدّاد إلى 1 بصمت. لذلك لا تحمل الـ caches إلا بيانات يمكن إعادة بنائها.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ارسم خريطة التخزين في lnastaqim">
+باستعمال اللقطة أعلاه و`lib/core/bootstrap/app_initializer.dart` اذكر المخازن الدائمة التي يفتحها lnastaqim عند البدء، وأيها key-value وأيها مخزن كائنات، واقترح أين تضع ميزة جديدة «تنزيل التلاوة للاستماع دون اتصال» ملفاتها الصوتية وبياناتها الوصفية، مع خطر واحد في اقتراحك.
+
+<Criteria>
+- المخازن التي وجدتها مقسمة بحسب النوع.
+- موقع للصوت (ملف) وآخر للبيانات الوصفية (قاعدة بيانات أو Hive) على المنصتين بمجلداتهما الحقيقية.
+- خطر، مثل الحجم أو النسخ الاحتياطي أو مسح النظام.
+</Criteria>
+<Hint>ابحث عن `Hive.openBox` و`SharedPreferences.getInstance` في الـ initializer وفي الملفات التي يستدعيها.</Hint>
+<Solution>
+Key-value: `shared_preferences` (إعدادات وcache للتهيئة وأعلام). مخازن كائنات: تسعة صناديق Hive (علامات مرجعية وملاحظات وعدة مفضلات وقراء، ومخزنا String مؤقتان). لا توجد حزمة SQL. للميزة الجديدة تذهب الملفات الصوتية إلى منطقة الملفات الخاصة بالتطبيق (Android: `filesDir`، iOS: `Application Support`)، وتذهب البيانات الوصفية لكل ملف (القارئ والسورة والحجم والمسار) إلى صندوق Hive أو قاعدة بيانات. الخطر: ملفات 20 MB تتراكم، وiOS ينسخ `Documents` و`Application Support` احتياطيًا، فقد تحتاج مكتبة كبيرة إلى استبعادها من النسخ الاحتياطي، وهذا ما لم يتحقق الدرس من طريقته. وخطر آخر: لو وُضعت الملفات في مجلد cache لأمكن للنظام حذفها بينما تظل البيانات الوصفية تشير إليها.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا تقول Apple عن UserDefaults والبيانات الحساسة؟"
+	options={['مشفّر فهو آمن', 'يخزن على القرص دون تشفير، فمكان البيانات الحساسة هو Keychain', 'لا يحمل إلا نصوصًا', 'يُمسح عند كل تشغيل']}
+	answer={1}
+	explain="صفحة UserDefaults عند Apple: نظام defaults يخزن المعلومات على القرص بصيغة غير مشفّرة؛ والمعلومات الحساسة مكانها Keychain."
+/>
+<Question
+	id="q2"
+	prompt="أي مجلد في Flutter يستطيع النظام مسحه في أي وقت؟"
+	options={['مجلد المستندات', 'المجلد المؤقت (cache)', 'لا أحد منهما', 'كلاهما']}
+	answer={1}
+	explain="وصفة Flutter: المجلد المؤقت cache يستطيع النظام مسحه في أي وقت؛ أما مجلد المستندات فلا يُمسح إلا عند حذف التطبيق."
+/>
+<Question
+	id="q3"
+	prompt="ماذا تمنحك Room ولا يمنحه الوصول المباشر إلى SQLite بحسب توثيق Android؟"
+	options={['تحققًا وقت الترجمة من استعلامات SQL', 'مزامنة سحابية تلقائية', 'تشفير كل عمود', 'واجهة ويب']}
+	answer={0}
+	explain="يذكر Android التحقق وقت الترجمة من استعلامات SQL وتقليل الكود المتكرر ومسارات ترحيل مبسطة."
+/>
+<Question
+	id="q4"
+	prompt="لأي نوع من البيانات يوصف DataStore بأنه مثالي؟"
+	options={['مجموعات علائقية كبيرة', 'بيانات صغيرة، بلا تحديثات جزئية ولا سلامة مرجعية', 'ملفات الفيديو', 'مستندات متزامنة سحابيًا']}
+	answer={1}
+	explain="يقول Android إن DataStore مثالي للبيانات الصغيرة ولا يدعم التحديثات الجزئية ولا السلامة المرجعية؛ والكبيرة المعقدة لها Room."
+/>
+<Question
+	id="q5"
+	prompt="ماذا تقول صفحة shared_preferences عن كتاباتها؟"
+	options={['تكون على القرص دائمًا عند عودة الدالة', 'لا ضمان أنها حُفظت بعد العودة، فلا تُستعمل للبيانات الحرجة', 'مشفّرة', 'تعمل على Android فقط']}
+	answer={1}
+	explain="تقول صفحة الحزمة إن البيانات قد تُحفظ بصورة غير متزامنة دون ضمان بعد العودة، فلا تُستعمل للبيانات الحرجة."
+/>
+<Question
+	id="q6"
+	prompt="أي إصدار من iOS تتطلبه SwiftData؟"
+	options={['iOS 13', 'iOS 15', 'iOS 17', 'iOS 9']}
+	answer={2}
+	explain="توثيق SwiftData عند Apple يذكر أنها قُدّمت في iOS 17 (وmacOS 14)."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Store key-value data on disk (Flutter)](https://docs.flutter.dev/cookbook/persistence/key-value)
+- [Read and write files (Flutter)](https://docs.flutter.dev/cookbook/persistence/reading-writing-files)
+- [shared_preferences (pub.dev)](https://pub.dev/packages/shared_preferences)
+- [Data and file storage overview (Android)](https://developer.android.com/training/data-storage)
+- [Access app-specific files (Android)](https://developer.android.com/training/data-storage/app-specific)
+- [DataStore (Android)](https://developer.android.com/topic/libraries/architecture/datastore)
+- [Save data in a local database using Room (Android)](https://developer.android.com/training/data-storage/room)
+- [UserDefaults (Apple)](https://developer.apple.com/documentation/foundation/userdefaults)
+- [FileManager (Apple)](https://developer.apple.com/documentation/foundation/filemanager)
+- [SwiftData (Apple)](https://developer.apple.com/documentation/swiftdata)
+- [File System Basics (Apple)](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html)
+
+## يغذّي
+
+<FeedsInto>
+في **M2** تخزّن الإعدادات ووضع الثيم. وفي **M5** تحتاج العلامات المرجعية والملاحظات والمفضلة إلى قاعدة بيانات أو مخزن كائنات.
+</FeedsInto>

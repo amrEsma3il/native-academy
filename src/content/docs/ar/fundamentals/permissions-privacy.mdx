@@ -1,0 +1,329 @@
+---
+title: "الأذونات والخصوصية"
+description: "كيف يقرر Android وiOS ما يحق للتطبيق لمسه: أذونات التثبيت وأذونات وقت التشغيل ونصوص الغرض والطلب الأول والرفض الذي يثبت وملف الخصوصية."
+kind: lesson
+goal: "أن تفرّق بين أنواع الأذونات في Android، وتشرح ما يحتاجه iOS إلى جانب نافذة الطلب (نص الغرض)، وتصمّم مسار طلب يعالج الرفض، وتقرأ إعداد الأذونات في تطبيق حقيقي."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/persistence-kinds]
+status: stable
+appliesTo:
+  flutter: "3.29+ (permission_handler 12, geolocator)"
+  android: "API 33+ for notification permission"
+  ios: "15+ (Info.plist purpose strings, Core Location authorization)"
+verified_on: 2026-11-07
+concepts: [runtime-permissions, local-notifications, location]
+feedsInto: [M4, M8, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الإذن مفتاح غرفة مقفلة: بعض المفاتيح يسلّمها المبنى لك حين تنتقل إليه (وقت التثبيت)، وفي أخرى يسأل الحارس المالك في كل مرة (وقت التشغيل)، وللمالك أن يرفض، فيجب أن يظل تطبيقك يعمل حتى لو بقيت الغرفة مقفلة.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+يعيش تطبيقك داخل sandbox (انظر الدرس عن كيف يشغّل الهاتف تطبيقك). والخروج منه إلى الموقع أو الكاميرا أو شريط الإشعارات يمس خصوصية المستخدم، فيجعل النظام المستخدم هو من يقرر. وقد انتقلت المنصتان من «امنح كل شيء عند التثبيت» نحو «اسأل في سياق الاستعمال ودع المستخدم يغيّر رأيه»:
+
+- **Android** يصنّف الأذونات بحسب مستوى الحماية. يصف دليله الأذونات وقت التثبيت (normal وsignature) التي يمنحها النظام تلقائيًا عند التثبيت، وأذونات وقت التشغيل (dangerous) التي يجب أن تطلبها قبل الوصول إلى البيانات المقيّدة، وأذونات خاصة (special) تقابل مفاتيح في إعدادات النظام مثل الرسم فوق التطبيقات الأخرى. وأضاف Android 13 إذنًا وقت التشغيل للإشعارات هو `POST_NOTIFICATIONS`.
+- **iOS** يعرض نافذة نظام عند أول استعمال لإطار محمي، ويجب أن تقدم **نص غرض (purpose string)** مقروءًا في `Info.plist` تعرضه النافذة. وتقول صفحة Core Location إن عملية التفويض تتضمن مقاطعة واحدة، يخزن النظام بعدها الحالة ولا يسأل ثانية.
+- **ملفات الخصوصية (privacy manifests)**: ملف `PrivacyInfo.xcprivacy` عند Apple يسجل البيانات التي يجمعها تطبيقك أو الـ SDK وواجهات «الأسباب المطلوبة» التي يستعملها.
+
+## خطوة بخطوة
+
+أولًا، ستة مصطلحات:
+- **Permission (الإذن)**: موافقة المستخدم أو النظام على قدرة محمية.
+- **Normal / install-time permission** (في Android): منخفض الخطورة ويُمنح تلقائيًا عند التثبيت.
+- **Runtime / dangerous permission** (في Android): يجب طلبه أثناء تشغيل التطبيق.
+- **Special permission** (في Android): مفتاح في إعدادات النظام لعمليات قوية.
+- **Purpose string** (في iOS): نص في `Info.plist` يشرح لماذا تحتاج القدرة.
+- **Authorization status** (في iOS): الحالة الحالية، مثل لم تُحدَّد بعد أو مرفوض أو أثناء الاستعمال.
+
+### 1. الإعلان
+
+- **Android**: أضف `<uses-permission android:name="..."/>` إلى `AndroidManifest.xml`. وتعرض صفحة الإشعارات في Android هذا الإعلان نفسه للإذن `POST_NOTIFICATIONS`.
+- **iOS**: أضف مفتاح نص الغرض للقدرة، مثل `NSLocationWhenInUseUsageDescription`. وتقول صفحة Apple لهذا المفتاح إنه رسالة تخبر الناس لماذا يطلب التطبيق الموقع وهو يعمل في المقدمة، وإنه مطلوب إذا كان تطبيقك يستعمل واجهات تصل إلى الموقع في المقدمة.
+
+### 2. اشرح ثم اطلب
+
+يقول دليل الطلب في Android إن نافذة النظام تقول أي إذن يريده التطبيق ولا تقول لماذا، ويوصي بالشرح قبل استدعاء `requestPermissions()`. ويصف أيضًا `shouldShowRequestPermissionRationale()`: إذا أعاد الفحص `PERMISSION_DENIED` وأعادت الدالة `true` فاعرض واجهة تعليمية. وتقول صفحة Core Location عند Apple اجعل طلب التفويض حين يتعامل الشخص مع جزء من التطبيق يحتاج البيانات، لأن الطلب عند الإطلاق أو في جزء غير مرتبط قد يُساء فهمه ويُرفض.
+
+### 3. عالج كل جواب
+
+يقول دليل الطلب إن المستخدم إذا ضغط «رفض» لإذن معين أكثر من مرة خلال عمر تثبيت التطبيق على الجهاز، لم تعد نافذة النظام تظهر له إذا طلبت الإذن ثانية، ويُفهم من فعله «لا تسأل مجددًا» ويُعدّ رفضًا دائمًا؛ وقد يُرفض الإذن تلقائيًا دون فعل من المستخدم. لذا يجب أن تتحقق في كل مرة تحتاج فيها الميزة أنك ما زلت تملك الإذن. وفي iOS يخزن النظام الحالة ولا يسأل ثانية؛ وليغيّرها الشخص يذهب إلى الإعدادات.
+
+### 4. مستويات الوصول
+
+لدى Core Location مستويان: **When in Use** وهو «الخيار المفضل» لخصوصية وبطارية أفضل، و**Always** الذي يتيح للنظام إطلاق التطبيق بصمت لبعض التحديثات ولا يُطلب إلا عند الضرورة.
+
+### 5. Flutter فوق ذلك
+
+توحّد `permission_handler` النداءات (`Permission.camera.request()`). وتذكر صفحتها تفاصيل يجب أن تعرفها: في Android وحدها نتيجة `request()` يمكن أن تكون «مرفوضًا دائمًا» بينما تعيد `status` مرفوضًا فقط؛ وبعض الأذونات كالإشعارات لا تعرض نافذة خاصة بها؛ وفي iOS مع Swift Package Manager لا يُضمَّن الإذن إلا إذا وُجد مفتاح الاستعمال في Info.plist.
+
+## شاهدها
+
+<Mermaid
+	caption="مسار إذن ينجو من كل جواب. الصندوقان الأخيران هما ما ينساه كثير من التطبيقات."
+	chart={`flowchart TD
+    A["User taps the feature"] --> B{"Already granted?"}
+    B -- yes --> G["Use the feature"]
+    B -- no --> C["Explain why (your own screen)"]
+    C --> D["System prompt"]
+    D --> E{"Answer"}
+    E -- allow --> G
+    E -- deny --> F["Feature stays off, app still works"]
+    F --> H["Next tap: still denied? Show a way to Settings"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['runtime-permissions', 'local-notifications', 'location']} />
+
+المختبر على كل منصة: افحص الحالة أولًا، واطلب فقط عند الحاجة، وعالج الرفض الدائم بتوجيه المستخدم إلى الإعدادات. مقطعا Dart وKotlin يحتاجان جهازًا ومفحوصان بالترجمة أو بالتوثيق فقط.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="perm_lab.dart (in a Flutter app: flutter pub add permission_handler)"
+import 'package:permission_handler/permission_handler.dart';
+
+enum CameraAccess { granted, askAgain, openSettings }
+
+Future<CameraAccess> ensureCamera() async {
+  var status = await Permission.camera.status;
+  if (status.isGranted) return CameraAccess.granted;
+
+  if (status.isDenied) {
+    // Explain why first (your own screen), then ask the system.
+    status = await Permission.camera.request();
+    if (status.isGranted) return CameraAccess.granted;
+  }
+
+  // On Android only the result of request() can say "permanently denied".
+  if (status.isPermanentlyDenied) {
+    await openAppSettings(); // the only way left to change it
+    return CameraAccess.openSettings;
+  }
+  return CameraAccess.askAgain;
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="CameraPermission.kt (docs only, not compiled here)"
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+
+class CameraActivity : AppCompatActivity() {
+
+    // Register the callback in the activity's initialization, keep the launcher.
+    private val requestCamera =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startCamera() else showFeatureOffMessage()
+        }
+
+    fun onCameraButton() {
+        when {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED -> startCamera()
+
+            shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ->
+                showWhyScreen { requestCamera.launch(Manifest.permission.CAMERA) }
+
+            else -> requestCamera.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun startCamera() { /* use the camera */ }
+    private fun showFeatureOffMessage() { /* the app still works */ }
+    private fun showWhyScreen(onContinue: () -> Unit) { onContinue() }
+}
+```
+
+```xml title="AndroidManifest.xml (inside <manifest>)"
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-feature android:name="android.hardware.camera" android:required="false" />
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool: it reads, it never asks)"
+import CoreLocation
+
+let manager = CLLocationManager()
+switch manager.authorizationStatus {
+case .notDetermined: print("notDetermined: the system has not asked yet")
+case .restricted: print("restricted: a policy forbids it")
+case .denied: print("denied: send the person to Settings")
+case .authorizedWhenInUse: print("authorizedWhenInUse")
+case .authorizedAlways: print("authorizedAlways")
+@unknown default: print("unknown status")
+}
+// To ask (iOS app with NSLocationWhenInUseUsageDescription in Info.plist):
+//   manager.requestWhenInUseAuthorization()
+```
+
+```xml title="Info.plist (the prompt shows this text)"
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>We use your location to work out the Qibla direction from where you are.</string>
+```
+
+</TabItem>
+</Tabs>
+
+الناتج الذي لوحظ عند التشغيل هنا: طبعت أداة Swift `notDetermined: the system has not asked yet` (عملية سطر أوامر لم تطلب شيئًا). وهي تُترجم في وضعي Swift 5 وSwift 6 (`swiftc -c`، D-025). ونجح مقطع Dart في `dart analyze` داخل مشروع Flutter تجريبي خارج المستودع؛ ولم يُترجم مقطع Kotlin.
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="الإعلان ليس طلبًا">
+في Android سطر الـ manifest يجعل الإذن قابلًا للطلب فقط. والإذن وقت التشغيل ما زال يحتاج طلبًا، وما لم تعلن عنه لا تستطيع طلبه. وفي iOS نص الغرض مطلوب، لكن النافذة لا تظهر إلا حين يستعمل كودك الواجهة المحمية لأول مرة أو يطلب صراحة.
+</Callout>
+
+<Callout type="gotcha" title="Android لا يخبرك بالرفض الدائم">
+تقول صفحة `permission_handler` إن Android لا يكشف هل الإذن مرفوض دائمًا: إذن لم يُطلب قط، وآخر أعاده المستخدم إلى «اسأل في كل مرة» من إعدادات التطبيق، وآخر مرفوض دائمًا، كلها تبدو للتطبيق شيئًا واحدًا. ونتيجة `request()` وحدها يمكن أن تُبلّغ عن رفض دائم. صمّم الشاشة بحيث يقود «مرفوض» الثاني إلى الإعدادات.
+</Callout>
+
+<Callout type="pitfall" title="الأذونات الخاصة لا تُطلب مثل غيرها">
+يقول الدليل إن الأذونات الخاصة تقابل مفاتيح في إعدادات النظام (مثل الرسم فوق التطبيقات الأخرى). وتقول `permission_handler` إن `systemAlertWindow` لا يعرض نافذة بل يفتح شاشة الإعدادات المقابلة. كل ما يستطيعه تطبيقك هو أن يرسل الشخص إلى هناك ويعيد الفحص عند العودة.
+</Callout>
+
+<Callout type="tip" title="الإشعارات تغيّرت مرتين">
+قدّم Android 13 الإذن `POST_NOTIFICATIONS` كإذن وقت تشغيل؛ وتقول صفحته إن التطبيقات لا تحتاجه لتشغيل foreground service لكن عليها أن تعرض إشعارًا حين تبدؤه. وفي iOS يُطلب تفويض الإشعارات عبر إطار الإشعارات الذي لم يفتحه هذا الدرس؛ راجع الدرس M8 حين تصل إليه.
+</Callout>
+
+ماذا يطلب lnastaqim؟
+
+<RepoSnapshot keys={['permission_setup']} />
+
+## شغّلها بنفسك
+
+**Flutter**: في مشروع Flutter تجريبي **خارج** مستودع lnastaqim نفّذ `flutter pub add permission_handler`، وضع الدالة في معالج زر، وراقب ما يحدث عند الضغطة الأولى، وبعد الرفض، وبعد الرفض مرة ثانية (في Android).
+
+**Android**، في Android Studio: ضع سطور الـ manifest و`CameraActivity` في مشروع تجريبي وانادِ `onCameraButton()` من زر. ثم افتح **Settings → Apps → تطبيقك → Permissions** وبدّل إذن الكاميرا لترى كيف يتفاعل الـ callback.
+
+**iOS**، في Xcode: أنشئ **macOS → Command Line Tool**، والصق تبويب Swift وشغّله لقراءة الحالة. ولتجربة نافذة حقيقية أنشئ تطبيق iOS بنص الغرض أعلاه، وانادِ `requestWhenInUseAuthorization()` من زر، واقرأ النص في النافذة.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="من أي نوع هو؟">
+صنّف كل إذن في Android إلى normal (وقت التثبيت) أو runtime (dangerous) أو special، وقل ما يحتاجه iOS لكل منها: 1) `INTERNET`، 2) `CAMERA`، 3) `POST_NOTIFICATIONS`، 4) الرسم فوق التطبيقات الأخرى.
+
+<Criteria>
+- صنف لكل بند في Android.
+- في iOS: نص الغرض أو نداء التفويض، أو «لا ينطبق» مع السبب.
+</Criteria>
+<Hint>قال درس الشبكات إن `INTERNET` يُمنح وقت التثبيت. والأذونات الخاصة مفاتيح في الإعدادات.</Hint>
+<Solution>
+`INTERNET`: normal يُمنح وقت التثبيت؛ ولا تطلب أي صفحة iOS قرأها هذا الدرس نص غرض لـ HTTPS العادي. `CAMERA`: runtime؛ وفي iOS يلزم `NSCameraUsageDescription` وطلب تفويض للكاميرا. `POST_NOTIFICATIONS`: runtime (من Android 13)؛ وفي iOS يُطلب عبر إطار الإشعارات (لم يفتحه هذا الدرس). الرسم فوق التطبيقات: إذن خاص (مفتاح في الإعدادات)؛ ولا مقابل مباشر له في iOS تحقق منه هذا الدرس.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="صمّم مسار الرفض">
+خذ ميزة الكاميرا في القبلة. اكتب مسار الطلب خطوات: أول استعمال، المستخدم يسمح، المستخدم يرفض مرة، المستخدم يرفض ويختار «لا تسأل مجددًا»، المستخدم يسحب الإذن لاحقًا من الإعدادات بينما التطبيق في الخلفية. لكل حالة قل ماذا تعرض الشاشة وماذا يفحص الكود.
+
+<Criteria>
+- خمس حالات لكل منها حالة شاشة.
+- الفحص الذي يجري في كل مرة تُستعمل فيها الميزة.
+- مسار إلى إعدادات النظام للرفض الدائم.
+- لا تترك حالة التطبيق غير صالح للاستعمال.
+</Criteria>
+<Hint>أعد فحص الإذن في كل مرة. يقول دليل Android ألا تفترض شيئًا عن السلوك التلقائي.</Hint>
+<Solution>
+أول استعمال: اعرض شاشة «لماذا نحتاج الكاميرا» ثم نافذة النظام. السماح: افتح الكاميرا. رفض مرة: أبقِ الميزة معطلة، وقدّم طريقة القبلة بلا كاميرا، واسمح بإعادة المحاولة. رفض مع «لا تسأل مجددًا»: الضغطة التالية لا تستطيع إظهار نافذة، فاعرض رسالة وزرًّا إلى إعدادات التطبيق. سُحب في الخلفية: الاستعمال التالي للميزة يعيد فحص الحالة فيجدها مرفوضة ويعود إلى الحالات السابقة. كل المسارات تنتهي وطريقة البوصلة ما زالت تعمل.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="راجِع أذونات lnastaqim">
+باستعمال اللقطة أعلاه و`AndroidManifest.xml` و`Info.plist` و`lib/core/utilits/services/location_service.dart` اصنع جدولًا: كل إذن Android ونوعه (normal أو runtime أو special) والميزة التي تحتاجه وهل يعالج التطبيق رفضه. ابحث عن شيء مُعلَن لا تستطيع تبريره من الملفات، ومكان واحد يختلف فيه ما يُطلب بين iOS وAndroid.
+
+<Criteria>
+- كل الإدخالات الاثنا عشر في Android مصنفة، وأربعة منها على الأقل مبررة بميزة أو بتعليق في الكود.
+- تتبّع معالجة رفض الموقع (denied وdeniedForever).
+- بند صادق واحد «لا أستطيع الجزم من الملفات».
+- فرق واحد بين Android وiOS (مثلًا إذن الـ overlay ليس له نص غرض).
+</Criteria>
+<Hint>تعليقات الـ manifest تشرح إذني الكاميرا والـ overlay. ويسرد دليل Android الأنواع الثلاثة.</Hint>
+<Solution>
+مؤكَّد في الصفحات المقروءة: runtime هي `ACCESS_FINE_LOCATION` و`ACCESS_COARSE_LOCATION` (يذكر دليل Android الموقع بين الحساسة) و`CAMERA` و`POST_NOTIFICATIONS` (من Android 13). خاص: `SYSTEM_ALERT_WINDOW`؛ يقول تعليق الـ manifest إن المستخدم يمنحه من الإعدادات وإنه مطفأ افتراضيًا، ويسمّي الدليل الرسم فوق التطبيقات إذنًا خاصًا. و`INTERNET` إذن normal (مصدر درس الشبكات). أما مستويات حماية `WAKE_LOCK` و`VIBRATE` و`RECEIVE_BOOT_COMPLETED` و`SCHEDULE_EXACT_ALARM` وإدخالي foreground service فلم تُفحص هنا، فابحث عن كل منها في مرجع الأذونات قبل أن تكتبها في جدولك. الموقع: يفحص الكود الحالة ويطلب إن كانت مرفوضة ويعرض حوارًا لحالة `deniedForever` ويعيد false في الرفض العادي. وفي iOS: لا يحوي `Info.plist` إلا نصّي غرض (الموقع أثناء الاستعمال والكاميرا)؛ وهل تحتاج ميزات أخرى إلى نصوص في iOS لا تحسمه الملفات. فرق بين Android وiOS يمكنك قوله من الملفات: إذن الـ overlay مفتاح في الإعدادات في Android، ولا يقابله مفتاح في `Info.plist` في iOS.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="بماذا تسمى أذونات وقت التشغيل أيضًا في Android؟"
+	options={['Signature permissions', 'Dangerous permissions', 'Install permissions', 'Special permissions']}
+	answer={1}
+	explain="دليل Android: أذونات وقت التشغيل، وتعرف أيضًا بالأذونات dangerous، يجب طلبها قبل الوصول إلى البيانات المقيّدة."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يعني رفض المستخدم المتكرر لإذن في Android بحسب دليل الطلب؟"
+	options={['يستمر النظام في السؤال إلى الأبد', 'لا تظهر النافذة بعد ذلك: يُعدّ رفضًا دائمًا («لا تسأل مجددًا»)', 'يُحذف التطبيق', 'يُمنح الإذن']}
+	answer={1}
+	explain="إذا رفض المستخدم أكثر من مرة لم تعد النافذة تظهر له، ويُفهم من فعله «لا تسأل مجددًا»."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يجب أن يقدمه تطبيق iOS إلى جانب استدعاء واجهة التفويض؟"
+	options={['شهادة موقعة', 'نص غرض في Info.plist', 'نموذج في Play Console', 'ملف privacy manifest فقط']}
+	answer={1}
+	explain="تعرض نافذة Core Location نص الاستعمال الذي تضعه في Information Property List؛ ومفتاح الموقع مطلوب للموقع في المقدمة."
+/>
+<Question
+	id="q4"
+	prompt="متى توصي Apple بتقديم طلب تفويض الموقع؟"
+	options={['عند إطلاق التطبيق', 'قبل الحاجة إلى البيانات مباشرة، حين يتعامل الشخص مع الميزة المرتبطة', 'أبدًا', 'في الخلفية']}
+	answer={1}
+	explain="صفحة Apple: قدّم الطلب حين يتعامل الشخص مع جزء من تطبيقك يحتاج البيانات."
+/>
+<Question
+	id="q5"
+	prompt="أي مستوى في Core Location تسميه Apple الخيار المفضل؟"
+	options={['Always', 'When in Use', 'الخلفية فقط', 'الدقيق فقط']}
+	answer={1}
+	explain="يعطي When in Use خصوصية وبطارية أفضل."
+/>
+<Question
+	id="q6"
+	prompt="بحسب صفحة permission_handler، ماذا لا يكشفه Android؟"
+	options={['هل الإذن ممنوح', 'هل الإذن مرفوض دائمًا', 'اسم التطبيق', 'قائمة الأذونات']}
+	answer={1}
+	explain="الإذن الذي لم يُطلب قط، والمعاد إلى اسأل في كل مرة، والمرفوض دائمًا تبدو كلها للتطبيق متشابهة."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Permissions on Android](https://developer.android.com/guide/topics/permissions/overview)
+- [Request runtime permissions (Android)](https://developer.android.com/training/permissions/requesting)
+- [Notification runtime permission (Android)](https://developer.android.com/develop/ui/views/notifications/notification-permission)
+- [Requesting authorization to use location services (Apple)](https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services)
+- [NSLocationWhenInUseUsageDescription (Apple)](https://developer.apple.com/documentation/bundleresources/information-property-list/nslocationwheninuseusagedescription)
+- [Privacy manifest files (Apple)](https://developer.apple.com/documentation/bundleresources/privacy-manifest-files)
+- [permission_handler (pub.dev)](https://pub.dev/packages/permission_handler)
+
+## يغذّي
+
+<FeedsInto>
+في **M4** تطلب الموقع والكاميرا وتعالج كل جواب. وفي **M8** يجلب الصوت والتذكيرات المجدولة قواعد foreground service والإشعارات. وفي **M11** يحتاج الإصدار إلى نصوص غرض وإقرارات خصوصية صحيحة.
+</FeedsInto>

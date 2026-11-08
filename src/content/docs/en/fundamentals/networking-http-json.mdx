@@ -1,0 +1,384 @@
+---
+title: "Networking from zero: HTTP, TLS, JSON"
+description: "What happens between 'get the data' and a typed object on screen: HTTP requests and status codes, TLS and the platform rules for secure connections, and turning JSON into models in Dart, Kotlin and Swift."
+kind: lesson
+goal: "Describe an HTTP request and response, say what TLS adds, explain the Android and iOS rules about plain-text connections, and decode a JSON response into a typed model in all three stacks while handling a 404 and a bad shape."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/concurrency-models]
+status: stable
+appliesTo:
+  flutter: "3.29+ (package:http, dart:convert)"
+  android: "API 28+ for the cleartext default (older: allowed)"
+  ios: "15+ (URLSession, Codable)"
+verified_on: 2026-11-07
+concepts: [http-client, json-mapping, transport-security-policy, async-await]
+feedsInto: [M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Networking is posting a letter and waiting for the reply: HTTP is the format of the letter and the reply, TLS is the sealed envelope, and JSON is the language the reply is written in, which you must translate into your own types before you can use it.
+
+## Why it exists, and a short history
+
+Almost every app talks to a server. The pieces stack up:
+
+- **HTTP** is a request/response protocol. MDN describes it as a client-server protocol where the client sends a request and the server sends a response. It is **stateless**: nothing links two requests on the same connection, and cookies are the mechanism that adds stateful sessions on top.
+- **TLS** (Transport Layer Security) secures a connection across an untrusted network in three ways, according to MDN: encryption, integrity and authentication. HTTP over TLS is **HTTPS**, and it is the defence against a manipulator in the middle.
+- **JSON** is the text format most mobile APIs use to exchange data. Every platform has a way to turn it into typed objects.
+
+The platforms have also tightened the defaults over time. Android used to allow plain-text (cleartext) traffic; from Android 9 (API level 28) it is off by default. Apple's App Transport Security (ATS) has been on by default for apps linked against the iOS 9 SDK or later.
+
+## Step by step
+
+First, six terms:
+- **Request**: a method (such as `GET`), a URL, headers and an optional body.
+- **Response**: a status code, headers and a body.
+- **Status code**: a number that says how the server handled the request. `200` is success, `404` is not found.
+- **Cleartext**: traffic that is not encrypted, for example `http://` instead of `https://`.
+- **Certificate**: the proof of identity a server presents during the TLS handshake.
+- **Model**: your own typed class that the JSON is turned into.
+
+### 1. One request, end to end
+
+1. Your code builds a request and hands it to the client library.
+2. For an `https://` URL the client and server run a **TLS handshake**: they agree on the TLS version and the cipher suite and the client checks the server's certificate. Apple's ATS page lists what default trust evaluation checks: an intact signature, not expired, a name that matches the server, and a chain back to a trusted authority.
+3. The request is sent; the server replies with a status code, headers and a body.
+4. The client gives you the response. **Whether a 404 becomes an exception depends on the library**: the lab below shows that `package:http` and `URLSession` return it to you as a normal response, so your code must check the status.
+5. You decode the body from JSON into a model. If the shape is wrong, decoding fails and you must handle that too.
+
+### 2. Rules about plain text
+
+- **Android**: the Network Security Configuration page says that up to Android 8.1 (API 27) cleartext support is enabled by default, and from Android 9 (API 28) it is disabled by default. An app that needs cleartext can opt in, and a `domain-config` can allow it for chosen domains only.
+- **iOS**: ATS requires connections made with the standard URL loading system to use TLS 1.2 or later with strong certificates and ciphers, and denies others unless you add exceptions. Apple's page also says ATS does not apply to lower-level networking interfaces; there you are responsible for the security of the connection.
+
+### 3. Permission to use the network
+
+On Android the manifest must declare `INTERNET` (and `ACCESS_NETWORK_STATE` to check connectivity). Both are **normal permissions**, granted at install time without a runtime prompt. Flutter's fetch-data recipe also tells macOS apps to add the network client entitlement.
+
+### 4. Which thread
+
+Android's networking guide says that by default Android requires network operations to run off the main UI thread, otherwise a `NetworkOnMainThreadException` is thrown. This is lesson A3's rule again. In Dart and Swift you `await` the call; in Kotlin you call it from a coroutine on a dispatcher meant for blocking I/O or use a library that suspends.
+
+### 5. JSON to models
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| Parse text | `jsonDecode` (`dart:convert`) | `Json.decodeFromString` (kotlinx.serialization) | `JSONDecoder().decode` |
+| Model | class with `fromJson` | `@Serializable` data class | `struct ...: Decodable` |
+| Generated code? | by hand or `json_serializable` | compiler plugin | compiler synthesises it |
+| Wrong shape | `FormatException` (in the lab's own `fromJson`) | `SerializationException` | `DecodingError` |
+
+The Flutter cookbook writes `fromJson` with a pattern-matching `switch` and throws a `FormatException` when the shape is unexpected. The kotlinx.serialization exception name above is from the library's own API and I did not run Kotlin here.
+
+## See it
+
+<Mermaid
+	caption="A request through the layers. The status check and the decode are your code's job; the library only moves bytes."
+	chart={`sequenceDiagram
+    participant App as Your code
+    participant Lib as HTTP client
+    participant Srv as Server
+    App->>Lib: GET /reciters
+    Lib->>Srv: TLS handshake (https only)
+    Srv-->>Lib: certificate
+    Lib->>Srv: request
+    Srv-->>Lib: status + headers + body
+    Lib-->>App: response
+    App->>App: check status, decode JSON into models`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['http-client', 'json-mapping', 'transport-security-policy']} />
+
+The lab on each platform: fetch a list of reciters, decode it into a typed model, then handle a missing URL (404) and a wrong JSON shape.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="net_lab.dart (needs the http package; a local server makes it offline)"
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+class Reciter {
+  const Reciter({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  // Pattern-matching decode, as in the Flutter cookbook.
+  factory Reciter.fromJson(Map<String, dynamic> json) {
+    return switch (json) {
+      {'id': int id, 'name': String name} => Reciter(id: id, name: name),
+      _ => throw const FormatException('Unexpected reciter JSON'),
+    };
+  }
+}
+
+Future<void> main() async {
+  // A tiny local server so the lab needs no internet.
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  server.listen((request) {
+    if (request.uri.path == '/reciters') {
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write('[{"id":1,"name":"Reciter A"},{"id":2,"name":"Reciter B"}]');
+    } else {
+      request.response.statusCode = 404;
+    }
+    request.response.close();
+  });
+  final base = 'http://${server.address.host}:${server.port}';
+
+  final ok = await http.get(Uri.parse('$base/reciters'));
+  print('status ${ok.statusCode}, content-type ${ok.headers['content-type']}');
+  final list = (jsonDecode(ok.body) as List)
+      .map((e) => Reciter.fromJson(e as Map<String, dynamic>))
+      .toList();
+  print(list.map((r) => '${r.id}:${r.name}').join(', '));
+
+  final missing = await http.get(Uri.parse('$base/nope'));
+  print('missing -> status ${missing.statusCode} (no exception thrown)');
+
+  try {
+    Reciter.fromJson(jsonDecode('{"id":"x"}') as Map<String, dynamic>);
+  } on FormatException catch (e) {
+    print('bad shape -> FormatException: ${e.message}');
+  }
+  await server.close();
+}
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="RecitersClient.kt (docs only, not compiled here)"
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class Reciter(val id: Int, val name: String)
+
+class HttpStatusException(val code: Int) : Exception("HTTP $code")
+
+suspend fun loadReciters(url: String): List<Reciter> =
+    withContext(Dispatchers.IO) {                       // not the main thread
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw HttpStatusException(code)
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            Json.decodeFromString<List<Reciter>>(body)   // SerializationException if the shape is wrong
+        } finally {
+            conn.disconnect()
+        }
+    }
+```
+
+```xml title="AndroidManifest.xml (inside <manifest>)"
+<uses-permission android:name="android.permission.INTERNET" />
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (macOS Command Line Tool; pass the server URL as an argument)"
+import Foundation
+
+struct Reciter: Decodable {
+    let id: Int
+    let name: String
+}
+
+enum NetError: Error { case badStatus(Int), notHTTP }
+
+func loadReciters(from url: URL) async throws -> [Reciter] {
+    let (data, response) = try await URLSession.shared.data(from: url)
+    guard let http = response as? HTTPURLResponse else { throw NetError.notHTTP }
+    // A 404 is NOT thrown by URLSession: you must check the status yourself.
+    guard (200..<300).contains(http.statusCode) else { throw NetError.badStatus(http.statusCode) }
+    return try JSONDecoder().decode([Reciter].self, from: data)
+}
+
+let base = URL(string: CommandLine.arguments[1])!
+do {
+    let list = try await loadReciters(from: base.appending(path: "reciters"))
+    print(list.map { "\($0.id):\($0.name)" }.joined(separator: ", "))
+    _ = try await loadReciters(from: base.appending(path: "nope"))
+} catch NetError.badStatus(let code) {
+    print("missing -> status \(code)")
+}
+do {
+    _ = try JSONDecoder().decode(Reciter.self, from: Data(#"{"id":"x"}"#.utf8))
+} catch let e as DecodingError {
+    print("bad shape -> DecodingError: \(e)".prefix(80))
+}
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: the Dart lab printed `status 200, content-type application/json; charset=utf-8`, the two reciters, `missing -> status 404 (no exception thrown)` and `bad shape -> FormatException: Unexpected reciter JSON`. The Swift tool, run against a local static server, printed the two reciters, `missing -> status 404` and a `DecodingError.typeMismatch` for the bad shape. Both Swift 5 and Swift 6 language modes compile it (`swiftc -c`, D-025).
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A 404 is a normal response, not an error">
+With `package:http` and with `URLSession` the request "succeeded" if the server answered, whatever the status. Both labs print the 404 without any exception. The Android `HttpURLConnection` documentation describes a different behaviour for error statuses on the stream APIs: its `getErrorStream` documentation gives a 404 causing a `FileNotFoundException` to be thrown in `connect` as the typical example, so check `responseCode` first, as the Kotlin tab does. Other libraries (Dio is one in your app) decide differently, so read your client's rules.
+</Callout>
+
+<Callout type="gotcha" title="Cleartext is a platform policy, not a Dart setting">
+A Flutter app runs on each platform's rules. On Android 9 and later a plain `http://` URL fails unless the app opts in; on iOS the standard URL loading system requires TLS under ATS. How ATS applies to the sockets Dart uses is not something the pages read for this lesson say, so treat that as unverified.
+</Callout>
+
+<Callout type="pitfall" title="`usesCleartextTraffic` and a network security config can coexist">
+lnastaqim sets both (see below). Which one wins when they disagree is a question this lesson did not verify. If you need the effective behaviour, test it on a device or read the Network Security Configuration page for the API level you target.
+</Callout>
+
+<Callout type="tip" title="Do not decode on the UI thread forever">
+Decoding a big JSON text is computation. Lesson A11 gave you `Isolate.run` for it, and the same page's rule about the main thread applies. Measure before you move it.
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['network_setup']} />
+
+## Run it yourself
+
+**Flutter**: create a project **outside** the lnastaqim repo (`flutter create net_lab`), run `flutter pub add http`, save the Dart tab as `tool/net_lab.dart` and run `dart run tool/net_lab.dart`. Read the four lines.
+
+**Android**, in Android Studio: add `kotlinx-serialization` (plugin and library) to a test project, put `RecitersClient.kt` in it and call `loadReciters` from a coroutine against any JSON URL you control. Try a URL that returns 404 and one that returns the wrong shape.
+
+**iOS**: start a local server in a folder that holds a file named `reciters` with the JSON text (for example `python3 -m http.server 8765`), then in Xcode create **macOS → Command Line Tool**, paste the Swift tab into `main.swift`, set **Product → Scheme → Edit Scheme → Run → Arguments** to `http://127.0.0.1:8765/` and run.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the status line">
+For each response, say whether your code should treat it as success, and what to show the user: 200 with the expected JSON, 200 with a JSON object where a list was expected, 404, and no response at all (airplane mode).
+
+<Criteria>
+- Four cases, each with a decision.
+- The second case is a decode failure, not an HTTP failure.
+- The last case is a connection error, not a status code.
+</Criteria>
+<Hint>Is there a response? Is the status in the 200 range? Does the body match the model?</Hint>
+<Solution>
+200 with the expected JSON: success, show the data. 200 with the wrong shape: the HTTP call succeeded but decoding fails (`FormatException`, `SerializationException` or `DecodingError`), so show a "could not read the data" state and log the body. 404: the server answered, so check the status and show "not found" rather than treating the body as data. No response: no status exists; the library throws a connection error, and the app shows an offline or retry state.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Break it on purpose">
+Run the Flutter lab and one of Kotlin or Swift. Change the server (or the JSON text) so that: a field is missing, a field has the wrong type, and an extra unknown field is present. Record what each stack does for each case.
+
+<Criteria>
+- A three-case table for each stack you ran.
+- For Swift, the `DecodingError` case name (for example `keyNotFound`, `typeMismatch`).
+- A sentence on whether an unknown extra field was an error in the stack you ran.
+</Criteria>
+<Hint>Print `\(error)` in Swift and `e` in Dart. The Dart lab's `fromJson` pattern decides what counts as a mismatch, since you wrote it.</Hint>
+<Solution>
+In the Dart lab, a missing or wrongly typed field fails the `switch` pattern and throws the lab's `FormatException`; an extra field does not, because the pattern only names `id` and `name`. In Swift, `Decodable` throws `keyNotFound` for a missing key and `typeMismatch` for a wrong type, and ignores unknown keys by default. For Kotlin, the kotlinx.serialization behaviour for unknown keys is not covered by the pages read for this lesson, so check its documentation before relying on it.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Audit the network setup of lnastaqim">
+Read `lib/core/network/dio_client.dart`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/res/xml/network_security_config.xml` and `ios/Runner/Info.plist` (read only). Write down: the timeouts and what each protects against, what the Android configuration allows in plain text and for which hosts, what iOS does by default, and two questions you cannot answer from the files alone.
+
+<Criteria>
+- The two timeouts, with a one-line purpose each.
+- The Android cleartext setup described accurately, including both the application attribute and the domain list.
+- The iOS default under ATS, given that Info.plist has no ATS key.
+- Two honest open questions.
+</Criteria>
+<Hint>Look at the `RepoSnapshot` above, then confirm each fact in the file named in its source.</Hint>
+<Solution>
+`connectTimeout` (10 s) limits how long to wait while connecting; `receiveTimeout` (60 s) limits how long to wait for data. Android's manifest sets `usesCleartextTraffic="true"` on the application and points to a network security config whose base config forbids cleartext, with a `domain-config` that allows it for seven listed domains. With no ATS key in `Info.plist`, iOS applies the ATS defaults to the standard URL loading system. Open questions: which of `usesCleartextTraffic` and the config wins on a given API level, and how ATS applies to the sockets the audio and Dio code actually use. Neither is settled by the files.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does it mean that HTTP is stateless?"
+	options={['The server keeps no files', 'Nothing links two successive requests on the same connection', 'Requests cannot carry a body', 'It only works over TLS']}
+	answer={1}
+	explain="MDN: HTTP is stateless, with no link between two requests carried out on the same connection; cookies add stateful sessions."
+/>
+<Question
+	id="q2"
+	prompt="Which three guarantees does TLS give a connection, according to MDN?"
+	options={['Speed, caching, compression', 'Encryption, integrity, authentication', 'Login, logout, refresh', 'Retry, timeout, backoff']}
+	answer={1}
+	explain="MDN lists encryption, integrity and authentication."
+/>
+<Question
+	id="q3"
+	prompt="From which Android version is cleartext traffic disabled by default?"
+	options={['Android 5.0 (API 21)', 'Android 8.1 (API 27)', 'Android 9 (API 28)', 'Android 17 (API 37)']}
+	answer={2}
+	explain="The Network Security Configuration page: up to API 27 cleartext is enabled by default, starting with API 28 it is disabled by default."
+/>
+<Question
+	id="q4"
+	prompt="A server answers your GET with status 404. What does the labs' package:http and URLSession code do?"
+	options={['Throws an exception automatically', 'Returns the response and you must check the status code', 'Retries three times', 'Returns an empty list']}
+	answer={1}
+	explain="Both labs printed the 404 without any exception. Other clients, such as HttpURLConnection when reading the stream, behave differently."
+/>
+<Question
+	id="q5"
+	prompt="Which permission must an Android app declare to use the network, and when is it granted?"
+	options={['CAMERA, at runtime', 'INTERNET, at install time (a normal permission)', 'LOCATION, at runtime', 'None is needed']}
+	answer={1}
+	explain="Android's networking guide: INTERNET and ACCESS_NETWORK_STATE are normal permissions, granted at install time."
+/>
+<Question
+	id="q6"
+	prompt="What does Apple say about ATS and lower-level networking interfaces?"
+	options={['ATS applies to them too', 'ATS does not apply to them, so you are responsible for the connection security', 'They are blocked on iOS', 'They always use TLS 1.3']}
+	answer={1}
+	explain="Apple's page says ATS does not apply to lower-level interfaces, where the app takes responsibility."
+/>
+</Quiz>
+
+## Further reading
+
+- [Fetch data from the internet (Flutter)](https://docs.flutter.dev/cookbook/networking/fetch-data)
+- [Using JSON (Dart)](https://dart.dev/libraries/serialization/json)
+- [Network Security Configuration (Android)](https://developer.android.com/privacy-and-security/security-config)
+- [Connect to the network (Android)](https://developer.android.com/develop/connectivity/network-ops/connecting)
+- [HttpURLConnection (Android reference)](https://developer.android.com/reference/java/net/HttpURLConnection)
+- [Get started with Kotlin serialization](https://kotlinlang.org/docs/serialization-get-started.html)
+- [URLSession (Apple)](https://developer.apple.com/documentation/foundation/urlsession)
+- [JSONDecoder (Apple)](https://developer.apple.com/documentation/foundation/jsondecoder)
+- [Preventing insecure network connections (Apple)](https://developer.apple.com/documentation/security/preventing-insecure-network-connections)
+- [HTTP overview (MDN)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview)
+- [Transport Layer Security (MDN)](https://developer.mozilla.org/en-US/docs/Web/Security/Transport_Layer_Security)
+
+## Feeds into
+
+<FeedsInto>
+In **M6** you build the first real network call, its caching and its error states. In **M8** the audio streams you play come over these same connections, and the cleartext rules decide which of them are allowed.
+</FeedsInto>

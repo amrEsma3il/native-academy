@@ -1,0 +1,314 @@
+---
+title: "التغليف والتوقيع والتوزيع"
+description: "ما هو الإصدار فعلًا: الملف الذي تشحنه (AAB أو APK أو IPA)، والهوية والنسخة التي يحملها، والتوقيع الذي يثبت من بناه، والمتاجر وقنوات الاختبار التي يمر بها في Android وiOS."
+kind: lesson
+goal: "أن تقول ما هو app bundle وAPK والـ archive، وتشرح الفرق بين upload key وapp signing key وماذا يفعل توقيع Xcode، وتقرأ النسخة وترفعها بصورة صحيحة على المنصتين، وترسم مسار إصدار لمشروع حقيقي."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/security-basics]
+status: stable
+appliesTo:
+  flutter: "3.29+ (flutter build appbundle / ipa)"
+  android: "API 24+ (Play App Signing, AAB)"
+  ios: "15+ (Xcode archive, TestFlight)"
+verified_on: 2026-11-07
+concepts: [app-identity, build-flavors, project-manifest]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+شحن التطبيق كإرسال طرد بالبريد: الطرد هو صيغة الملف (bundle أو archive)، والبطاقة هي هوية التطبيق ونسخته، والختم الشمعي هو التوقيع الذي يثبت من أغلقه، ومكتب البريد هو المتجر أو قناة الاختبار التي تفحص الختم قبل التسليم.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+أثناء التطوير تثبّت الأداة نسخة debug على جهازك أنت. أما الإصدار فيثبّته غرباء على ملايين الأجهزة، فتحتاج المنصات ثلاث ضمانات: *ما* التطبيق (الهوية)، و*أي نسخة* هو (ليُحكم على التحديثات والرجوع إلى نسخة أقدم)، و*من* صنعه (ليأتي التحديث من المؤلف نفسه فقط).
+
+- **Android**: يقول دليل Flutter لـ Android إنه يجب توقيع التطبيق بشهادة رقمية قبل النشر، وإن Android يستعمل مفتاحي توقيع: **upload key** و**app signing key**. ترفع ملف `.aab` أو `.apk` موقّعًا بمفتاح الرفع؛ وينزّل المستخدمون النهائيون ملف `.apk` موقّعًا بمفتاح توقيع التطبيق. وتضيف صفحة التوقيع في Android أنه عند الإصدار بـ Android App Bundles توقّع الـ bundle بمفتاح رفع وتتكفل Play App Signing بالباقي.
+- **App Bundle**: هو صيغة نشر تحوي كل الكود المترجم والموارد وتؤجّل إنتاج الـ APK وتوقيعه إلى Google Play الذي يقدم APKs محسّنة لكل إعداد جهاز. ويقول Android إن التطبيقات الجديدة مطالبة بالنشر بـ App Bundle على Google Play منذ أغسطس 2021.
+- **iOS**: تحتاج Apple Developer Program لاستعمال TestFlight وApp Store. و«يستعمل Xcode شهادات توقيع مُدارة سحابيًا لتوقيع تطبيقك تلقائيًا» ومرتبطة بحسابك. تبني **archive** (Product > Archive) وتتحقق منه ثم ترفعه إلى App Store Connect حيث يوزّع TestFlight نسخ الاختبار.
+
+## خطوة بخطوة
+
+أولًا، سبعة مصطلحات:
+- **APK**: حزمة التثبيت في Android.
+- **AAB (Android App Bundle)**: صيغة النشر التي يحوّلها Google Play إلى APKs.
+- **Archive**: بناء Xcode لتطبيقك مع معلومات التنقيح، محفوظ في حزمة للتوزيع.
+- **Signing (التوقيع)**: إرفاق توقيع تشفيري بمفتاح خاص ليمكن اكتشاف أي تغيير في المحتويات.
+- **Upload key / app signing key**: مفتاحا Android؛ والثاني تحتفظ به Play إذا استعملت Play App Signing.
+- **Bundle ID / application ID**: المعرّف الفريد للتطبيق (`com.company.app`).
+- **Version name وbuild number**: النسخة البشرية والعدد الصحيح المتزايد للترتيب.
+
+### 1. الهوية
+
+يقول دليل Flutter لـ iOS إن كل تطبيق iOS مرتبط بـ Bundle ID، معرّف فريد مسجل لدى Apple، وإن الإصدار يحتاج Bundle ID مسجلًا وسجل تطبيق في App Store Connect. ومقابله في Android هو `applicationId` في Gradle. وتُضبط هذه محليًا في كل منصة (جدول المفاهيم أدناه) لا في Dart.
+
+### 2. النسخة
+
+تعرّف صفحة الإصدارات في Android قيمتين. **`versionCode`** عدد صحيح موجب يستعمل رقم نسخة داخليًا: الأعلى أحدث، ولا يُعرض للمستخدمين، ويستعمله النظام لمنع تثبيت APK بـ `versionCode` أقل من المثبَّت؛ ويجب أن يستعمل كل إصدار قيمة أكبر، وأقصى ما تسمح به Google Play هو 2100000000. أما **`versionName`** فنص يُعرض للمستخدمين. ويقول دليل Flutter لـ Android إن كليهما يُضبط من الحقل `version: 1.0.0+1` في `pubspec.yaml`؛ ويقول دليل iOS إن ما قبل `+` رقم النسخة وما بعدها رقم البناء، ويمكن تجاوز كليهما بـ `--build-name` و`--build-number` في `flutter build ipa`.
+
+### 3. التوقيع عمليًا
+
+يحسب التوقيع digest للمحتويات ويوقّعه بمفتاحك الخاص. ويستطيع أي أحد فحص النتيجة بالشهادة. وإذا تغيرت المحتويات فشل الفحص. وهذا ما يفعله المختبران أدناه: `jarsigner` لملف jar في جانب Android/Java، و`codesign` لملف Mach-O تنفيذي في Apple.
+
+### 4. مسار إصدار Android
+
+1. أنشئ upload keystore بـ `keytool` وأبقه خارج Git.
+2. أشر إليه من `android/key.properties` (يعرض دليل Flutter `storePassword` و`keyPassword` و`keyAlias` و`storeFile`).
+3. ابنِ الصيغة المفضلة: `flutter build appbundle`.
+4. ارفع إلى Play Console؛ وتعيد Play التوقيع للمستخدمين بمفتاح توقيع التطبيق.
+
+### 5. مسار إصدار iOS
+
+1. سجّل الـ Bundle ID وأنشئ سجل التطبيق في App Store Connect.
+2. اضبط رقم النسخة ورقم البناء.
+3. اعمل archive في Xcode، ثم **Validate App**، ثم ارفع.
+4. وزّع على مختبري TestFlight أولًا، ثم قدّم للمراجعة.
+
+## شاهدها
+
+<Mermaid
+	caption="مساران للإصدار. خطوة التوقيع تختلف في كل منهما، وفي كليهما يعيد المتجر فحصها."
+	chart={`flowchart LR
+    subgraph And["Android"]
+        A1["flutter build appbundle"] --> A2["AAB signed with the UPLOAD key"]
+        A2 --> A3["Play Console"]
+        A3 --> A4["Play re-signs APKs with the APP SIGNING key"]
+    end
+    subgraph Ios["iOS"]
+        I1["Xcode: Product > Archive"] --> I2["Validate App"]
+        I2 --> I3["Upload to App Store Connect"]
+        I3 --> I4["TestFlight, then App Store"]
+    end`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-identity', 'build-flavors', 'project-manifest']} />
+
+المختبر على كل منصة: قسّم نص نسخة Flutter، ثم وقّع شيئًا وأثبت أن العبث يُكتشف. هذه بدائل تعمل دون حساب متجر: تبويب Android يوقّع ملف jar بـ `jarsigner` لأن `apksigner` غير مثبَّت هنا، وتبويب iOS يوقّع ملفًا تنفيذيًا لسطر الأوامر توقيعًا ad-hoc.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="ver_lab.dart (run with dart run ver_lab.dart)"
+// Splits a pubspec "version:" value into the user-facing name and the build number.
+void main() {
+  for (final v in ['1.0.0+1', '2.3.1+27', '1.4.0']) {
+    final parts = v.split('+');
+    final name = parts[0];
+    final build = parts.length > 1 ? int.parse(parts[1]) : null;
+    print('$v -> name (Android versionName): $name, '
+        'build number (Android versionCode): ${build ?? "(not set in the string)"}');
+  }
+}
+```
+
+```text title="Terminal (Flutter release builds, from the guides)"
+flutter build appbundle     # Android, signed with the key from android/key.properties
+flutter build ipa           # iOS, needs Xcode and signing set up
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```text title="Terminal: sign a jar and tamper with it (use a scratch folder)"
+mkdir app && echo "hello v1" > app/data.txt
+(cd app && jar cf ../app.jar data.txt)
+keytool -genkeypair -keystore lab.jks -storepass labpass123 -keypass labpass123 \
+  -alias upload -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Native Academy Lab"
+jarsigner -keystore lab.jks -storepass labpass123 app.jar upload
+jarsigner -verify app.jar                  # prints: jar verified.
+
+mkdir t && (cd t && jar xf ../app.jar && echo "hello EVIL" > data.txt)
+cp app.jar tampered.jar && (cd t && jar uf ../tampered.jar data.txt)
+jarsigner -verify tampered.jar             # fails with a digest error
+```
+
+```kotlin title="build.gradle.kts (docs only: the version and signing wiring, as in Flutter's guide)"
+android {
+    defaultConfig {
+        applicationId = "com.example.app"
+        // versionCode and versionName come from pubspec.yaml when you build with Flutter
+    }
+    signingConfigs {
+        create("release") {
+            // values read from key.properties
+        }
+    }
+}
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="Terminal (macOS): sign an executable and tamper with it (use a scratch folder)"
+printf 'print("hello")\n' > main.swift && swiftc main.swift -o hello
+codesign -dv hello                     # "code object is not signed at all"
+codesign -s - -f hello                 # "-" means an ad-hoc signature, no identity
+codesign -dv hello                     # Signature=adhoc
+codesign --verify --verbose hello      # valid on disk
+# flip one byte inside the signed code, then verify again
+python3 -c "b=bytearray(open('hello','rb').read()); b[1000]^=0xFF; open('hello_t','wb').write(b)"
+codesign --verify --verbose hello_t    # invalid signature (code or signature have been modified)
+```
+
+```text title="Xcode (iOS release, from Apple's distribution page)"
+Product > Archive  ->  Window > Organizer  ->  Validate App  ->  Distribute App
+```
+
+</TabItem>
+</Tabs>
+
+الناتج الذي لوحظ عند التشغيل هنا: طبع مختبر Dart التقسيمات الثلاثة (`1.0.0+1` أعطى الاسم `1.0.0` والبناء `1`). وطبع `jarsigner -verify` القيمة `jar verified.` للملف الموقّع، و`SecurityException: SHA-384 digest error for data.txt` للملف المعبوث به. وأبلغ `codesign` عن `code object is not signed at all` قبل التوقيع، ثم `Signature=adhoc` و`valid on disk` بعده، ثم `invalid signature (code or signature have been modified)` بعد قلب بايت عند الإزاحة 1000 (أما قلب بايت عند الإزاحة 12000 أو 17000 فلم يُكتشف، على الأرجح لأن تلك البايتات خارج ما يغطيه التوقيع؛ ولم أتحقق من ذلك). وظل الملف المعبوث به يطبع `hello` عند تشغيله على هذا الجهاز، فالمختبر يُظهر الاكتشاف بالفحص لا الإنفاذ عند الإطلاق. ولم يُستعمل أي متجر أو هوية توقيع أو حساب Apple.
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="افقد مفتاح الرفع لا التطبيق">
+يجعلك دليل Flutter تنشئ keystore *للرفع* وتترك مفتاح توقيع التطبيق لـ Play App Signing، فالمفتاح الذي على جهازك هو مفتاح الرفع فقط. ولم أقرأ إجراء استبدال مفتاح رفع مفقود، فراجع صفحة التوقيع في Android ومساعدة Play Console قبل أن تحتاجه.
+</Callout>
+
+<Callout type="pitfall" title="من السهل إنتاج release موقّع بمفتاح debug بالخطأ">
+يجعلك دليل Flutter تبني إعداد توقيع الإصدار من `key.properties`. وإذا غاب الملف فقد يتراجع سكربت Gradle بصمت إلى توقيع debug فينجح البناء مع ذلك. انظر اللقطة أدناه: سكربت البناء في lnastaqim يفعل هذا التراجع بالضبط. وAPK موقّع بمفتاح debug لا يصلح رفعه كإصدار، فاجعل التراجع ظاهرًا (سطر في السجل أو فشل في البناء) في CI.
+</Callout>
+
+<Callout type="pitfall" title="رقم البناء يزيد فقط">
+يستعمل Android القيمة `versionCode` لمنع الرجوع إلى نسخة أقدم، ويجب أن يستعمل كل إصدار قيمة أكبر. ارفع الرقم بعد `+` في `pubspec.yaml` عند كل رفع، حتى لو بقي اسم النسخة نفسه.
+</Callout>
+
+<Callout type="legacy" title="رفع APK مقابل AAB">
+ما زال دليل Flutter يصف بناء APK، لكن Android يقول إن التطبيقات الجديدة مطالبة باستعمال App Bundle على Google Play منذ أغسطس 2021. استعمل `flutter build appbundle` لـ Play؛ وتبقى ملفات APK مفيدة للتثبيت المباشر والمتاجر الأخرى.
+</Callout>
+
+كيف يبدو إعداد الإصدار في lnastaqim؟
+
+<RepoSnapshot keys={['release_setup', 'application_id', 'ios_bundle_id']} />
+
+## شغّلها بنفسك
+
+**Flutter**: احفظ `ver_lab.dart` في مجلد تجريبي **خارج** المستودع وشغّله. ثم اقرأ قسم «Build the app for release» في دليل Flutter لـ Android واسرد الملفات التي يطلب منك تغييرها.
+
+**Android**: نفّذ كتلة توقيع jar في مجلد تجريبي واقرأ الناتجين. ثم اعرض بصمة الشهادة بـ `keytool -list -v -keystore lab.jks` ودوّنها؛ فهي تعرّف الموقّع.
+
+**iOS**: نفّذ كتلة `codesign` في مجلد تجريبي واقرأ كل سطر. وفي Xcode افتح أي مشروع iOS واختر **Product → Archive** وانظر ما يظهر في Organizer (تحتاج هوية توقيع لإتمامه).
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="سمِّ الملف">
+لكل بند سمِّ الملف وموقّعه: 1) ما ترفعه إلى Google Play، 2) ما يثبّته هاتف المستخدم من Google Play، 3) ما ترفعه إلى App Store Connect من Xcode، 4) القيمة `1.4.0+9` في `pubspec.yaml`: أي جزء هو `versionName` وأيها `versionCode`؟
+
+<Criteria>
+- 1) AAB (أو APK) موقّع بمفتاح الرفع.
+- 2) APK موقّع بمفتاح توقيع التطبيق.
+- 3) archive يُتحقق منه ويُرفع من Xcode (توقيع مُدار سحابيًا).
+- 4) `1.4.0` هو الاسم و`9` رقم البناء.
+</Criteria>
+<Hint>أعد قراءة القائمة الأولى في «لماذا يوجد هذا كله؟».</Hint>
+<Solution>
+1) ملف `.aab` (أو `.apk`) موقّع بمفتاح الرفع. 2) ملف `.apk` موقّع بمفتاح توقيع التطبيق الذي تستعمله Play إذا فعّلت Play App Signing. 3) archive مبني بـ Product > Archive ويُتحقق منه ويُرفع؛ ويوقّع Xcode بشهادات مرتبطة بحساب مطورك. 4) `1.4.0` اسم النسخة (`versionName` في Android)؛ و`9` رقم البناء (`versionCode` في Android).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اكتشف العبث">
+نفّذ مختبري التوقيع في جانب Android وجانب Apple. ثم غيّر ما تقلبه: في `codesign` اقلب بايتات عند ثلاث إزاحات مختلفة وسجّل أيها يُكتشف؛ وفي `jarsigner` غيّر اسم الملف داخل jar فقط بدل المحتويات وسجّل ما يحدث.
+
+<Criteria>
+- جدول بالإزاحات ونتائج الفحص.
+- نتيجة تغيير اسم الملف داخل jar.
+- جملة عمّا يثبته التوقيع وما لا يثبته (لا يقول إن الكود آمن).
+</Criteria>
+<Hint>توقيع Mach-O يغطي الصفحات المدرجة في code directory؛ والبايتات خارجها لا تُجزَّأ. ولا تستنتج شيئًا عن تغيير اسم الملف في jar قبل أن تجربه.</Hint>
+<Solution>
+الإزاحات داخل الصفحات الموقّعة (1000 و5000) تُكتشف؛ والبايتات الأبعد (12000 و17000 في الملف الثنائي الذي حجمه 27 KB في هذا المختبر) لم تُكتشف، على الأرجح لأنها خارج المنطقة المجزّأة. ونتيجة تغيير الاسم في jar يجب أن تأتي من تشغيلك أنت؛ فلم يختبرها هذا الدرس. يثبت التوقيع أن المحتويات هي ما وقّعه صاحب المفتاح وأنها لم تتغير بعد ذلك؛ ولا يثبت أن الكود غير ضار أو صحيح.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="اكتب قائمة الإصدار لـ lnastaqim">
+من اللقطة و`android/app/build.gradle.kts` ومشروع iOS اكتب قائمة مرقمة لشحن بناء Android إنتاجي وبناء iOS على TestFlight تتضمن: الـ flavor ورفع النسخة ومصدر مواد التوقيع والفحص الذي يمنع رفع بناء موقّع بمفتاح debug. وعلّم كل ما لا تستطيع التحقق منه من الملفات.
+
+<Criteria>
+- المنصتان، لكل منهما ست خطوات على الأقل.
+- معرّفات flavor الإنتاج (`com.islam.lnastaqim`) مستعملة بصورة صحيحة.
+- خطوة تكتشف التراجع إلى توقيع debug.
+- بندان على الأقل في «لا أستطيع الجزم من الملفات» (مثل فريق iOS والـ profile).
+</Criteria>
+<Hint>التراجع موجود في كتلة `buildTypes { release { ... } }`. وفي iOS تذكّر أن `project.pbxproj` لا يحوي `DEVELOPMENT_TEAM`.</Hint>
+<Solution>
+Android: اختر flavor الإنتاج؛ ارفع `+N` في `pubspec.yaml`؛ تأكد من وجود `android/key.properties` مع upload keystore (خارج Git كما يفعل `android/.gitignore`)؛ ابنِ `flutter build appbundle --flavor lnastaqim_prod` (صيغة الخيار من مفهوم الـ flavors ولم يتحقق منها هنا)؛ افحص توقيع الناتج قبل الرفع لتكتشف تراجع توقيع debug؛ ارفع إلى Play Console؛ ثم اطرحه على مسار اختبار. iOS: اختر scheme الإنتاج؛ ارفع النسخة والبناء؛ اختر فريق التوقيع في Xcode (ملف المشروع لا يسجله)؛ Product > Archive؛ Validate App؛ ارفع؛ ثم وزّع عبر TestFlight. لا يمكن الجزم من الملفات بـ: فريق Apple وحالة الـ provisioning، وإعداد Play Console (المسارات والتسجيل في Play App Signing)، والخيارات الدقيقة لأمر Flutter مع الـ flavors.
+</Solution>
+</Task>
+
+## الاختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="بحسب دليل Flutter لـ Android، ماذا ينزّل المستخدمون النهائيون من Google Play؟"
+	options={['AAB موقّعًا بمفتاح الرفع', 'APK موقّعًا بمفتاح توقيع التطبيق', 'مشروع Gradle', 'APK غير موقّع']}
+	answer={1}
+	explain="يرفع المطورون AAB أو APK موقّعًا بمفتاح رفع؛ وينزّل المستخدمون APK موقّعًا بمفتاح توقيع التطبيق."
+/>
+<Question
+	id="q2"
+	prompt="ما هو Android App Bundle؟"
+	options={['ملف zip للمصدر', 'صيغة نشر تؤجّل إنتاج APK وتوقيعه إلى Google Play', 'archive لـ iOS', 'بناء debug']}
+	answer={1}
+	explain="Android: صيغة نشر تحوي كل الكود المترجم والموارد وتؤجّل إنتاج APK وتوقيعه إلى Google Play."
+/>
+<Question
+	id="q3"
+	prompt="لماذا يستعمل Android القيمة versionCode؟"
+	options={['لنص يُعرض للمستخدمين', 'لترتيب النسخ ومنع الرجوع إلى قيمة أقل', 'لتسمية الحزمة', 'لاختيار minSdk']}
+	answer={1}
+	explain="versionCode عدد صحيح داخلي؛ يستعمله النظام لمنع تثبيت APK بقيمة أقل من المثبَّت."
+/>
+<Question
+	id="q4"
+	prompt="في `version: 2.3.1+27` ما هو 27 بحسب أدلة Flutter؟"
+	options={['النسخة الرئيسية', 'رقم البناء (versionCode في Android)', 'الـ bundle ID', 'الحد الأدنى لـ iOS']}
+	answer={1}
+	explain="يضبط Flutter القيمة versionCode من الرقم بعد علامة +؛ ويسميه دليل iOS رقم البناء."
+/>
+<Question
+	id="q5"
+	prompt="كيف يوقّع Xcode تطبيقك للتوزيع بحسب صفحة التوزيع عند Apple؟"
+	options={['لا يوقّع أبدًا', 'بشهادات توقيع مُدارة سحابيًا مرتبطة بحساب Apple Developer الخاص بك', 'بمفتاح jarsigner', 'بمفتاح رفع Play']}
+	answer={1}
+	explain="Apple: يستعمل Xcode شهادات توقيع مُدارة سحابيًا لتوقيع تطبيقك تلقائيًا، ومرتبطة بحساب مطورك."
+/>
+<Question
+	id="q6"
+	prompt="ماذا أظهر مختبر codesign بعد قلب بايت موقّع؟"
+	options={['valid on disk', 'invalid signature (code or signature have been modified)', 'حُذف الملف', 'لم يُطبع شيء']}
+	answer={1}
+	explain="عند الإزاحة 1000 أبلغ الفحص عن توقيع غير صالح؛ وبعض الإزاحات خارج الصفحات الموقّعة لم تُكتشف."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Build and release an Android app (Flutter)](https://docs.flutter.dev/deployment/android)
+- [Build and release an iOS app (Flutter)](https://docs.flutter.dev/deployment/ios)
+- [Sign your app (Android)](https://developer.android.com/studio/publish/app-signing)
+- [About Android App Bundles](https://developer.android.com/guide/app-bundle)
+- [Version your app (Android)](https://developer.android.com/studio/publish/versioning)
+- [Distributing your app for beta testing and releases (Apple)](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تضبط الهوية والـ flavors التي يعتمد عليها كل بناء لاحق. وفي **M11** تشحن إلى Play وTestFlight وتستعمل هذه القائمة.
+</FeedsInto>
