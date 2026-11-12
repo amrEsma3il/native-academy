@@ -1,0 +1,449 @@
+---
+title: "أنواع القيمة مقابل المرجع"
+description: "ماذا تفعل struct وclass في Swift عند الإسناد والتمرير والتخزين، جنبًا إلى جنب مع أصناف Dart وrecords وأصناف Kotlin وdata classes، وكل مقطع تُرجم وشُغّل فعلًا."
+kind: lesson
+goal: "أن تتوقع ما يحدث للأصل عند نسخ struct وعند نسخ class، وتستعمل let وvar وmutating وinout بشكل صحيح، وتفرّق بين الهوية والمساواة، وتختار بين struct وclass."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-optionals]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (classes are reference types; records are immutable values)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [value-class]
+feedsInto: [M1, M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ struct صورة منسوخة: سلّمها لغيرك فيخربش على نسخته دون أن يمس نسختك؛ والـ class مفتاح لدفتر مشترك واحد: كل من يحمل مفتاحًا يرى كل تعديل.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+في Dart وKotlin كل صنف تكتبه هو نوع مرجعي (reference type)، فـ«النسخ» يعني تقريبًا دائمًا «المشاركة». أما Swift فتمنحك الاثنين. يقول دليل اللغة إن **نوع القيمة** (value type) هو «نوع تُنسخ قيمته عند إسنادها إلى متغير أو ثابت أو عند تمريرها إلى دالة»، وإن كل الـ structures والـ enumerations أنواع قيمة، وكذلك الأنواع الأساسية: الأعداد الصحيحة والكسرية والـ Booleans والنصوص والمصفوفات والقواميس منفَّذة كـ structures. والأصناف (classes) أنواع مرجعية: «لا تُنسخ» عند الإسناد أو التمرير، بل يُستعمل مرجع إلى النسخة الموجودة نفسها. ويعطي الدليل قاعدته بوضوح: فضّل الـ structures لأنها أسهل في التفكير، واستعمل الأصناف حين تكون مناسبة أو ضرورية، ولذلك تكون معظم الأنواع المخصصة structures وenumerations. وتذكر صفحة Apple «Choosing Between Structures and Classes» أسباب اختيار الصنف: التوافق مع Objective-C، وحين تحتاج إلى التحكم في هوية البيانات. وفي كود iOS في التطبيق تكون الأنواع الثلاثة ذات السلوك أصنافًا ترث `NSObject` وتطبّق بروتوكولات من أطر العمل (إضافة plugin ومفوّض مشغّل صوت ومفوّض مركز إشعارات)، والنوع الوحيد الحامل للبيانات، وهو حمولة الإشعار، struct.
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **نوع القيمة** (value type): يُنسخ عند الإسناد والتمرير. في Swift: الـ structs والـ enums والـ tuples والمجموعات القياسية.
+- **النوع المرجعي** (reference type): يُسند ويُمرَّر كمرجع إلى النسخة نفسها. في Swift: الأصناف.
+- **الهوية** (identity): «هل هي النسخة نفسها؟» (`===`). **المساواة** (equality): «هل تحمل القيم نفسها؟» (`==`).
+- **المُهيِّئ العضوي** (memberwise initializer): المُهيِّئ الذي تولّده Swift للـ struct من خصائصه.
+- **mutating**: كلمة على دالة في struct يُسمح لها بتغيير خصائص الـ struct نفسه.
+- **inout**: معامل يُنسخ إلى الدالة ثم يُنسخ عائدًا منها.
+
+### 1. أعلن struct وclass
+
+`struct Slot { var name: String; var minutes: Int }` تحصل على مُهيِّئ عضوي مجانًا: `Slot(name: "Fajr", minutes: 25)`. وفي نسخة الـ class في المختبر احتجنا إلى `init` كتبناه بأنفسنا.
+
+### 2. أسند struct: تحصل على نسخة
+
+`var s2 = s1; s2.minutes = 5` تغيّر `s2` فقط. و`s1` ما زالت تقول 25. ويُري الدليل الأمر نفسه بـ struct اسمها `Resolution` وبـ enum.
+
+### 3. أسند class: تحصل على النسخة نفسها
+
+`let r2 = r1; r2.minutes = 5` تغيّر ما تراه `r1` أيضًا، لأن الاسمين يشيران إلى نسخة واحدة. وتخبرك معاملات الهوية: `r1 === r2` صحيحة. ويلاحظ الدليل أن هذا أصعب في التفكير لأن كودًا متباعدًا قد يغيّر النسخة نفسها.
+
+### 4. `let` تعني شيئين مختلفين
+
+`let s = Slot(...)` تجعل الـ struct كلها ثابتة: لا تستطيع تغيير `s.minutes`. و`let r = Reminder(...)` تجعل المرجع وحده ثابتًا: ما زال بإمكانك تغيير `r.minutes`. يقول الدليل إن قيمة المرجع الثابت لا تتغير؛ الذي يتغير هو خاصية النسخة الأساسية.
+
+### 5. mutating وinout
+
+دالة الـ struct التي تغيّر خصائص الـ struct نفسه يجب أن توسَم بـ `mutating`، ولا تُستدعى حينئذ إلا على `var`. والدالة التي يجب أن تغيّر struct تعطيها تأخذه `inout` وتمرّره بـ `&`. أما دالة الصنف فلا تحتاج أيًّا من الكلمتين.
+
+### 6. المجموعات تُنسخ كقيم
+
+`var ys = xs` ثم `ys[0].minutes = 99` لا تغيّر `xs` حين تكون العناصر structs. ويضيف الدليل أن المصفوفات والقواميس والنصوص تتشارك التخزين كسولًا وتنسخ قبل التغيير مباشرة، فيكون السلوك دائمًا كأن النسخ تم فورًا. وإذا كانت العناصر نسخ أصناف فنسخة المصفوفة منفصلة لكن النسخ التي بداخلها ما زالت مشتركة.
+
+### 7. قارن بالقيمة أو بالهوية
+
+ليس للـ struct `==` حتى تضيف `Equatable` (والـ struct البسيطة ذات الحقول القابلة للمقارنة تحصل عليه مولَّدًا). و`===` تعمل على نسخ الأصناف فقط. وفي الصنف تكون `==` ما تعرّفه أنت، وبدونها لا تعطيك اللغة شيئًا تقارن به سوى الهوية.
+
+### 8. اختر
+
+ابدأ بـ struct. وانتقل إلى class حين يحتاج إطار عمل إلى class (Objective-C)، أو حين يكون للشيء هوية يجب الحفاظ عليها، مثل مشغّل أو مفوّض أو اتصال مشترك.
+
+## شاهدها
+
+<Mermaid
+	caption="الإسناد ينسخ الـ struct، لكنه لا يضيف للـ class إلا اسمًا آخر للنسخة نفسها."
+	chart={`flowchart LR
+    subgraph V["struct: var s2 = s1"]
+      S1["s1: Slot (25)"]
+      S2["s2: Slot (25), a copy"]
+    end
+    subgraph R["class: let r2 = r1"]
+      R1["r1"] --> I["one Reminder (25)"]
+      R2["r2"] --> I
+    end`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+المهمة الصغيرة نفسها في اللغات الثلاث: انسخ تذكيرًا وغيّر النسخة، ومرّره إلى دالة تضيف 10، وانسخ قائمة منها، وقارن. ليس في Dart struct فـ«القيمة» فيها record؛ وأقرب شيء في Kotlin هو data class لكنه يبقى نوعًا مرجعيًا كما يبيّن القسم التالي. التبويبات الثلاثة برامج كاملة.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="vr.dart (dart run vr.dart)"
+// Dart: every class is a reference type. A record is the closest thing to a value.
+class Reminder {
+  Reminder(this.name, this.minutes);
+  String name;
+  int minutes;
+}
+
+typedef Slot = ({String name, int minutes});
+
+void bumpClass(Reminder r) => r.minutes += 10;
+Slot bumpValue(Slot s) => (name: s.name, minutes: s.minutes + 10);
+
+void main() {
+  final r1 = Reminder('Fajr', 25);
+  final r2 = r1;
+  r2.minutes = 5;
+  print('class:  r1=${r1.minutes} r2=${r2.minutes} same=${identical(r1, r2)}');
+
+  const Slot s1 = (name: 'Fajr', minutes: 25);
+  var s2 = s1;
+  s2 = (name: s2.name, minutes: 5);
+  print('value:  s1=${s1.minutes} s2=${s2.minutes}');
+
+  bumpClass(r1);
+  print('after bumpClass: r1=${r1.minutes}');
+  s2 = bumpValue(s2);
+  print('after bumpValue: s2=${s2.minutes}');
+
+  final xs = <Slot>[s1];
+  final ys = List<Slot>.of(xs);
+  ys[0] = (name: 'Fajr', minutes: 99);
+  print('arrays of value: xs=${xs[0].minutes} ys=${ys[0].minutes}');
+
+  final rs = <Reminder>[r1];
+  final qs = List<Reminder>.of(rs);
+  qs[0].minutes = 77;
+  print('arrays of class: rs=${rs[0].minutes} qs=${qs[0].minutes}');
+
+  print('equal: ${s1 == (name: 'Fajr', minutes: 25)} ${identical(r1, Reminder('Fajr', 15))} ${identical(r1, r1)}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Vr.kt (kotlinc Vr.kt -d out, then java -cp out:kotlin-stdlib.jar VrKt)"
+// Kotlin: every class (data classes too) is a reference type; copy() makes a new instance.
+class Reminder(var name: String, var minutes: Int)
+
+data class Slot(val name: String, val minutes: Int)
+
+fun bumpClass(r: Reminder) { r.minutes += 10 }
+fun bumpValue(s: Slot): Slot = s.copy(minutes = s.minutes + 10)
+
+fun main() {
+    val r1 = Reminder("Fajr", 25)
+    val r2 = r1
+    r2.minutes = 5
+    println("class:  r1=${r1.minutes} r2=${r2.minutes} same=${r1 === r2}")
+
+    val s1 = Slot("Fajr", 25)
+    var s2 = s1
+    s2 = s2.copy(minutes = 5)
+    println("value:  s1=${s1.minutes} s2=${s2.minutes}")
+
+    bumpClass(r1)
+    println("after bumpClass: r1=${r1.minutes}")
+    s2 = bumpValue(s2)
+    println("after bumpValue: s2=${s2.minutes}")
+
+    val xs = mutableListOf(s1)
+    val ys = xs.toMutableList()
+    ys[0] = Slot("Fajr", 99)
+    println("arrays of value: xs=${xs[0].minutes} ys=${ys[0].minutes}")
+
+    val rs = mutableListOf(r1)
+    val qs = rs.toMutableList()
+    qs[0].minutes = 77
+    println("arrays of class: rs=${rs[0].minutes} qs=${qs[0].minutes}")
+
+    println("equal: ${s1 == Slot("Fajr", 25)} ${r1 === Reminder("Fajr", 15)} ${r1 === r1}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="vr.swift (swiftc vr.swift -o vr)"
+// Swift: struct is a value type (copied on assignment); class is a reference type.
+final class Reminder {
+    var name: String
+    var minutes: Int
+    init(name: String, minutes: Int) {
+        self.name = name
+        self.minutes = minutes
+    }
+}
+
+struct Slot: Equatable {
+    var name: String
+    var minutes: Int
+}
+
+func bumpClass(_ r: Reminder) { r.minutes += 10 }
+func bumpValue(_ s: inout Slot) { s.minutes += 10 }
+
+let r1 = Reminder(name: "Fajr", minutes: 25)
+let r2 = r1
+r2.minutes = 5
+print("class:  r1=\(r1.minutes) r2=\(r2.minutes) same=\(r1 === r2)")
+
+let s1 = Slot(name: "Fajr", minutes: 25)
+var s2 = s1
+s2.minutes = 5
+print("value:  s1=\(s1.minutes) s2=\(s2.minutes)")
+
+bumpClass(r1)
+print("after bumpClass: r1=\(r1.minutes)")
+bumpValue(&s2)
+print("after bumpValue: s2=\(s2.minutes)")
+
+let xs = [s1]
+var ys = xs
+ys[0].minutes = 99
+print("arrays of value: xs=\(xs[0].minutes) ys=\(ys[0].minutes)")
+
+let rs = [r1]
+let qs = rs
+qs[0].minutes = 77
+print("arrays of class: rs=\(rs[0].minutes) qs=\(qs[0].minutes)")
+
+print("equal: \(s1 == Slot(name: "Fajr", minutes: 25)) \(r1 === Reminder(name: "Fajr", minutes: 15)) \(r1 === r1)")
+```
+
+</TabItem>
+</Tabs>
+
+الناتج كما التُقط عند التشغيل هنا:
+
+```text title="output (identical in Dart, Kotlin, and Swift in both language modes)"
+class:  r1=5 r2=5 same=true
+value:  s1=25 s2=5
+after bumpClass: r1=15
+after bumpValue: s2=15
+arrays of value: xs=25 ys=99
+arrays of class: rs=77 qs=77
+equal: true false true
+```
+
+اقرأ السطرين الأخيرين من تبويب Swift بتمعّن. `let qs = rs` ثم `qs[0].minutes = 77` مسموحة رغم أن `qs` من `let`، لأن المصفوفة تحمل مراجع والتغيير يذهب إلى النسخة المشتركة. و`Reminder(...)` مقارنةً بـ `===` تعطي `false` رغم أنها تحمل الأرقام نفسها: هوية لا مساواة.
+
+والـ data class في Kotlin ليست نوع قيمة. تحققنا بـ `val a = Slot(...)` و`val b = a` و`val c = a.copy()`: طبعت `a === b` القيمة `true`، وطبعت `a === c` القيمة `false`، وطبعت `a == c` القيمة `true`. الإسناد يشارك؛ و`copy()` وحدها تصنع نسخة جديدة، والمساواة بالمحتوى.
+
+الآن الخطأ نفسه في كل لغة: تغيير خاصية قيمة أعلنتها ثابتة. وهذا ما قالته كل أداة:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error, record field)"
+e1.dart:4:5: Error: The setter 'minutes' isn't defined for the type '({int minutes, String name})'.
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error, val property)"
+E1.kt:4:7: error: 'val' cannot be reassigned.
+    s.minutes = 5
+      ^^^^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode (let struct)"
+e1.swift:3:3: error: cannot assign to property: 's' is a 'let' constant
+```
+
+</TabItem>
+</Tabs>
+
+## المزيد من Swift: mutating، وصنف لا يحتاج كلمة
+
+```swift title="m.swift (swiftc m.swift -o m)"
+struct Counter {
+    var count = 0
+    // mutating lets a method change the struct's own properties.
+    mutating func increment() { count += 1 }
+    func doubled() -> Counter { Counter(count: count * 2) }
+}
+var c = Counter()
+c.increment()
+c.increment()
+let d = c.doubled()
+print(c.count, d.count)
+
+final class Box {
+    var count = 0
+    func increment() { count += 1 }   // no mutating keyword for classes
+}
+let b = Box()
+b.increment()
+print(b.count)
+```
+
+```text title="output (Swift 5 and Swift 6 mode)"
+2 4
+1
+```
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="let على struct تجمّد القيمة كلها؛ وlet على class تجمّد المرجع فقط">
+`let s = Slot(name: "Fajr", minutes: 25)` ثم `s.minutes = 5` فشلت بـ `cannot assign to property: 's' is a 'let' constant`. ومعامل الدالة ثابت أيضًا: `func shorten(_ s: Slot) { s.minutes = 5 }` فشلت بالرسالة نفسها. أما نسخة class من `let` فتقبل `r.minutes = 5` كما يبيّن الناتج أعلاه. وفي Dart يقبل الكائن `final` أيضًا تغيير حقوله.
+</Callout>
+
+<Callout type="pitfall" title="دالة الـ struct تحتاج mutating لتغيّر نفسها">
+`func increment() { count += 1 }` داخل struct فشلت بـ `left side of mutating operator isn't mutable: 'self' is immutable`. اوسم الدالة بـ `mutating` وناد عليها على `var`.
+</Callout>
+
+<Callout type="pitfall" title="لا يتبادل == و=== الأدوار">
+الـ struct بلا `Equatable` ترفض `==`: `binary operator '==' cannot be applied to two 'Slot' operands`. و`===` على struct فشلت بـ `argument type 'Slot' expected to be an instance of a class or class-constrained type`. أضف `Equatable` للمقارنة بالقيمة؛ واستعمل `===` على نسخ الأصناف فقط. وفي Kotlin تقارن `==` على data class المحتوى وتقارن `===` الهوية، كما في مختبرنا.
+</Callout>
+
+<Callout type="pitfall" title="مصفوفة كائنات منسوخة تظل تتشارك الكائنات">
+في الناتج أعلاه، `arrays of class: rs=77 qs=77` تبيّن أن نسخ المصفوفة لم ينسخ الـ `Reminder` التي تحملها. وهذا مثل `List.of` في Dart و`toMutableList` في Kotlin: القائمة جديدة، والكائنات ليست كذلك.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
+
+- في جانب Dart، `ThemeState` هو الكائن بأسلوب القيمة في التطبيق، و`DioClient` هو الـ singleton المشترك؛ انظر البطاقة أدناه.
+- تعلن ملفات Swift تحت `ios/Runner/Adhan/` كلًّا من `AdhanPlayer` و`AdhanNotificationCenterDelegate` و`IosAdhanBridge` كأصناف، و`AdhanNotificationPayload` كـ struct خصائصها الخمس كلها `let`، و`AdhanSoundLibrary` كـ enum بلا حالات لا يحمل إلا أعضاء ساكنة. و`AppDelegate` صنف أيضًا.
+
+<RepoSnapshot keys={['value_class_usage', 'singleton_usage']} />
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `vr.dart` ونفّذ `dart run vr.dart`.
+
+**Kotlin**: احفظ `Vr.kt` وترجمه بـ `~/tools/kotlinc/bin/kotlinc Vr.kt -d out` ثم نفّذ `java -cp out:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar VrKt`.
+
+**Swift**: احفظ `vr.swift` ونفّذ `swiftc -swift-version 5 vr.swift -o vr5 && ./vr5`، ثم الأمر نفسه مع `-swift-version 6`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="ماذا يطبع كل سطر؟">
+مع `struct Slot { var minutes: Int }` و`var a = Slot(minutes: 1)` و`var b = a` و`b.minutes = 2`، قل كم تساوي `a.minutes`. ثم غيّر `struct` إلى `final class` (مع `init`) و`var` إلى `let`، وقل كم تساوي `a.minutes` الآن. اكتب الجوابين قبل أن تنفذ شيئًا.
+
+<Criteria>
+- الجوابان مكتوبان قبل التنفيذ.
+- جملة عن سبب اختلافهما.
+- البرنامجان تُرجما وشُغّلا.
+</Criteria>
+<Hint>اسأل: هل `var b = a` تصنع نسخة ثانية أم اسمًا ثانيًا؟</Hint>
+<Solution>
+في الـ struct تساوي `a.minutes` القيمة 1. وفي الـ class تساوي 2، لأن `b` و`a` يسميان نسخة واحدة. الـ struct تُنسخ عند الإسناد، والـ class لا.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="انقل مختبر التذكير">
+اكتب برنامج Swift بنفسك انطلاقًا من تبويب Dart، دون نسخ تبويب Swift. استعمل final class وstruct مع `Equatable` و`inout` لزيادة الـ struct ونسخ مصفوفة لكل منهما. ترجمه في الوضعين وقارن الناتج بالأسطر السبعة أعلاه.
+
+<Criteria>
+- يُترجم بـ `-swift-version 5` وبـ `-swift-version 6` بلا تحذير.
+- يطبع الأسطر السبعة نفسها.
+- جملة عن سبب ظهور 77 مرتين في `arrays of class`.
+</Criteria>
+<Hint>الـ record في Dart `({String name, int minutes})` يصبح struct في Swift، و`identical` في Dart تصبح `===`.</Hint>
+<Solution>
+طبعت نسختنا الأسطر السبعة في الوضعين. وجواب نموذجي للبند الأخير: المصفوفة المنسوخة تحمل المراجع نفسها، فالتغيير عبر إحداهما يُرى عبر الأخرى.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="صنّف أنواع Swift في التطبيق">
+افتح ملفات Swift تحت `ios/Runner/Adhan/` (للقراءة فقط، لا تعدّلها). لكل إعلان `class` أو `struct` أو `enum` قل أي نوع هو، وهل كنت ستُبقي هذا الاختيار لو أعدت كتابته. ثم قل ماذا ستحتاج إلى تغييره لو صارت `AdhanNotificationPayload` صنفًا.
+
+<Criteria>
+- كل نوع مسمّى بنوعه.
+- سبب لكل منها يستعمل الهوية أو الحالة المشتركة أو Objective-C أو «بيانات فقط».
+- للحمولة: ما الذي يعتمد على كونها struct.
+</Criteria>
+<Hint>انظر ماذا يفعل كل نوع: يحمل بيانات، أو يشغّل صوتًا، أو يستقبل نداءات النظام، أو يجمع ثوابت فقط.</Hint>
+<Solution>
+في 2026-11-12 أعلنت ملفات Adhan كلًّا من `AdhanPlayer` و`AdhanNotificationCenterDelegate` و`IosAdhanBridge` كأصناف (تملك حالة، وتستقبل نداءات النظام أو الـ plugin، وترث أو تطبّق أنواعًا مبنية على Objective-C)، و`AdhanNotificationPayload` كـ struct بخمس خصائص `let`، و`AdhanSoundLibrary` كـ enum بلا حالات يُستعمل كمساحة أسماء للأعضاء الساكنة. إبقاؤها كما هي معقول. وجعل الحمولة صنفًا يضيف مشاركة بالمرجع بلا فائدة: خصائصها ثوابت وهي نسخة مفككة مما أرسلته Dart. يمكن أن يبقى `init?` الفاشل، وكلفة الصنف أن حاملَين قد يتشاركان نسخة واحدة ويضطران للتفكير في الهوية.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="بعد `var b = a` حيث a هي struct في Swift، ماذا تغيّر `b.x = 9`؟"
+	options={['a وb معًا', 'b فقط', 'a فقط', 'لا شيء، لا تُترجم']}
+	answer={1}
+	explain="الـ struct نوع قيمة: يقول الدليل إنها تُنسخ عند إسنادها إلى متغير أو ثابت، فـ a وb نسختان منفصلتان."
+/>
+<Question
+	id="q2"
+	prompt="بعد `let r2 = r1` حيث r1 نسخة صنف، أيها صحيح؟"
+	options={['r2 نسخة', 'r1 === r2 صحيحة', 'r2 لا يمكنها تغيير r1', 'كلتاهما nil']}
+	answer={1}
+	explain="الأصناف أنواع مرجعية: الإسناد يصنع اسمًا ثانيًا للنسخة نفسها، ومعامل الهوية === يخبرك بذلك."
+/>
+<Question
+	id="q3"
+	prompt="لماذا تستطيع كتابة `r.minutes = 5` و`r` نسخة صنف من `let`؟"
+	options={['let تُتجاهل مع الأصناف', 'let تثبّت المرجع لا خصائص النسخة', 'خلل في المترجم', 'داخل init فقط']}
+	answer={1}
+	explain="يقول دليل اللغة إن المرجع الثابت نفسه لا يتغير؛ الذي يتغير هو خاصية النسخة الأساسية."
+/>
+<Question
+	id="q4"
+	prompt="ماذا تحتاج دالة struct تغيّر خصائص الـ struct نفسه؟"
+	options={['الكلمة inout على الدالة', 'الكلمة mutating، وvar لاستدعائها', 'أن تعيد struct جديدة', 'لا شيء']}
+	answer={1}
+	explain="حصل مختبرنا على left side of mutating operator isn't mutable: self is immutable بدونها. ومعها جعل استدعاء increment مرتين count تساوي 2."
+/>
+<Question
+	id="q5"
+	prompt="هل الـ data class في Kotlin نوع قيمة؟"
+	options={['نعم، مثل struct في Swift', 'لا، هي نوع مرجعي؛ وcopy() تصنع نسخة جديدة', 'فقط حين تكون خصائصها val', 'فقط داخل قائمة']}
+	answer={1}
+	explain="في مختبرنا أعطت val b = a القيمة a === b صحيحة، ولم تنتج نسخة مختلفة إلا copy()، بينما قارنت == المحتوى."
+/>
+<Question
+	id="q6"
+	prompt="أي سبب تذكره صفحة Apple لاختيار class بدل structure؟"
+	options={['الأصناف أسرع دائمًا', 'التوافق مع Objective-C، أو الحاجة إلى التحكم في الهوية', 'الـ structs لا تملك دوال', 'الـ structs لا توضع في مصفوفات']}
+	answer={1}
+	explain="تقول الصفحة استعمل الـ structures افتراضيًا، واستعمل الأصناف حين تحتاج التوافق مع Objective-C أو التحكم في هوية البيانات."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Structures and Classes (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/)
+- [Methods: mutating (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/methods/)
+- [Choosing Between Structures and Classes (Apple)](https://developer.apple.com/documentation/swift/choosing-between-structures-and-classes)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تكتب أول شاشة iOS لك، وفي **M5** تنمذج الحالة. وتقرير هل الشيء struct (قيمة تنسخها) أم class (هوية تشاركها) هو القرار الأول لكل نوع جديد.
+</FeedsInto>

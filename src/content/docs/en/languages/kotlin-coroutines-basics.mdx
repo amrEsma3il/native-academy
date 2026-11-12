@@ -1,0 +1,612 @@
+---
+title: "Coroutines from zero"
+description: "How Kotlin runs many tasks at once without blocking threads: suspend functions, launch and async, structured concurrency, cooperative cancellation and dispatchers, compared with Dart futures and Swift async/await."
+kind: lesson
+goal: "Write and run Kotlin coroutines that run concurrently, cancel properly and report errors, and map each idea to a Dart Future or an isolate and to Swift async/await."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-errors]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (Future, async/await, Isolate.run needs Dart 2.19; every snippet ran with Dart 3.12.2)"
+  android: "Kotlin with kotlinx-coroutines-core-jvm 1.11.0 (compiled with kotlinc 2.3.20, run on JRE 21; Main-thread and lifecycle scopes are docs-only)"
+  ios: "Swift 5 and Swift 6 language modes (compiled and run in both)"
+verified_on: 2026-11-12
+concepts: [async-await]
+feedsInto: [M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A **coroutine** is a waiter who takes your order, walks away to serve other tables while the kitchen cooks, and comes back when the food is ready, instead of standing at your table doing nothing.
+
+## Why it exists, and a short history
+
+Apps wait all the time: for the network, for a disk, for a timer. If the main thread waits, the screen freezes (lessons A3 and A4). The old fix was to start another thread for each wait, but threads are heavy. Kotlin's documentation defines a coroutine as "a suspendable computation that lets you write concurrent code in a clear, sequential style", and says that on the JVM all coroutines still run on threads managed by the operating system. The difference is that a coroutine can **suspend**, pause without holding its thread, so a few threads can serve thousands of coroutines. Dart reached a similar goal with `Future` and `async`/`await` on a single event loop, plus **isolates** for real parallel work (each isolate "has its own isolated memory, and its own event loop"). Swift added `async`/`await` and `Task`; Apple's page calls a `Task` "a unit of asynchronous work", and it is available from iOS 13.0.
+
+Coroutines are a library, not part of the Kotlin language itself: the `suspend` keyword is in the language, but `launch`, `async`, `delay` and the dispatchers come from `kotlinx.coroutines`. The labs here use `kotlinx-coroutines-core-jvm` version 1.11.0, downloaded from Maven Central and checked against its published SHA-1.
+
+## Step by step
+
+First, eight terms:
+- **Suspend function**: a function marked `suspend` that may pause and resume later. Kotlin's page says you can only call it from another suspending function (or a coroutine).
+- **Coroutine builder**: a function that starts a coroutine: `launch`, `async`, `runBlocking`, `withContext`, `coroutineScope`.
+- **Scope**: the object (`CoroutineScope`) that owns a group of coroutines.
+- **Job**: the handle of a coroutine, with `cancel()` and `join()`.
+- **Deferred**: the handle of an `async` coroutine; `await()` returns its result.
+- **Structured concurrency**: coroutines form a tree, and a parent waits for its children.
+- **Dispatcher**: the choice of which thread or pool runs the coroutine.
+- **Cooperative cancellation**: a cancelled coroutine stops only when it checks or suspends.
+
+### 1. suspend functions
+
+`delay(300)` is a suspend function: Kotlin's API page says it delays the coroutine "without blocking a thread". Any function you write that calls `delay` (or another suspend function) must itself be `suspend`. Calling it from a plain `fun main()` is a compile error, shown below.
+
+### 2. launch and async
+
+`launch { }` starts a coroutine and returns a `Job`; you do not get a result. `async { }` returns a `Deferred<T>`, and `await()` gives the result. Two `async` calls that do not depend on each other run concurrently: in our lab two 300 ms calls took about 300 ms together and about 600 ms one after the other.
+
+### 3. runBlocking and coroutineScope
+
+`runBlocking` bridges blocking code and coroutines: Kotlin's API page says it blocks "the current thread until its completion", and it is meant for `main` functions and tests, not for app code. Inside a suspend function you use `coroutineScope { }` instead: it suspends (it does not block) until its block and every child have finished.
+
+### 4. Structured concurrency
+
+Kotlin's page says a parent coroutine waits for its children before it finishes, and that if the parent "fails or gets canceled, all its child coroutines are recursively canceled too". Our lab shows both halves: the `coroutineScope` printed "after coroutineScope" only after both children finished, and a child that threw cancelled its sibling and made the scope throw.
+
+### 5. Cancellation is cooperative
+
+Kotlin's cancellation page says: "coroutine cancellation is cooperative". A coroutine reacts only when it suspends (`delay` checks) or checks explicitly with `isActive` or `ensureActive()`. A loop that calls the blocking `Thread.sleep` never checks, so cancelling it does nothing: in our lab the "rude" coroutine printed all five steps after `cancel()`.
+
+### 6. delay versus Thread.sleep
+
+On a single thread, three coroutines that each `delay(200)` finish in about 200 ms together, because each suspends and lets the others run. Three that each `Thread.sleep(200)` take about 600 ms, because each blocks the only thread.
+
+### 7. Dispatchers and withContext
+
+`Dispatchers.Default` is "backed by a shared pool of threads", with at most as many threads as CPU cores (at least two). `Dispatchers.IO` is for blocking input and output, and the API page says it "shares threads with the Default dispatcher", which is why our lab printed the same `DefaultDispatcher-worker` thread name for both. `withContext(Dispatchers.Default) { }` runs a block on another dispatcher, suspends until it finishes, and returns its result on the original one.
+
+### 8. Exceptions in launch and async
+
+Kotlin's page says builders come in two flavours: `launch` propagates exceptions automatically, and `async` exposes them for the user to consume with `await`. In our lab `launch` handed its exception to the `CoroutineExceptionHandler`, while the `async` printed nothing until `await()` threw. A `try/catch` around `launch { }` itself does not see the failure, because the coroutine runs later.
+
+## See it
+
+<Mermaid
+	caption="Coroutines form a tree. The parent waits for its children; a failing child cancels its siblings and the failure goes up to the scope."
+	chart={`flowchart TB
+    P["coroutineScope (parent)"]
+    A["launch: child A"]
+    B["launch: child B"]
+    C["async: child C"]
+    P --> A
+    P --> B
+    P --> C
+    B -. "throws: cancels A and C" .-> P`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['async-await']} />
+
+The same small task in all three languages: fetch the prayer times of two cities, first one after the other and then concurrently, and report an error. Dart adds an isolate for CPU work. The Kotlin lab has eight parts (suspend and async, structured concurrency, failing child, cancellation, delay versus sleep, dispatchers, exceptions, `runCatching`). Swift is taught properly in lessons B12 to B21; its tab is short on purpose, and its `async`/`await` comes back in B20.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="async_lab.dart (run with: dart run async_lab.dart)"
+// Dart async lab (B10 comparison): Future, await, Future.wait, errors, Isolate.run.
+import 'dart:isolate';
+
+Future<String> fetchPrayerTimes(String city) async {
+  await Future.delayed(const Duration(milliseconds: 300)); // pretend network
+  return '$city: Fajr 04:55';
+}
+
+int heavySum(int n) {
+  var s = 0;
+  for (var i = 0; i < n; i++) {
+    s += i;
+  }
+  return s;
+}
+
+Future<void> main() async {
+  // 1. Sequential vs concurrent.
+  final sw = Stopwatch()..start();
+  await fetchPrayerTimes('Cairo');
+  await fetchPrayerTimes('Riyadh');
+  final seq = sw.elapsedMilliseconds;
+  sw.reset();
+  final both = await Future.wait([fetchPrayerTimes('Cairo'), fetchPrayerTimes('Riyadh')]);
+  final conc = sw.elapsedMilliseconds;
+  print('1. ${both.join(' | ')}');
+  print('1. sequential ~${seq ~/ 100 * 100} ms, concurrent ~${conc ~/ 100 * 100} ms');
+
+  // 2. A Future that throws: the error surfaces at await, and try/catch works.
+  Future<String> failing() async {
+    await Future.delayed(const Duration(milliseconds: 50));
+    throw StateError('child failed');
+  }
+
+  try {
+    await failing();
+  } catch (e) {
+    print('2. await threw: $e');
+  }
+
+  // 3. Siblings are NOT cancelled when one Future fails: there is no structured scope.
+  final order = <String>[];
+  final sibling = Future.delayed(const Duration(milliseconds: 200), () => order.add('sibling finished'));
+  try {
+    await Future.wait([failing(), sibling]); // default eagerError: false
+  } catch (e) {
+    order.add('Future.wait threw');
+  }
+  print('3. default eagerError: ${order.join(' -> ')}');
+  order.clear();
+  final sibling2 = Future.delayed(const Duration(milliseconds: 200), () => order.add('sibling finished'));
+  try {
+    await Future.wait([failing(), sibling2], eagerError: true);
+  } catch (e) {
+    order.add('Future.wait threw');
+  }
+  await sibling2;
+  print('3. eagerError: true: ${order.join(' -> ')}');
+
+  // 4. Isolates: real parallel work with its own memory and event loop.
+  print('4. main isolate: ${Isolate.current.debugName}');
+  final result = await Isolate.run(() => '${Isolate.current.debugName}: ${heavySum(1000)}');
+  print('4. Isolate.run -> $result');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="CoroLab.kt (kotlinc CoroLab.kt -cp kotlinx-coroutines-core-jvm-1.11.0.jar -d out)"
+// Coroutines lab (B10), kotlinx-coroutines-core-jvm 1.11.0.
+import kotlinx.coroutines.*
+import kotlin.system.measureTimeMillis
+
+fun thread() = Thread.currentThread().name
+
+// A suspend function: it can pause without blocking its thread.
+suspend fun fetchPrayerTimes(city: String): String {
+    delay(300) // pretend network
+    return "$city: Fajr 04:55"
+}
+
+fun main() = runBlocking {
+    // 1. Sequential vs concurrent.
+    val seq = measureTimeMillis {
+        fetchPrayerTimes("Cairo"); fetchPrayerTimes("Riyadh")
+    }
+    val conc = measureTimeMillis {
+        val a = async { fetchPrayerTimes("Cairo") }
+        val b = async { fetchPrayerTimes("Riyadh") }
+        println("1. ${a.await()} | ${b.await()}")
+    }
+    println("1. sequential ~${seq / 100 * 100} ms, concurrent ~${conc / 100 * 100} ms")
+
+    // 2. Structured concurrency: coroutineScope waits for every child.
+    coroutineScope {
+        launch { delay(200); println("2. child A done") }
+        launch { delay(100); println("2. child B done") }
+        println("2. scope body finished, waiting for children")
+    }
+    println("2. after coroutineScope")
+
+    // 3. A failing child cancels its sibling and the scope rethrows.
+    try {
+        coroutineScope {
+            launch {
+                try { delay(1000); println("3. sibling finished") }
+                catch (e: CancellationException) { println("3. sibling cancelled"); throw e }
+            }
+            launch { delay(50); throw IllegalStateException("child failed") }
+        }
+    } catch (e: IllegalStateException) {
+        println("3. scope threw: ${e.message}")
+    }
+
+    // 4. Cancellation is cooperative.
+    val polite = launch {
+        repeat(5) { i -> println("4. polite $i"); delay(100) }
+    }
+    val rude = launch(Dispatchers.Default) {
+        repeat(5) { i -> println("4. rude $i"); Thread.sleep(100) } // never checks for cancellation
+    }
+    delay(150)
+    polite.cancelAndJoin(); rude.cancel(); rude.join()
+    println("4. rude isCancelled=${rude.isCancelled}")
+
+    // 5. delay vs Thread.sleep on ONE thread.
+    val viaDelay = measureTimeMillis {
+        coroutineScope { repeat(3) { launch { delay(200) } } }
+    }
+    val viaSleep = measureTimeMillis {
+        coroutineScope { repeat(3) { launch { Thread.sleep(200) } } }
+    }
+    println("5. delay x3 ~${viaDelay / 100 * 100} ms, Thread.sleep x3 ~${viaSleep / 100 * 100} ms (same single thread)")
+
+    // 6. Dispatchers and withContext.
+    println("6. runBlocking: ${thread()}")
+    launch(Dispatchers.Default) { println("6. Default: ${thread().substringBeforeLast('-')}") }.join()
+    launch(Dispatchers.IO) { println("6. IO: ${thread().substringBeforeLast('-')}") }.join()
+    val where = withContext(Dispatchers.Default) { thread().substringBeforeLast('-') }
+    println("6. withContext(Default) ran on $where, back on ${thread()}")
+
+    // 7. Exceptions: launch reports to the scope, async holds it until await().
+    val handler = CoroutineExceptionHandler { _, e -> println("7. handler got ${e::class.simpleName}: ${e.message}") }
+    val scope = CoroutineScope(SupervisorJob() + handler)
+    scope.launch { throw RuntimeException("from launch") }.join()
+    val deferred = scope.async { throw RuntimeException("from async") }
+    println("7. async did not throw yet")
+    try { deferred.await() } catch (e: RuntimeException) { println("7. await threw: ${e.message}") }
+
+    // 8. runCatching also swallows CancellationException.
+    val job = launch {
+        val r = runCatching { delay(1000) }
+        println("8. runCatching returned: ${r.exceptionOrNull()?.let { it::class.simpleName }}")
+        println("8. coroutine still running after cancel? isActive=$isActive")
+    }
+    delay(100)
+    job.cancelAndJoin()
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="main.swift (swiftc main.swift -o lab; the file must be named main.swift for top-level await)"
+// Swift async/await, short version (taught properly in B20).
+import Foundation
+
+func fetchPrayerTimes(_ city: String) async -> String {
+    try? await Task.sleep(nanoseconds: 300_000_000) // pretend network
+    return "\(city): Fajr 04:55"
+}
+
+enum Oops: Error { case childFailed }
+
+func failing() async throws -> String {
+    try await Task.sleep(nanoseconds: 50_000_000)
+    throw Oops.childFailed
+}
+
+func elapsedMs(since start: Date) -> Int { Int(Date().timeIntervalSince(start) * 1000) / 100 * 100 }
+
+let t0 = Date()
+_ = await fetchPrayerTimes("Cairo")
+_ = await fetchPrayerTimes("Riyadh")
+let seq = elapsedMs(since: t0)
+
+let t1 = Date()
+async let a = fetchPrayerTimes("Cairo")
+async let b = fetchPrayerTimes("Riyadh")
+let both = await (a, b)
+let conc = elapsedMs(since: t1)
+
+print("1. \(both.0) | \(both.1)")
+print("1. sequential ~\(seq) ms, concurrent ~\(conc) ms")
+do {
+    _ = try await failing()
+} catch {
+    print("2. await threw: \(error)")
+}
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here. Timings are rounded to the nearest 100 ms and will vary a little on your machine:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+1. Cairo: Fajr 04:55 | Riyadh: Fajr 04:55
+1. sequential ~600 ms, concurrent ~300 ms
+2. await threw: Bad state: child failed
+3. default eagerError: sibling finished -> Future.wait threw
+3. eagerError: true: Future.wait threw -> sibling finished
+4. main isolate: main
+4. Isolate.run -> _RemoteRunner._remoteExecute: 499500
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+1. Cairo: Fajr 04:55 | Riyadh: Fajr 04:55
+1. sequential ~600 ms, concurrent ~300 ms
+2. scope body finished, waiting for children
+2. child B done
+2. child A done
+2. after coroutineScope
+3. sibling cancelled
+3. scope threw: child failed
+4. rude 0
+4. polite 0
+4. rude 1
+4. polite 1
+4. rude 2
+4. rude 3
+4. rude 4
+4. rude isCancelled=true
+5. delay x3 ~200 ms, Thread.sleep x3 ~600 ms (same single thread)
+6. runBlocking: main
+6. Default: DefaultDispatcher-worker
+6. IO: DefaultDispatcher-worker
+6. withContext(Default) ran on DefaultDispatcher-worker, back on main
+7. handler got RuntimeException: from launch
+7. async did not throw yet
+7. await threw: from async
+8. runCatching returned: JobCancellationException
+8. coroutine still running after cancel? isActive=false
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+1. Cairo: Fajr 04:55 | Riyadh: Fajr 04:55
+1. sequential ~600 ms, concurrent ~300 ms
+2. await threw: childFailed
+```
+
+</TabItem>
+</Tabs>
+
+One real compile error. A suspend function called from a plain `main`:
+
+```kotlin title="SuspendErr.kt"
+import kotlinx.coroutines.delay
+
+suspend fun load(): String {
+    delay(10)
+    return "data"
+}
+
+fun main() {
+    println(load())
+}
+```
+
+```text title="kotlinc (compile error)"
+kt/SuspendErr.kt:9:13: error: suspend function 'suspend fun load(): String' can only be called from a coroutine or another suspend function.
+    println(load())
+            ^^^^
+```
+
+Observed when run here:
+- Kotlin and Dart both ran the two fetches in about 300 ms concurrently and about 600 ms one after the other, and so did Swift (`async let`).
+- Structured concurrency worked in Kotlin: the scope waited for both children, and a failing child cancelled the sibling (`3. sibling cancelled`). Dart has nothing like it: by default `Future.wait` waited for the slow sibling before reporting the error (`sibling finished -> Future.wait threw`), and even with `eagerError: true` it threw early but the sibling still finished later (`Future.wait threw -> sibling finished`).
+- Cancellation: the well-behaved Kotlin coroutine stopped after two steps; the one blocked in `Thread.sleep` ran all five.
+- The Swift program printed identical output in Swift 5 and Swift 6 mode.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A Dart Future cannot be cancelled">
+The `Future` API page lists no cancel method, and our Dart lab shows the sibling finishing after the failure. Kotlin can cancel a whole tree of coroutines with one call, and the work stops at the next suspension point. In Dart you stop work with flags, timers, or by closing the stream or isolate that does it.
+</Callout>
+
+<Callout type="pitfall" title="A blocking call inside a coroutine ignores cancellation">
+Kotlin's page says that when you call `Thread.sleep()` from a coroutine, cancellation does not interrupt the thread (use `runInterruptible` to change that). Our "rude" coroutine ran all five steps after `cancel()`. Prefer `delay`, or call `ensureActive()` in loops that never suspend. Our fix (`ensureActive()` in the loop) printed `polite step 0` to `polite step 2` and stopped.
+</Callout>
+
+<Callout type="pitfall" title="Do not swallow the cancellation">
+Kotlin's cancellation page says to always rethrow cancellation exceptions. Our `runCatching { delay(1000) }` caught it and the coroutine carried on with `isActive=false` (lesson B9).
+</Callout>
+
+<Callout type="tip" title="Dart's isolates are not coroutines">
+An isolate has its own memory and event loop and shares nothing with the isolate that started it. `Isolate.run` (Dart 2.19+) runs a function in a new isolate and returns the result; our run printed `_RemoteRunner._remoteExecute: 499500` as the isolate's debug name and result. Kotlin coroutines share memory, so they need care with shared state (lesson A11).
+</Callout>
+
+<Callout type="verify" title="Main thread and lifecycle scopes are docs-only here">
+`Dispatchers.Main` needs an Android, JavaFX or Swing main dispatcher on the classpath: the API page says that accessing it "may throw an IllegalStateException if no main dispatchers are present". Our command-line labs have none, so none of this lesson's runs used it. Android's `viewModelScope` ("automatically canceled if the ViewModel is cleared", from Android's coroutines guide) and `repeatOnLifecycle` belong to Android lessons C17 and C18 and were not run in this lesson.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
+
+- Dart: the app uses `Future` and `async`/`await` everywhere and calls `Future.wait` in 7 places in `lib/`. It never calls `Isolate.run`, `Isolate.spawn` or `compute` (0 calls), and 3 files import `dart:isolate` (for ports, see lesson A11).
+- Native Kotlin: none of the Kotlin files under `android/` and `packages/` import `kotlinx.coroutines` yet (0 files), so there are no coroutines in the app today; the first ones will be yours in Part C.
+
+## Run it yourself
+
+**Dart**: save `async_lab.dart` and run `dart run async_lab.dart`. Then remove `eagerError: true` from the second `Future.wait` and compare the order.
+
+**Kotlin**: download `kotlinx-coroutines-core-jvm-1.11.0.jar` from Maven Central (`org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/`) and check it against the `.sha1` file beside it (ours matched `3d57dc678bd8d72a60e7adf0eca5c54e3f4f4b79`). Compile with `kotlinc CoroLab.kt -cp kotlinx-coroutines-core-jvm-1.11.0.jar -d out` and run `java -cp out:kotlinx-coroutines-core-jvm-1.11.0.jar:<path to kotlin-stdlib.jar> CoroLabKt`. On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`, with kotlinc 2.3.20 on JRE 21.
+
+**Swift**: save the program as `main.swift` and run `swiftc -swift-version 5 main.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the time">
+Three calls each take 300 ms (`delay(300)`). How long will they take 1) one after the other, 2) with `async` in one `coroutineScope`? Then say what changes if each call uses `Thread.sleep(300)` on a single thread.
+
+<Criteria>
+- Two predicted times.
+- One sentence about `Thread.sleep` on one thread.
+</Criteria>
+<Hint>`delay` suspends and lets others run. `Thread.sleep` holds the only thread.</Hint>
+<Solution>
+1) About 900 ms. 2) About 300 ms. With `Thread.sleep(300)` on a single thread, even the `async` version takes about 900 ms: each call holds the one thread, so nothing runs concurrently (our `delay` versus `Thread.sleep` lab showed 200 ms against 600 ms for three calls).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Fetch three cities at once">
+Write a Kotlin program that fetches three cities with `async`, waits with `awaitAll()`, prints each line, and prints the total time. Compile with the coroutines jar and run it.
+
+<Criteria>
+- Three `async` calls and an `awaitAll()`.
+- The total printed time is about 300 ms for three 300 ms calls.
+</Criteria>
+<Hint>`cities.map { async { fetchPrayerTimes(it) } }.awaitAll()` starts all three before waiting for any.</Hint>
+<Solution>
+We ran this solution:
+
+```kotlin title="Core10.kt"
+// B10 core task: fetch three cities concurrently and wait for all.
+import kotlinx.coroutines.*
+import kotlin.system.measureTimeMillis
+
+suspend fun fetchPrayerTimes(city: String): String {
+    delay(300)
+    return "$city: Fajr 04:55"
+}
+
+fun main() = runBlocking {
+    val cities = listOf("Cairo", "Riyadh", "Dubai")
+    val ms = measureTimeMillis {
+        val results = cities.map { async { fetchPrayerTimes(it) } }.awaitAll()
+        results.forEach(::println)
+    }
+    println("3 cities took ~${ms / 100 * 100} ms")
+}
+```
+
+```text title="output"
+Cairo: Fajr 04:55
+Riyadh: Fajr 04:55
+Dubai: Fajr 04:55
+3 cities took ~300 ms
+```
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Make a loop cancel properly">
+Write two coroutines on `Dispatchers.Default`: both loop five times, printing a step and calling `Thread.sleep(100)`. One never checks for cancellation and the other calls `ensureActive()` on each turn. Cancel both after 250 ms and show what each printed.
+
+<Criteria>
+- Both coroutines run, and both are cancelled after 250 ms.
+- Output shows the non-cooperative one finishing all its steps and the cooperative one stopping.
+- One sentence on why `delay` would have cancelled both.
+</Criteria>
+<Hint>`ensureActive()` throws a `CancellationException` when the coroutine is cancelled, and `delay` checks for cancellation when it suspends.</Hint>
+<Solution>
+We ran this solution:
+
+```kotlin title="Challenge10.kt"
+// B10 challenge: a loop that ignores cancellation, and the fix.
+import kotlinx.coroutines.*
+
+fun main() = runBlocking {
+    val busy = launch(Dispatchers.Default) {
+        var i = 0
+        while (i < 5) {            // never suspends and never checks isActive
+            println("busy step $i"); Thread.sleep(100); i++
+        }
+    }
+    val polite = launch(Dispatchers.Default) {
+        var i = 0
+        while (i < 5) {
+            ensureActive()         // throws CancellationException once cancelled
+            println("polite step $i"); Thread.sleep(100); i++
+        }
+    }
+    delay(250)
+    busy.cancel(); polite.cancel()
+    busy.join(); polite.join()
+    println("busy cancelled=${busy.isCancelled}, polite cancelled=${polite.isCancelled}")
+}
+```
+
+```text title="output"
+busy step 0
+polite step 0
+busy step 1
+polite step 1
+busy step 2
+polite step 2
+busy step 3
+busy step 4
+busy cancelled=true, polite cancelled=true
+```
+
+Both were cancelled (`isCancelled=true`), but the `busy` loop kept printing until step 4, while `polite` stopped after step 2 (the output interleaves the two). `delay` is a suspension point that checks for cancellation, so a loop using `delay(100)` instead of `Thread.sleep(100)` would have stopped too.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What can you only do with a suspend function?"
+	options={['Call it from any function', 'Call it from another suspend function or a coroutine', 'Run it on the main thread only', 'Use it without a library']}
+	answer={1}
+	explain="Kotlin's page says you can only call a suspending function from another suspending function. Calling load() from a plain main was a compile error in our lab."
+/>
+<Question
+	id="q2"
+	prompt="Two independent 300 ms calls run with async in one scope. About how long do they take?"
+	options={['About 600 ms', 'About 300 ms', 'About 900 ms', 'No time at all']}
+	answer={1}
+	explain="They run concurrently. One after the other they take about 600 ms."
+/>
+<Question
+	id="q3"
+	prompt="A child coroutine in a coroutineScope throws. What happens to its sibling and to the scope?"
+	options={['Nothing: the sibling finishes and the scope ignores the error', 'The sibling is cancelled and the scope rethrows the exception', 'The sibling restarts', 'The program exits at once']}
+	answer={1}
+	explain="Structured concurrency: a failing child cancels the scope's other children and the exception is rethrown to the caller. Our lab printed `sibling cancelled` and `scope threw`."
+/>
+<Question
+	id="q4"
+	prompt="A coroutine loops with Thread.sleep(100) and never checks isActive. What does cancel() do to it?"
+	options={['Stops it immediately', 'Nothing until it suspends or checks: it ran all five steps', 'Deletes the thread', 'Throws in the caller']}
+	answer={1}
+	explain="Cancellation is cooperative. Blocking calls do not check for it."
+/>
+<Question
+	id="q5"
+	prompt="Where does an exception thrown inside `async { }` show up?"
+	options={['At the async call', 'At await()', 'It is always printed', 'It is lost']}
+	answer={1}
+	explain="async holds the exception until you call await(); launch hands it to the scope or the CoroutineExceptionHandler."
+/>
+<Question
+	id="q6"
+	prompt="By default Dart's `Future.wait([failing, slowSibling])` does what when one future fails?"
+	options={['Cancels the slow sibling', 'Waits for all futures, then completes with the first error', 'Throws at once and stops the sibling', 'Retries both']}
+	answer={1}
+	explain="With eagerError false the returned future completes only after all futures finish. With eagerError true it throws early, but the sibling still runs to the end."
+/>
+</Quiz>
+
+## Further reading
+
+- [Coroutines basics (Kotlin)](https://kotlinlang.org/docs/coroutines-basics.html)
+- [Composing suspending functions (Kotlin)](https://kotlinlang.org/docs/composing-suspending-functions.html)
+- [Cancellation and timeouts (Kotlin)](https://kotlinlang.org/docs/coroutines-cancellation.html)
+- [Coroutine exceptions handling (Kotlin)](https://kotlinlang.org/docs/exception-handling.html)
+- [Dispatchers.IO (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-i-o.html)
+- [Dispatchers.Main (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-main.html)
+- [coroutineScope (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/coroutine-scope.html)
+- [Coroutines and lifecycle-aware scopes (Android)](https://developer.android.com/topic/libraries/architecture/coroutines)
+- [Concurrency in Dart](https://dart.dev/language/concurrency)
+- [Future.wait (Dart API)](https://api.dart.dev/stable/dart-async/Future/wait.html)
+- [Isolate.run (Dart API)](https://api.dart.dev/stable/dart-isolate/Isolate/run.html)
+- [Concurrency (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/)
+- [Task (Swift)](https://developer.apple.com/documentation/swift/task)
+
+## Feeds into
+
+<FeedsInto>
+In **M6** your network calls become suspend functions run from a scope that is cancelled with the screen, and in **M8** playback and downloads run in coroutines that must stop when the user leaves. Lesson B11 adds Flow, the coroutine version of a Stream.
+</FeedsInto>

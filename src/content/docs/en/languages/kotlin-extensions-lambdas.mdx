@@ -1,0 +1,726 @@
+---
+title: "Extensions, lambdas and scope functions"
+description: "How Dart, Kotlin and Swift add functions to types you do not own and pass behavior around: extensions, lambdas, function types, and Kotlin's five scope functions."
+kind: lesson
+goal: "Write a Kotlin extension and a lambda with a trailing-lambda call, say what each of let, run, with, apply and also receives and returns, and map them to Dart's extensions, closures, tear-offs and cascades."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-generics-interfaces]
+status: stable
+appliesTo:
+  flutter: "Dart 3.12 (every Dart snippet here ran with Dart 3.12.2)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-12
+concepts: []
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+An **extension** is a sticky note you attach to a type you did not write ("this string also knows how to shout"), and a **lambda** is a function small enough to hand to someone else as an argument.
+
+## Why it exists, and a short history
+
+You often want a helper that reads like part of a type you cannot change: a method on `String`, on a `BuildContext`, on a list from a library. Kotlin's documentation says extensions let you add functionality to a class or interface without modifying it, which is useful "when working with third-party libraries you can't modify directly". Dart's extension methods page describes the same idea ("add to existing APIs"), and Swift's guide says extensions "add new functionality to an existing class, structure, enumeration, or protocol type", including types whose source you do not have.
+
+A lambda is the other half. Dart's functions page says anonymous functions are also called lambdas or closures; Swift's guide says its closures are similar to "closures, anonymous functions, lambdas, and blocks in other programming languages" and can capture variables from the place where they are defined. Kotlin has the same idea plus a convention that makes calls read like built-in syntax (the trailing lambda), and five small library functions, the **scope functions**, that run a block of code "within the context of an object". Kotlin's documentation says they add no new technical capability: they only make code shorter and, used well, more readable.
+
+## Step by step
+
+First, nine terms:
+- **Receiver**: the object an extension or a block works on (`this` inside it).
+- **Extension function / property**: a function or property declared outside a type but called with dot syntax on its values.
+- **Lambda**: a function written as a value, such as `{ x -> x * 2 }` in Kotlin or `(x) => x * 2` in Dart.
+- **Function type**: the type of a function value, such as `(Int) -> Int` in Kotlin or `int Function(int)` in Dart.
+- **Higher-order function**: a function that takes a function or returns one.
+- **Trailing lambda**: Kotlin's rule that a lambda passed as the last argument may be written after the parentheses.
+- **Closure**: a function value that remembers variables from the scope where it was created.
+- **Tear-off**: a method or function used by name, without calling it, as a function value.
+- **Scope function**: `let`, `run`, `with`, `apply` or `also`: it runs a block with an object as the context.
+
+### 1. Add an extension
+
+In Kotlin you write the receiver type before the name: `fun String.shout() = uppercase() + "!"`. In Dart you wrap members in `extension StringX on String { ... }`; the page also lets you leave the name out. Both call as `'salam'.shout()`. Kotlin adds extension *properties* too, but they cannot have a backing field: the docs say "initializers are not allowed for extension properties", so you write a getter.
+
+### 2. Know the three limits of an extension
+
+An extension does not change the class. First, it is **resolved statically**: Kotlin's page says "the compiler determines which function to call based on the receiver type at compile time", and Dart's page says extension methods are "resolved against the static type of the receiver" (which is why they do not work on `dynamic`). Second, a **member wins**: Kotlin's page says that with the same receiver type, name and compatible arguments, "the member function takes precedence". Third, an extension declared outside its receiver type "can't access the receiver's private or protected members" (Kotlin). We ran all three below.
+
+### 3. Pass functions as values
+
+A function type lists parameter types and the return type: `(Int, Int) -> Int` in Kotlin, `int Function(int, int)` in Dart. A lambda fills it. A function that takes one is a higher-order function: `applyTwice(f, x) = f(f(x))`. In Kotlin, if the last parameter is a function you can write the lambda after the parentheses (`repeatLog(2) { i -> ... }`), and when a lambda has one parameter you can drop its name and use `it`. Dart has neither trailing lambdas nor `it`: you write `(i) => ...` inside the parentheses. Dart has tear-offs instead: `names.forEach(print)` passes the function itself.
+
+### 4. Use a scope function
+
+Five functions, two questions. Inside the block, is the object called `this` (a receiver) or `it` (an argument)? And does the whole call return the block's last value (the *lambda result*) or the object itself? Kotlin's page answers: `let`, `run` and `with` return the lambda result; `apply` and `also` return the context object. `let` and `also` give you `it`; `run`, `with` and `apply` give you `this`. We checked every one with a program below.
+
+### 5. A note on `inline`
+
+Kotlin's inline page says higher-order functions have a cost: "each function is an object, and it captures a closure", and memory allocations and virtual calls "introduce runtime overhead". Marking a function `inline` makes the compiler copy the function and the lambdas passed to it into the call site, which removes that overhead but "may cause the generated code to grow". Most standard-library helpers you use here (such as `let` and `map` on collections) are declared this way. You rarely write `inline` yourself in app code; you only need to know why the library does.
+
+## See it
+
+<Mermaid
+	caption="Choosing a scope function: first decide whether you need the block's own result or the object back, then whether you want it as it or as this."
+	chart={`flowchart TB
+    Q["Which scope function?"]
+    R["Need the block's own result"]
+    O["Need the object back"]
+    LET["let: object is it"]
+    RUN["run or with: object is this"]
+    ALSO["also: object is it"]
+    APPLY["apply: object is this"]
+    Q --> R
+    Q --> O
+    R --> LET
+    R --> RUN
+    O --> ALSO
+    O --> APPLY`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+Three small labs. The first adds methods to types the code does not own. The second passes functions around. The third is about scope functions, which only Kotlin has; the Dart and Swift tabs show the nearest idiom. Swift is taught properly in lessons B12 to B21 (extensions and closures in B17), so its tabs stay short.
+
+**Lab 1: extensions.** Each program adds `shout` and a word count to `String`, and shows the member-wins and static-resolution rules.
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="ext_lab.dart (run with: dart run ext_lab.dart)"
+// Dart extension methods: also resolved statically; the member wins.
+class Counter {
+  Counter(this.start);
+  final int start;
+  String describe() => 'member: start=$start';
+}
+
+extension CounterX on Counter {
+  String describe() => 'extension: start=$start';
+  int double() => start * 2;
+}
+
+extension StringX on String {
+  String shout() => '${toUpperCase()}!';
+  int get wordCount =>
+      trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+}
+
+class Shape {}
+
+class Circle extends Shape {}
+
+extension ShapeLabel on Shape {
+  String label() => 'shape';
+}
+
+extension CircleLabel on Circle {
+  String label() => 'circle';
+}
+
+void main() {
+  final c = Counter(5);
+  print(c.describe());
+  print(c.double());
+  print('salam'.shout());
+  print('  one two   three '.wordCount);
+  final Shape s = Circle();
+  print(s.label());
+  print(Circle().label());
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ExtLab.kt (kotlinc ExtLab.kt -d out, then java -cp out:kotlin-stdlib.jar ExtLabKt)"
+// Kotlin extensions: static resolution, member wins, no private access.
+class Counter(val start: Int) {
+    private val secret = 42
+    fun describe() = "member: start=$start"
+}
+
+// Same signature as the member: the member always wins.
+fun Counter.describe() = "extension: start=$start"
+fun Counter.double() = start * 2
+
+fun String.shout(): String = uppercase() + "!"
+val String.wordCount: Int
+    get() = trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
+
+open class Shape
+class Circle : Shape()
+fun Shape.label() = "shape"
+fun Circle.label() = "circle"
+
+fun main() {
+    val c = Counter(5)
+    println(c.describe())
+    println(c.double())
+    println("salam".shout())
+    println("  one two   three ".wordCount)
+    val s: Shape = Circle()
+    println(s.label())
+    println(Circle().label())
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="ext.swift (swiftc ext.swift -o ext)"
+// Swift (taught in B17): an extension on a type you do not own.
+extension String {
+    func shout() -> String { uppercased() + "!" }
+    var wordCount: Int { split(separator: " ").count }
+}
+
+print("salam".shout())
+print("  one two   three ".wordCount)
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+member: start=5
+10
+SALAM!
+3
+shape
+circle
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+member: start=5
+10
+SALAM!
+3
+shape
+circle
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+SALAM!
+3
+```
+
+</TabItem>
+</Tabs>
+
+The lines `shape` and `circle` are the static-resolution proof: both extensions exist, and the variable declared as `Shape` picks the `Shape` one even though it holds a `Circle`. The first line shows the member `describe` winning over the extension `describe`. Now the limit on private access, with the compiler messages captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error: the extension is in another file than Counter)"
+main.dart:4:17: Error: The getter '_secret' isn't defined for the type 'Counter'.
+ - 'Counter' is from 'counter.dart'.
+Try correcting the name to the name of an existing getter, or defining a getter or field named '_secret'.
+  int peek() => _secret;
+                ^^^^^^^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/ExtPrivate.kt:4:22: error: cannot access 'val secret: Int': it is private in 'Counter'.
+fun Counter.peek() = secret
+                     ^^^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc (compile error, Swift 6 mode; Swift 5 mode printed the same error; two files)"
+main.swift:2:26: error: 'secret' is inaccessible due to 'private' protection level
+1 | extension Counter {
+2 |     func peek() -> Int { secret }
+  |                          `- error: 'secret' is inaccessible due to 'private' protection level
+3 | }
+4 | print(Counter(start: 1).peek())
+
+counter.swift:3:17: note: 'secret' declared here
+1 | class Counter {
+```
+
+</TabItem>
+</Tabs>
+
+**Lab 2: lambdas, function types, trailing lambdas and closures.**
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="lambda_lab.dart (run with: dart run lambda_lab.dart)"
+// Dart closures, function types, tear-offs.
+final int Function(int) square = (x) => x * x;
+final int Function(int, int) add = (a, b) => a + b;
+
+int applyTwice(int Function(int) f, int x) => f(f(x));
+
+void repeatLog(int times, void Function(int) action) {
+  for (var i = 1; i <= times; i++) {
+    action(i);
+  }
+}
+
+int Function() makeCounter() {
+  var count = 0;
+  return () => ++count;
+}
+
+void main() {
+  print(square(4));
+  print(add(2, 3));
+  print(applyTwice(square, 3));
+  print([1, 2, 3].map((it) => it * 2).toList());
+  repeatLog(2, (i) => print('run $i'));
+  final next = makeCounter();
+  print('${next()} ${next()} ${next()}');
+  final names = ['Fajr', 'Dhuhr', 'Asr'];
+  // Tear-off: a method reference used as a function value.
+  print(names.map((n) => n.length).toList());
+  names.where((n) => n.length > 3).forEach(print);
+  [10, 20].forEach(print); // print is a tear-off here
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="LambdaLab.kt (kotlinc LambdaLab.kt -d out, then java -cp out:kotlin-stdlib.jar LambdaLabKt)"
+// Kotlin lambdas, function types, trailing lambda, it.
+val square: (Int) -> Int = { x -> x * x }
+val add: (Int, Int) -> Int = { a, b -> a + b }
+
+fun applyTwice(f: (Int) -> Int, x: Int): Int = f(f(x))
+
+fun repeatLog(times: Int, action: (Int) -> Unit) {
+    for (i in 1..times) action(i)
+}
+
+fun makeCounter(): () -> Int {
+    var count = 0
+    return { count += 1; count }
+}
+
+fun main() {
+    println(square(4))
+    println(add(2, 3))
+    println(applyTwice(square, 3))
+    println(listOf(1, 2, 3).map { it * 2 })
+    repeatLog(2) { i -> println("run $i") }
+    val next = makeCounter()
+    println("${next()} ${next()} ${next()}")
+    val names = listOf("Fajr", "Dhuhr", "Asr")
+    println(names.map(String::length))
+    println(names.filter { it.length > 3 }.joinToString())
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="lab.swift (swiftc lab.swift -o lab)"
+// Swift (taught in B12 and B17): closures, trailing closure, extension.
+let square: (Int) -> Int = { $0 * $0 }
+func applyTwice(_ f: (Int) -> Int, _ x: Int) -> Int { f(f(x)) }
+
+func repeatLog(_ times: Int, action: (Int) -> Void) {
+    for i in 1...times { action(i) }
+}
+
+extension String {
+    func shout() -> String { uppercased() + "!" }
+}
+
+print(square(4))
+print(applyTwice(square, 3))
+print([1, 2, 3].map { $0 * 2 })
+repeatLog(2) { i in print("run \(i)") }
+print("salam".shout())
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+16
+5
+81
+[2, 4, 6]
+run 1
+run 2
+1 2 3
+[4, 5, 3]
+Fajr
+Dhuhr
+10
+20
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+16
+5
+81
+[2, 4, 6]
+run 1
+run 2
+1 2 3
+[4, 5, 3]
+Fajr, Dhuhr
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+16
+81
+[2, 4, 6]
+run 1
+run 2
+SALAM!
+```
+
+</TabItem>
+</Tabs>
+
+Pass the wrong argument type to a function-typed value and the compiler stops you. We changed `twice(4)` to `twice("4")`:
+
+
+```text title="kotlinc (compile error)"
+kt/LambdaErr.kt:3:19: error: argument type mismatch: actual type is 'String', but 'Int' was expected.
+    println(twice("4"))
+                  ^^^
+```
+
+**Lab 3: scope functions.** Kotlin runs the five functions on one object and prints what each one saw and returned. The Dart and Swift tabs show the nearest idiom for the same jobs.
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="cascade.dart (run with: dart run cascade.dart)"
+// Dart: a cascade (..) runs several operations on the same object, like Kotlin's apply.
+class Person {
+  Person(this.name, this.age);
+  String name;
+  int age;
+}
+
+void main() {
+  final p = Person('Amr', 30)
+    ..age = 31
+    ..name = 'Amr E.';
+  print('${p.name} ${p.age}');
+  final String? maybe = 'salam';
+  // The nearest Dart idiom to `?.let` is a null-aware check with promotion.
+  if (maybe != null) print('not null: $maybe');
+  print(maybe?.length);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ScopeLab.kt (kotlinc ScopeLab.kt -d out, then java -cp out:kotlin-stdlib.jar ScopeLabKt)"
+// Scope functions: what is the receiver, and what is returned?
+data class Person(var name: String, var age: Int)
+
+fun main() {
+    val p = Person("Amr", 30)
+
+    val r1 = p.let { it.name.length }          // argument `it`, returns the lambda result
+    val r2 = p.run { name.length }             // receiver `this`, returns the lambda result
+    val r3 = with(p) { name.length }           // receiver `this`, returns the lambda result
+    val r4 = p.apply { age = 31 }              // receiver `this`, returns the object
+    val r5 = p.also { println("also sees ${it.name}") } // argument `it`, returns the object
+
+    println("let=$r1 run=$r2 with=$r3")
+    println("apply returns the same object: ${r4 === p}, age=${r4.age}")
+    println("also returns the same object: ${r5 === p}")
+
+    // Typical use: run a block only when a value is not null.
+    val maybe: String? = "salam"
+    maybe?.let { println("not null: $it") }
+    val none: String? = null
+    none?.let { println("never printed") }
+    println("done")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="scope.swift (swiftc scope.swift -o scope)"
+// Swift: Optional.map plays the role of Kotlin's `?.let` for a transformation.
+let maybe: String? = "salam"
+let length = maybe.map { $0.count }
+print(length as Any)
+let none: String? = nil
+print(none.map { $0.count } as Any)
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+Amr E. 31
+not null: salam
+5
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+also sees Amr
+let=3 run=3 with=3
+apply returns the same object: true, age=31
+also returns the same object: true
+not null: salam
+done
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+Optional(5)
+nil
+```
+
+</TabItem>
+</Tabs>
+
+Reading the Kotlin output against Kotlin's own table:
+
+| Function | Object inside the block | Returns |
+|---|---|---|
+| `let` | `it` | the block's last value (we got `3`, the name length) |
+| `run` | `this` | the block's last value (`3`) |
+| `with(obj)` | `this` | the block's last value (`3`) |
+| `apply` | `this` | the object itself (`r4 === p` was `true`) |
+| `also` | `it` | the object itself (`r5 === p` was `true`) |
+
+Observed when run here: the Dart and Kotlin extension programs printed the same six lines. The Kotlin compiler also printed a warning for the shadowed extension: `this extension is shadowed by a member: 'fun describe(): String' defined in 'Counter'`. `dart run` printed no warning for the same mistake. The Swift programs printed identical output in Swift 5 and Swift 6 mode.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="An extension is not a member">
+Both extensions in lab 1 exist, yet `val s: Shape = Circle(); s.label()` printed `shape`. The choice is made from the declared type at compile time, not from the object at run time. A real `open fun label()` on `Shape`, overridden in `Circle`, would print `circle`: that is what members are for.
+</Callout>
+
+<Callout type="pitfall" title="A member silently beats your extension">
+We wrote `fun Counter.describe()` next to a member with the same signature. The call printed the member's text. Kotlin warned at compile time; Dart did not warn. If your extension "does nothing", check whether the type already has that member.
+</Callout>
+
+<Callout type="gotcha" title="Private stays private">
+An extension outside the type's own file or class cannot reach its private members: Kotlin said `cannot access 'val secret: Int': it is private in 'Counter'`, and Dart said `The getter '_secret' isn't defined for the type 'Counter'` when the extension lived in another file, and Swift said `'secret' is inaccessible due to 'private' protection level` for an extension in a second file. Dart's underscore is private to a library (a file), so an extension in the same file would see it.
+</Callout>
+
+<Callout type="tip" title="Which scope function? Start from the question">
+Need a null check on a nullable value: `maybe?.let { ... }` (the block is skipped for `null`; our run printed nothing for it). Configuring an object after creating it: `apply`, which Dart writes as a cascade (`..age = 31`). Doing a side effect, such as logging, in the middle of a chain: `also`. Computing a result from an object's members: `run` or `with`.
+</Callout>
+
+<Callout type="pitfall" title="Do not nest scope functions">
+Kotlin's page recommends avoiding nesting them and being careful when chaining, because "it's easy to get confused about the current context object and value of this or it". If you need two objects in scope, name them.
+</Callout>
+
+<Callout type="gotcha" title="Dart extension types are a different feature">
+Dart also has **extension types**. Dart's page says an extension type is "a compile-time abstraction that wraps an existing type with a different, static-only interface", and that an extension method, unlike an extension type, "adds functionality directly to every instance of its underlying type". This lesson covers extension methods only.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
+
+- Seven non-generated Dart files declare extensions. `ThemeContext on BuildContext` (`lib/config/theme/theme_context.dart`) adds an `appColors` getter and `isDarkTheme` to every `BuildContext`; others extend `String` (`HexColor`, `ArabicNumbersConverter`, `BidiText` under `lib/core/utilits/extensions/`).
+- The Android entry point already uses Kotlin lambdas: `android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` passes `{ call, result -> ... }` as the last argument of `setMethodCallHandler` (a trailing lambda) and calls `fullUrl?.let { result.success(it) }`.
+- Dart's tear-offs appear too: `lib/core/utilits/services/audio_service/unified_audio_handler.dart` has `items.map(_toMediaItem).toList(growable: false)`, which passes the method itself instead of writing `(i) => _toMediaItem(i)`.
+- `.forEach(` appears four times in non-generated `lib/` code, for example in `lib/features/7adis/models/a7adith_model.dart`.
+
+## Run it yourself
+
+**Dart**: save each lab and run `dart run ext_lab.dart`, `dart run lambda_lab.dart` and `dart run cascade.dart`. For the private-member error, put the class in `counter.dart` and the extension in `main.dart`.
+
+**Kotlin**: save `ExtLab.kt` (and the others), compile with `kotlinc ExtLab.kt -d out` and run `java -cp out:<path to kotlin-stdlib.jar> ExtLabKt`. The jar is in the `lib` folder of your Kotlin compiler; on this machine the compiler is `~/tools/kotlinc/bin/kotlinc`.
+
+**Swift**: save the file and run `swiftc -swift-version 5 lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which scope function?">
+For each job pick one of `let`, `run`, `with`, `apply`, `also` and say why: 1) create a `Person` and set two fields right after creating it, 2) print a value for debugging in the middle of a chain without changing the chain, 3) call a function on a nullable `String` only when it is not null, 4) compute a number from several members of an object and return it.
+
+<Criteria>
+- One function for each of the four jobs.
+- For each, a reason that mentions what it returns or what the object is called inside the block.
+</Criteria>
+<Hint>Ask two questions: do I need the object back or a new value, and do I want `this` or `it`?</Hint>
+<Solution>
+1) `apply`: it returns the object and gives `this`, so the assignments read like configuration. 2) `also`: it returns the object unchanged, so the chain continues. 3) `?.let { ... }`: the block runs only for non-null values and `it` is the non-null value. 4) `run` (or `with`): it returns the block's last value, which is the number.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Prove the scope-function table">
+Write a Kotlin program with `data class Person(var name: String, var age: Int)` and call `let`, `run`, `with`, `apply` and `also` on one `Person`. Store each result, print what `let`, `run` and `with` returned, and compare `apply` and `also` results to the original object with `===`.
+
+<Criteria>
+- Five calls on the same object.
+- A printed value for the three that return the lambda result.
+- Two `===` comparisons that print `true`.
+- One sentence saying which two functions you could swap without changing the output.
+</Criteria>
+<Hint>`let` and `also` call the object `it`; the other three call it `this`. Inside `apply` you can assign `age = 31` with no prefix.</Hint>
+<Solution>
+Our run printed `let=3 run=3 with=3`, then `apply returns the same object: true, age=31` and `also returns the same object: true` (and `also sees Amr` from inside `also`). `run` and `with` are interchangeable here: both give `this` and return the lambda result; they differ only in how you write the call (`p.run { }` against `with(p) { }`).
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port lnastaqim's digit converter to a Kotlin extension">
+Read `ArabicNumbersConverter` in `lib/core/utilits/extensions/arabic_numbers.dart` (read only). Write a Kotlin extension property `String.toArabicNums` that turns the digits 0 to 9 into the Arabic-Indic digits (U+0660 to U+0669) and leaves every other character alone, plus an extension function `toEnglishNums()` for the way back. Use a lambda, not a `for` loop. Run it on `"Fajr 05:30"`.
+
+<Criteria>
+- An extension property (a getter, no initializer) and an extension function.
+- A lambda passed to `map` or an equivalent, with no loop.
+- The program's printed output for `"Fajr 05:30"` and the round trip.
+- One sentence on why the property cannot have a stored value.
+</Criteria>
+<Hint>`'\u0660' + (c - '0')` adds an offset to a `Char`; use `c in '0'..'9'` to test for a digit and `joinToString("")` to rebuild the string.</Hint>
+<Solution>
+```kotlin title="ArabicNums.kt"
+// Challenge: lnastaqim's `ArabicNumbersConverter.toArabicNums` as a Kotlin extension property.
+val String.toArabicNums: String
+    get() = map { c -> if (c in '0'..'9') '٠' + (c - '0') else c }.joinToString("")
+
+fun String.toEnglishNums(): String =
+    map { c -> if (c in '٠'..'٩') '0' + (c - '٠') else c }.joinToString("")
+
+fun main() {
+    val ar = "Fajr 05:30".toArabicNums
+    println(ar)
+    println(ar.toEnglishNums())
+    println("no digits".toArabicNums)
+}
+```
+
+Output when run here (the digits are Arabic-Indic):
+
+```text title="output"
+Fajr ٠٥:٣٠
+Fajr 05:30
+no digits
+```
+
+The property has no backing field because an extension does not add storage to the class; Kotlin's docs say initializers are not allowed for extension properties.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="With extensions `Shape.label()` and `Circle.label()`, what does `val s: Shape = Circle(); println(s.label())` print?"
+	options={['circle', 'shape', 'a compile error', 'null']}
+	answer={1}
+	explain="Extensions are resolved from the declared type at compile time. The variable is declared as `Shape`, so the `Shape` extension runs. Our lab printed `shape`."
+/>
+<Question
+	id="q2"
+	prompt="A class has a member `describe()` and you write an extension `describe()` with the same signature. Which one runs?"
+	options={['The extension', 'The member', 'Whichever was written last', 'Neither: it is a compile error']}
+	answer={1}
+	explain="Kotlin's page says the member function takes precedence. Our compiler printed a warning that the extension is shadowed, and the call printed the member's text."
+/>
+<Question
+	id="q3"
+	prompt="Which scope function gives you `this` and returns the object itself?"
+	options={['let', 'run', 'apply', 'also']}
+	answer={2}
+	explain="`apply` has the object as `this` and returns it. `also` returns it too but calls it `it`; `let` and `run` return the lambda result."
+/>
+<Question
+	id="q4"
+	prompt="In `listOf(1, 2, 3).map { it * 2 }`, what is `it`?"
+	options={['The list', 'The single lambda parameter, one element at a time', 'The result of the map', 'A keyword that means this']}
+	answer={1}
+	explain="When a lambda has one parameter, Kotlin lets you leave its name out and call it `it`."
+/>
+<Question
+	id="q5"
+	prompt="When can you write a Kotlin lambda after the closing parenthesis, as in `repeatLog(2) { i -> ... }`?"
+	options={['Always', 'When the lambda is the last parameter of the function', 'Only inside apply', 'Only for functions marked inline']}
+	answer={1}
+	explain="Kotlin's convention: if the last parameter is a function, the lambda can go outside the parentheses (a trailing lambda)."
+/>
+<Question
+	id="q6"
+	prompt="Which Dart feature is closest to Kotlin's `apply { age = 31 }`?"
+	options={['A tear-off', 'A cascade: `..age = 31`', 'An extension type', 'A getter']}
+	answer={1}
+	explain="Dart's page says a cascade lets you make a sequence of operations on the same object, which is what `apply` is used for."
+/>
+</Quiz>
+
+## Further reading
+
+- [Extensions (Kotlin)](https://kotlinlang.org/docs/extensions.html)
+- [Higher-order functions and lambdas (Kotlin)](https://kotlinlang.org/docs/lambdas.html)
+- [Scope functions (Kotlin)](https://kotlinlang.org/docs/scope-functions.html)
+- [Inline functions (Kotlin)](https://kotlinlang.org/docs/inline-functions.html)
+- [Extension methods (Dart)](https://dart.dev/language/extension-methods)
+- [Extension types (Dart)](https://dart.dev/language/extension-types)
+- [Functions, tear-offs and closures (Dart)](https://dart.dev/language/functions)
+- [Operators, cascade notation (Dart)](https://dart.dev/language/operators)
+- [Closures (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/closures/)
+- [Extensions (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/extensions/)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** your native entry point passes lambdas everywhere: the method-channel handler, click handlers and Compose content blocks are all trailing lambdas, and scope functions such as `?.let` will be in almost every file you write.
+</FeedsInto>

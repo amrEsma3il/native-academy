@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "2.3 (kotlinc 2.3.20 in the lab; JDK 21)"
   swift: "6.2 (swiftc 6.2.4, compiled in Swift 5 and Swift 6 modes)"
 verified_on: 2026-11-07
-concepts: []
+concepts: [null-safety]
 feedsInto: [M1]
 ---
 
@@ -100,6 +100,8 @@ A value that comes from Java has no nullability information, so Kotlin gives it 
 />
 
 ## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['null-safety']} />
 
 The same small `Profile` example is written in all three languages: a `name` that is never null, a `nickname` that may be, the safe call, the fallback, the promoted value, the "set it later" property, and the crash from `!`/`!!`. Swift is taught from lesson B12; its tab only shows the optional counterpart, so you can read the two other languages against it.
 
@@ -395,6 +397,8 @@ Keep types non-null inside your code and allow null only where data enters: a pa
 
 What does lnastaqim do? The Flutter side has many `late` fields and nullable fields in the same model class, and the small native side already uses the Kotlin and Swift forms. These excerpts were read from the repo (read-only).
 
+<RepoSnapshot keys={['nullable_usage', 'dart_sdk_constraint']} />
+
 ```dart title="lib/core/models/prayers_time_model.dart (excerpt, read-only)"
 class PrayersTimeModel {
   late String fajr;
@@ -408,7 +412,7 @@ class PrayersTimeModel {
   String? lastThirdOfTheNight;
 ```
 
-```kotlin title="android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt (excerpts, read-only)"
+```kotlin title="android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt (excerpts, read-only)"
     private var fullUrl: String? = null
     private var linksReceiver: BroadcastReceiver? = null
     // (lines omitted)
@@ -477,7 +481,7 @@ Read `MainActivity.kt` and `AppDelegate.swift` (do not edit the repo). List ever
 - One rewritten line that avoids `!!`.
 - Three Dart `!.` uses with a keep or change verdict each.
 </Criteria>
-<Hint>`grep -n "!!" android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` and `grep -rn "[a-z]!\.[a-z]" lib --include='*.dart'` (read-only searches).</Hint>
+<Hint>`grep -n "!!" android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` and `grep -rn "[a-z]!\.[a-z]" lib --include='*.dart'` (read-only searches).</Hint>
 <Solution>
 In the Kotlin file the nullable variables are `fullUrl: String?` and `linksReceiver: BroadcastReceiver?`; safe calls and `let` appear on `fullUrl` and on `intent.data?.toString()`; the single `!!` is `flutterEngine!!`. If the engine were null that line would throw an NPE inside a broadcast or intent callback. A safer form is `flutterEngine?.let { MethodChannel(it.dartExecutor.binaryMessenger, CHANNEL).invokeMethod("navigateTo", fullUrl) }`, which skips the call (and you may log it). The Android API calls in this answer were checked against the code you read and not compiled here, because they need the Android SDK. The Swift file uses `guard let registrar = ... else { return }`, an early exit that is the Swift equivalent of `?: return`. The Dart verdicts depend on the three lines you pick: keep a `!` only where the line just above makes the value provably present, and change it where a refactor (a local copy, an early `return`) removes the risk.
 </Solution>

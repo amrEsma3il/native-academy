@@ -241,13 +241,13 @@ From the snapshot, `android/app/build.gradle.kts` and the iOS project, write a n
 
 <Criteria>
 - Both platforms, each at least six steps.
-- The prod flavor identifiers (`com.islam.lnastaqim`) used correctly.
+- The prod flavor identifiers (`com.islamic.nastaqim`) used correctly.
 - A step that detects the debug-signing fallback.
 - A list of at least two "cannot tell from the files" items (for example the iOS team and profile).
 </Criteria>
 <Hint>The fallback sits in the `buildTypes { release { ... } }` block. For iOS, remember `project.pbxproj` has no `DEVELOPMENT_TEAM`.</Hint>
 <Solution>
-Android: choose the prod flavor; bump the `+N` in `pubspec.yaml`; ensure `android/key.properties` exists with the upload keystore (kept out of Git, as `android/.gitignore` does); build `flutter build appbundle --flavor lnastaqim_prod` (the flag form comes from the flavors concept, not verified here); check the signature of the output before uploading so a debug-signed fallback is caught; upload to Play Console; roll out to a test track. iOS: choose the prod scheme; bump version and build; select the signing team in Xcode (the project file does not record one); Product > Archive; Validate App; upload; distribute via TestFlight. Cannot tell from the files: the Apple team and provisioning state, Play Console setup (tracks, Play App Signing enrollment), and the exact Flutter command flags for flavors.
+Android: choose the prod flavor; bump the `+N` in `pubspec.yaml`; ensure `android/key.properties` exists with the upload keystore (kept out of Git, as `android/.gitignore` does); build `flutter build appbundle --flavor nastaqim_prod` (the flag form comes from the flavors concept, not verified here); check the signature of the output before uploading so a debug-signed fallback is caught; upload to Play Console; roll out to a test track. iOS: choose the prod scheme; bump version and build; select the signing team in Xcode (the project file does not record one); Product > Archive; Validate App; upload; distribute via TestFlight. Cannot tell from the files: the Apple team and provisioning state, Play Console setup (tracks, Play App Signing enrollment), and the exact Flutter command flags for flavors.
 </Solution>
 </Task>
 

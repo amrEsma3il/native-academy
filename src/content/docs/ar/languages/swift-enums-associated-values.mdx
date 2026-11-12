@@ -1,0 +1,537 @@
+---
+title: "الـ enums بقيم مرفقة"
+description: "كيف تحمل حالةُ الـ enum في Swift بياناتها الخاصة، وكيف يجبرك switch على معالجة كل حالة، وما الذي تضيفه raw values وif case وindirect، جنبًا إلى جنب مع الأصناف المختومة في Dart وKotlin."
+kind: lesson
+goal: "أن تمثّل حالة مشغّل بـ enum في Swift له قيم مرفقة، وتقرأ خطأ المترجم حين تنقص حالة، وتستخرج البيانات بـ switch وif case، وتقابل كل فكرة بصنف مختوم في Dart وsealed interface في Kotlin."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-value-vs-reference]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (sealed classes and switch patterns need language version 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [immutable-state-model, typed-failure]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **enum بقيم مرفقة** في Swift مجموعة مظاريف مكتوب على كل منها نوعه: لكل مظروف خانات خاصة به، أحدها فارغ، وآخر يحمل اسم مقطع صوتي ورقمًا، وثالث يحمل رسالة خطأ، والمترجم يتأكد أن `switch` عندك يفتح كل أنواع المظاريف.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+في الدرس B5 رأيت الفكرة من جهة Kotlin: حالة الشاشة ليست «أي نص»، بل واحدة من أشكال قليلة، وقد يحمل كل شكل بيانات مختلفة. تجيب Kotlin وDart بتسلسل أصناف مختومة (sealed). أما Swift فتجيب داخل الـ enum نفسه. يقول كتاب Swift إن حالات الـ enum يمكن أن تحدد قيمًا مرفقة (associated values) من أي نوع «تُخزَّن مع كل قيمة حالة، كما في الـ unions أو الـ variants في لغات أخرى»، وإن هذه الـ enums تُعرف في لغات أخرى باسم discriminated unions أو tagged unions أو variants. ويمكن أن تختلف أنواع القيم من حالة إلى أخرى.
+
+ويستطيع الـ enum في Swift أن يؤدي الدور الأبسط أيضًا. فالحالة يمكن أن تأتي مع **قيمة خام** (raw value) وهي قيمة افتراضية من نوع واحد، كنص مثلًا، ويقول الكتاب إنك إن أعطيت الـ enum نوعًا للقيمة الخام حصلت تلقائيًا على initializer يأخذ القيمة الخام ويعيد حالة أو `nil`. ويصف الكتاب أيضًا `indirect` للحالات التي تحتوي على الـ enum نفسه، ويقول إن `switch` على enum يجب أن يكون شاملًا: إن تركت حالة لم يُترجم الكود، و«اشتراط الشمول يضمن ألا تُهمل حالات الـ enum بالخطأ».
+
+وهناك حقيقة تجعل هذا الدرس أكبر مما يبدو: الـ `Optional` الذي رأيته في B13 هو نفسه enum بحالتين، `some` و`none`. وتقول صفحة Apple الخاصة بـ `Optional` إن النوع enumeration بحالتين. فكل ما في هذا الدرس هو ما يجري تحت `if let` و`?`.
+
+## خطوة بخطوة
+
+أولًا ستة مصطلحات:
+- **حالة (case)**: إحدى قيم الـ enum.
+- **قيمة مرفقة (associated value)**: بيانات مخزّنة داخل حالة واحدة، وتختلف من حالة إلى أخرى.
+- **قيمة خام (raw value)**: قيمة ثابتة من نوع واحد تُلحَق بكل حالة عند تعريف الـ enum.
+- **نمط (pattern)**: الشكل الذي تكتبه بعد `case` لتطابق به قيمة وتسمّي أجزاءها.
+- **شامل (exhaustive)**: `switch` يعالج كل الحالات.
+- **`indirect`**: علامة تسمح لحالة بأن تحتوي الـ enum نفسه.
+
+### 1. أعلن الحالات وما تحمله كل واحدة
+
+`case idle` لا تحمل شيئًا، و`case playing(track: String, seconds: Int)` تحمل قيمتين لهما تسميتان، و`case failed(String)` تحمل قيمة واحدة. تنشئ قيمة بـ `.playing(track: "Fajr", seconds: 12)`.
+
+### 2. أخرج البيانات بـ `switch`
+
+اكتب `case` لكل حالة من الـ enum واربط البيانات بـ `let`: `case .playing(let track, let seconds):`. يرى كل فرع بياناته هو فقط، فلا يمكنك قراءة `seconds` وأنت تعالج `.failed`.
+
+### 3. دع المترجم يفحص كل فرع
+
+إن حذفت فرعًا، أو أضفت حالة لاحقًا، توقف `switch` عن الترجمة. فرع `default:` يُسكت الفحص، وعندها تسقط الحالة الجديدة فيه بصمت. فضّل أن تسرد كل الحالات.
+
+### 4. اسأل سؤالًا واحدًا بـ `if case`
+
+حين تهمك حالة واحدة فقط اكتب `if case .playing(_, let seconds) = state, seconds > 10 { ... }`. هو `switch` بحالة واحدة مع `else`. والشرطة السفلية تتجاهل قيمة لا تحتاجها.
+
+### 5. أضف القيم الخام والدوال و`indirect` عند الحاجة
+
+القيمة الخام من نوع `String` تتيح لك بناء حالة من نص بـ `Prayer(rawValue: "asr")` وهو يعيد optional. و`CaseIterable` يعطيك `allCases`. وللـ enum خصائص محسوبة ودوال، والدالة التي تغيّر الـ enum نفسه تُعلَّم بـ `mutating`.
+
+## شاهدها
+
+<Mermaid
+	caption="enum واحد في Swift بثلاث حالات، لكل منها خاناتها. والـ switch فيه فرع لكل حالة ويربط بيانات تلك الحالة وحدها."
+	chart={`flowchart TB
+    S["enum PlayerState"]
+    I["idle (no data)"]
+    P["playing(track, seconds)"]
+    F["failed(message)"]
+    W["switch: one branch per case, exhaustive"]
+    S --> I
+    S --> P
+    S --> F
+    I --> W
+    P --> W
+    F --> W`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['immutable-state-model', 'typed-failure']} />
+
+المهمة الصغيرة نفسها في اللغات الثلاث: حالة مشغّل بثلاثة أشكال (idle، وplaying مع اسم المقطع والثواني، وfailed مع رسالة)، ودالة تعرض كل شكل، وفحص مساواة بين حالتين متساويتين.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="player_lab.dart (run with: dart run player_lab.dart)"
+// Dart 3: sealed class with fields = the same shape as a Swift enum with associated values.
+sealed class PlayerState {
+  const PlayerState();
+}
+
+class Idle extends PlayerState {
+  const Idle();
+}
+
+class Playing extends PlayerState {
+  const Playing(this.track, this.seconds);
+  final String track;
+  final int seconds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Playing && other.track == track && other.seconds == seconds;
+
+  @override
+  int get hashCode => Object.hash(track, seconds);
+}
+
+class Failed extends PlayerState {
+  const Failed(this.message);
+  final String message;
+}
+
+String render(PlayerState s) => switch (s) {
+      Idle() => 'idle',
+      Playing(:final track, :final seconds) => 'playing $track at ${seconds}s',
+      Failed(:final message) => 'error: $message',
+    };
+
+void main() {
+  final states = <PlayerState>[const Idle(), const Playing('Fajr', 12), const Failed('offline')];
+  for (final s in states) {
+    print(render(s));
+  }
+  print(const Playing('Fajr', 12) == const Playing('Fajr', 12));
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="PlayerLab.kt (kotlinc PlayerLab.kt -d out, then java -cp out:kotlin-stdlib.jar PlayerLabKt)"
+// Kotlin: sealed interface; data class gives equals/hashCode/toString for free.
+sealed interface PlayerState {
+    data object Idle : PlayerState
+    data class Playing(val track: String, val seconds: Int) : PlayerState
+    data class Failed(val message: String) : PlayerState
+}
+
+fun render(s: PlayerState): String = when (s) {
+    PlayerState.Idle -> "idle"
+    is PlayerState.Playing -> "playing ${s.track} at ${s.seconds}s"
+    is PlayerState.Failed -> "error: ${s.message}"
+}
+
+fun main() {
+    val states = listOf(PlayerState.Idle, PlayerState.Playing("Fajr", 12), PlayerState.Failed("offline"))
+    for (s in states) println(render(s))
+    println(PlayerState.Playing("Fajr", 12) == PlayerState.Playing("Fajr", 12))
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="player_lab.swift (swiftc player_lab.swift -o lab)"
+// Swift: an enum whose cases carry associated values. Equatable is synthesized.
+enum PlayerState: Equatable {
+    case idle
+    case playing(track: String, seconds: Int)
+    case failed(String)
+}
+
+func render(_ s: PlayerState) -> String {
+    switch s {
+    case .idle:
+        return "idle"
+    case .playing(let track, let seconds):
+        return "playing \(track) at \(seconds)s"
+    case .failed(let message):
+        return "error: \(message)"
+    }
+}
+
+let states: [PlayerState] = [.idle, .playing(track: "Fajr", seconds: 12), .failed("offline")]
+for s in states { print(render(s)) }
+print(PlayerState.playing(track: "Fajr", seconds: 12) == .playing(track: "Fajr", seconds: 12))
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج كما التُقط عند التشغيل هنا (طبع Swift الشيء نفسه في وضعي Swift 5 وSwift 6):
+
+```text title="output (identical in all three)"
+idle
+playing Fajr at 12s
+error: offline
+true
+```
+
+لاحظ ما تحتاجه كل لغة لأداء الفكرة نفسها. تكتب Dart أربعة أصناف (وتكتب `==` بيدك لأن الصنف العادي يقارن بالهوية)، وتكتب لك `data class` في Kotlin الدالة `equals`، وتكتب Swift enum واحدًا. ويقول كتاب Swift إنها تولّد `Equatable` تلقائيًا للـ enum الذي كل قيمه المرفقة `Equatable`، بشرط أن تعلن المطابقة في الملف الذي فيه الـ enum.
+
+الآن اكسره بطريقتين. أولًا احذف الفرع `.failed` من `render`. ثم أبقِ كل الفروع وأضف حالة جديدة `buffering` مع فرع `default:`. هذا ما قاله مترجم Swift وما فعله (مطابق في الوضعين):
+
+```text title="swiftc: branch deleted (compile error)"
+missing.swift:9:5: error: switch must be exhaustive
+ 7 | 
+ 8 | func render(_ s: PlayerState) -> String {
+ 9 |     switch s {
+   |     |- error: switch must be exhaustive
+   |     `- note: add missing case: '.failed(_)'
+10 |     case .idle:
+11 |         return "idle"
+```
+
+```text title="swiftc: default: branch present, run output"
+idle
+playing Fajr at 12s
+error: offline
+something else
+true
+```
+
+ترجم البرنامج الثاني بلا كلمة واحدة، وأرسل `.buffering` إلى `something else`. أزل `default:` يتوقف المترجم من جديد، ومعه `note: add missing case: '.buffering'`. وقد رأينا الفخ نفسه في B5 مع `else` في Kotlin.
+
+الشيء الذي لا تفعله Dart وKotlin بالأناقة نفسها هو البحث عن حالة انطلاقًا من نص. هذا هو البحث نفسه في اللغات الثلاث، كما التُقط عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="lookup.dart"
+enum Prayer {
+  fajr(2),
+  maghrib(3);
+
+  const Prayer(this.rakaat);
+  final int rakaat;
+}
+
+void main() {
+  print(Prayer.values.byName('maghrib').rakaat);
+  try {
+    Prayer.values.byName('witr');
+  } catch (e) {
+    print(e.runtimeType);
+  }
+  print(Prayer.values.asNameMap()['witr']);
+}
+```
+
+```text title="output"
+3
+ArgumentError
+null
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Lookup.kt"
+enum class Prayer(val rakaat: Int) { FAJR(2), MAGHRIB(3) }
+
+fun main() {
+    println(Prayer.valueOf("MAGHRIB").rakaat)
+    try {
+        Prayer.valueOf("WITR")
+    } catch (e: IllegalArgumentException) {
+        println(e::class.simpleName)
+    }
+    println(Prayer.entries.firstOrNull { it.name == "WITR" })
+}
+```
+
+```text title="output"
+3
+IllegalArgumentException
+null
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="lookup.swift"
+enum Prayer: String {
+    case fajr, maghrib
+    var rakaat: Int { self == .fajr ? 2 : 3 }
+}
+
+print(Prayer(rawValue: "maghrib")!.rakaat)
+print(Prayer(rawValue: "witr") as Any)
+```
+
+```text title="output (Swift 5 and Swift 6 mode)"
+3
+nil
+```
+
+</TabItem>
+</Tabs>
+
+ترمي Dart وKotlin استثناءً عند اسم مجهول ما لم تلجأ إلى map أو `firstOrNull`، أما `init(rawValue:)` في Swift فيعيد optional من البداية. وتقول صفحة الـ enum في Kotlin إن `valueOf()` يرمي `IllegalArgumentException` إن لم يطابق أي ثابت.
+
+### ما تضيفه Swift وحدها
+
+ركض هذا الملف في وضعي اللغة وطبع السطور نفسها. يعرض القيم الخام مع `CaseIterable`، ودالة `mutating`، و`if case`، وشرط `where` داخل `case`، وenum من نوع `indirect`، وحقيقة أن `Optional` enum:
+
+```swift title="extras.swift (swiftc -swift-version 5 extras.swift, then -swift-version 6)"
+// Swift enum features beyond the common task.
+enum Prayer: String, CaseIterable {
+    case fajr, dhuhr, asr, maghrib, isha
+
+    var rakaat: Int {
+        switch self {
+        case .fajr: return 2
+        case .maghrib: return 3
+        case .dhuhr, .asr, .isha: return 4
+        }
+    }
+}
+
+enum PlayerState {
+    case idle
+    case playing(track: String, seconds: Int)
+    case failed(String)
+
+    // A method that changes the enum itself must be mutating.
+    mutating func tick() {
+        if case .playing(let track, let seconds) = self {
+            self = .playing(track: track, seconds: seconds + 1)
+        }
+    }
+}
+
+// indirect lets a case contain the enum itself.
+indirect enum Expr {
+    case number(Int)
+    case add(Expr, Expr)
+    case times(Expr, Expr)
+}
+
+func eval(_ e: Expr) -> Int {
+    switch e {
+    case .number(let n): return n
+    case .add(let a, let b): return eval(a) + eval(b)
+    case .times(let a, let b): return eval(a) * eval(b)
+    }
+}
+
+print(Prayer.allCases.map { $0.rawValue })
+print(Prayer(rawValue: "asr")?.rawValue ?? "nil", Prayer(rawValue: "witr")?.rawValue ?? "nil")
+print(Prayer.maghrib.rakaat)
+
+var state = PlayerState.playing(track: "Fajr", seconds: 12)
+state.tick()
+if case .playing(_, let seconds) = state, seconds > 10 {
+    print("past ten seconds: \(seconds)")
+}
+
+// where clause on a case.
+func label(_ s: PlayerState) -> String {
+    switch s {
+    case .playing(_, let sec) where sec >= 13: return "long"
+    case .playing: return "short"
+    case .idle, .failed: return "not playing"
+    }
+}
+print(label(state), label(.idle))
+
+print(eval(.add(.number(2), .times(.number(3), .number(4)))))
+
+// Optional is an enum with the cases none and some.
+let maybe: Int? = 7
+switch maybe {
+case .some(let v): print("some \(v)")
+case .none: print("none")
+}
+```
+
+```text title="output"
+["fajr", "dhuhr", "asr", "maghrib", "isha"]
+asr nil
+3
+past ten seconds: 13
+long not playing
+14
+some 7
+```
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="البيانات تعيش في الحالة لا في صنف فرعي">
+في Dart وKotlin كل حالة صنف قائم بذاته له حقوله. وفي Swift نوع واحد هو `PlayerState`، والحقول لا توجد إلا داخل حالة تمت مطابقتها. لا تستطيع أن تكتب `state.seconds`، بل عليك أن تطابق `.playing` أولًا. وهذا هو المقصود: قراءة `seconds` من حالة `.failed` ليست خطأً فحسب بل مستحيلة.
+</Callout>
+
+<Callout type="pitfall" title="فرع default: يخفي الحالة التالية التي تضيفها">
+أضاف مختبرنا `case buffering` إلى enum كان في `switch` عليه فرع `default:`. ترجم الكود وطبع `something else`. وبدون `default:` سمّى المترجم الحالة الناقصة. فضّل أن تسرد كل الحالات.
+</Callout>
+
+<Callout type="gotcha" title="المطابقة لـ Equatable ليست تلقائية">
+حذفنا `: Equatable` من `PlayerState` وقارنّا حالتين بـ `==`. رفض المترجم: `referencing operator function '==' on 'Equatable' requires that 'PlayerState' conform to 'Equatable'`. ويقول كتاب Swift إنك تطلب النسخة المولَّدة بإعلان المطابقة في الملف نفسه؛ وفي Kotlin تعطيك `data class` الدالة `equals` دون أن تطلبها، وتحتاج Dart إلى `==` مكتوبة بيدك كما في المختبر.
+</Callout>
+
+<Callout type="tip" title="النص الذي هو في الحقيقة مجموعة مغلقة يريد enum">
+كل شيء تقارنه الآن بـ `==` مع نص حرفي مرشّح للتحويل: مع قيمة خام من نوع `String` تصير الأسماء الصحيحة هي الحالات، ويرفض `init(rawValue:)` الباقي.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12 عند HEAD `c98f438`، وفي البطاقة أدناه تاريخ الفحص لأعدادها التي تتغير.
+
+- جانب Swift صغير. الإعلان الوحيد من نوع `enum` في ملفات Swift المتتبَّعة تحت `ios/Runner` هو `AdhanSoundLibrary` (`ios/Runner/Adhan/AdhanSoundLibrary.swift`)، وليس له أي حالة: هو حزمة من الثوابت والدوال من نوع `static`، أي enum يُستعمل كمساحة أسماء (namespace) حتى لا يستطيع أحد إنشاء نسخة منه.
+- يحتفظ هيكل حمولة الإشعار `AdhanNotificationPayload` (`ios/Runner/Adhan/IosAdhanBridge.swift`) باسم الصلاة كـ `String` عادي. وهذا بالضبط «المجموعة المغلقة المحفوظة في نص» التي تتحدث عنها النصيحة أعلاه، ويطلب منك التحدي 1 أدناه نمذجتها.
+- في جانب Dart الفكرة مستعملة أصلًا: حالات الشاشات هرميات `abstract class` تُقرأ بـ `is`، والتأثيرات لمرة واحدة مختومة، والـ enums كثيرة.
+
+<RepoSnapshot keys={['state_modelling']} />
+
+## جرّبها بنفسك
+
+**Swift**: احفظ `player_lab.swift` ونفّذ `swiftc -swift-version 5 player_lab.swift -o lab5 && ./lab5` ثم الأمر نفسه مع `-swift-version 6`. احذف الفرع `.failed` لتقرأ الخطأ، ثم أعده وأضف `case buffering` وفرع `default:` لترى الابتلاع الصامت.
+
+**Kotlin**: احفظ `PlayerLab.kt` وترجمه بـ `kotlinc PlayerLab.kt -d out` وشغّله بـ `java -cp out:<path to kotlin-stdlib.jar> PlayerLabKt`. المترجم على هذا الجهاز هو `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: احفظ `player_lab.dart` ونفّذ `dart run player_lab.dart`.
+
+شغّل `extras.swift` بالطريقة نفسها التي شغّلت بها مختبر Swift.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="قيمة خام أم قيمة مرفقة؟">
+لكل بند قل أي enum في Swift يناسبه، بقيم خام أم بقيم مرفقة، ولماذا: 1) الصلوات الخمس مكتوبة بأحرف صغيرة في حمولة JSON، 2) تنزيل ينتظر أو يعمل مع نسبة مئوية أو انتهى مع مسار ملف أو فشل مع رسالة، 3) شجرة تعبير حسابي، 4) وضع مظهر: فاتح أو داكن أو حسب النظام، يُحفظ كنص.
+
+<Criteria>
+- اختيار لكل بند من البنود الأربعة.
+- سبب لكل بند يذكر هل تحمل الحالات بيانات مختلفة.
+</Criteria>
+<Hint>إن كانت كل حالة اسمًا يقابل قيمة ثابتة واحدة فاستعمل قيمة خام. وإن احتاجت كل حالة بياناتها فاستعمل قيمًا مرفقة.</Hint>
+<Solution>
+1) قيم خام: قيمة خام من نوع `String`، ويعطيك `Prayer(rawValue:)` الحالة أو `nil`. 2) قيم مرفقة: running تحمل رقمًا، وfinished مسارًا، وfailed رسالة. 3) قيم مرفقة مع `indirect` لأن الحالة تحتوي الـ enum نفسه. 4) قيم خام: ثلاثة أسماء ونص للحفظ.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أضف حالة واقرأ الخطأ">
+ابدأ من `player_lab.swift`. أضف `case buffering(progress: Double)` إلى `PlayerState` دون أن تمسّ `render`، وترجم في الوضعين. انسخ الخطأ. ثم أضف الفرع `return "buffering \(Int(progress * 100))%"` وأضف `.buffering(progress: 0.5)` إلى القائمة وشغّل.
+
+<Criteria>
+- خطأ الترجمة منسوخًا من الطرفية، ويسمّي الحالة الناقصة.
+- ناتج التشغيل ويتضمن `buffering 50%` في وضعي Swift.
+- جملة واحدة تشرح لماذا لم تضف فرع `default:`.
+</Criteria>
+<Hint>اربط البيانات بـ `case .buffering(let progress):`. العدد `0.5` من نوع `Double` مضروبًا في 100 يساوي `50.0` فيعطي `Int(...)` القيمة `50`.</Hint>
+<Solution>
+قال المترجم `error: switch must be exhaustive` مع `note: add missing case: '.buffering(progress: let progress)'`. وبعد إضافة الفرع طبع الوضعان `idle` و`playing Fajr at 12s` و`error: offline` و`buffering 50%` و`true`. كان `default:` سيُخفي الحالة الجديدة التالية؛ والخطأ هو التذكير بأن تقرر كيف تبدو الحالة الجديدة على الشاشة.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="حوّل نص الصلاة في lnastaqim إلى enum">
+اقرأ `AdhanNotificationPayload` في `ios/Runner/Adhan/IosAdhanBridge.swift` (للقراءة فقط، لا تعدّل المستودع). اكتب ملف Swift مستقلًا فيه `Prayer` من نوع enum بقيمة خام `String` و`CaseIterable`، وهيكل `Payload` يحمل `Prayer` واسم صوت، ودالة `parse(_:)` تأخذ `[String: String]` وتعيد `Payload?`. أضف `title(_:)` شاملة. اكتب النسخة نفسها في Dart بـ `Prayer.values.asNameMap()`. شغّل الاثنتين، واذكر ما يلتقطه الـ enum ولا يلتقطه `String`.
+
+<Criteria>
+- تعيد `parse` القيمة `nil` لصلاة مجهولة ولمفتاح ناقص.
+- `title` شاملة بلا `default:`.
+- ناتج اللغتين، وأمران يلتقطهما الـ enum.
+</Criteria>
+<Hint>استعمل `Prayer(rawValue: name)` في Swift، و`guard let` للخروج المبكر، و`asNameMap()[name]` في Dart.</Hint>
+<Solution>
+طبعت إجابة صحيحة `Asr adhan azan`، ثم `true` للصلاة المجهولة `witr`، ثم `true` للمفتاح الناقص، في وضع Swift 5 ووضع Swift 6 وفي Dart. يلتقط الـ enum الاسم الخاطئ عند الحافة (تعيد `parse` القيمة `nil` مرة واحدة بدل أن يقارن كل مستهلك نصوصًا)، ويلتقط صلاة جديدة لاحقًا (حالة سادسة تجعل `title` لا تترجم حتى تعالجها). أما `String` فيقبل `"Asr"` و`"asr "` و`"witr"` ويتركها تسافر داخل التطبيق.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ما الذي يميّز الـ enum في Swift عن قائمة أسماء عادية؟"
+	options={['لا يحمل إلا نصوصًا', 'يمكن أن تحمل كل حالة بياناتها الخاصة', 'يجب أن يكون صنفًا', 'لا يمكن أن تكون له دوال']}
+	answer={1}
+	explain="القيم المرفقة تتيح لكل حالة أن تخزّن بيانات بأنواعها الخاصة، ولذلك لا تحتاج Swift إلى تسلسل sealed منفصل."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يحدث في Swift حين ينقص switch على enum حالة ولا يوجد default؟"
+	options={['يعيد nil', 'ينهار وقت التشغيل', 'لا يُترجم', 'يشغّل الحالة الأولى']}
+	answer={2}
+	explain="يقول المترجم إن الـ switch يجب أن يكون شاملًا ويسمّي الحالة الناقصة."
+/>
+<Question
+	id="q3"
+	prompt="أضفت حالة جديدة إلى enum في switch عليه فرع default. ماذا يحدث؟"
+	options={['خطأ ترجمة', 'تسقط الحالة الجديدة في default بصمت', 'يحذف Swift الفرع default', 'ينهار البرنامج عند البدء']}
+	answer={1}
+	explain="يغطي default كل ما تبقى فلا يجد فحص الشمول ما يبلّغ عنه. وقد طبع مختبرنا something else للحالة buffering."
+/>
+<Question
+	id="q4"
+	prompt="ماذا يعيد Prayer(rawValue: String) لاسم ليس حالة؟"
+	options={['انهيارًا', 'الحالة الأولى', 'nil', 'نصًا فارغًا']}
+	answer={2}
+	explain="الـ initializer للقيمة الخام قابل للفشل: يعيد حالة optional، ويعيد nil حين لا توجد حالة بتلك القيمة."
+/>
+<Question
+	id="q5"
+	prompt="أي جملة عن Optional صحيحة؟"
+	options={['هو صنف', 'هو enum بالحالتين none وsome', 'هو macro', 'يوجد في Objective-C فقط']}
+	answer={1}
+	explain="تقول صفحة Apple الخاصة بـ Optional إنه enumeration بحالتين: some تحمل القيمة المغلَّفة، وnone للغياب."
+/>
+<Question
+	id="q6"
+	prompt="لماذا يفيد أن تعرف أن الـ enum اسمه AdhanSoundLibrary في كود iOS في lnastaqim؟"
+	options={['يخزّن خمس صلوات', 'ليس له حالات ويُستعمل كمساحة أسماء', 'له قيم مرفقة', 'يولّده Flutter']}
+	answer={1}
+	explain="فيه أعضاء static فقط ولا حالات له، فلا يستطيع أحد إنشاء نسخة منه؛ هو enum يُستعمل كمساحة أسماء فقط."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Enumerations (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/enumerations/)
+- [Protocols, synthesized Equatable and Hashable (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/protocols/)
+- [Optional (Swift standard library)](https://developer.apple.com/documentation/swift/optional)
+- [CaseIterable (Swift standard library)](https://developer.apple.com/documentation/swift/caseiterable)
+- [Sealed classes and interfaces (Kotlin)](https://kotlinlang.org/docs/sealed-classes.html)
+- [Enum classes (Kotlin)](https://kotlinlang.org/docs/enum-classes.html)
+- [Enumerated types (Dart)](https://dart.dev/language/enums)
+- [Class modifiers, sealed (Dart)](https://dart.dev/language/class-modifiers)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تحصل كل شاشة native على نوع حالة. والـ enum بقيم مرفقة في Swift (أو sealed interface في Kotlin) يعطيك عون المترجم الذي لا تعطيه حالات `abstract class` في lnastaqim.
+</FeedsInto>

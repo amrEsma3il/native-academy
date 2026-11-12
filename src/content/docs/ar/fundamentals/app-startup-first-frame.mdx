@@ -113,7 +113,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
     participant P as App process
     participant E as FlutterEngine
     participant D as Dart main()
-    L->>S: start com.islam.lnastaqim
+    L->>S: start com.islamic.nastaqim
     S->>Z: fork a new process
     Z-->>P: process ready
     P->>P: ContentProvider.onCreate()
@@ -312,7 +312,7 @@ struct ContentView: View {
 
 <Task id="warmup-1" tier="warmup" title="اعثر على البداية الأصلية في lnastaqim">
 افتح هذين الملفين في مستودعك للقراءة فقط، واكتب بالترتيب ما يعمل قبل `main()` في Dart على كل منصة:
-`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` و`ios/Runner/AppDelegate.swift`.
+`android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` و`ios/Runner/AppDelegate.swift`.
 
 <Criteria>
 - قائمة مرتّبة لـ Android وأخرى لـ iOS.
@@ -321,7 +321,7 @@ struct ContentView: View {
 </Criteria>
 <Hint>في Android انظر إلى الصنف الأب لـ `MainActivity` وإلى `configureFlutterEngine`. وفي iOS انظر إلى ما تناديه `application(_:didFinishLaunchingWithOptions:)` قبل `super`.</Hint>
 <Solution>
-Android: تبدأ العملية، وينشئ النظام الـ `Application` المذكور في `android:name="${applicationName}"` في الـ manifest (وهو متغيّر تملؤه إضافة Flutter لـ Gradle، فلا يوجد في المستودع صنف فرعي من `Application`). ثم تُنشأ `MainActivity`، وهي ترث من `AudioServiceActivity`، وهذه `FlutterActivity` تأتي من حزمة audio_service. وفي `configureFlutterEngine` تُسجَّل قناة الـ MethodChannel `qr.lnastaqim/channel` وقناة الـ EventChannel `qr.lnastaqim/events`. وتقرأ `onCreate` رابط الـ intent الذي فتح التطبيق، من أجل الروابط العميقة. بعدها يشغّل المحرك `main()` في Dart.
+Android: تبدأ العملية، وينشئ النظام الـ `Application` المذكور في `android:name="${applicationName}"` في الـ manifest (وهو متغيّر تملؤه إضافة Flutter لـ Gradle، فلا يوجد في المستودع صنف فرعي من `Application`). ثم تُنشأ `MainActivity`، وهي ترث من `AudioServiceActivity`، وهذه `FlutterActivity` تأتي من حزمة audio_service. وفي `configureFlutterEngine` تُسجَّل قناة الـ MethodChannel `qr.nastaqim/channel` وقناة الـ EventChannel `qr.nastaqim/events`. وتقرأ `onCreate` رابط الـ intent الذي فتح التطبيق، من أجل الروابط العميقة. بعدها يشغّل المحرك `main()` في Dart.
 
 iOS: يرث `AppDelegate` من `FlutterAppDelegate`. وفي `didFinishLaunching` ينادي بهذا الترتيب `GeneratedPluginRegistrant.register(with:)` ثم `registerAppChannels` (أي `IosAdhanBridge`)، ثم `FirebaseApp.configure()`. بعد ذلك يضبط دوال تسجيل الإضافات للمحركات الخلفية (لـ flutter_local_notifications وWorkmanager)، ويسجّل مهمة تعبئة الأذان الدورية. وفي النهاية يركّب الـ delegate الخاص بإشعارات الأذان، ثم ينادي `super`. ومن هناك يبدأ جانب Dart.
 </Solution>

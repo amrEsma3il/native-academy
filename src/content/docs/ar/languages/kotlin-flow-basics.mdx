@@ -1,0 +1,616 @@
+---
+title: "Flow وStateFlow (مقابل Stream)"
+description: "الـ cold flow والـ SharedFlow الساخن والـ StateFlow في Kotlin، مقارنةً بـ Stream في Dart وبـ async* وبالـ broadcast controller وبحالة الـ Cubit التي تعرفها، وكل مقطع جُرّب فعلًا."
+kind: lesson
+goal: "أن تجمع قيم cold flow، وتشرح لماذا يبدأ من جديد مع كل collector، وتحفظ حالة الواجهة في StateFlow، وتسمّي كل فكرة في Stream في Dart وفي AsyncStream في Swift."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-coroutines-basics]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (Stream, async*, StreamController)"
+  kotlin: "lab: kotlinc 2.3.20 on Java 21 with kotlinx-coroutines-core-jvm 1.11.0"
+  swift: "lab: Swift 6.2.4 (AsyncStream), compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [async-streams, kotlin-flow, state-flow, swift-async-stream, screen-state-holder]
+feedsInto: [M1, M6]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **cold flow** (التدفق البارد) بطاقة وصفة: لا يُطبخ شيء حتى يطلب أحدهم الطبق، وكل زبون جديد يُطبخ له الطبق من البداية؛ أما الـ **StateFlow** فلوحة إعلانات: تعرض دائمًا آخر ورقة، وكل من يقترب منها يرى تلك الورقة أولًا.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+الـ **stream** (التدفق) سلسلة قيم تصل مع الوقت: موضع في مقطع صوتي، أو نبضة مؤقّت، أو آخر حالة لشاشة. عند Dart كلاس `Stream` منذ البداية. أما coroutines في Kotlin (الدرس B10) فتعيد من دالة suspend قيمة واحدة، والـ **flow** هو طريقتها لإرجاع قيم كثيرة. يقول دليل Flow في Kotlin إن الـ cold flow كسول "مثل sequences": فكتلة الكود داخل الـ builder "لا تعمل حتى يجمعها collector"، و"كل collector جديد يبدأ تنفيذًا جديدًا للـ flow".
+
+وأُضيفت فكرتان أخريان لأن حالة الواجهة ليست وصفة. يصف الدليل نفسه الـ **hot flows** (التدفقات الساخنة): تتشارك الإصدارات من تدفق نشط أصلًا بدل أن تبدأ تنفيذًا جديدًا. وفي Kotlin نوعان: `SharedFlow` الذي يبثّ القيم إلى مشتركين كثيرين، و`StateFlow` وهو "SharedFlow متخصص يحمل دائمًا آخر قيمة للحالة". ويقول مرجع الـ API إن لـ state flow "دائمًا قيمة" تُقرأ عبر `value`، وإن التحديثات تُدمج (conflated): فالـ collector البطيء يتخطى التحديثات السريعة لكنه يرى آخر قيمة دائمًا، وإن الدمج يستعمل `equals` مثل `distinctUntilChanged`. وهذه وظيفة الـ Cubit في Dart نفسها: يحمل الحالة الحالية ويخبر المستمعين حين تتغير.
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **Collector** (الجامع): الكود الذي يستقبل القيم (`collect` في Kotlin، و`listen` أو `await for` في Dart، و`for await` في Swift).
+- **Cold** (بارد): المنتِج يبدأ حين يصل collector، مرة لكل collector.
+- **Hot** (ساخن): المنتِج موجود بذاته؛ ينضم الجامعون ويرون ما يُصدَر وهم يستمعون.
+- **Subscriber** (المشترك): collector لتدفق ساخن.
+- **Conflation** (الدمج): حين يفوّت collector بطيء القيم الوسطى ويأخذ الأحدث.
+
+### 1. ابنِ cold flow واجمعه
+
+اكتب `flow { ... emit(x) ... }`. تسلّم `emit` قيمة إلى الـ collector. ولأن `collect` دالة suspend فلا تُستدعى إلا من داخل coroutine. واستدعاؤها من دالة عادية خطأ ترجمة (يظهر أدناه).
+
+### 2. حوّله بالمعاملات (operators)
+
+`map` و`filter` و`take` و`transform` تعيد flow جديدًا. يقول دليل Kotlin إن المعامل الوسيط يعيد flow "لا يبدأ معالجة القيم حتى يُجمع". و`take(2)` تلغي المنبع بعد قيمتين.
+
+### 3. اختر أين يعمل المنتِج
+
+افتراضيًا يعمل الـ cold flow في سياق coroutine الخاص بالـ collector. و`flowOn(Dispatchers.Default)` يغيّر سياق الجزء الأعلى (المنبع) فقط: يصف الدليل المعامل بأنه يحافظ على السياق، لأنه يغيّر "سياق coroutine للمنبع فقط مع إبقاء المصب في سياق المستدعي".
+
+### 4. استعمل StateFlow للحالة
+
+لـ `MutableStateFlow(initial)` خاصية `value` تقرؤها وتضبطها، و`update { ... }` تغيّرها بشكل ذري (atomic). اعرضها للواجهة على أنها `StateFlow` للقراءة فقط. الـ collector الجديد يأخذ القيمة الحالية أولًا. وضبط قيمة مساوية للحالية لا يوصل شيئًا.
+
+### 5. استعمل SharedFlow للأحداث
+
+`MutableSharedFlow` بلا قيمة. المشترك يأخذ ما يُصدَر وهو مشترك؛ ومع غياب الـ replay تضيع القيمة المُصدَرة قبل أن يشترك أحد.
+
+### 6. حوّل cold flow إلى حالة بـ stateIn
+
+`stateIn(scope, started, initialValue)` يحوّل cold flow إلى `StateFlow` ساخن يعمل مرة واحدة في النطاق المعطى ويتشاركه كل المشتركين.
+
+## شاهدها
+
+<Mermaid
+	caption="الـ cold flow يشغّل المنتِج من جديد لكل collector. والـ hot flow له مصدر واحد يتشاركه كل المشتركين."
+	chart={`flowchart LR
+    subgraph Cold["cold flow"]
+      A1["collector A"] --> P1["producer run 1"]
+      B1["collector B"] --> P2["producer run 2"]
+    end
+    subgraph Hot["StateFlow or SharedFlow"]
+      S["one shared source"] --> A2["subscriber A"]
+      S --> B2["subscriber B"]
+    end`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['async-streams', 'screen-state-holder']} />
+
+الأفكار نفسها في اللغات الثلاث: منتِج يُصدر 1 و2 و3؛ ومستمعان؛ و`map` و`filter`؛ ومصدر ساخن ينضم إليه متأخر. لدى Dart وKotlin المختبر كاملًا. أما `AsyncStream` في Swift فيُدرَّس في الدرس B20، ولذلك يعرض تبويبها الحالة الباردة ومعاملين فقط.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="stream_lab.dart (run with: dart run stream_lab.dart)"
+import 'dart:async';
+
+// async* builds a single-subscription stream; calling the function again builds a new one.
+Stream<int> numbers() async* {
+  print('  [producer] started');
+  for (var i = 1; i <= 3; i++) {
+    yield i;
+  }
+}
+
+Future<void> main() async {
+  print('== calling the function twice: two runs ==');
+  await for (final v in numbers()) {
+    print('listener A got $v');
+  }
+  await for (final v in numbers()) {
+    print('listener B got $v');
+  }
+
+  print('== listening twice to the SAME stream ==');
+  final s = numbers();
+  await s.toList();
+  try {
+    await s.toList();
+  } catch (e) {
+    print('second listen -> $e');
+  }
+
+  print('== operators ==');
+  await numbers().map((v) => v * 10).where((v) => v != 20).forEach((v) => print('map/where -> $v'));
+  await numbers().take(2).forEach((v) => print('take(2) -> $v'));
+
+  print('== broadcast StreamController (hot) ==');
+  final c = StreamController<String>.broadcast();
+  c.add('lost: nobody listening');
+  final got = <String>[];
+  final sub = c.stream.listen(got.add);
+  c.add('hello');
+  c.add('world');
+  await Future<void>.delayed(Duration.zero);
+  print('subscriber got $got');
+  await sub.cancel();
+  await c.close();
+
+  print('== a Cubit-like holder: value + stream ==');
+  final holder = ValueHolder(0);
+  final seen = <int>[];
+  final sub2 = holder.stream.listen(seen.add);
+  holder.emit(1);
+  holder.emit(2);
+  holder.emit(2);
+  await Future<void>.delayed(Duration.zero);
+  print('current state = ${holder.state}, listener saw $seen');
+  await sub2.cancel();
+  await holder.close();
+}
+
+// A tiny stand-in for Cubit: the latest state plus a broadcast stream of changes.
+class ValueHolder {
+  ValueHolder(this.state);
+  int state;
+  final _c = StreamController<int>.broadcast();
+  Stream<int> get stream => _c.stream;
+  void emit(int v) {
+    if (v == state) return; // Cubit also skips an equal state
+    state = v;
+    _c.add(v);
+  }
+  Future<void> close() => _c.close();
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="FlowLab.kt (kotlinc FlowLab.kt -cp coroutines.jar -d out)"
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+// A cold flow: the block runs again for every collector.
+fun numbers(): Flow<Int> = flow {
+    println("  [producer] started")
+    for (i in 1..3) {
+        emit(i)
+    }
+}
+
+fun main() = runBlocking {
+    println("== cold flow: two collectors ==")
+    val f = numbers()
+    println("flow created, nothing printed yet")
+    f.collect { println("collector A got $it") }
+    f.collect { println("collector B got $it") }
+
+    println("== operators ==")
+    numbers()
+        .map { it * 10 }
+        .filter { it != 20 }
+        .collect { println("map/filter -> $it") }
+    numbers().take(2).collect { println("take(2) -> $it") }
+    numbers()
+        .transform { v -> emit("n$v"); if (v == 2) emit("(two)") }
+        .collect { println("transform -> $it") }
+
+    println("== flowOn ==")
+    flow {
+        println("  producer thread is Default pool: ${Thread.currentThread().name.startsWith("DefaultDispatcher")}")
+        emit(1)
+    }.flowOn(Dispatchers.Default)
+        .collect { println("collector thread is main: ${Thread.currentThread().name.startsWith("main")}") }
+
+    println("== MutableStateFlow ==")
+    val state = MutableStateFlow(0)
+    println("initial .value = ${state.value}")
+    state.value = 1
+    state.value = 2
+    state.value = 2
+    state.update { it + 10 }
+    println("after updates .value = ${state.value}")
+    val seen = mutableListOf<Int>()
+    val job = launch(start = CoroutineStart.UNDISPATCHED) { state.collect { seen.add(it) } }
+    state.value = 20
+    yield()
+    state.value = 21
+    state.value = 22
+    yield()
+    println("late collector saw $seen (first item is the current value; 21 was conflated away: ${21 !in seen})")
+    job.cancel()
+
+    println("== MutableSharedFlow (no replay) ==")
+    val shared = MutableSharedFlow<String>()
+    shared.emit("lost: nobody listening")
+    val got = mutableListOf<String>()
+    val j2 = launch(start = CoroutineStart.UNDISPATCHED) { shared.collect { got.add(it) } }
+    shared.emit("hello")
+    shared.emit("world")
+    yield()
+    println("subscriber got $got")
+    j2.cancel()
+
+    println("== stateIn ==")
+    val scope = CoroutineScope(coroutineContext + Job())
+    val st: StateFlow<Int> = numbers().map { it * 2 }.stateIn(scope, SharingStarted.Eagerly, -1)
+    yield()
+    delay(50)
+    println("stateIn value = ${st.value}")
+    scope.cancel()
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="flow_lab.swift (swiftc -parse-as-library flow_lab.swift -o lab)"
+// Swift: AsyncStream is the closest everyday counterpart (taught in B20).
+func numbers() -> AsyncStream<Int> {
+    AsyncStream { continuation in
+        print("  [producer] started")
+        for i in 1...3 { continuation.yield(i) }
+        continuation.finish()
+    }
+}
+
+@main
+struct FlowLab {
+    static func main() async {
+        for await v in numbers() { print("collector A got \(v)") }
+        for await v in numbers().map({ $0 * 10 }).filter({ $0 != 20 }) { print("map/filter -> \(v)") }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج كما التُقط عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+== calling the function twice: two runs ==
+  [producer] started
+listener A got 1
+listener A got 2
+listener A got 3
+  [producer] started
+listener B got 1
+listener B got 2
+listener B got 3
+== listening twice to the SAME stream ==
+  [producer] started
+second listen -> Bad state: Stream has already been listened to.
+== operators ==
+  [producer] started
+map/where -> 10
+map/where -> 30
+  [producer] started
+take(2) -> 1
+take(2) -> 2
+== broadcast StreamController (hot) ==
+subscriber got [hello, world]
+== a Cubit-like holder: value + stream ==
+current state = 2, listener saw [1, 2]
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+== cold flow: two collectors ==
+flow created, nothing printed yet
+  [producer] started
+collector A got 1
+collector A got 2
+collector A got 3
+  [producer] started
+collector B got 1
+collector B got 2
+collector B got 3
+== operators ==
+  [producer] started
+map/filter -> 10
+map/filter -> 30
+  [producer] started
+take(2) -> 1
+take(2) -> 2
+  [producer] started
+transform -> n1
+transform -> n2
+transform -> (two)
+transform -> n3
+== flowOn ==
+  producer thread is Default pool: true
+collector thread is main: true
+== MutableStateFlow ==
+initial .value = 0
+after updates .value = 12
+late collector saw [12, 20, 22] (first item is the current value; 21 was conflated away: true)
+== MutableSharedFlow (no replay) ==
+subscriber got [hello, world]
+== stateIn ==
+  [producer] started
+stateIn value = 6
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+  [producer] started
+collector A got 1
+collector A got 2
+collector A got 3
+  [producer] started
+map/filter -> 10
+map/filter -> 30
+```
+
+</TabItem>
+</Tabs>
+
+لوحظ عند التشغيل هنا: في Kotlin لم تطبع `numbers()` شيئًا عند إنشائها، ثم طبعت `[producer] started` مرة للـ collector A ومرة أخرى للـ collector B. ودالة `async*` في Dart تصرفت بالطريقة نفسها حين استُدعيت مرتين. وفي تجربة الـ stream نفسه رفضت Dart المستمع الثاني. وحمل `MutableStateFlow` في Kotlin القيمة 12 بعد `0 -> 1 -> 2 -> 2 -> +10`؛ وجامع انضم متأخرًا رأى `[12, 20, 22]`: القيمة الحالية أولًا، وسقطت `21` بالدمج لأن الـ collector لم يعمل بين التعيينين (والتخطي الدقيق يتوقف على وقت وصول الـ collector إلى دوره، فاعدّه ملاحظة لا وعدًا). أما جامع `MutableSharedFlow` فلم يرَ القيمة التي أُصدرت قبل اشتراكه. وطبعت Swift سطور الـ cold flow نفسها في الوضعين.
+
+ثلاثة أخطاء حقيقية كما تبلّغ عنها كل أداة:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (a run-time error, not a compile error): the same stream listened to twice"
+second listen -> Bad state: Stream has already been listened to.
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error), collect called from a normal function"
+CollectErr.kt:5:7: error: suspend function 'suspend fun collect(collector: FlowCollector<Int>): Unit' can only be called from a coroutine or another suspend function.
+    f.collect { println(it) }
+      ^^^^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 5 and Swift 6 mode (same error)"
+bad.swift:5:5: error: 'async' in a function that does not support concurrency
+4 | func run() {
+  |      `- note: add 'async' to function 'run()' to make it asynchronous
+5 |     for await v in numbers() { print(v) }
+  |     `- error: 'async' in a function that does not support concurrency
+```
+
+</TabItem>
+</Tabs>
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="الـ cold flow يبدأ من جديد لكل collector">
+في مختبرنا طبع جمع `numbers()` مرتين السطر `[producer] started` مرتين. فإذا كان المنتِج يعمل عملًا حقيقيًا، كنداء شبكة، فجامعان يعنيان نداءين. ودالة `async*` في Dart تبدأ من جديد في كل استدعاء أيضًا، لكن كائن stream واحدًا لا يُستمع إليه مرتين: يقول دليل Streams في Dart إن stream الاشتراك الواحد "لا يُستمع إليه إلا مرة واحدة"، وقد رمى تشغيلنا `Bad state: Stream has already been listened to.`. أما Kotlin فتسمح بجمع كائن `Flow` نفسه مرة أخرى، فيعمل من جديد.
+</Callout>
+
+<Callout type="gotcha" title="الـ StateFlow يعطي المتأخر القيمة الحالية؛ وstream الـ Cubit لا يعطيها">
+كتبنا حامل مظهر في اللغتين وغيّرنا التفضيل إلى `dark` ثم `dark` ثم `light`. رأى الـ collector في Kotlin `[system, dark, light]`: أخذ القيمة الحالية `system` أولًا. ورأى مستمع Dart على broadcast stream القيمتين `[dark, light]`: فالـ stream ليس له قيمة "حالية". وكود Flutter يحصل على القيمة الأولى بطريقة أخرى: كود `flutter_bloc` 9.1.1 يضبط حالة الـ builder بـ `_state = _bloc.state` في `initState`، فيبدأ `BlocBuilder` من `bloc.state` ثم يتبع الـ stream. والـ `StateFlow` يجمع الأمرين في كائن واحد.
+</Callout>
+
+<Callout type="gotcha" title="الحالات المتساوية تُتخطى في الجهتين">
+ضبط `dark` مرتين أوصلها مرة واحدة في المختبرين. يقول مرجع Kotlin إن قيم state flow تُدمج باستعمال `equals`؛ ويوثّق كود `bloc` 9.2.1 أن `emit` "لا تفعل شيئًا إذا كانت الحالة المُصدَرة مساوية للحالة الحالية". ولهذا تستعمل أصناف الحالة في lnastaqim الـ `Equatable`، ولهذا يجب أن تكون الحالة في Kotlin `data class`.
+</Callout>
+
+<Callout type="pitfall" title="الـ SharedFlow بلا replay يضيّع الأحداث المبكرة">
+في المختبر ضاعت قيمة أُصدرت قبل أن يشترك أحد، ولم يرَ المشترك إلا `hello` و`world`. يقول مرجع Kotlin إن shared flow يحتفظ بـ replay cache وإن المشتركين الجدد يأخذونه أولًا؛ ومع غياب الـ replay لا يوجد ما يُعطى لهم. استعمل StateFlow للحالة التي يجب أن تكون عند الشاشة دائمًا، و SharedFlow للأحداث التي يمكن أن تفوت فقط.
+</Callout>
+
+<Callout type="verify" title="جمع الـ flow مع دورة حياة Android توثيقي فقط هنا">
+في Android تجمع الشاشة الـ flow بوعي بدورة الحياة (`collectAsStateWithLifecycle`، أو `repeatOnLifecycle` في الـ views)، وتبدأ الـ ViewModel تدفقاتها في `viewModelScope`. لا شيء من هذا يعمل على JVM عادية، ولذلك لم يشغّله هذا الدرس. يغطيه الدرس C17، ويسرد صف المفهوم `observe-state-in-ui` الموجود في بيانات lnastaqim صفحة المصدر الخاصة بـ `collectAsStateWithLifecycle`.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
+
+- حاملو الحالة فيه Cubits: 59 ملفًا متتبَّعًا تحت `lib/` يعلن `extends Cubit`، مثل `ThemeCubit` في `lib/config/theme/business_logic/theme_cubit.dart` الذي ينادي `emit(state.copyWith(preference: preference))`.
+- ويستهلك أيضًا streams خام: `lib/features/radio_stream_channels/business_logic/radio_cubit.dart` فيه حقلان من نوع `StreamSubscription` يبدآن بـ `audioPlayer.states.listen(_onPlayerState)` و`audioPlayer.errors.listen(...)`.
+- ليست فيه أي دالة `async*`، ويستعمل `StreamController` في ثلاثة ملفات (`unified_audio_handler.dart` و`location_service.dart` و`adhan_notification_taps.dart`).
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `stream_lab.dart` ونفّذ `dart run stream_lab.dart`.
+
+**Kotlin**: تحتاج مكتبة coroutines على شكل jar. استعمل هذا الدرس `kotlinx-coroutines-core-jvm` 1.11.0 من Maven Central، وقد فُحص SHA-1 له مقابل ملف `.sha1` المنشور بجانبه. احفظ `FlowLab.kt` ثم:
+
+```text title="compile and run (JAR is the path to kotlinx-coroutines-core-jvm-1.11.0.jar)"
+~/tools/kotlinc/bin/kotlinc FlowLab.kt -cp $JAR -d out
+java -cp out:$JAR:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar FlowLabKt
+```
+
+**Swift**: احفظ `flow_lab.swift` ونفّذ `swiftc -swift-version 5 -parse-as-library flow_lab.swift -o lab5 && ./lab5`، ثم الأمر نفسه مع `-swift-version 6`. العلم `-parse-as-library` لازم لأن الملف يستعمل `@main`؛ ويشرح الدرس B12 السبب.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="بارد أم ساخن؟">
+قل لكل مما يلي هل هو بارد أم ساخن ولماذا: 1) في Kotlin `flow { emit(readFile()) }`، 2) `MutableStateFlow` يحمل المظهر، 3) دالة `async*` في Dart، 4) `StreamController` من النوع broadcast، 5) `MutableSharedFlow` لنقرات زر.
+
+<Criteria>
+- اختيار لكل واحد من الخمسة.
+- سبب لكل عنصر يذكر هل يبدأ المنتِج لكل collector.
+</Criteria>
+<Hint>اسأل: إذا جمعه جزءان من التطبيق في وقت واحد، فهل يعمل المنتِج مرة أم مرتين؟</Hint>
+<Solution>
+1) بارد: يُقرأ الملف من جديد لكل collector. 2) ساخن: مصدر واحد وله قيمة دائمًا. 3) شبيه بالبارد: يعمل الجسم حين يُستمع إلى الـ stream، مرة لكل استدعاء، ولا يُستمع إلى كائن الـ stream إلا مرة واحدة. 4) ساخن: الأحداث تقع سواء استمع أحد أم لا. 5) ساخن: النقرات تحدث وحدها، والمشترك لا يرى إلا النقرات التي تمت وهو يستمع.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="عدّ مرات تشغيل المنتِج">
+ابدأ من `FlowLab.kt`. أضف collector ثالثًا لـ `numbers()` وcollector ثانيًا لنسخة منها عبر `stateIn`. توقّع كم سطر `[producer] started` يطبعه كل حالة، ثم شغّل وقارن.
+
+<Criteria>
+- توقّع مكتوب قبل التشغيل.
+- العدد الحقيقي للحالة الباردة (واحد لكل collector) ولحالة `stateIn`.
+- جملة عمّا يعنيه ذلك لنداء شبكة داخل الـ flow.
+</Criteria>
+<Hint>`stateIn(scope, SharingStarted.Eagerly, initial)` يشغّل المنبع مرة واحدة في النطاق، مهما كان عدد المشتركين.</Hint>
+<Solution>
+طبع الـ flow البارد `[producer] started` مرة لكل collector من الثلاثة (ثلاثة أسطر). وطبعه الـ `stateIn` مرة واحدة إجمالًا (طبع مختبرنا سطرًا واحدًا مع `SharingStarted.Eagerly`)، وكانت قيمته `6` بعد آخر عنصر، لأن `numbers().map { it * 2 }` ينتهي بـ 3 في 2. نداء الشبكة داخل cold flow يعمل مرة لكل collector؛ وخلف `stateIn` يعمل مرة واحدة.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="حامل مظهر ThemeHolder في Kotlin مقابل نسخة Dart">
+اقرأ `ThemeCubit` في المستودع (للقراءة فقط). اكتب في Kotlin صنف `ThemeHolder` فيه `MutableStateFlow` و`StateFlow` للقراءة فقط معروض للخارج ودالة `set(preference)` تستعمل `update`. اجمعه، واضبط `dark` ثم `dark` ثم `light`، واطبع ما رآه الـ collector. ثم اكتب نسخة Dart بـ `StreamController` من النوع broadcast وقارن القائمتين.
+
+<Criteria>
+- حالة من نوع `data class` وflow قابل للتغيير خاص وآخر للقراءة فقط عام.
+- الناتجان معروضان، وجملة عن سبب اختلافهما.
+- جملة عمّا ستقرؤه شاشة Compose لتحصل على القيمة الأولى.
+</Criteria>
+<Hint>`_state.update { it.copy(preference = preference) }` في Kotlin. وفي Dart تجاهل `add` حين تساوي الحالة الجديدة القديمة، كما تفعل `Cubit.emit`.</Hint>
+<Solution>
+طبع تشغيلنا في Kotlin `collector saw [system, dark, light]` و`current value = light`؛ وطبع تشغيلنا في Dart `listener saw [dark, light]` و`current value = light`. يختلفان لأن `StateFlow` يعطي كل collector جديد القيمة الحالية أولًا، بينما يوصل broadcast stream في Dart التغييرات اللاحقة فقط (وودجت Flutter تقرأ `state` على حدة). وسقط تكرار `dark` في الاثنين. وشاشة Compose تجمع الـ `StateFlow` فتأتيها القيمة الأولى من الـ flow نفسه.
+
+```kotlin title="ThemeHolder.kt (the version we ran)"
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+data class ThemeState(val preference: String)
+
+class ThemeHolder {
+    private val _state = MutableStateFlow(ThemeState("system"))
+    val state: StateFlow<ThemeState> = _state // read-only view for the UI
+
+    fun set(preference: String) {
+        _state.update { it.copy(preference = preference) }
+    }
+}
+
+fun main() = runBlocking {
+    val holder = ThemeHolder()
+    val seen = mutableListOf<String>()
+    val job = launch(start = CoroutineStart.UNDISPATCHED) {
+        holder.state.collect { seen.add(it.preference) }
+    }
+    holder.set("dark")
+    yield()
+    holder.set("dark") // equal state: not delivered again
+    yield()
+    holder.set("light")
+    yield()
+    println("collector saw $seen")
+    println("current value = ${holder.state.value.preference}")
+    job.cancel()
+}
+```
+
+```dart title="theme_holder.dart (the version we ran)"
+import 'dart:async';
+
+class ThemeState {
+  const ThemeState(this.preference);
+  final String preference;
+  @override
+  bool operator ==(Object other) => other is ThemeState && other.preference == preference;
+  @override
+  int get hashCode => preference.hashCode;
+}
+
+// A Cubit-like holder: the latest state plus a broadcast stream of changes.
+class ThemeHolder {
+  ThemeState state = const ThemeState('system');
+  final _controller = StreamController<ThemeState>.broadcast();
+  Stream<ThemeState> get stream => _controller.stream;
+
+  void set(String preference) {
+    final next = ThemeState(preference);
+    if (next == state) return; // Cubit.emit also ignores an equal state
+    state = next;
+    _controller.add(next);
+  }
+}
+
+Future<void> main() async {
+  final holder = ThemeHolder();
+  final seen = <String>[];
+  final sub = holder.stream.listen((s) => seen.add(s.preference));
+  holder.set('dark');
+  holder.set('dark');
+  holder.set('light');
+  await Future<void>.delayed(Duration.zero);
+  print('listener saw $seen');
+  print('current value = ${holder.state.preference}');
+  await sub.cancel();
+}
+```
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="جمعت cold flow نفسه مرتين. كم مرة يعمل الكود داخل `flow { }`؟"
+	options={['مرة واحدة', 'مرتين، مرة لكل collector', 'صفر مرة', 'عند أول collect فقط']}
+	answer={1}
+	explain="يقول دليل Flow في Kotlin إن كل collector جديد يبدأ تنفيذًا جديدًا للـ flow. وطبع مختبرنا سطر المنتِج مرتين."
+/>
+<Question
+	id="q2"
+	prompt="في Dart، ماذا يحدث حين تستدعي `toList()` مرتين على كائن stream واحد من `async*`؟"
+	options={['يعيد الاستدعاء الثاني قائمة فارغة', 'يرمي الاستدعاء الثاني Bad state: Stream has already been listened to', 'يأخذ الاستدعاءان القيم', 'يتوقف البرنامج بصمت']}
+	answer={1}
+	explain="الـ stream ذو الاشتراك الواحد لا يُستمع إليه إلا مرة واحدة. ولتشغيل المنتِج من جديد استدعِ دالة async* مرة أخرى لتحصل على stream جديد."
+/>
+<Question
+	id="q3"
+	prompt="ما الذي في StateFlow وليس في SharedFlow العادي؟"
+	options={['قيمة حاضرة دائمًا تُقرأ عبر `value`', 'دعم أكثر من مشترك', 'القدرة على العمل على مجمّع خيوط', 'حدث انتهاء']}
+	answer={0}
+	explain="يقول مرجع StateFlow إن له دائمًا قيمة تُقرأ في أي وقت. والـ shared flow لا ينتهي أيضًا، فالانتهاء ليس الفرق."
+/>
+<Question
+	id="q4"
+	prompt="ضبطت MutableStateFlow على القيمة التي يحملها أصلًا. ماذا تستقبل الـ collectors؟"
+	options={['القيمة مرة أخرى', 'لا شيء جديد، لأن القيم المتساوية تُدمج', 'خطأ', 'نسخة من القيمة بهوية جديدة']}
+	answer={1}
+	explain="قيم state flow تُدمج باستعمال equals. وأوصل مختبرنا `dark` المكررة مرة واحدة فقط، وتفعل Cubit.emit الشيء نفسه."
+/>
+<Question
+	id="q5"
+	prompt="ماذا يقول المترجم حين تنادي `collect` من `fun main()` عادية؟"
+	options={['لا شيء، تعمل', 'لا تُستدعى دالة suspend إلا من coroutine أو من دالة suspend أخرى', 'تحذير عن الخيوط', 'يطلب flowOn']}
+	answer={1}
+	explain="`collect` دالة suspend. وقد التقطنا الخطأ من kotlinc. وتعطي Swift الخطأ المقابل لـ `for await` داخل دالة ليست async."
+/>
+<Question
+	id="q6"
+	prompt="MutableSharedFlow بلا replay ولم يشترك أحد بعد. ماذا يحدث لقيمة تُصدِرها؟"
+	options={['تنتظر أول مشترك', 'تضيع', 'تصبح خاصية value', 'ترمي استثناءً']}
+	answer={1}
+	explain="أصدر مختبرنا قيمة قبل الاشتراك فلم يرَها المشترك. استعمل StateFlow للحالة التي يجب أن تكون موجودة دائمًا."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Asynchronous Flow (Kotlin)](https://kotlinlang.org/docs/coroutines-flow.html)
+- [StateFlow (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-state-flow/)
+- [SharedFlow (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-shared-flow/)
+- [stateIn (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/state-in.html)
+- [flowOn (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/flow-on.html)
+- [Asynchronous programming: Streams (Dart)](https://dart.dev/libraries/async/using-streams)
+- [Creating streams in Dart](https://dart.dev/libraries/async/creating-streams)
+- [bloc package (pub.dev)](https://pub.dev/packages/bloc)
+- [AsyncStream (Apple)](https://developer.apple.com/documentation/swift/asyncstream)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** و**M6** تحفظ شاشاتك الأصلية حالتها في `StateFlow` (على Android) وتعرض طبقة البيانات عندك flows: وهذا هو المقابل في Kotlin للـ Cubits والـ streams التي قرأتها في lnastaqim.
+</FeedsInto>

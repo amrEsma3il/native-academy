@@ -1,0 +1,501 @@
+---
+title: "Protocols and generics"
+description: "How Swift protocols, default implementations, associated types and generic constraints work, side by side with Dart interface classes and Kotlin interfaces, with every snippet compiled and run."
+kind: lesson
+goal: "Write a Swift protocol with a default implementation, depend on it instead of a concrete type, constrain a generic function, tell some from any, and map each idea to a Dart interface class and a Kotlin interface."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-enums-associated-values]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (abstract interface class needs language version 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [dependency-injection]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A **protocol** is a job description that any type may apply for ("must be able to tell the time"), and a **generic** is a form with a blank in it ("a stack of ___") plus a rule about what may go in the blank ("anything that can be compared").
+
+## Why it exists, and a short history
+
+B6 showed the idea from the Kotlin side: code should depend on what something can do, not on which class it is, and one function should work for many types without copying. Swift's answer is the protocol. The Swift book says a protocol "defines a blueprint of methods, properties, and other requirements" that a class, structure or enumeration can adopt, and any type that satisfies the requirements "conforms" to it. Dart gets the same job from `interface` classes: the class-modifiers page says libraries outside the defining one can implement an `interface` class but not extend it, and an `abstract interface class` is a pure interface. Kotlin has `interface`, which its page says can hold abstract methods and method bodies but cannot store state.
+
+Swift protocols have two features that the other two languages do not copy one-to-one. First, **protocol extensions**: the book says you can use them to give a default implementation to any method or computed property requirement of the protocol, and a conforming type's own version wins. Second, **associated types**: the book says an associated type gives a placeholder name to a type used inside the protocol, and the real type is not chosen until a type adopts it.
+
+Generics are the second half. The Swift generics chapter says generic functions can work with any type, and that type constraints say a type parameter must inherit from a class or conform to a protocol. A **generic where clause** can also require that an associated type conforms to a protocol. Dart's generics page says its generic types are **reified**, meaning they carry their type information at run time.
+
+## Step by step
+
+First, eight terms:
+- **Protocol**: a named list of requirements (properties, methods) that a type can adopt.
+- **Conform**: to provide every requirement of a protocol.
+- **Protocol extension**: an `extension` on a protocol, used to add default implementations.
+- **Associated type**: a placeholder type declared inside a protocol with `associatedtype`.
+- **Generic / type parameter**: a placeholder such as the `T` in `Stack<T>`.
+- **Constraint**: a rule on the placeholder, such as `T: Comparable`.
+- **`some Protocol` (opaque type)**: one specific hidden type that the compiler knows.
+- **`any Protocol` (boxed type)**: a box that can hold any type that conforms, decided at run time.
+
+### 1. Write the contract
+
+```swift
+protocol Clock {
+    func now() -> String
+}
+```
+
+Any type can adopt it by listing it after a colon: `struct FixedClock: Clock { ... }`. Leave out `now()` and it does not compile.
+
+### 2. Depend on the contract, not on a type
+
+A `Logger` that stores `any Clock` works with a real clock in the app and a `FixedClock` in a test. This is the same idea as the ports in lnastaqim's Dart code.
+
+### 3. Give a default implementation
+
+An `extension` on the protocol can supply `greet()` so every conforming type gets it for free. A conforming type may supply its own.
+
+### 4. Constrain a generic
+
+`func larger<T: Comparable>(_ a: T, _ b: T) -> T` accepts only types that can be compared. A type that cannot is rejected at compile time.
+
+### 5. Choose `some` or `any`
+
+Use `some Shape` when one specific type is hidden and the compiler still knows it. Use `any Shape` when you need a collection that mixes `Square` and `Circle`. The Swift book calls the second kind boxed protocol types and says they do not preserve type identity.
+
+## See it
+
+<Mermaid
+	caption="The caller depends on the protocol. Real code and test code each provide a type that conforms to it."
+	chart={`flowchart LR
+    L["Logger (uses any Clock)"]
+    P["protocol Clock: now()"]
+    R["SystemClock (app)"]
+    F["FixedClock (test)"]
+    L --> P
+    R --> P
+    F --> P`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['dependency-injection']} />
+
+The same small task in all three languages: a contract for a clock, a logger that depends on the contract and a fixed clock for tests, a contract with a default method, a bounded generic function, and a generic stack.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="port_lab.dart (run with: dart run port_lab.dart)"
+// Dart: an interface (port), a fake for tests, a bounded generic and a generic class.
+abstract interface class Clock {
+  String now();
+}
+
+class FixedClock implements Clock {
+  @override
+  String now() => '12:00';
+}
+
+class Logger {
+  Logger(this._clock);
+  final Clock _clock; // depends on the contract, not on a class
+
+  String log(String msg) => '[${_clock.now()}] $msg';
+}
+
+abstract class Named {
+  String get name;
+  String greet() => 'Hello, $name'; // default body
+}
+
+class Reciter extends Named {
+  Reciter(this.name);
+  @override
+  final String name;
+}
+
+T larger<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
+
+class Stack<T> {
+  final List<T> _items = [];
+  void push(T item) => _items.add(item);
+  T? pop() => _items.isEmpty ? null : _items.removeLast();
+  int get count => _items.length;
+}
+
+void main() {
+  print(Logger(FixedClock()).log('started'));
+  print(Reciter('Mishary').greet());
+  print(larger(3, 7));
+  print(larger('apple', 'pear'));
+  final s = Stack<String>()..push('a')..push('b');
+  print(s.pop());
+  print(s.count);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="PortLab.kt (kotlinc PortLab.kt -d out, then java -cp out:kotlin-stdlib.jar PortLabKt)"
+// Kotlin: an interface (port), a fake for tests, a bounded generic and a generic class.
+interface Clock {
+    fun now(): String
+}
+
+class FixedClock : Clock {
+    override fun now() = "12:00"
+}
+
+class Logger(private val clock: Clock) {
+    fun log(msg: String) = "[${clock.now()}] $msg"
+}
+
+interface Named {
+    val name: String
+    fun greet() = "Hello, $name" // default body
+}
+
+class Reciter(override val name: String) : Named
+
+fun <T : Comparable<T>> larger(a: T, b: T): T = if (a >= b) a else b
+
+class Stack<T> {
+    private val items = mutableListOf<T>()
+    fun push(item: T) { items.add(item) }
+    fun pop(): T? = if (items.isEmpty()) null else items.removeAt(items.lastIndex)
+    val count: Int get() = items.size
+}
+
+fun main() {
+    println(Logger(FixedClock()).log("started"))
+    println(Reciter("Mishary").greet())
+    println(larger(3, 7))
+    println(larger("apple", "pear"))
+    val s = Stack<String>()
+    s.push("a"); s.push("b")
+    println(s.pop())
+    println(s.count)
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="port_lab.swift (swiftc port_lab.swift -o lab)"
+// Swift: a protocol (port), a fake for tests, a constrained generic and a generic struct.
+protocol Clock {
+    func now() -> String
+}
+
+struct FixedClock: Clock {
+    func now() -> String { "12:00" }
+}
+
+struct Logger {
+    let clock: any Clock // depends on the contract, not on a type
+
+    func log(_ msg: String) -> String { "[\(clock.now())] \(msg)" }
+}
+
+protocol Named {
+    var name: String { get }
+    func greet() -> String
+}
+
+extension Named {
+    func greet() -> String { "Hello, \(name)" } // default implementation
+}
+
+struct Reciter: Named {
+    let name: String
+}
+
+func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+
+struct Stack<Element> {
+    private var items: [Element] = []
+    mutating func push(_ item: Element) { items.append(item) }
+    mutating func pop() -> Element? { items.popLast() }
+    var count: Int { items.count }
+}
+
+print(Logger(clock: FixedClock()).log("started"))
+print(Reciter(name: "Mishary").greet())
+print(larger(3, 7))
+print(larger("apple", "pear"))
+var s = Stack<String>()
+s.push("a"); s.push("b")
+print(s.pop() ?? "empty")
+print(s.count)
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here (Swift printed the same in Swift 5 and Swift 6 mode):
+
+```text title="output (identical in all three)"
+[12:00] started
+Hello, Mishary
+7
+pear
+b
+1
+```
+
+Now break the contract two ways. First, adopt `Clock` without writing `now()`. Second, call `larger` with a type that cannot be compared. This is what the Swift compiler said (identical in both language modes):
+
+```text title="swiftc: requirement missing (compile error)"
+notconform.swift:5:8: error: type 'BrokenClock' does not conform to protocol 'Clock'
+1 | protocol Clock {
+2 |     func now() -> String
+  |          `- note: protocol requires function 'now()' with type '() -> String'
+3 | }
+4 | 
+5 | struct BrokenClock: Clock {
+  |        |- error: type 'BrokenClock' does not conform to protocol 'Clock'
+  |        `- note: add stubs for conformance
+```
+
+```text title="swiftc: constraint not met (compile error)"
+bound.swift:3:7: error: global function 'larger' requires that 'Thing' conform to 'Comparable'
+1 | func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+  |      `- note: where 'T' = 'Thing'
+2 | class Thing {}
+3 | print(larger(Thing(), Thing()))
+  |       `- error: global function 'larger' requires that 'Thing' conform to 'Comparable'
+```
+
+Kotlin and Dart reject the same bound call too (see B6 for their messages).
+
+### What only Swift adds
+
+This file ran in both language modes and printed the same lines. It shows an `associatedtype`, a generic `where` clause, protocol composition with `&`, conditional conformance, `some` versus `any`, and a protocol added to a type you do not own:
+
+```swift title="extras.swift (swiftc -swift-version 5 extras.swift, then -swift-version 6)"
+// Swift protocol and generic features beyond the common task.
+
+// 1. associatedtype: the protocol has a placeholder type of its own.
+protocol Repository {
+    associatedtype Item
+    func all() -> [Item]
+}
+
+struct SurahRepository: Repository {
+    func all() -> [String] { ["Al-Fatiha", "Al-Baqarah"] }
+}
+
+// 2. A generic function constrained through a where clause.
+func firstItem<R: Repository>(of repo: R) -> R.Item? where R.Item: Equatable {
+    repo.all().first
+}
+
+// 3. Protocol composition with &.
+protocol Named { var name: String { get } }
+protocol Aged { var age: Int { get } }
+struct Person: Named, Aged {
+    let name: String
+    let age: Int
+}
+func describe(_ x: Named & Aged) -> String { "\(x.name), \(x.age)" }
+
+// 4. Conditional conformance and a constrained extension.
+struct Box<T> { let value: T }
+extension Box: Equatable where T: Equatable {}
+extension Box where T == Int {
+    var doubled: Int { value * 2 }
+}
+
+// 5. some (one fixed hidden type) versus any (a box that can hold different types).
+protocol Shape { func area() -> Double }
+struct Square: Shape { let side: Double; func area() -> Double { side * side } }
+struct Circle: Shape { let r: Double; func area() -> Double { 3 * r * r } }
+
+func makeShape() -> some Shape { Square(side: 2) }
+let shapes: [any Shape] = [Square(side: 2), Circle(r: 1)]
+
+// 6. Extending a type you do not own, to add a protocol.
+protocol Describable { func describe() -> String }
+extension Int: Describable {
+    func describe() -> String { "int \(self)" }
+}
+
+print(firstItem(of: SurahRepository()) ?? "none")
+print(describe(Person(name: "Aisha", age: 30)))
+print(Box(value: 3) == Box(value: 3), Box(value: 4).doubled)
+print(makeShape().area(), shapes.map { $0.area() })
+print(5.describe())
+```
+
+```text title="output"
+Al-Fatiha
+Aisha, 30
+true 8
+4.0 [4.0, 3.0]
+int 5
+```
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="An extension method that is not a requirement is chosen by the variable's type">
+We wrote a protocol `Greeter` with one requirement, `hello()`, and an extension that also defined `bye()`, which is not a requirement. A struct `Polite` supplied both. Called on a `Polite` variable, both printed the `Polite` text. Called through `any Greeter`, `hello()` printed the `Polite` text and `bye()` printed `bye (default)`. If you want a method to be replaceable, declare it in the protocol, not only in the extension. (This is what we observed in the lab; the Swift book does not describe it in the passages we read.)
+</Callout>
+
+```text title="dispatch.swift output (Swift 5 and Swift 6 mode)"
+hello (Polite) | hello (Polite)
+bye (Polite) | bye (default)
+```
+
+<Callout type="gotcha" title="A protocol with an associated type is not a plain type">
+We used `Repository` (with `associatedtype Item`) as a parameter type: `func count(_ repo: Repository) -> Int`. Swift 6.2.4 compiled it in both language modes, with this warning: `use of protocol 'Repository' as a type must be written 'any Repository'; this will be an error in a future Swift language mode`. A protocol with no associated type, like `Clock`, compiled with `let clock: Clock` and no warning at all. Write `any` anyway; it says "a box" out loud.
+</Callout>
+
+<Callout type="pitfall" title="Where the default code lives is different in each language">
+In Dart, `implements` makes you provide every member and inherits no code, while an abstract class can hold a default body (as `Named` does in the lab). In Kotlin, the interface body itself holds the default code. In Swift, the default code lives in a protocol extension, and a type gets it by conforming.
+</Callout>
+
+<Callout type="tip" title="A fake needs no change to the class under test">
+`FixedClock` in the lab is the test double. Because `Logger` accepts the contract, you never touch `Logger` to test it.
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-12 at HEAD `c98f438`, and the card below has the scan date for its counts, which drift.
+
+- The Dart side already works this way. It has a ports folder and many `abstract interface class` declarations, and cubits implement ports (for example `TafseerCubit implements TafseerAyahPort`). The counts are on the card.
+- The Swift side declares no protocol and no extension of its own in the tracked Swift files under `ios/Runner` (counted by a read-only search). It adopts Apple's and Flutter's protocols: `AdhanPlayer` adopts `AVAudioPlayerDelegate`, `AdhanNotificationCenterDelegate` adopts `UNUserNotificationCenterDelegate`, and `IosAdhanBridge` adopts `FlutterPlugin` and `FlutterStreamHandler`. So the first protocols you meet in native iOS are other people's protocols, with `delegate = self` as the wiring (`AdhanPlayer.swift` sets `newPlayer.delegate = self`).
+
+<RepoSnapshot keys={['interface_ports']} />
+
+## Run it yourself
+
+**Swift**: save `port_lab.swift` and run `swiftc -swift-version 5 port_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`. Delete `now()` from a type that conforms to `Clock` to read the error.
+
+**Kotlin**: save `PortLab.kt`, compile it with `kotlinc PortLab.kt -d out`, and run it with `java -cp out:<path to kotlin-stdlib.jar> PortLabKt`. On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: save `port_lab.dart` and run `dart run port_lab.dart`.
+
+Run `extras.swift` the same way as the Swift lab.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Protocol, generic, some or any?">
+For each item choose the best tool and say why: 1) a function that returns the larger of two values of any comparable type, 2) a screen that must work with a real location service in the app and a fake in tests, 3) a function that returns a `Square` but does not want callers to depend on that, 4) an array that holds both `Square` and `Circle`.
+
+<Criteria>
+- A choice for each of the four items.
+- One reason per item.
+</Criteria>
+<Hint>Ask whether the type is known at compile time, and whether different types must share one variable.</Hint>
+<Solution>
+1) A generic function with a `Comparable` constraint: any one type, known at compile time. 2) A protocol, with the screen storing `any LocationService` (or taking a generic): two real types behind one contract. 3) `some Shape`: one hidden type that the compiler still knows. 4) `[any Shape]`: different types in one array need a box.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Fake a clock and break the contract">
+Start from `port_lab.swift`. Write `SystemClock` that returns `"now"` and a `FixedClock` that returns `"12:00"`. Build a `Logger` with each. Then add a third type that adopts `Clock` and leaves out `now()`, and copy the error.
+
+<Criteria>
+- Two log lines, one per clock, and no change to `Logger`.
+- The compile error naming the missing `now()`.
+- Output from both Swift language modes.
+</Criteria>
+<Hint>`Logger(clock: SystemClock())` and `Logger(clock: FixedClock())` use the same type.</Hint>
+<Solution>
+The two lines were `[now] started` and `[12:00] started`, in both language modes. The missing requirement gave `error: type 'BrokenClock' does not conform to protocol 'Clock'` with `note: protocol requires function 'now()' with type '() -> String'`. `Logger` did not change, which is the whole point of the contract.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Put lnastaqim's sound fallback behind a protocol">
+Read the doc comment on `AdhanSoundLibrary` in `ios/Runner/Adhan/AdhanSoundLibrary.swift` (read only, do not edit the repo): a missing file falls back to `azan`. In a standalone Swift file write `protocol SoundCatalog { func hasClip(_ name: String) -> Bool }`, a `FakeCatalog` with a set of names, a `resolve(_:in:)` function that takes `some SoundCatalog`, and a `Player` struct that stores `any SoundCatalog`. Write the Dart version with an `abstract interface class`. Run both and say why the player needs `any`.
+
+<Criteria>
+- `resolve("azan_fajr", ...)` returns `azan` for a catalog without it and `azan_fajr` for a catalog with it.
+- `Player` can swap its catalog after creation.
+- Output from Swift (both modes) and Dart, and one sentence on `some` versus `any`.
+</Criteria>
+<Hint>`func resolve(_ name: String, in catalog: some SoundCatalog) -> String`. Pass `catalog` from the `Player` method: a boxed value can be passed to a `some` parameter.</Hint>
+<Solution>
+A working answer printed `azan`, `azan_fajr`, `azan`, `azan_fajr` in Swift 5 mode, Swift 6 mode, and the first two lines in Dart. `Player` needs `any` because its catalog is a stored property that is replaced with a different value later; `some` would fix it to one hidden type for the life of the struct. In our lab the `Player` method passed its `any SoundCatalog` straight to `resolve(_:in:)` and it compiled.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does it mean for a Swift type to conform to a protocol?"
+	options={['It inherits from it', 'It provides every requirement of the protocol', 'It is stored in the same file', 'It becomes a class']}
+	answer={1}
+	explain="A struct, class or enum conforms by providing the requirements. The compiler lists any that are missing."
+/>
+<Question
+	id="q2"
+	prompt="How do you give every conforming type a default implementation of a method?"
+	options={['Write it in a protocol extension', 'Mark it final', 'Use a typealias', 'Put it in the struct']}
+	answer={0}
+	explain="The Swift book says protocol extensions can provide a default implementation of a method or computed property requirement; a conforming type's own version is used instead if it has one."
+/>
+<Question
+	id="q3"
+	prompt="What does T: Comparable do in func larger<T: Comparable>(...)?"
+	options={['It makes T a class', 'It accepts only types that conform to Comparable', 'It allows any type', 'It makes the function slower']}
+	answer={1}
+	explain="It is a type constraint. Calling larger with a type that is not Comparable is a compile error, as our lab showed."
+/>
+<Question
+	id="q4"
+	prompt="Which one lets an array hold both a Square and a Circle?"
+	options={['some Shape', 'any Shape', 'Shape.Type', 'Square']}
+	answer={1}
+	explain="any Shape is a box that can hold any conforming type. some Shape names one hidden type, so it cannot mix them."
+/>
+<Question
+	id="q5"
+	prompt="You declare bye() only in a protocol extension and call it through an any Greeter variable. Which version runs?"
+	options={['The conforming type version, always', 'The extension default', 'Neither: it will not compile', 'It crashes']}
+	answer={1}
+	explain="In our lab bye() was not a requirement, so the extension default ran through the protocol type, while the requirement hello() used the type's own version."
+/>
+<Question
+	id="q6"
+	prompt="Which protocols does lnastaqim's iOS code adopt today?"
+	options={['Only its own', 'Only Apple and Flutter protocols such as AVAudioPlayerDelegate', 'None at all', 'Kotlin interfaces']}
+	answer={1}
+	explain="The tracked Swift files declare no protocol of their own; they adopt AVAudioPlayerDelegate, UNUserNotificationCenterDelegate, FlutterPlugin and FlutterStreamHandler."
+/>
+</Quiz>
+
+## Further reading
+
+- [Protocols (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/protocols/)
+- [Generics (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/generics/)
+- [Opaque and Boxed Protocol Types (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/opaquetypes/)
+- [Interfaces (Kotlin)](https://kotlinlang.org/docs/interfaces.html)
+- [Generics (Kotlin)](https://kotlinlang.org/docs/generics.html)
+- [Class modifiers, interface (Dart)](https://dart.dev/language/class-modifiers)
+- [Generics (Dart)](https://dart.dev/language/generics)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you write native services behind protocols (Swift) and interfaces (Kotlin), so screens can be tested with fakes. lnastaqim's Dart ports already follow this shape.
+</FeedsInto>

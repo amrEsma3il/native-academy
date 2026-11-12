@@ -19,8 +19,8 @@
   flutter: --flavor (+ main_<flavor>.dart, a convention)
   android: "productFlavors"
   ios: "schemes + build configurations"
-  notes_en: "Build dev and prod variants with different IDs. lnastaqim has `lnastaqim_dev` (`com.islam.lnastaqim.dev`) and `lnastaqim_prod`."
-  notes_ar: "بناء نسختي dev وprod بمعرّفات مختلفة. lnastaqim فيه `lnastaqim_dev` (`com.islam.lnastaqim.dev`) و`lnastaqim_prod`."
+  notes_en: "Build dev and prod variants with different IDs. lnastaqim has `nastaqim_dev` (`com.islamic.nastaqim.dev`) and `nastaqim_prod`."
+  notes_ar: "بناء نسختي dev وprod بمعرّفات مختلفة. lnastaqim فيه `nastaqim_dev` (`com.islamic.nastaqim.dev`) و`nastaqim_prod`."
   status: stable
   lessonSlug: android/gradle-kotlin-dsl
   repo: "android/app/build.gradle.kts"
@@ -51,8 +51,8 @@
   flutter: "MethodChannel / EventChannel"
   android: "MethodChannel.MethodCallHandler / EventChannel.StreamHandler"
   ios: "FlutterMethodChannel / FlutterStreamHandler"
-  notes_en: "Message passing between Dart and native code, by channel name. lnastaqim uses `qr.lnastaqim/channel` (Android) and `lnastaqim/ios_adhan` (iOS)."
-  notes_ar: "تبادل الرسائل بين Dart والكود الأصلي عبر اسم قناة. lnastaqim يستخدم `qr.lnastaqim/channel` في Android و`lnastaqim/ios_adhan` في iOS."
+  notes_en: "Message passing between Dart and native code, by channel name. lnastaqim uses `qr.nastaqim/channel` (Android) and `nastaqim/ios_adhan` (iOS)."
+  notes_ar: "تبادل الرسائل بين Dart والكود الأصلي عبر اسم قناة. lnastaqim يستخدم `qr.nastaqim/channel` في Android و`nastaqim/ios_adhan` في iOS."
   status: stable
   lessonSlug: bridge/platform-channels
   repo: "ios/Runner/Adhan/IosAdhanBridge.swift"
@@ -108,7 +108,7 @@
   since: { android: "Kotlin official on Android: 2017", ios: "Swift: 2014" }
   status: stable
   lessonSlug: fundamentals/history-of-mobile-os
-  repo: "android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt, ios/Runner/AppDelegate.swift"
+  repo: "android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt, ios/Runner/AppDelegate.swift"
   verified_on: 2026-11-07
   sources:
     - https://dart.dev/overview

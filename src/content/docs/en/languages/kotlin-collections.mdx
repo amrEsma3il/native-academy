@@ -1,0 +1,682 @@
+---
+title: "Collections and sequences"
+description: "How Dart, Kotlin and Swift model lists, sets and maps: read-only versus mutable, the everyday transforms, and the difference between eager collections and lazy sequences."
+kind: lesson
+goal: "Use Kotlin's read-only and mutable collections and its map, filter, fold and groupBy family, prove with printed output when a Sequence does its work, and say how Dart's collection literals and lazy Iterables and Swift's Array, Set and Dictionary correspond."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-extensions-lambdas]
+status: stable
+appliesTo:
+  flutter: "Dart 3.12 (every Dart snippet here ran with Dart 3.12.2)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-12
+concepts: []
+feedsInto: [M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A **collection** is a shelf that already holds your items, and a **sequence** is a conveyor belt that hands you one item at a time, only when you ask for the next one.
+
+## Why it exists, and a short history
+
+Every screen is built from lists: prayers, hadiths, reciters, bookmarks. Kotlin's collections page says each main collection type has a **read-only** interface, such as `List`, and a **mutable** one, such as `MutableList`; read-only interfaces give access to elements and mutable ones add adding, removing and updating. It says to prefer read-only interfaces "when callers don't need to modify a collection", and adds that an **immutable** collection is a different thing: one that does not let you change its elements after creation. Dart has one `List` type that is growable and mutable unless you ask otherwise, and it writes collections as literals that can contain `if`, `for` and spread elements. Swift's guide says an array, set or dictionary assigned to a constant (`let`) is immutable, and one assigned to a variable (`var`) is mutable.
+
+Transformations work the same way in all three: you chain small functions (`map`, `filter`, `fold`) instead of writing loops. The difference that surprises people is **when** they run. Dart's `Iterable.map` is lazy: its page says "the supplied function is called only when the elements are iterated". Kotlin's `List.map` is eager, and Kotlin adds a separate type, `Sequence`, for the lazy style. Kotlin's sequences page says sequences "don't contain elements, they produce them while iterating". Swift arrays are eager, and Swift's standard library has lazy sequences for the lazy style: a sequence "on which normally-eager sequence operations are implemented lazily".
+
+## Step by step
+
+First, ten terms:
+- **Collection**: a group of items (list, set or map).
+- **Read-only (Kotlin)**: a type that has no `add` or `remove`. It is a *view*, not a promise.
+- **Mutable**: a type that adds changing operations (`MutableList`).
+- **Immutable**: a collection that cannot be changed after creation.
+- **Transform**: a function that builds a new collection from an old one (`map`, `filter`).
+- **Fold**: combine all elements into one value (a sum, a count).
+- **Destructuring**: unpacking a value into several variables in one statement.
+- **Sequence / lazy Iterable**: items produced on demand.
+- **Intermediate vs terminal operation**: an intermediate operation returns another sequence and does nothing yet; a terminal operation (`toList`, `first`, `sum`) asks for results.
+- **Eager vs lazy**: eager does each step for all elements first; lazy does all steps for one element at a time.
+
+### 1. Read-only is a view
+
+In Kotlin `val view: List<Int> = mutable` points at the **same** object. When the owner adds an item, the view shows it. `toList()` makes a snapshot copy instead. The type `List` only removes the `add` method from what you can *call*; the object is still the same.
+
+### 2. Build and transform
+
+Kotlin builds with `listOf`, `mutableListOf`, `setOf`, `mapOf("a" to 1)` and the `buildList { ... }` builder. Dart builds with literals (`[1, 2]`, `{1, 2}`, `{'a': 1}`), and a list literal can hold `if (cond) item`, `for (...) item` and `...otherList`. Transformations: `filter`, `map`, `fold`, `groupBy` (a map from key to list), `associate` (a map built from a list), `zip` (pair up two lists), `flatMap` (map and flatten). Dart has `where`, `map`, `fold` and `expand`; there is no `groupBy` in `dart:core`, so our Dart lab uses a loop with `putIfAbsent`.
+
+### 3. Unpack with destructuring
+
+Kotlin: `val (first, second) = prayers` and `for ((name, count) in map)`. Dart 3: a record pattern such as `final (first, second) = (a, b)`.
+
+### 4. Choose lazy when you stop early
+
+A chain on a Kotlin list runs each step over the whole list and builds a list between steps. `asSequence()` switches to the lazy style, and the work starts at the terminal call. With `first()`, the lazy chain stopped after element 1; the eager chain looked at all five.
+
+### 5. Dart's Iterable and generators
+
+A Dart `Iterable` returned by `where` or `map` is already lazy, and it runs again every time you read it. A `sync*` function is a generator: it produces values with `yield` on demand, so it can even be infinite.
+
+## See it
+
+<Mermaid
+	caption="The same chain, filter then map then first. A list finishes each step for all five numbers; a sequence takes one number through every step and stops as soon as first() has its answer."
+	chart={`flowchart TB
+    subgraph L["List: step by step"]
+      LF["filter 1, 2, 3, 4, 5"]
+      LM["map 1, 3, 5"]
+      LR["first: 10"]
+      LF --> LM --> LR
+    end
+    subgraph S["Sequence: element by element"]
+      S1["filter 1"]
+      S2["map 1"]
+      S3["first: 10, stop"]
+      S1 --> S2 --> S3
+    end`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+Three labs. The first builds and transforms prayer data. The second shows laziness. The third makes a read-only collection fail. Swift is taught properly in lesson B18, so its tabs are short; its first lab uses four prayers instead of six.
+
+**Lab 1: build and transform.**
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="coll_lab.dart (run with: dart run coll_lab.dart)"
+// Dart collections: collection-if/for, spread, records, unmodifiable lists.
+class Prayer {
+  const Prayer(this.name, this.rakaat, {required this.fard});
+  final String name;
+  final int rakaat;
+  final bool fard;
+}
+
+void main() {
+  final prayers = [
+    const Prayer('Fajr', 2, fard: true),
+    const Prayer('Dhuhr', 4, fard: true),
+    const Prayer('Asr', 4, fard: true),
+    const Prayer('Maghrib', 3, fard: true),
+    const Prayer('Isha', 4, fard: true),
+    const Prayer('Witr', 3, fard: false),
+  ];
+  print(prayers.where((p) => p.fard).map((p) => p.name).toList());
+  print(prayers.fold<int>(0, (total, p) => total + p.rakaat));
+  final byRakaat = <int, List<String>>{};
+  for (final p in prayers) {
+    byRakaat.putIfAbsent(p.rakaat, () => []).add(p.name);
+  }
+  print(byRakaat);
+  print({for (final p in prayers) p.name: p.rakaat});
+  print([
+    'a',
+    if (prayers.length > 5) 'b',
+    ...['c', 'd'],
+  ]);
+  print([for (final p in prayers) if (p.rakaat == 3) p.name]);
+  final (first, second) = (prayers[0].name, prayers[1].name);
+  print('$first | $second');
+
+  final fixed = List<int>.unmodifiable([1, 2, 3]);
+  try {
+    fixed.add(4);
+  } on UnsupportedError catch (e) {
+    print(e);
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="CollLab.kt (kotlinc CollLab.kt -d out, then java -cp out:kotlin-stdlib.jar CollLabKt)"
+// Kotlin collections: read-only view vs mutable, transforms, destructuring.
+data class Prayer(val name: String, val rakaat: Int, val fard: Boolean)
+
+fun main() {
+    val mutable = mutableListOf(1, 2, 3)
+    val view: List<Int> = mutable      // a read-only VIEW of the same list
+    mutable.add(4)
+    println("view after mutable.add(4): $view")
+    val copy = mutable.toList()        // a real snapshot
+    mutable.add(5)
+    println("copy: $copy, view: $view")
+
+    // "Read-only" is a type, not a guarantee: a cast can still mutate the same object.
+    (view as MutableList<Int>).add(99)
+    println("after cast: $mutable")
+
+    // listOf(...) on the JVM is fixed-size, so the cast fails at run time.
+    val fixed: List<Int> = listOf(1, 2, 3)
+    try {
+        (fixed as MutableList<Int>).add(4)
+    } catch (e: UnsupportedOperationException) {
+        println("fixed list: UnsupportedOperationException")
+    }
+
+    val prayers = listOf(
+        Prayer("Fajr", 2, true), Prayer("Dhuhr", 4, true), Prayer("Asr", 4, true),
+        Prayer("Maghrib", 3, true), Prayer("Isha", 4, true), Prayer("Witr", 3, false),
+    )
+    println(prayers.filter { it.fard }.map { it.name })
+    println(prayers.fold(0) { total, p -> total + p.rakaat })
+    println(prayers.groupBy { it.rakaat }.mapValues { (_, v) -> v.map { it.name } })
+    println(prayers.associate { it.name to it.rakaat })
+    println(prayers.map { it.name }.zip(listOf(1, 2, 3)))
+    println(listOf(listOf(1, 2), listOf(3)).flatMap { it })
+    println(buildList { add("a"); if (prayers.size > 5) add("b"); addAll(listOf("c", "d")) })
+
+    val (first, second) = prayers
+    println("$first | $second")
+    for ((name, count) in prayers.associate { it.name to it.rakaat }) {
+        if (count == 3) println("$name has $count")
+    }
+    val set = setOf(1, 2, 2, 3)
+    val map = mapOf("a" to 1, "b" to 2)
+    println("$set $map ${map["z"]}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="coll.swift (swiftc coll.swift -o coll)"
+// Swift (taught in B18): Array, Dictionary, Set; `let` makes the collection immutable.
+let prayers = [("Fajr", 2), ("Dhuhr", 4), ("Asr", 4), ("Witr", 3)]
+print(prayers.filter { $0.1 > 2 }.map { $0.0 })
+print(prayers.reduce(0) { $0 + $1.1 })
+let byCount = Dictionary(grouping: prayers, by: { $0.1 }).mapValues { $0.map { $0.0 } }
+print(byCount.sorted { $0.key < $1.key })
+print(Set([1, 2, 2, 3]).count)
+var numbers = [1, 2, 3]
+numbers.append(4)
+print(numbers)
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+[Fajr, Dhuhr, Asr, Maghrib, Isha]
+20
+{2: [Fajr], 4: [Dhuhr, Asr, Isha], 3: [Maghrib, Witr]}
+{Fajr: 2, Dhuhr: 4, Asr: 4, Maghrib: 3, Isha: 4, Witr: 3}
+[a, b, c, d]
+[Maghrib, Witr]
+Fajr | Dhuhr
+Unsupported operation: Cannot add to an unmodifiable list
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+view after mutable.add(4): [1, 2, 3, 4]
+copy: [1, 2, 3, 4], view: [1, 2, 3, 4, 5]
+after cast: [1, 2, 3, 4, 5, 99]
+fixed list: UnsupportedOperationException
+[Fajr, Dhuhr, Asr, Maghrib, Isha]
+20
+{2=[Fajr], 4=[Dhuhr, Asr, Isha], 3=[Maghrib, Witr]}
+{Fajr=2, Dhuhr=4, Asr=4, Maghrib=3, Isha=4, Witr=3}
+[(Fajr, 1), (Dhuhr, 2), (Asr, 3)]
+[1, 2, 3]
+[a, b, c, d]
+Prayer(name=Fajr, rakaat=2, fard=true) | Prayer(name=Dhuhr, rakaat=4, fard=true)
+Maghrib has 3
+Witr has 3
+[1, 2, 3] {a=1, b=2} null
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+["Dhuhr", "Asr", "Witr"]
+13
+[(key: 2, value: ["Fajr"]), (key: 3, value: ["Witr"]), (key: 4, value: ["Dhuhr", "Asr"])]
+3
+[1, 2, 3, 4]
+```
+
+</TabItem>
+</Tabs>
+
+**Lab 2: when does the work happen?** Each program puts a `println` inside `filter` and `map` so you can read the order.
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="lazy.dart (run with: dart run lazy.dart)"
+// Dart: Iterable.where/map are lazy; the work happens when you read.
+Iterable<int> naturals() sync* {
+  var n = 1;
+  while (true) {
+    yield n++;
+  }
+}
+
+void main() {
+  print('-- Iterable (lazy)');
+  final lazy = [1, 2, 3, 4, 5]
+      .where((n) {
+        print('  where $n');
+        return n.isOdd;
+      })
+      .map((n) {
+        print('  map $n');
+        return n * 10;
+      });
+  print('built, nothing printed above');
+  print('first: ${lazy.first}');
+  print('-- reading it again runs the closures again');
+  print('length: ${lazy.length}');
+  print('-- toList() is eager');
+  final eager = [1, 2, 3].map((n) {
+    print('  map $n');
+    return n;
+  }).toList();
+  print(eager);
+  print(naturals().where((n) => n % 7 == 0).take(3).toList());
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="SeqLab.kt (kotlinc SeqLab.kt -d out, then java -cp out:kotlin-stdlib.jar SeqLabKt)"
+// Iterable (eager, step by step) vs Sequence (lazy, element by element).
+fun main() {
+    println("-- list (eager)")
+    val eager = (1..5).toList()
+        .filter { println("  filter $it"); it % 2 == 1 }
+        .map { println("  map $it"); it * 10 }
+        .first()
+    println("result $eager")
+
+    println("-- sequence (lazy)")
+    val lazy = (1..5).asSequence()
+        .filter { println("  filter $it"); it % 2 == 1 }
+        .map { println("  map $it"); it * 10 }
+        .first()
+    println("result $lazy")
+
+    println("-- sequence with no terminal operation")
+    val unused = (1..3).asSequence().map { println("  never runs $it"); it }
+    println("built, nothing printed above")
+
+    val naturals = generateSequence(1) { it + 1 }
+    println(naturals.filter { it % 7 == 0 }.take(3).toList())
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="lazy.swift (swiftc lazy.swift -o lazy)"
+// Swift (taught in B18): .lazy turns eager operations into lazy ones.
+print("-- array (eager)")
+let eager = [1, 2, 3, 4, 5]
+    .filter { n in print("  filter \(n)"); return n % 2 == 1 }
+    .map { n in print("  map \(n)"); return n * 10 }
+    .first!
+print("result \(eager)")
+
+print("-- lazy")
+let lazyResult = [1, 2, 3, 4, 5].lazy
+    .filter { n in print("  filter \(n)"); return n % 2 == 1 }
+    .map { n in print("  map \(n)"); return n * 10 }
+    .first!
+print("result \(lazyResult)")
+
+var numbers = [1, 2, 3]
+numbers.append(4)
+print(numbers)
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+-- Iterable (lazy)
+built, nothing printed above
+  where 1
+  map 1
+first: 10
+-- reading it again runs the closures again
+  where 1
+  where 2
+  where 3
+  where 4
+  where 5
+length: 3
+-- toList() is eager
+  map 1
+  map 2
+  map 3
+[1, 2, 3]
+[7, 14, 21]
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+-- list (eager)
+  filter 1
+  filter 2
+  filter 3
+  filter 4
+  filter 5
+  map 1
+  map 3
+  map 5
+result 10
+-- sequence (lazy)
+  filter 1
+  map 1
+result 10
+-- sequence with no terminal operation
+built, nothing printed above
+[7, 14, 21]
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+-- array (eager)
+  filter 1
+  filter 2
+  filter 3
+  filter 4
+  filter 5
+  map 1
+  map 3
+  map 5
+result 10
+-- lazy
+  filter 1
+  map 1
+result 10
+[1, 2, 3, 4]
+```
+
+</TabItem>
+</Tabs>
+
+**Lab 3: a read-only collection refuses a change.** We called `add` on a `List` in Kotlin, called `append` on a `let` array in Swift, and called `add` on an unmodifiable list in Dart (that one fails at run time, not at compile time).
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="run-time error (printed by coll_lab.dart)"
+Unsupported operation: Cannot add to an unmodifiable list
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/CollErr.kt:3:10: error: unresolved reference 'add'.
+    view.add(4)
+         ^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode (Swift 5 mode printed the same error)"
+sw/coll_err.swift:2:9: error: cannot use mutating member on immutable value: 'numbers' is a 'let' constant
+1 | let numbers = [1, 2, 3]
+  | `- note: change 'let' to 'var' to make it mutable
+2 | numbers.append(4)
+  |         `- error: cannot use mutating member on immutable value: 'numbers' is a 'let' constant
+3 | print(numbers)
+4 | 
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: the three Lab 1 programs agree on the transforms (`[Fajr, Dhuhr, Asr, Maghrib, Isha]` for the five obligatory prayers, 20 rakaat in total in Dart and Kotlin) and the Swift binary printed identical output in Swift 5 and Swift 6 mode. In Lab 2 the Kotlin list printed `filter 1` to `filter 5` before any `map`, and the sequence printed `filter 1`, `map 1` and stopped; Dart's chain printed nothing until `first` was read, and then did the same two steps; Swift's `.lazy` matched the Kotlin sequence. In Lab 3 the Kotlin error was `unresolved reference 'add'`, because the type `List` has no `add` to call.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Read-only is a view of the same list">
+We kept a `List<Int>` view of a `mutableListOf(1, 2, 3)`, added `4` through the mutable name, and the view printed `[1, 2, 3, 4]`. A `toList()` copy made at that moment stayed at `[1, 2, 3, 4]` while the view grew to `[1, 2, 3, 4, 5]`.
+</Callout>
+
+<Callout type="pitfall" title="A cast can still change a read-only list">
+`(view as MutableList<Int>).add(99)` worked and changed the list, because the object really was mutable: the read-only type is a contract between you and the compiler, not a lock. On the JVM, `listOf(1, 2, 3)` gave a fixed-size list, and the same cast followed by `add` threw `UnsupportedOperationException` when we ran it. Do not rely on either behavior: copy with `toList()` when you must hand out a list nobody can change.
+</Callout>
+
+<Callout type="gotcha" title="Dart is lazy where Kotlin is eager">
+`[1, 2, 3, 4, 5].where(...).map(...)` printed nothing until we read `.first`, and then ran for one element. The same chain on a Kotlin `List` ran the whole list, step by step. If you port a Dart chain to Kotlin and it should stay lazy, add `.asSequence()`.
+</Callout>
+
+<Callout type="pitfall" title="A lazy Iterable runs again each time you read it">
+In `lazy.dart` we read `lazy.first` and then `lazy.length`. The closures ran again: five more `where` lines printed. If you need the results more than once, call `toList()` once and keep the list.
+</Callout>
+
+<Callout type="tip" title="Return a copy at the boundary">
+Dart's `List.unmodifiable(items)` makes an unmodifiable copy; our challenge shows that it reports `Unsupported operation: Cannot add to an unmodifiable list` on a change. In Kotlin the equivalent habit is to expose `_items.toList()` rather than `_items`.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
+
+- It already hands out copies. `lib/core/utilits/services/audio_service/unified_audio_handler.dart` stores `_surahQueue = List.unmodifiable(items)`, and `lib/config/theme/app_colors.dart` exposes `Map.unmodifiable(_colors)` as `asMap`. Those are the Dart versions of the habit this lesson teaches.
+- It uses real `Iterable.fold` in `lib/core/utilits/widgets/player_body_layout.dart`: `slots.fold<double>(0, (sum, slot) => sum + slot.$3)` adds up the weights of the layout slots, with a record (`$3`) per slot.
+- It ends many chains with `.toList()`: 97 calls in non-generated `lib/` code, most of them after a `map` or `where`, because Dart's `map` is lazy and a widget list needs a real list.
+- Spread elements appear on 18 lines that start with `...` in non-generated `lib/` code, and list literals with `if` elements are common in the UI files.
+
+## Run it yourself
+
+**Dart**: save each lab and run `dart run coll_lab.dart` and `dart run lazy.dart`.
+
+**Kotlin**: save `CollLab.kt` and `SeqLab.kt`, compile with `kotlinc CollLab.kt -d out` and run `java -cp out:<path to kotlin-stdlib.jar> CollLabKt`. The jar is in the `lib` folder of your Kotlin compiler; on this machine the compiler is `~/tools/kotlinc/bin/kotlinc`.
+
+**Swift**: save the file and run `swiftc -swift-version 5 coll.swift -o coll5 && ./coll5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Eager or lazy?">
+For each chain say whether the work happens when the chain is written or when a result is read, and why: 1) Kotlin `listOf(1, 2, 3).map { it * 2 }`, 2) Kotlin `listOf(1, 2, 3).asSequence().map { it * 2 }`, 3) Dart `[1, 2, 3].map((n) => n * 2)`, 4) Dart `[1, 2, 3].map((n) => n * 2).toList()`.
+
+<Criteria>
+- An answer for each of the four chains.
+- One reason per chain that names the type involved (list, sequence, Iterable).
+</Criteria>
+<Hint>Ask: does the chain return a list, or something that only produces items when asked?</Hint>
+<Solution>
+1) When written: `List.map` is eager and returns a new list. 2) When read: a sequence with no terminal operation prints and computes nothing (our `never runs` lines never appeared). 3) When read: Dart's `map` returns a lazy `Iterable`. 4) When written: `toList()` forces the work, so the closures ran for 1, 2 and 3 immediately.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Predict, then prove the order">
+Take the Kotlin chain `filter { it % 2 == 1 }.map { it * 10 }.first()` over `1..5` with a `println` in each lambda. Write down the exact lines you expect for a list and for a sequence, then run both and compare.
+
+<Criteria>
+- A written prediction before running.
+- The two real outputs.
+- One sentence naming the operation that made the sequence stop early.
+</Criteria>
+<Hint>`first()` is a terminal operation that needs only one element.</Hint>
+<Solution>
+For the list you should expect `filter 1` to `filter 5`, then `map 1`, `map 3`, `map 5`, then `result 10`: eight lines before the result. For the sequence: `filter 1`, `map 1`, `result 10`. The terminal `first()` stopped the sequence as soon as it had one answer. Our run printed exactly this.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Hide a mutable queue">
+lnastaqim's audio handler stores `List.unmodifiable(items)`. Read that line (read only, do not edit the repo). Write a Kotlin class that owns a private `MutableList<String>` and exposes it two ways: as `val items: List<String> get() = _items` and as `get() = _items.toList()`. Show with printed output which one lets a caller see later additions and which one lets a cast change the owner's list. Then write the Dart version with `List.unmodifiable`.
+
+<Criteria>
+- Two Kotlin classes (leaky and safe) and one Dart class.
+- Printed output proving the leak and the snapshot.
+- One sentence on what the Dart `UnsupportedError` protects against.
+</Criteria>
+<Hint>Keep the exposed list in a variable before you add to the owner, then print both. For the leak, cast the exposed list to `MutableList<String>` and call `add`.</Hint>
+<Solution>
+```kotlin title="Queue.kt"
+// Challenge: hide a mutable queue the way lnastaqim's audio handler does with List.unmodifiable.
+class LeakyQueue {
+    private val _items = mutableListOf("a", "b")
+    val items: List<String> get() = _items          // read-only type, but the SAME object
+    fun add(x: String) { _items.add(x) }
+}
+
+class SafeQueue {
+    private val _items = mutableListOf("a", "b")
+    val items: List<String> get() = _items.toList() // a snapshot copy
+    fun add(x: String) { _items.add(x) }
+}
+
+fun main() {
+    val leaky = LeakyQueue()
+    val seenLeaky = leaky.items
+    leaky.add("c")
+    println("leaky view saw: $seenLeaky")
+    (seenLeaky as MutableList<String>).add("HACK")
+    println("leaky owner now: ${leaky.items}")
+
+    val safe = SafeQueue()
+    val seenSafe = safe.items
+    safe.add("c")
+    println("safe snapshot saw: $seenSafe")
+    println("safe owner now: ${safe.items}")
+}
+```
+
+```text title="output"
+leaky view saw: [a, b, c]
+leaky owner now: [a, b, c, HACK]
+safe snapshot saw: [a, b]
+safe owner now: [a, b, c]
+```
+
+```dart title="queue.dart"
+// Dart: List.unmodifiable makes a copy that throws on mutation.
+class Queue {
+  final List<String> _items = ['a', 'b'];
+  List<String> get items => List.unmodifiable(_items);
+  void add(String x) => _items.add(x);
+}
+
+void main() {
+  final q = Queue();
+  final seen = q.items;
+  q.add('c');
+  print('snapshot saw: $seen');
+  print('owner now: ${q.items}');
+  try {
+    seen.add('HACK');
+  } on UnsupportedError catch (e) {
+    print('mutation: $e');
+  }
+}
+```
+
+```text title="output"
+snapshot saw: [a, b]
+owner now: [a, b, c]
+mutation: Unsupported operation: Cannot add to an unmodifiable list
+```
+
+The Dart error stops a caller from changing your private list through the list you gave out; the owner's list stayed `[a, b, c]` while the copy still showed `[a, b]`.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In Kotlin, `val view: List<Int> = mutable` where `mutable` is a `MutableList`. After `mutable.add(4)`, what does `view` show?"
+	options={['The old contents only', 'The new item too, because it is the same object', 'A compile error', 'An empty list']}
+	answer={1}
+	explain="A read-only type is a view of the same object, so later additions show up. `toList()` is the call that makes a snapshot."
+/>
+<Question
+	id="q2"
+	prompt="What does `(1..5).asSequence().filter { ... }.map { ... }.first()` do with the numbers?"
+	options={['Filters all five, then maps all survivors', 'Takes one number through filter and map at a time and stops at the first answer', 'Does nothing until you call toList', 'Throws at run time']}
+	answer={1}
+	explain="A sequence works element by element and `first()` is terminal. Our run printed `filter 1`, `map 1` and stopped."
+/>
+<Question
+	id="q3"
+	prompt="In Dart, `[1, 2, 3].map((n) => n * 2)` returns..."
+	options={['A new list, computed at once', 'A lazy Iterable, computed when read', 'A Future', 'A Stream']}
+	answer={1}
+	explain="Dart's page says `map()` returns a lazy Iterable, so the function runs only when the elements are iterated."
+/>
+<Question
+	id="q4"
+	prompt="How did our Kotlin lab show that a read-only list can still be changed?"
+	options={['By calling `val` twice', 'By casting it to `MutableList` and calling `add`', 'By deleting the file', 'By using `buildList`']}
+	answer={1}
+	explain="The cast succeeded on a `mutableListOf` list, because the object was mutable. The read-only type is a contract with the compiler, not a lock."
+/>
+<Question
+	id="q5"
+	prompt="In Swift, which declaration makes an array immutable?"
+	options={['`var`', '`let`', '`lazy`', '`static`']}
+	answer={1}
+	explain="Swift's guide says a collection assigned to a constant is immutable: its size and contents cannot change. Our `let` array rejected `append` at compile time."
+/>
+<Question
+	id="q6"
+	prompt="You read the same lazy Dart Iterable twice. What happens to the closures inside it?"
+	options={['They run once and are cached', 'They run again on each read', 'They never run', 'They run in the background']}
+	answer={1}
+	explain="Our lab printed five `where` lines again when we read `.length` after `.first`. Call `toList()` once if you need the results more than once."
+/>
+</Quiz>
+
+## Further reading
+
+- [Collections overview (Kotlin)](https://kotlinlang.org/docs/collections-overview.html)
+- [Sequences (Kotlin)](https://kotlinlang.org/docs/sequences.html)
+- [Collections (Dart)](https://dart.dev/language/collections)
+- [Iterables (Dart)](https://dart.dev/libraries/collections/iterables)
+- [Functions, generators (Dart)](https://dart.dev/language/functions)
+- [Collection Types (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/collectiontypes/)
+- [LazySequenceProtocol (Swift)](https://developer.apple.com/documentation/swift/lazysequenceprotocol)
+
+## Feeds into
+
+<FeedsInto>
+In **M5** your bookmarks, notes and favourites are lists and maps that a screen reads and a store changes. Exposing a read-only `List` or a copy, and choosing `toList()` or a sequence for a big list, are decisions you will make in every repository class.
+</FeedsInto>

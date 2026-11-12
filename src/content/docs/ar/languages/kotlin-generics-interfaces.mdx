@@ -19,6 +19,7 @@ feedsInto: [M1]
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import Callout from '../../../../components/Callout.astro';
 import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
 import Verify from '../../../../components/Verify.astro';
 import Mermaid from '../../../../components/Mermaid.astro';
 import Task from '../../../../components/Task.astro';
@@ -335,10 +336,12 @@ kt/InvarianceError.kt:5:25: error: initializer type mismatch: expected 'Cell<Any
 تقول صفحة Kotlin إن الواجهة الوظيفية قد تحوي عدة أعضاء غير مجرّدة وعضوًا مجرّدًا واحدًا فقط، وعندها تتحول إليها lambda. ويقابلها في Dart نوع دالة عادي.
 </Callout>
 
-ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-07، وقد تتغير الأعداد.
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط؛ وفي البطاقة أدناه تاريخ الفحص والأعداد، وهي تتغير.
 
-- يستعمل الواجهات **منافذ** (ports): في `lib/core/ports/` أحد عشر ملفًا، و20 إعلانًا في `lib/` من نوع `abstract interface class`، مثل `CalendarReminderPort` (`lib/core/ports/calendar_reminder_port.dart`) الذي يقول تعليقه إنه ما يحتاجه محرر التقويم من آلية التذكيرات، «دون أن يعرف شيئًا عن الإشعارات». ويعلن `TafseerCubit` أنه `implements TafseerAyahPort` (`lib/features/tafaseer/business_logic/tafseer_cubit.dart` السطر 12).
-- فيه إعلان `mixin` واحد في `lib/`، ودالة generic واحدة لها حد: `T pick<T extends Enum>` في `lib/features/calender/models/calendar_entry.dart` السطر 106.
+- يستعمل الواجهات **منافذ** (ports): في `lib/core/ports/` تعيش المنافذ، وكثير من الإعلانات في `lib/` من نوع `abstract interface class` (الأعداد في البطاقة أدناه)، مثل `CalendarReminderPort` (`lib/core/ports/calendar_reminder_port.dart`) الذي يقول تعليقه إنه ما يحتاجه محرر التقويم من آلية التذكيرات، «دون أن يعرف شيئًا عن الإشعارات». ويعلن `TafseerCubit` أنه `implements TafseerAyahPort` (`lib/features/tafaseer/business_logic/tafseer_cubit.dart` السطر 12).
+- فيه إعلان `mixin` واحد فقط في `lib/` وهو في ملف مولّد، ودالة generic واحدة لها حد: `T pick<T extends Enum>` في `lib/features/calender/models/calendar_entry.dart` السطر 106.
+
+<RepoSnapshot keys={['interface_ports']} />
 
 ## جرّبها بنفسك
 

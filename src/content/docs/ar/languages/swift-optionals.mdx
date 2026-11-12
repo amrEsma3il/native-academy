@@ -1,0 +1,518 @@
+---
+title: "الـ optionals في Swift"
+description: "كيف تضع Swift «قد تكون القيمة غائبة» في النوع نفسه: T وT? وif let وguard let ومعامل الدمج بـ nil والسلسلة الاختيارية والفك الإجباري وmap والمُهيِّئات الفاشلة، جنبًا إلى جنب مع Dart وKotlin، وكل مقطع تُرجم وشُغّل فعلًا."
+kind: lesson
+goal: "أن تشرح ما هو Int? وتعالج الـ optional بـ if let وguard let و?? و?.، وتقول ما الذي يعد به ! وماذا يفعل حين يكون الوعد خاطئًا، وتقرأ الـ optionals في جزء iOS من التطبيق."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-first-steps]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (sound null safety)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [null-safety]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ optional علبة هدية يُسمح بأن تكون فارغة، والملصق على العلبة (`Int?`) يقول ذلك، فلا يسمح لك المترجم باستعمال ما بداخلها قبل أن تفتحها بأمان.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+عرض الدرس B3 الجانب الخاص بـ Kotlin من هذه الفكرة. تقول صفحة الأساسيات في Swift إنها تعالج غياب القيمة بأنواع optional: الـ optional يقول إما «هناك قيمة وهي x» وإما «لا توجد قيمة أصلًا». وتضيف أنه يضمن أن يتحقق الكود دائمًا من غياب القيمة قبل استعمالها، وأن القيمة غير الاختيارية مضمون ألا تغيب أبدًا. وتقارنها الصفحة نفسها بـ Objective-C: هناك `nil` مؤشر إلى كائن غير موجود؛ أما في Swift فـ `nil` ليس مؤشرًا بل غياب قيمة من نوع معيّن، ويمكن أن يكون الـ optional من أي نوع `nil` لا أنواع الكائنات فقط. وتقول صفحة المكتبة القياسية عن `Optional` إنه enum له حالتان: `none` و`some(Wrapped)`، وإن `Int?` طريقة أخرى لكتابة `Optional<Int>`. فالـ optional نوع عادي لا علامة خاصة. ويستعمل كود iOS في المشروع الأمر نفسه: يظهر `guard let` في `AppDelegate.swift`، وتستعمل ملفات Adhan كلًّا من `if let` و`guard let` و`as?` و`??`.
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **الـ optional**: نوع يُكتب بعلامة استفهام بعد نوع آخر مثل `Int?`. يحمل قيمة أو `nil`.
+- **nil**: قيمة «لا قيمة». لا يمكنك إسنادها إلى نوع غير اختياري.
+- **الفك** (unwrap): إخراج القيمة من العلبة.
+- **الربط الاختياري** (optional binding): فك القيمة إلى اسم جديد بـ `if let` أو `guard let`.
+- **السلسلة الاختيارية** (optional chaining): `a?.b` وتتوقف وتعطي `nil` إن كان `a` يساوي `nil`.
+- **الفك الإجباري** (force unwrap): `a!` وهو يفك القيمة أو ينهار.
+
+### 1. اكتب النوع بعلامة استفهام
+
+`Int("190")` تعيد `Int?` لأن ليس كل نص رقمًا. و`Int("abc")` تساوي `nil`. تقول صفحة الأساسيات إنك لا تستطيع استعمال `nil` مع ثوابت أو متغيرات غير اختيارية: غير الاختياري مضمون ألا يحمل قيمة غائبة.
+
+### 2. افتح العلبة بأمان بـ if let
+
+`if let m = parseMinutes(text) { ... } else { ... }` تنفّذ الكتلة الأولى حين توجد قيمة فقط، وداخلها يكون `m` من نوع `Int` عاديّ. وفي مختبرنا ترجمت الصيغة الأقصر `if let m { ... }` (إعادة استعمال الاسم نفسه) في وضعي اللغة. ويمكن وضع عدة ربطات في `if` واحدة: `if let a, let b { ... }` لا تعمل إلا إذا نجحت كلها.
+
+### 3. اخرج مبكرًا بـ guard let
+
+`guard let city = u.city else { return "no city" }` هي الصورة المعكوسة: يجب أن يغادر فرع `else` الدالة (return أو throw أو إيقاف)، وبعد الـ `guard` يصبح الاسم `city` قيمة عادية في بقية النطاق. يقول فصل التحكم في المسار إن جملة `guard` لها دائمًا فرع `else`. وهذا يُبقي المسار الرئيسي مسطحًا، وهكذا كُتب `AdhanPlayer`.
+
+### 4. قدّم قيمة افتراضية بـ ??
+
+`m ?? 0` هي القيمة إن وُجدت، وإلا `0`. تسميها صفحة الأساسيات معامل الدمج بـ nil (nil-coalescing). تكتب Dart `??` وتكتب Kotlin `?:` للمعنى نفسه.
+
+### 5. سلسل بـ ?.
+
+`u.city?.country` تقرأ `country` فقط حين لا يكون `city` يساوي `nil`. وما تعيده السلسلة اختياري دائمًا. وفي مختبرنا خرجت `u.city?.country`، حيث `country` أصلًا `String?`، كـ `String?` واحدة لا optional متداخلة: طُبع نوعها `Optional<String>`.
+
+### 6. حوّل بـ map وflatMap
+
+`found.map { $0 * 2 }` تضاعف القيمة إن وُجدت وتبقى `nil` وإلا. و`flatMap` لـ closure تعيد هي نفسها optional، مثل `text.flatMap { Int($0) }`؛ والنتيجة غير متداخلة.
+
+### 7. لا تفكّ بالإجبار إلا إذا كنت تستطيع الإثبات
+
+`m!` تفك القيمة أو توقف البرنامج. تقول صفحة الأساسيات إن الفك الإجباري يسبب خطأ وقت التشغيل حين تساوي القيمة `nil`. إنه وعد تقطعه للمترجم.
+
+### 8. اصنع مُهيِّئًا يمكن أن يفشل
+
+`init?` مُهيِّئ فاشل (failable initializer): يعيد `nil` بدل قيمة نصف مبنية. يستعمله `AdhanNotificationPayload` في التطبيق ليرفض إشعارًا ليس إشعار أذان.
+
+## شاهدها
+
+<Mermaid
+	caption="خمس طرق للتعامل مع Int?. الأخيرة فقط يمكن أن تنهار."
+	chart={`flowchart TD
+    O["m: Int? (value or nil)"] --> B["if let / guard let: use it only when present"]
+    O --> D["m ?? 0: use a default"]
+    O --> C["m?.description: stay optional, nil in, nil out"]
+    O --> M["m.map { ... }: transform when present"]
+    O --> F["m!: unwrap or crash"]`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+المهمة الصغيرة نفسها في اللغات الثلاث: حوّل نصًا إلى دقائق، وعالج حالة الغياب، ثم امشِ على `user.city?.country`. التبويبات الثلاثة برامج كاملة.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="opt.dart (dart run opt.dart)"
+// Dart: the optional task. int? comes from tryParse; ?. and ?? handle the missing case.
+class City {
+  City(this.name, this.country);
+  final String name;
+  final String? country;
+}
+
+class User {
+  User(this.city);
+  final City? city;
+}
+
+int? parseMinutes(String text) => int.tryParse(text);
+
+String describe(User u) {
+  final city = u.city;
+  if (city == null) return 'no city';
+  return 'city ${city.name}';
+}
+
+void main() {
+  for (final text in ['190', 'abc', '']) {
+    final m = parseMinutes(text);
+    if (m != null) {
+      print('"$text" -> bound $m, doubled ${m * 2}');
+    } else {
+      print('"$text" -> missing');
+    }
+    print('  fallback: ${m ?? 0}');
+  }
+  final users = [User(City('Cairo', 'Egypt')), User(City('Giza', null)), User(null)];
+  for (final u in users) {
+    final country = u.city?.country;
+    print('country: ${country ?? 'unknown'}, length: ${country?.length ?? -1}, ${describe(u)}');
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Opt.kt (kotlinc Opt.kt -d out, then java -cp out:kotlin-stdlib.jar OptKt)"
+// Kotlin: the same optional task. Int? comes from toIntOrNull; ?. and ?: handle the missing case.
+class City(val name: String, val country: String?)
+class User(val city: City?)
+
+fun parseMinutes(text: String): Int? = text.toIntOrNull()
+
+fun describe(u: User): String {
+    val city = u.city ?: return "no city"
+    return "city ${city.name}"
+}
+
+fun main() {
+    for (text in listOf("190", "abc", "")) {
+        val m = parseMinutes(text)
+        if (m != null) {
+            println("\"$text\" -> bound $m, doubled ${m * 2}")
+        } else {
+            println("\"$text\" -> missing")
+        }
+        println("  fallback: ${m ?: 0}")
+    }
+    val users = listOf(User(City("Cairo", "Egypt")), User(City("Giza", null)), User(null))
+    for (u in users) {
+        val country = u.city?.country
+        println("country: ${country ?: "unknown"}, length: ${country?.length ?: -1}, ${describe(u)}")
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="opt.swift (swiftc opt.swift -o opt)"
+// Swift: the same optional task. Int? comes from Int(_:); ?. and ?? handle the missing case.
+struct City {
+    let name: String
+    let country: String?
+}
+
+struct User {
+    let city: City?
+}
+
+func parseMinutes(_ text: String) -> Int? {
+    Int(text)
+}
+
+func describe(_ u: User) -> String {
+    guard let city = u.city else { return "no city" }
+    return "city \(city.name)"
+}
+
+for text in ["190", "abc", ""] {
+    let m = parseMinutes(text)
+    if let m {
+        print("\"\(text)\" -> bound \(m), doubled \(m * 2)")
+    } else {
+        print("\"\(text)\" -> missing")
+    }
+    print("  fallback: \(m ?? 0)")
+}
+let users = [User(city: City(name: "Cairo", country: "Egypt")), User(city: City(name: "Giza", country: nil)), User(city: nil)]
+for u in users {
+    let country = u.city?.country
+    print("country: \(country ?? "unknown"), length: \(country?.count ?? -1), \(describe(u))")
+}
+```
+
+</TabItem>
+</Tabs>
+
+الناتج كما التُقط عند التشغيل هنا:
+
+```text title="output (identical in Dart, Kotlin, and Swift in both language modes)"
+"190" -> bound 190, doubled 380
+  fallback: 190
+"abc" -> missing
+  fallback: 0
+"" -> missing
+  fallback: 0
+country: Egypt, length: 5, city Cairo
+country: unknown, length: -1, city Giza
+country: unknown, length: -1, no city
+```
+
+الآن الخطأ نفسه في كل لغة: إسناد `int?` إلى `int` عادي. وهذا ما قالته كل أداة:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+e1.dart:3:11: Error: A value of type 'int?' can't be assigned to a variable of type 'int'.
+  int n = m;
+          ^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+E1.kt:3:16: error: initializer type mismatch: expected 'Int', actual 'Int?'.
+    val n: Int = m
+               ^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode"
+e1.swift:2:14: error: value of optional type 'Int?' must be unwrapped to a value of type 'Int'
+note: coalesce using '??' to provide a default when the optional value contains 'nil'
+note: force-unwrap using '!' to abort execution if the optional value contains 'nil'
+```
+
+</TabItem>
+</Tabs>
+
+وهذا الوعد الذي يقطعه `!`. فككنا `Int("abc")` (وهي `nil`) في كل لغة بعد طباعة `before`:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run, m! when m is null"
+before
+Unhandled exception:
+Null check operator used on a null value
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="java, m!! when m is null"
+before
+Exception in thread "main" java.lang.NullPointerException
+	at CrashKt.main(Crash.kt:4)
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="running the binary, m! when m is nil (Swift 5 and Swift 6 mode)"
+before
+crash/crash.swift:3: Fatal error: Unexpectedly found nil while unwrapping an Optional value
+```
+
+</TabItem>
+</Tabs>
+
+لوحظ عند التشغيل هنا: طبعت البرامج الثلاثة الأسطر التسعة نفسها، وترجم ملف Swift بلا تحذير في وضعي اللغة، وانهارت علامات `!` الثلاث كلها بعد طباعة `before`. ورسالة Swift تسمّي المشكلة بوضوح.
+
+## المزيد من Swift: أجزاء لا يقابلها سطر واحد
+
+الـ Optional هو enum، و`map` و`flatMap` تغيّران القيمة الملفوفة، ويمكن وضع عدة ربطات في `if` واحدة، والـ optional المفكوك ضمنيًا (`String!`) يُفك عند الاستعمال. ترجم هذا الملف وطبع ناتجًا متطابقًا في وضعي اللغة:
+
+```swift title="extra.swift (swiftc -swift-version 5 extra.swift -o extra5, then -swift-version 6)"
+// Optional is an enum with two cases, and map/flatMap transform the wrapped value.
+let found: Int? = Int("42")
+let missing: Int? = Int("x")
+
+func label(_ v: Int?) -> String {
+    switch v {
+    case .some(let n): return "some(\(n))"
+    case .none: return "none"
+    }
+}
+print(label(found), label(missing))
+print(found == Optional.some(42), missing == nil)
+
+// map: change the value if there is one; the result is still optional.
+let doubled = found.map { $0 * 2 }
+let noDouble = missing.map { $0 * 2 }
+print(doubled ?? -1, noDouble ?? -1)
+
+// flatMap: the closure itself returns an optional, and the result is not nested.
+let text: String? = "190"
+let parsed: Int? = text.flatMap { Int($0) }
+print(parsed ?? -1)
+
+// Several bindings in one if; every one must succeed.
+let a: Int? = 3
+let b: Int? = nil
+if let a, let b {
+    print("both", a + b)
+} else {
+    print("at least one is nil")
+}
+
+// Implicitly unwrapped optional: an optional that unwraps on use.
+var title: String! = "Fajr"
+print(title.count)
+title = nil
+print(title ?? "none")
+
+// Optional chaining: the type of the whole chain stays one level of optional.
+struct City { let name: String; let country: String? }
+let city: City? = City(name: "Giza", country: nil)
+let c: String? = city?.country
+print(type(of: c), c == nil)
+```
+
+```text title="output"
+some(42) none
+true true
+84 -1
+190
+at least one is nil
+4
+none
+Optional<String> true
+```
+
+مُهيِّئ فاشل على غرار `AdhanNotificationPayload` في التطبيق (الحقيقي يقرأ نص JSON من `userInfo`؛ وهذه النسخة تأخذ dictionary لتعمل وحدها):
+
+```swift title="payload.swift (swiftc payload.swift -o payload)"
+// A failable initializer returns nil instead of a half-built value.
+struct Payload {
+    let prayer: String
+    let playInSilentMode: Bool
+
+    init?(fields: [String: Any]) {
+        guard fields["type"] as? String == "adhan" else { return nil }
+        prayer = fields["prayer"] as? String ?? ""
+        playInSilentMode = fields["playInSilentMode"] as? Bool ?? true
+    }
+}
+
+let good: [String: Any] = ["type": "adhan", "prayer": "Fajr"]
+let bad: [String: Any] = ["type": "reminder"]
+if let p = Payload(fields: good) {
+    print("good:", p.prayer, p.playInSilentMode)
+}
+print("bad is nil:", Payload(fields: bad) == nil)
+```
+
+```text title="output (Swift 5 and Swift 6 mode)"
+good: Fajr true
+bad is nil: true
+```
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="لا يُستعمل الـ optional كأنه ليس optional">
+في Dart يُرقّى المتغير المحلي الذي اجتاز فحص null إلى النوع العادي. وفي مختبر Swift عندنا، داخل `if m != nil { ... }` ظل السطر `let n: Int = m` يفشل بالرسالة الواردة أدناه؛ والطريقة للحصول على القيمة هي ربطها. ترجمنا ثلاثة أخطاء وفشل كل منها: `let n: Int = m` أعطت `value of optional type 'Int?' must be unwrapped to a value of type 'Int'`؛ و`print(m + 1)` أعطت الرسالة نفسها؛ و`print(s.count)` مع `s: String?` أعطت `value of optional type 'String?' must be unwrapped to refer to member 'count' of wrapped base type 'String'` مع ملاحظة بالسلسلة بـ `?`. و`let k: Int = nil` أعطت `'nil' cannot initialize specified type 'Int'`.
+</Callout>
+
+<Callout type="pitfall" title="استيفاء optional يطبع Optional(5)">
+`print("minutes: \(m)")` مع `m: Int? = 5` ترجمت مع التحذير `string interpolation produces a debug description for an optional value; did you mean to make this explicit?` وطبعت `minutes: Optional(5)`. أعطها قيمة افتراضية بـ `\(m ?? 0)` أو اربطها أولًا. أما Dart فتطبع `5` هنا، وKotlin تطبع `5` أيضًا، فيسهل أن يفوتك هذا حين تنقل نصًا.
+</Callout>
+
+<Callout type="pitfall" title="الـ String! ما زال optional">
+يمكن استعمال الـ optional المفكوك ضمنيًا دون فك، لكنه يحمل `nil` كأي optional. تقول صفحة الأساسيات استعمله فقط حين يتضح من بنية البرنامج أن القيمة ستوجد دائمًا بعد ضبطها أول مرة. وفي مختبرنا طبعت `title = nil` ثم `title ?? "none"` الكلمة `none`، أما `title.count` عندها فكانت ستنهار.
+</Callout>
+
+<Callout type="tip" title="اختصار اسم if let">
+ترجمت `if let m { ... }` في وضعي اللغة عندنا مع Swift 6.2.4. ويكتبها الكود الأقدم `if let m = m`. ولم يُبحث عن إصدار Swift الذي أدخل الاختصار <Verify note="the version that added the shorthand was not checked" />، فاستعمل الصيغة الطويلة إن كان عليك دعم مترجم أقدم.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
+
+- جانبا Kotlin وDart، و`guard let` الواحدة في `AppDelegate.swift`، في البطاقة أدناه.
+- تستعمل ملفات Adhan في Swift `if let` في `AdhanNotificationCenterDelegate.swift` و`guard let` في `AdhanPlayer.swift` و`as?` مع `??` في `IosAdhanBridge.swift`، و`init?(userInfo:)` فاشلة في `AdhanNotificationPayload`. وبحثٌ في `ios/Runner` عن فك إجباري (`x!`) لم يجد شيئًا.
+
+<RepoSnapshot keys={['nullable_usage', 'ios_swift_version']} />
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `opt.dart` ونفّذ `dart run opt.dart`.
+
+**Kotlin**: احفظ `Opt.kt` وترجمه بـ `~/tools/kotlinc/bin/kotlinc Opt.kt -d out` ثم نفّذ `java -cp out:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar OptKt`.
+
+**Swift**: احفظ `opt.swift` ونفّذ `swiftc -swift-version 5 opt.swift -o opt5 && ./opt5`، ثم الأمر نفسه مع `-swift-version 6`. وللانهيار احفظ `let m = Int("abc")` و`print("before")` و`print(m! + 1)` ونفّذها.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع ما سيقوله المترجم">
+مع `let m: Int? = Int("12")` قل أي الأسطر التالية تُترجم، ولماذا، قبل أن تجرّب: 1) `let n: Int = m`، 2) `print(m + 1)`، 3) `let k: Int = nil`، 4) `print(m ?? 0)`.
+
+<Criteria>
+- نعم أو لا لكل سطر، مكتوبة قبل التجربة.
+- سبب لكل فشل.
+- رسائل المترجم منسوخة بعد التجربة.
+</Criteria>
+<Hint>اسأل: هل يعطي السطر المترجمَ Int عاديًا أم ما زال Int?.</Hint>
+<Solution>
+الرابع فقط يُترجم. وقال مترجمنا: للأول والثاني `value of optional type 'Int?' must be unwrapped to a value of type 'Int'` (مع ملاحظات عن `??` و`!`)؛ وللثالث `'nil' cannot initialize specified type 'Int'`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="انقل مهمة الـ optional">
+اكتب برنامج Swift بنفسك انطلاقًا من تبويب Dart، دون نسخ تبويب Swift. ضع `guard let` في `describe` و`if let` في الحلقة و`??` للقيمة الافتراضية و`?.` للدولة. ترجمه في الوضعين وقارن الناتج بناتج Dart.
+
+<Criteria>
+- يُترجم بـ `-swift-version 5` وبـ `-swift-version 6` بلا تحذير.
+- يطبع الأسطر التسعة نفسها أعلاه.
+- جملة عمّا تعطيك `guard let` ولا تعطيه `if let`.
+</Criteria>
+<Hint>`Int(text)` هي نسخة Swift من `int.tryParse(text)`.</Hint>
+<Solution>
+طبعت نسختنا الأسطر التسعة أعلاه في الوضعين. وجواب نموذجي للبند الأخير: بعد `guard let city = ... else { return }` يتوافر الاسم `city` في بقية الدالة دون تداخل.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="اقرأ الـ optionals في التطبيق">
+افتح `ios/Runner/Adhan/AdhanNotificationCenterDelegate.swift` و`AdhanPlayer.swift` و`IosAdhanBridge.swift` (للقراءة فقط، لا تعدّلها). اسرد كل أسلوب optional تجده (`if let` و`guard let` و`as?` و`??` و`try?` و`init?`) وقل في أي سطر وجدت كلًّا منها، وأجب: أين يكون الفك الإجباري اختيارًا خاطئًا، ولماذا؟
+
+<Criteria>
+- أربعة أساليب مختلفة على الأقل، لكل منها ملف وسطر.
+- المُهيِّئ الفاشل `init?` موجود ومشروح في جملة.
+- جواب معلَّل عن الفك الإجباري يذكر البيانات القادمة من Dart.
+</Criteria>
+<Hint>ابحث في الملفات عن `let ` يليها `=` داخل `if` أو `guard`، وعن `as?`.</Hint>
+<Solution>
+وجدنا في 2026-11-12 `if let adhan = AdhanNotificationPayload(userInfo: ...)` في `AdhanNotificationCenterDelegate.swift`، و`guard let url = AdhanSoundLibrary.resolveFullURL(sound) else { ... }` في `AdhanPlayer.swift`، و`call.arguments as? [String: Any] ?? [:]` و`args["sound"] as? String ?? AdhanSoundLibrary.defaultSound` في `IosAdhanBridge.swift`، و`try?` مع `?? -1` في `AdhanSoundLibrary.swift`، و`public init?(userInfo:)` في `IosAdhanBridge.swift`. تعيد المُهيِّئ الفاشلة `nil` حين لا تكون الحمولة إشعار أذان. والفك الإجباري خاطئ للقيم القادمة من Dart عبر method channel لأن شكلها ليس تحت سيطرة كود Swift؛ والانهيار هناك يُسقط التطبيق بدل الرجوع إلى قيمة افتراضية.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ما هو `Int?` في Swift؟"
+	options={['Int قيمته صفر دائمًا', 'اختصار لـ Optional<Int> الذي يحمل Int أو nil', 'Int قد يفيض', 'مؤشر إلى Int']}
+	answer={1}
+	explain="تقول صفحة المكتبة القياسية إن Int? طريقة أخرى لكتابة Optional<Int>، وهو enum له الحالتان none وsome."
+/>
+<Question
+	id="q2"
+	prompt="أي سطر يعطي `x` القيمة 0 حين يكون الـ optional `m` يساوي nil؟"
+	options={['let x = m!', 'let x = m ?? 0', 'let x = m?.0', 'let x = m else 0']}
+	answer={1}
+	explain="تسمي صفحة الأساسيات ?? معامل الدمج بـ nil: القيمة اليسرى إن وُجدت وإلا اليمنى."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يجب أن يفعل فرع else في `guard let`؟"
+	options={['يطبع رسالة', 'يغادر النطاق الحالي مثل return أو throw', 'يسند nil', 'لا شيء محددًا']}
+	answer={1}
+	explain="جملة guard لها دائمًا فرع else، وينفَّذ حين يكون الشرط خاطئًا؛ ويجب أن يغادر النطاق ليعتمد الكود بعد guard على الربط."
+/>
+<Question
+	id="q4"
+	prompt={'ماذا حدث في مختبرنا حين نُفّذت `Int("abc")!`؟'}
+	options={['أعادت 0', 'أعادت nil', 'توقف البرنامج بـ Fatal error: Unexpectedly found nil while unwrapping an Optional value', 'لم تُترجم']}
+	answer={2}
+	explain="الفك الإجباري لـ optional يساوي nil يسبب خطأ وقت التشغيل. وفشلت ! في Dart و!! في Kotlin في المكان نفسه."
+/>
+<Question
+	id="q5"
+	prompt="`user.city?.country` حيث country أصلًا `String?` ما نوعها؟"
+	options={['String??', 'String?', 'String', 'City?']}
+	answer={1}
+	explain="السلسلة الاختيارية تسطّح: طبع مختبرنا نوع السلسلة كلها Optional<String>، أي مستوى optional واحد."
+/>
+<Question
+	id="q6"
+	prompt="ماذا يعيد المُهيِّئ الفاشل `init?` حين لا يستطيع بناء القيمة؟"
+	options={['قيمة افتراضية', 'nil', 'يرمي خطأ قاتلًا', 'struct فارغة']}
+	answer={1}
+	explain="أعاد مثال Payload القيمة nil لمجموعة حقول ليست حمولة أذان، واستعمل المنادي if let للتعامل معها."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [The Basics: optionals (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/)
+- [Optional Chaining (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/optionalchaining/)
+- [Control Flow: early exit (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/)
+- [Optional (Swift standard library)](https://developer.apple.com/documentation/swift/optional)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تكتب أول شاشة iOS لك. كل قيمة تأتي من المستخدم أو من Dart عبر method channel أو من نداء إطار عمل قد تكون optional، وستقابل `if let` و`guard let` و`??` في كل شاشة تقريبًا.
+</FeedsInto>

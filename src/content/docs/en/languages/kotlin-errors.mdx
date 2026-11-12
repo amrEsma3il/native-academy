@@ -1,0 +1,603 @@
+---
+title: "Error handling: exceptions, Result, sealed results"
+description: "How Dart, Kotlin and Swift report failure: unchecked exceptions, Kotlin's require and check, Result, and a sealed result type that the compiler makes you handle."
+kind: lesson
+goal: "Choose between throwing and returning a result, write both in Kotlin, and map them to Dart's exceptions and Errors and to Swift's throws."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-collections]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (sealed classes and records; every snippet ran with Dart 3.12.2)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21; Result needs Kotlin 1.3+)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-12
+concepts: [typed-failure]
+feedsInto: [M6]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+An **exception** is a fire alarm that rings through the whole building until someone answers it, and a **result** is a sealed envelope handed back to you: you cannot use what is inside until you have opened it and looked at which kind it is.
+
+## Why it exists, and a short history
+
+Every operation that touches the outside world can fail: a network call, a file, a string that is not a number. A language has to say how failure travels from the code that notices it to the code that can do something about it. Older languages used special return codes. Java added **checked exceptions**, which the compiler forces you to declare or catch. Kotlin and Dart both chose the other way. Kotlin's documentation says "Kotlin treats all exceptions as unchecked by default": you can catch exceptions, but you do not need to declare or handle them. Dart's documentation says the same: "all of Dart's exceptions are unchecked exceptions", methods don't declare what they throw, and you aren't required to catch anything. Swift is different again: errors are values whose type conforms to the `Error` protocol, and a call that can fail must be marked with `try`, so the compiler does force you to acknowledge it.
+
+Because unchecked exceptions are easy to forget, all three ecosystems also grew a second style, where the function returns an object that is either a success or a failure. Kotlin's standard library has had `Result` since Kotlin 1.3, described as "a discriminated union that encapsulates a successful outcome with a value of type T or a failure with an arbitrary Throwable exception". Swift has its own `Result` enum, "a value that represents either a success or a failure, including an associated value in each case". Dart's core libraries have no result type (the library pages for `dart:core` and `dart:async` list none), so you write a sealed class, use a record, or use a package.
+
+## Step by step
+
+First, seven terms:
+- **Exception**: an object thrown when something unexpected happens. It stops the normal flow until a `catch` takes it.
+- **Throw**: raise an exception. **Catch**: stop it and handle it.
+- **Unchecked**: the compiler does not make you declare or handle it.
+- **Precondition**: a check at the top of a function that fails fast when the input is wrong (`require`, `check`).
+- **Result**: an object that holds either a value or a failure.
+- **Sealed result**: your own sealed type with one case for success and one for each kind of failure (see lesson B5).
+- **Bug versus expected failure**: a bug is a mistake in the code (an index out of range), an expected failure is something that normally happens (the network is down).
+
+### 1. Throw, catch, finally
+
+In Kotlin, `throw` raises an exception, `try { } catch (e: Type) { } finally { }` handles it, and `finally` always runs, even when the `try` block returns. There is no `throws` clause: the lab below declares a function that throws `IOException` without saying so, and callers need no `try`. Dart works the same, and also lets you throw any non-null object, not only exceptions: Dart's page shows `throw 'Out of llamas!'`.
+
+### 2. try is an expression
+
+In Kotlin `try` returns a value, so `val minutes = try { parse(text) } catch (e: Exception) { -1 }` is normal code. Kotlin's documentation calls this "a common approach". Dart's `try` is a statement, so Dart code assigns inside the blocks or returns from a helper function.
+
+### 3. Fail fast with preconditions
+
+Kotlin has three helpers: `require` checks the arguments and throws `IllegalArgumentException`; `check` checks the object's state and throws `IllegalStateException`; `error` signals a state that should never happen, also as `IllegalStateException`. Each takes a lazy message in braces. Dart uses `ArgumentError` and `StateError`, and `assert` for checks that Dart's page says are ignored in production code.
+
+### 4. Return a Result
+
+`runCatching { ... }` runs the block and returns a `Result`. You read it with `getOrNull()`, `exceptionOrNull()`, `getOrElse { }`, `fold(onSuccess, onFailure)` or transform it with `map` and `mapCatching`. Kotlin's documentation for `runCatching` says it catches "any Throwable exception that was thrown from the block". That word "any" matters in the next section.
+
+### 5. Better: your own sealed result
+
+A `Result<T>` can only say "failure with a Throwable". When the caller needs to tell apart "not a number" from "out of range", write a sealed type with one case for each. Then `when` makes the compiler check that every case is handled. This is the pattern that lnastaqim's `Either<Failure, T>` expresses in Dart.
+
+### 6. Two traps
+
+First, `runCatching` also catches `CancellationException`, the exception that cancels a coroutine, so it can swallow a cancellation. The lab below proves it with real output, using coroutines, which lesson B10 teaches. Second, in Dart `on Exception` does not catch an `Error`: a `RangeError` escaped it in our lab, because `RangeError` extends `Error`, not `Exception`.
+
+## See it
+
+<Mermaid
+	caption="A rule of thumb for the three styles. A bug is thrown and not caught; an expected failure is better returned as a typed result."
+	chart={`flowchart TB
+    Q{"Can the caller reasonably recover?"}
+    BUG["Programmer mistake: throw (require, check, StateError)"]
+    EXP["Expected failure: return a result"]
+    R1["Kotlin: Result or a sealed type"]
+    R2["Dart: sealed class, record or Either"]
+    R3["Swift: throws or Result"]
+    Q -->|no| BUG
+    Q -->|yes| EXP
+    EXP --> R1
+    EXP --> R2
+    EXP --> R3`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['typed-failure']} />
+
+The same task in all three languages: parse a prayer time written as `HH:mm` into minutes after midnight, and report bad input as a "format" problem or a "range" problem. Swift is taught properly in lessons B12 to B21; its tab is short on purpose, and its `throws` comes back in B19.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="errors_lab.dart (run with: dart run errors_lab.dart)"
+// Dart error handling lab (B9): exceptions vs Errors, try/on/catch/finally,
+// a record result and a sealed result.
+int parseMinutes(String text) {
+  final parts = text.split(':');
+  if (parts.length != 2) {
+    throw FormatException("expected HH:mm but got '$text'");
+  }
+  final h = int.parse(parts[0]); // throws FormatException on "3x"
+  final m = int.parse(parts[1]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) {
+    throw RangeError("out of range: '$text'");
+  }
+  return h * 60 + m;
+}
+
+sealed class ParseResult {
+  const ParseResult();
+}
+
+class Ok extends ParseResult {
+  const Ok(this.minutes);
+  final int minutes;
+}
+
+class Bad extends ParseResult {
+  const Bad(this.reason);
+  final String reason;
+}
+
+ParseResult parseSafely(String text) {
+  try {
+    return Ok(parseMinutes(text));
+  } on FormatException catch (e) {
+    return Bad('format: ${e.message}');
+  } on RangeError catch (e) {
+    return Bad('range: ${e.message}');
+  }
+}
+
+// A record as a lightweight result: (value, error).
+(int?, String?) parseRecord(String text) {
+  try {
+    return (parseMinutes(text), null);
+  } on Exception catch (e) {
+    return (null, '$e');
+  }
+}
+
+void main() {
+  // 1. Any object can be thrown, and nothing is "checked".
+  try {
+    throw 'a plain string';
+  } catch (e) {
+    print('1. caught ${e.runtimeType}: $e');
+  }
+
+  // 2. Exception vs Error.
+  print('2. FormatException is Exception: ${FormatException() is Exception}');
+  print('2. StateError is Error: ${StateError("x") is Error}, is Exception: ${StateError("x") is Exception}');
+  print('2. RangeError is Error: ${RangeError("x") is Error}');
+
+  // 3. on / catch / finally and rethrow.
+  try {
+    try {
+      parseMinutes('7');
+    } on FormatException catch (e) {
+      print('3. inner caught: ${e.message}');
+      rethrow;
+    } finally {
+      print('3. inner finally ran');
+    }
+  } catch (e) {
+    print('3. outer caught again: ${e.runtimeType}');
+  }
+
+  // 4. Built-in throwers.
+  for (final f in <String, void Function()>{
+    'int.parse': () => int.parse('abc'),
+    'StateError': () => throw StateError('not initialised'),
+    'ArgumentError': () => throw ArgumentError('needs a positive count'),
+    'assert': () => (() { assert(false, 'assert message'); })(),
+    'list index': () => [1, 2][5],
+  }.entries) {
+    try {
+      f.value();
+    } catch (e) {
+      print('4. ${f.key} -> ${e.runtimeType}');
+    }
+  }
+
+  // 5. Result types: sealed and a record.
+  for (final t in ['05:30', '5:3x', '99:99', '7']) {
+    final line = switch (parseSafely(t)) {
+      Ok(:final minutes) => 'ok $minutes',
+      Bad(:final reason) => 'bad ($reason)',
+    };
+    print("5. '$t' -> $line");
+  }
+  print('5. record: ${parseRecord('12:15')} and ${parseRecord('7')}');
+  // 6. `on Exception` does NOT catch an Error: RangeError is an Error.
+  try {
+    parseRecord('12:75');
+  } catch (e) {
+    print('6. escaped "on Exception": ${e.runtimeType}');
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ErrorsLab.kt (kotlinc ErrorsLab.kt -d out, then java -cp out:kotlin-stdlib.jar ErrorsLabKt)"
+// Kotlin error handling lab (B9). No checked exceptions, try as an expression,
+// require/check/error, Result, and a sealed result type.
+import java.io.IOException
+
+// No "throws" clause exists in Kotlin: this compiles and callers need no try.
+fun readConfig(): String {
+    throw IOException("disk is unplugged")
+}
+
+// Parse "HH:mm" into minutes since midnight. Throws on bad input.
+fun parseMinutes(text: String): Int {
+    val parts = text.split(":")
+    require(parts.size == 2) { "expected HH:mm but got '$text'" }
+    val h = parts[0].toInt()
+    val m = parts[1].toInt()
+    require(h in 0..23 && m in 0..59) { "out of range: '$text'" }
+    return h * 60 + m
+}
+
+sealed interface ParseResult {
+    data class Ok(val minutes: Int) : ParseResult
+    data class Bad(val reason: String) : ParseResult
+}
+
+fun parseSafely(text: String): ParseResult =
+    try {
+        ParseResult.Ok(parseMinutes(text))
+    } catch (e: NumberFormatException) {
+        ParseResult.Bad("not a number: ${e.message}")
+    } catch (e: IllegalArgumentException) {
+        ParseResult.Bad(e.message ?: "bad input")
+    }
+
+fun main() {
+    // 1. No checked exceptions: the compiler never forces a catch.
+    try {
+        readConfig()
+    } catch (e: IOException) {
+        println("1. caught ${e::class.simpleName}: ${e.message}")
+    }
+
+    // 2. try is an expression.
+    val minutes = try { parseMinutes("05:30") } catch (e: Exception) { -1 }
+    println("2. 05:30 -> $minutes")
+    val bad = try { parseMinutes("25:00") } catch (e: Exception) { -1 }
+    println("2. 25:00 -> $bad")
+
+    // 3. require / check / error and their exception types.
+    for ((name, block) in listOf<Pair<String, () -> Unit>>(
+        "require" to { require(false) },
+        "require+message" to { require(false) { "needs a positive count" } },
+        "check" to { check(false) { "not initialised" } },
+        "error" to { error("impossible state") },
+        "toInt" to { "abc".toInt() },
+    )) {
+        try { block() } catch (e: Exception) { println("3. $name -> ${e::class.simpleName}: ${e.message}") }
+    }
+
+    // 4. finally always runs.
+    fun withFinally(): String {
+        try { return "try" } finally { println("4. finally ran") }
+    }
+    println("4. returned ${withFinally()}")
+
+    // 5. Result<T>.
+    val ok = runCatching { parseMinutes("12:15") }
+    val ko = runCatching { parseMinutes("12:75") }
+    println("5. ok=${ok.getOrNull()} ko=${ko.getOrNull()} koMsg=${ko.exceptionOrNull()?.message}")
+    println("5. getOrElse -> ${ko.getOrElse { -1 }}")
+    println("5. fold -> ${ko.fold(onSuccess = { "ok $it" }, onFailure = { "failed: ${it.message}" })}")
+    val zero = 0
+    println("5. mapCatching -> ${ok.mapCatching { it / zero }.exceptionOrNull()?.let { it::class.simpleName }}")
+    println("5. toString: $ok | $ko")
+
+    // 6. A sealed result: the compiler checks every branch.
+    for (t in listOf("05:30", "5:3x", "99:99", "7")) {
+        val line = when (val r = parseSafely(t)) {
+            is ParseResult.Ok -> "ok ${r.minutes}"
+            is ParseResult.Bad -> "bad (${r.reason})"
+        }
+        println("6. '$t' -> $line")
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="errors_lab.swift (swiftc errors_lab.swift -o lab)"
+// Swift error handling, short version (taught properly in B19).
+enum ParseError: Error {
+    case format(String)
+    case range(String)
+}
+
+func parseMinutes(_ text: String) throws -> Int {
+    let parts = text.split(separator: ":")
+    guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else {
+        throw ParseError.format("expected HH:mm but got '\(text)'")
+    }
+    guard (0...23).contains(h), (0...59).contains(m) else {
+        throw ParseError.range("out of range: '\(text)'")
+    }
+    return h * 60 + m
+}
+
+for t in ["05:30", "5:3x", "99:99", "7"] {
+    do {
+        print("'\(t)' -> ok \(try parseMinutes(t))")
+    } catch ParseError.format(let why) {
+        print("'\(t)' -> bad (format: \(why))")
+    } catch ParseError.range(let why) {
+        print("'\(t)' -> bad (range: \(why))")
+    } catch {
+        print("'\(t)' -> other \(error)")
+    }
+}
+let r = Result { try parseMinutes("12:75") }
+switch r {
+case .success(let v): print("result ok \(v)")
+case .failure(let e): print("result failed: \(e)")
+}
+// try? turns a thrown error into nil.
+print("try? gave nil: \((try? parseMinutes("7")) == nil)")
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+1. caught String: a plain string
+2. FormatException is Exception: true
+2. StateError is Error: true, is Exception: false
+2. RangeError is Error: true
+3. inner caught: expected HH:mm but got '7'
+3. inner finally ran
+3. outer caught again: FormatException
+4. int.parse -> FormatException
+4. StateError -> StateError
+4. ArgumentError -> ArgumentError
+4. list index -> RangeError
+5. '05:30' -> ok 330
+5. '5:3x' -> bad (format: Invalid radix-10 number)
+5. '99:99' -> bad (range: out of range: '99:99')
+5. '7' -> bad (format: expected HH:mm but got '7')
+5. record: (735, null) and (null, FormatException: expected HH:mm but got '7')
+6. escaped "on Exception": RangeError
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+1. caught IOException: disk is unplugged
+2. 05:30 -> 330
+2. 25:00 -> -1
+3. require -> IllegalArgumentException: Failed requirement.
+3. require+message -> IllegalArgumentException: needs a positive count
+3. check -> IllegalStateException: not initialised
+3. error -> IllegalStateException: impossible state
+3. toInt -> NumberFormatException: For input string: "abc"
+4. finally ran
+4. returned try
+5. ok=735 ko=null koMsg=out of range: '12:75'
+5. getOrElse -> -1
+5. fold -> failed: out of range: '12:75'
+5. mapCatching -> ArithmeticException
+5. toString: Success(735) | Failure(java.lang.IllegalArgumentException: out of range: '12:75')
+6. '05:30' -> ok 330
+6. '5:3x' -> bad (not a number: For input string: "3x")
+6. '99:99' -> bad (out of range: '99:99')
+6. '7' -> bad (expected HH:mm but got '7')
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+'05:30' -> ok 330
+'5:3x' -> bad (format: expected HH:mm but got '5:3x')
+'99:99' -> bad (range: out of range: '99:99')
+'7' -> bad (format: expected HH:mm but got '7')
+result failed: range("out of range: \'12:75\'")
+try? gave nil: true
+```
+
+</TabItem>
+</Tabs>
+
+One real compile error. Kotlin's `runCatching` returns a `Result`, not the value, so assigning it to an `Int` fails:
+
+```text title="kotlinc (compile error)"
+kt/CompileErr.kt:2:16: error: initializer type mismatch: expected 'Int', actual 'Result<Int>'.
+    val r: Int = runCatching { 1 }
+               ^
+```
+
+The `runCatching` trap, run with the coroutines library (lesson B10). The coroutine is cancelled while it waits inside `runCatching { delay(1000) }`:
+
+```text title="output of the last block of the coroutines lab (kotlinx-coroutines-core-jvm 1.11.0)"
+8. runCatching returned: JobCancellationException
+8. coroutine still running after cancel? isActive=false
+```
+
+Observed when run here: the cancellation did not stop the coroutine at the `runCatching` line. The call returned a failed `Result` holding a `JobCancellationException`, and the code after it kept running with `isActive=false`. Kotlin's cancellation documentation says to always rethrow cancellation exceptions, so inside a coroutine rethrow it (`result.onFailure { if (it is CancellationException) throw it }`), or catch only the exception types you expect, as lesson B10 shows.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Kotlin has no checked exceptions, so nothing reminds you">
+In Java the compiler lists what a method can throw. In Kotlin, and in Dart, it does not: our `readConfig()` throws `IOException` and the compiler says nothing. Read the function's documentation, or return a result for the failures callers should handle.
+</Callout>
+
+<Callout type="pitfall" title="runCatching can hide a cancellation">
+`runCatching` is shorter than `try/catch`, but it catches every `Throwable`, including the `CancellationException` that cancels a coroutine. In our run the coroutine continued after being cancelled. Use `try/catch` with specific types in suspend code, or rethrow cancellation.
+</Callout>
+
+<Callout type="pitfall" title="Dart: on Exception does not catch an Error">
+Dart's page says an `Exception` "is intended to be caught" and that for failures not intended to be caught you use `Error` and its subclasses. `RangeError` and `StateError` are `Error`s (and `FormatException` is an `Exception`), so a handler written as `on Exception catch (e)` let our `RangeError` escape. If you really want everything, use a plain `catch (e)`, and think about whether you should.
+</Callout>
+
+<Callout type="tip" title="Name the failure, not the exception">
+`Result<T>` carries any `Throwable`, so callers learn little. A sealed type with `Ok` and `Bad(reason)` cases (our `ParseResult`) shows every possible outcome in the type and lets the compiler check each `when`.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
+
+- Its failures are classes: `Failure` is an `abstract class ... implements Exception` with an `errorMessage` (`lib/core/errors/failures.dart`), and `ServerFailure` extends it. Two services declare their own: `SurahPlaybackFailure` (`lib/core/utilits/services/audio_service/surah_playback_service.dart`) and `RadioPlaybackFailure` (`radio_playback_service.dart` in the same folder), both `implements Exception`.
+- Its repositories return `Either<Failure, T>` from the dartz package instead of throwing, for example `Future<Either<Failure, List<RadioCategoryData>>>` in `lib/features/radio_stream_channels/data/repositories/radio_repository.dart`. The repo has about 65 `Left(` and 46 `Right(` constructions and 28 `.fold(` calls in `lib/`, and 15 files import dartz. That is the "return the failure" style of this lesson, with a package standing in for Kotlin's `Result` or a sealed type.
+- On the native Android side none of the Kotlin files import `kotlinx.coroutines` today (0 of the files under `android/` and `packages/`), so no coroutine error handling exists to compare yet.
+
+## Run it yourself
+
+**Dart**: save `errors_lab.dart` and run `dart run errors_lab.dart`. Then change `on Exception catch (e)` in `parseRecord` to `on Error catch (e)` and see which inputs still escape.
+
+**Kotlin**: save `ErrorsLab.kt`, compile with `kotlinc ErrorsLab.kt -d out`, and run `java -cp out:<path to kotlin-stdlib.jar> ErrorsLabKt` (the jar is in the `lib` folder of your Kotlin compiler; on this machine the compiler is `~/tools/kotlinc/bin/kotlinc`). To reproduce the compile error, write `val r: Int = runCatching { 1 }`.
+
+**Swift**: save `errors_lab.swift` and run `swiftc -swift-version 5 errors_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Throw it or return it?">
+For each case say whether you would throw (a bug) or return a result (an expected failure), and why: 1) a function receives a negative number of rakaat, 2) the prayer-times API returns HTTP 503, 3) the user types `25:99` into a time field, 4) `list[10]` on a list of 3 items.
+
+<Criteria>
+- A choice for each of the four cases.
+- One reason per case that says who can fix it: the programmer or the user or the environment.
+</Criteria>
+<Hint>Ask who can fix it. A programmer fixes a bug in the code. A user or the network produces expected failures.</Hint>
+<Solution>
+1) Throw (`require(rakaat >= 0)`): a caller bug. 2) Return a result: the server being down is normal and the app should show a message. 3) Return a result: bad input is expected from users. 4) Throw: an index outside the list is a bug, and both Dart (`RangeError`) and Kotlin (`IndexOutOfBoundsException`) throw it.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Add a failure kind to the sealed result">
+In the Kotlin lab, add a third case `ParseResult.Empty` for an empty string, make `parseSafely` return it, and compile without touching the `when` in `main`. Read the compiler error. Then fix the `when`.
+
+<Criteria>
+- A compile error that names the missing `Empty` branch.
+- The program runs after the fix and prints a line for `""`.
+- One sentence on why `runCatching { parseMinutes("") }` would not give you this.
+</Criteria>
+<Hint>Add `data object Empty : ParseResult`, check `text.isEmpty()` first in `parseSafely`, and add the branch `ParseResult.Empty -> "empty"` to the `when`.</Hint>
+<Solution>
+The compiler reports `'when' expression must be exhaustive` and names the missing `Empty` branch (the same message as in lesson B5). After adding the branch the program prints a line such as `6. '' -> empty`. `runCatching { parseMinutes("") }` would only give a failed `Result` holding an exception: the caller would have to inspect the exception type to learn it was an empty input, and the compiler would not check that it did.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Model the radio repository's result in Kotlin">
+Read `RadioRepository` in `lib/features/radio_stream_channels/data/repositories/radio_repository.dart` (read only). It returns the cached list when the network fails and a `ServerFailure` when there is no cache either. Write a Kotlin `sealed interface Outcome<out T>` with `Success` and `Failure`, a `fold` extension, and a function `loadChannels(online, cached)` that follows the same three outcomes. Compile and run it with the three situations: online, offline with a cache, offline without a cache.
+
+<Criteria>
+- A sealed `Outcome` with `Success(value)` and `Failure(message)`.
+- A `fold` (or a `when`) that handles both, compiled with no `else`.
+- The three situations run, with output shown.
+</Criteria>
+<Hint>Declare `Failure` as `Outcome<Nothing>` so one failure type fits every `Outcome<T>`.</Hint>
+<Solution>
+We ran this (`Outcome.Failure` is an `Outcome<Nothing>`, so it fits any success type):
+
+```kotlin title="Challenge9.kt"
+// B9 challenge: model a repository result as a sealed type (like Either<Failure, List<T>>).
+sealed interface Outcome<out T> {
+    data class Success<T>(val value: T) : Outcome<T>
+    data class Failure(val message: String) : Outcome<Nothing>
+}
+
+fun <T, R> Outcome<T>.fold(onSuccess: (T) -> R, onFailure: (String) -> R): R = when (this) {
+    is Outcome.Success -> onSuccess(value)
+    is Outcome.Failure -> onFailure(message)
+}
+
+fun loadChannels(online: Boolean, cached: List<String>): Outcome<List<String>> = when {
+    online -> Outcome.Success(listOf("Quran FM", "Tafseer FM"))
+    cached.isNotEmpty() -> Outcome.Success(cached)          // like Right(cached)
+    else -> Outcome.Failure("no radio channels available")  // like Left(ServerFailure(...))
+}
+
+fun main() {
+    for ((online, cache) in listOf(true to emptyList(), false to listOf("Cached FM"), false to emptyList())) {
+        val text = loadChannels(online, cache).fold(
+            onSuccess = { "channels: ${it.joinToString()}" },
+            onFailure = { "failure: $it" },
+        )
+        println("online=$online cache=${cache.size} -> $text")
+    }
+}
+```
+
+```text title="output"
+online=true cache=0 -> channels: Quran FM, Tafseer FM
+online=false cache=1 -> channels: Cached FM
+online=false cache=0 -> failure: no radio channels available
+```
+
+This is the `Either<Failure, List<...>>` of the repo written with a sealed type: `Success` plays `Right`, `Failure` plays `Left`, and the compiler checks every `when`.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does Kotlin's documentation say about checked exceptions?"
+	options={['Kotlin has them, like Java', 'Kotlin treats all exceptions as unchecked by default', 'Kotlin forbids exceptions', 'Only suspend functions can throw']}
+	answer={1}
+	explain="You can catch exceptions, but you do not need to declare or handle them. Dart's exceptions are unchecked too."
+/>
+<Question
+	id="q2"
+	prompt="Which Kotlin function checks the state of an object and throws IllegalStateException?"
+	options={['require', 'check', 'assert', 'println']}
+	answer={1}
+	explain="`require` checks arguments and throws IllegalArgumentException; `check` checks state and throws IllegalStateException; `error` always throws IllegalStateException."
+/>
+<Question
+	id="q3"
+	prompt="What does `val r: Int = runCatching { 1 }` do?"
+	options={['Assigns 1', 'Does not compile: the type is Result<Int>', 'Throws at run time', 'Assigns null']}
+	answer={1}
+	explain="runCatching returns a Result. Our compile error read: initializer type mismatch: expected 'Int', actual 'Result<Int>'."
+/>
+<Question
+	id="q4"
+	prompt="Inside a coroutine, what can `runCatching { delay(1000) }` do when the coroutine is cancelled?"
+	options={['Stop the coroutine at once', 'Swallow the cancellation and let the code after it keep running', 'Retry the delay', 'Crash the JVM']}
+	answer={1}
+	explain="It caught the CancellationException and returned a failed Result; the next line printed with isActive=false."
+/>
+<Question
+	id="q5"
+	prompt="In Dart, why did `on Exception catch (e)` not catch a RangeError?"
+	options={['RangeError is a String', 'RangeError extends Error, not Exception', 'on only works in main', 'Dart cannot catch range problems']}
+	answer={1}
+	explain="Dart's API page says RangeError is an Error. Exceptions are meant to be caught; Errors are for failures the programmer should have avoided."
+/>
+<Question
+	id="q6"
+	prompt="How do lnastaqim's repositories report an expected failure, such as no radio channels?"
+	options={['They throw a checked exception', 'They return Either<Failure, T> from dartz', 'They call exit()', 'They return null']}
+	answer={1}
+	explain="For example RadioRepository returns Future<Either<Failure, List<RadioCategoryData>>> and uses Left(ServerFailure(...)) when nothing is available."
+/>
+</Quiz>
+
+## Further reading
+
+- [Exceptions (Kotlin)](https://kotlinlang.org/docs/exceptions.html)
+- [Result (Kotlin standard library)](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-result/)
+- [runCatching (Kotlin standard library)](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/run-catching.html)
+- [Coroutines cancellation (Kotlin)](https://kotlinlang.org/docs/coroutines-cancellation.html)
+- [Error handling (Dart)](https://dart.dev/language/error-handling)
+- [Exception class (Dart API)](https://api.dart.dev/stable/dart-core/Exception-class.html)
+- [Error class (Dart API)](https://api.dart.dev/stable/dart-core/Error-class.html)
+- [Error handling (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/errorhandling/)
+- [Result (Swift)](https://developer.apple.com/documentation/swift/result)
+
+## Feeds into
+
+<FeedsInto>
+In **M6** your native repositories must report network failures without crashing a screen. A sealed result (Kotlin) or `throws` with `Result` (Swift) gives you what dartz's `Either` gives lnastaqim today.
+</FeedsInto>

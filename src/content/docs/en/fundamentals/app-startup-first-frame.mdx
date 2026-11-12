@@ -113,7 +113,7 @@ Neither is drawn by your UI code. The system draws them from **static resources*
     participant P as App process
     participant E as FlutterEngine
     participant D as Dart main()
-    L->>S: start com.islam.lnastaqim
+    L->>S: start com.islamic.nastaqim
     S->>Z: fork a new process
     Z-->>P: process ready
     P->>P: ContentProvider.onCreate()
@@ -312,7 +312,7 @@ On Android, filter logcat for `Displayed` to read TTID for any app, including yo
 
 <Task id="warmup-1" tier="warmup" title="Find the native start of lnastaqim">
 Open these files in your repo (read them only) and write down, in order, what runs before Dart `main()` on each platform:
-`android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` and `ios/Runner/AppDelegate.swift`.
+`android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` and `ios/Runner/AppDelegate.swift`.
 
 <Criteria>
 - One ordered list for Android and one for iOS.
@@ -321,7 +321,7 @@ Open these files in your repo (read them only) and write down, in order, what ru
 </Criteria>
 <Hint>On Android, look at the superclass of `MainActivity` and at `configureFlutterEngine`. On iOS, look at what `application(_:didFinishLaunchingWithOptions:)` calls before `super`.</Hint>
 <Solution>
-Android: the process starts, and the manifest's `android:name="${applicationName}"` (a placeholder filled in by the Flutter Gradle plugin; the repo has no `Application` subclass) creates the `Application`. Then `MainActivity` is created. It extends `AudioServiceActivity`, a `FlutterActivity` from audio_service. `configureFlutterEngine` registers the `qr.lnastaqim/channel` MethodChannel and the `qr.lnastaqim/events` EventChannel. `onCreate` reads the launch intent's URL for deep links. Then the engine runs Dart `main()`.
+Android: the process starts, and the manifest's `android:name="${applicationName}"` (a placeholder filled in by the Flutter Gradle plugin; the repo has no `Application` subclass) creates the `Application`. Then `MainActivity` is created. It extends `AudioServiceActivity`, a `FlutterActivity` from audio_service. `configureFlutterEngine` registers the `qr.nastaqim/channel` MethodChannel and the `qr.nastaqim/events` EventChannel. `onCreate` reads the launch intent's URL for deep links. Then the engine runs Dart `main()`.
 
 iOS: `AppDelegate` extends `FlutterAppDelegate`. In `didFinishLaunching`, in this order, it calls `GeneratedPluginRegistrant.register(with:)` and `registerAppChannels` (the `IosAdhanBridge`), then `FirebaseApp.configure()`. Next it sets the plugin registrant callbacks for background engines (flutter_local_notifications and Workmanager) and registers the periodic Adhan top-up task. Last, it installs the Adhan notification delegate and calls `super`. The Dart side starts from there.
 </Solution>

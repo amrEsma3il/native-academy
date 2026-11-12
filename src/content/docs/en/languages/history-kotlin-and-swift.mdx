@@ -190,7 +190,7 @@ In the lnastaqim repo (read-only), list every folder that holds Kotlin or Swift 
 </Criteria>
 <Hint>`git ls-files '*.kt' '*.swift'` lists tracked files; ignore names that start with `GeneratedPluginRegistrant`.</Hint>
 <Solution>
-Start with `android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` (Kotlin, hand-written) and `ios/Runner/AppDelegate.swift` (Swift, hand-written). The `packages/adhan_engine` plugin has Kotlin tests under `android/src/test/kotlin`. `GeneratedPluginRegistrant` files are generated and not edited. Reasons: the app needs platform features that Dart cannot reach alone (for example the platform channels named in `MainActivity.kt`), and each platform needs a host entry point that starts Flutter. Your own list may differ: the answer is the paths you find, not these.
+Start with `android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` (Kotlin, hand-written) and `ios/Runner/AppDelegate.swift` (Swift, hand-written). The `packages/adhan_engine` plugin has Kotlin tests under `android/src/test/kotlin`. `GeneratedPluginRegistrant` files are generated and not edited. Reasons: the app needs platform features that Dart cannot reach alone (for example the platform channels named in `MainActivity.kt`), and each platform needs a host entry point that starts Flutter. Your own list may differ: the answer is the paths you find, not these.
 </Solution>
 </Task>
 

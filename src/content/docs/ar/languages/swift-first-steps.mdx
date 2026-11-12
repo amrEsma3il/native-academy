@@ -1,0 +1,415 @@
+---
+title: "الخطوات الأولى في Swift (مقابل Dart وKotlin)"
+description: "الـ let وvar واستنتاج النوع والدوال ذات تسميات الوسائط وif وswitch كتعابير والمدى والـ tuples ونقطة بدء البرنامج في Swift، جنبًا إلى جنب مع Dart وKotlin، وكل مقطع تُرجم وشُغّل فعلًا."
+kind: lesson
+goal: "أن تقرأ وتكتب Swift الأساسية: تعلن let وvar، وتنادي دوالًا بتسميات وسائط وقيم افتراضية، وتستعمل if وswitch كتعابير، وتكرّر على مدى، وتعيد tuple، وتفرّق بين الكود في المستوى الأعلى و@main."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-flow-basics]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (records and switch patterns are Dart 3 features)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes (if and switch expressions need Swift 5.9 or later)"
+verified_on: 2026-11-12
+concepts: [swift-argument-labels, swift-entry-point]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+تُقرأ Swift كرسالة يُقدَّم فيها كل وسيط باسمه (`formatDuration(minutes: 190)`)، وقد يختلف الاسم المكتوب على الظرف (تسمية الوسيط، argument label) عن الاسم الذي تستعمله بعد فتح الرسالة (اسم المعامل، parameter name).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+حكى الدرس B1 قصة إعلان Swift عام 2014 وانتقالها إلى المصدر المفتوح. وهذا الدرس عن اللغة التي ستقرؤها أولًا في مشروع iOS. تقول صفحة الأساسيات إن الثوابت والمتغيرات "تربط اسمًا بقيمة من نوع معين": تعلن الثوابت بـ `let` والمتغيرات بـ `var`، وقيمة الثابت "لا يمكن تغييرها بعد ضبطها". ويقول فصل الدوال إن لكل معامل "تسمية وسيط واسم معامل": التسمية تُستعمل عند نداء الدالة، والاسم داخلها، وافتراضيًا يستعمل المعامل اسمه تسميةً له. وتقول مقدمة الفصل إن الصياغة مرنة بما يكفي لتعبّر عن كل شيء "من دالة بسيطة بأسلوب C بلا أسماء معاملات إلى دالة معقدة بأسلوب Objective-C بأسماء وتسميات لكل معامل"؛ ويُري `AppDelegate` في المشروع نفسه الأسلوب الطويل في `didFinishLaunchingWithOptions`. أما المقترح الذي جعل `if` و`switch` تعبيرين، وهو SE-0380، فتظهر حالته "Implemented (Swift 5.9)"، ولذلك يستعمل كود Swift الأقدم الصيغ العادية.
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **الثابت** (`let`) و**المتغير** (`var`).
+- **استنتاج النوع** (type inference): يعرف المترجم النوع من القيمة. و**تصريح النوع** (type annotation): تكتبه بعد نقطتين مثل `let limit: Int = 3`.
+- **تسمية الوسيط** (argument label): الكلمة المكتوبة عند النداء. و**اسم المعامل** (parameter name): الكلمة المستعملة داخل الدالة.
+- **الـ tuple**: مجموعة قيم بأسماء اختيارية مثل `(hours: 3, minutes: 10)`. تقول صفحة الأساسيات إنه يمكن استعماله "لإرجاع عدة قيم من دالة كقيمة مركبة واحدة".
+- **كود المستوى الأعلى** (top-level code): جمل مكتوبة في الملف مباشرة خارج أي دالة. و**نقطة الدخول** (entry point): حيث يبدأ البرنامج.
+
+### 1. أعلن بـ let وvar
+
+`let city = "Cairo"` لا تتغير، و`var checked = 0` تتغير. استعمل `let` إلا إذا كنت مضطرًا لتغيير القيمة. وهذا يقابل `val` و`var` في Kotlin، و`final` و`var` في Dart. أما `const` في Dart (ثابت وقت الترجمة) فلا كلمة مباشرة تقابله في Swift؛ فـ `let` تُضبط وقت التشغيل مثل `final`.
+
+### 2. دع المترجم يستنتج النوع أو اكتبه
+
+`let limit: Int = 3` تكتب النوع؛ و`let city = "Cairo"` تدع Swift تستنتج `String`. الأرقام `Int` و`Double`، والنص `String`.
+
+### 3. اكتب دوالًا بتسميات وسائط
+
+`func formatDuration(minutes total: Int, short: Bool = false) -> String` لها معاملان. الأول تسميته `minutes` واسمه `total`؛ والثاني تسميته واسمه `short` وله قيمة افتراضية. النداء `formatDuration(minutes: 190)` أو `formatDuration(minutes: 190, short: true)`. اكتب `_` مكان التسمية لتحذفها، كما في `func split(_ total: Int)` التي تُنادى `split(190)`. والمعاملات ذات القيم الافتراضية تأتي بعد التي بلا قيم، ولا يمكن إعادة ترتيب التسميات.
+
+### 4. ابنِ النصوص بالاستيفاء
+
+`"\(h) h \(m) min"` تضع قيمًا داخل نص. غلّف التعبير بأقواس واسبقه بشرطة مائلة عكسية. تكتب Dart `$h` أو `${h}`، وتكتب Kotlin `$h` أو `${h}`.
+
+### 5. استعمل if وswitch كتعابير
+
+`let urgency = if p.minutes < 60 { "soon" } else { "later" }` لها قيمة، مثل `if` في Kotlin. و`switch` تفعل ذلك وتطابق المدى: `case ..<60:` و`case 60..<180:`. ويجب أن تكون `switch` **شاملة** (exhaustive): مع `Int` تحتاج `default`. وكل فرع في تعبير `if` أو `switch` يجب أن يكون تعبيرًا واحدًا.
+
+### 6. كرّر على مدى
+
+`for i in 1...3` تستعمل المدى المغلق `1...3`؛ و`..<` تستثني الحد الأعلى. وللخطوة ناد `stride(from: 10, to: 0, by: -4)`. وللحصول على الفهرس أيضًا استعمل `for (index, p) in prayers.enumerated()`.
+
+### 7. أعد الـ tuples واقرأها
+
+`func split(_ total: Int) -> (hours: Int, minutes: Int)` تعيد قيمتين. اقرأهما بالاسم (`parts.hours`) أو بالموضع (`parts.0`).
+
+### 8. اعرف أين يبدأ البرنامج
+
+الملف الذي فيه جمل في أعلاه يبدأ التنفيذ من أول جملة. أو علّم نوعًا واحدًا بـ `@main` وأعطه `static func main()`. يقول كتاب Swift إن البرنامج المترجَم يمكن أن يحوي نقطة دخول واحدة على الأكثر من هذه: ملف فيه كود مستوى أعلى، أو ملف `main.swift`، أو الخاصية `main` (وخاصيتا التطبيق في macOS وiOS). والـ optionals (`String?`) في الدرس B13، والـ `struct` و`class` في B14.
+
+## شاهدها
+
+<Mermaid
+	caption="نداء واحد واسمان. المنادي يكتب تسمية الوسيط؛ وداخل الدالة يُستعمل اسم المعامل."
+	chart={`flowchart LR
+    C["call: formatDuration(minutes: 190)"] -->|"label: minutes"| F["func formatDuration(minutes total: Int)"]
+    F -->|"name: total"| B["body uses total"]`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+المهمة الصغيرة نفسها في اللغات الثلاث: اعرض ثلاث صلوات بالدقائق المتبقية، ونسّقها، واختر وصفًا بـ `if` وفئة بـ `switch`، وأعد tuple أو record، وكرّر. التبويبات الثلاثة برامج كاملة، وSwift هي التي تدرسها.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="countdown.dart (dart run countdown.dart)"
+// Dart: records, named parameters and switch expressions for the countdown task.
+String formatDuration(int total, {bool short = false}) {
+  final h = total ~/ 60;
+  final m = total % 60;
+  return short ? '${h}h${m}m' : '$h h $m min';
+}
+
+(int, int) split(int total) => (total ~/ 60, total % 60);
+
+void main() {
+  final prayers = <({String name, int minutes})>[
+    (name: 'Fajr', minutes: 25),
+    (name: 'Dhuhr', minutes: 190),
+    (name: 'Asr', minutes: 75),
+  ];
+  const city = 'Cairo'; // compile-time constant
+  var checked = 0; // can change
+  const int limit = 3; // explicit type
+
+  for (final (index, p) in prayers.indexed) {
+    checked += 1;
+    final urgency = p.minutes < 60 ? 'soon' : 'later';
+    final bucket = switch (p.minutes) {
+      < 60 => 'under an hour',
+      >= 60 && < 180 => 'one to three hours',
+      _ => 'far away',
+    };
+    print('${index + 1}. ${p.name} in ${formatDuration(p.minutes)} [$urgency, $bucket]');
+  }
+  print('checked $checked of $limit in $city');
+  final parts = split(190);
+  print('split: ${parts.$1} and ${parts.$2}, same as ${parts.$1}:${parts.$2}');
+  print(formatDuration(190, short: true));
+  for (var i = 1; i <= 3; i++) {
+    print('i=$i');
+  }
+  for (var i = 10; i > 0; i -= 4) {
+    print('down=$i');
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Countdown.kt (kotlinc Countdown.kt -d out, then java -cp out:kotlin-stdlib.jar CountdownKt)"
+// Kotlin: the same countdown task.
+fun formatDuration(total: Int, short: Boolean = false): String {
+    val h = total / 60
+    val m = total % 60
+    return if (short) "${h}h${m}m" else "$h h $m min"
+}
+
+fun split(total: Int): Pair<Int, Int> = Pair(total / 60, total % 60)
+
+fun main() {
+    val prayers = listOf("Fajr" to 25, "Dhuhr" to 190, "Asr" to 75)
+    val city = "Cairo" // read-only
+    var checked = 0 // can change
+    val limit: Int = 3 // explicit type
+
+    for ((index, p) in prayers.withIndex()) {
+        checked += 1
+        val urgency = if (p.second < 60) "soon" else "later"
+        val bucket = when (p.second) {
+            in 0..59 -> "under an hour"
+            in 60..179 -> "one to three hours"
+            else -> "far away"
+        }
+        println("${index + 1}. ${p.first} in ${formatDuration(p.second)} [$urgency, $bucket]")
+    }
+    println("checked $checked of $limit in $city")
+    val parts = split(190)
+    println("split: ${parts.first} and ${parts.second}, same as ${parts.first}:${parts.second}")
+    println(formatDuration(190, short = true))
+    for (i in 1..3) println("i=$i")
+    for (i in 10 downTo 1 step 4) println("down=$i")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="countdown.swift (swiftc countdown.swift -o countdown)"
+// Swift: the same countdown task. "minutes" is the argument label, "total" the name inside.
+func formatDuration(minutes total: Int, short: Bool = false) -> String {
+    let h = total / 60
+    let m = total % 60
+    return short ? "\(h)h\(m)m" : "\(h) h \(m) min"
+}
+
+func split(_ total: Int) -> (hours: Int, minutes: Int) {
+    (total / 60, total % 60)
+}
+
+let prayers: [(name: String, minutes: Int)] = [("Fajr", 25), ("Dhuhr", 190), ("Asr", 75)]
+let city = "Cairo" // let: set once
+var checked = 0 // var: can change
+let limit: Int = 3 // explicit type annotation
+
+for (index, p) in prayers.enumerated() {
+    checked += 1
+    let urgency = if p.minutes < 60 { "soon" } else { "later" }
+    let bucket = switch p.minutes {
+    case ..<60: "under an hour"
+    case 60..<180: "one to three hours"
+    default: "far away"
+    }
+    print("\(index + 1). \(p.name) in \(formatDuration(minutes: p.minutes)) [\(urgency), \(bucket)]")
+}
+print("checked \(checked) of \(limit) in \(city)")
+let parts = split(190)
+print("split: \(parts.hours) and \(parts.minutes), same as \(parts.0):\(parts.1)")
+print(formatDuration(minutes: 190, short: true))
+for i in 1...3 { print("i=\(i)") }
+for i in stride(from: 10, to: 0, by: -4) { print("down=\(i)") }
+```
+
+</TabItem>
+</Tabs>
+
+الناتج كما التُقط عند التشغيل هنا:
+
+```text title="output (identical in Dart, Kotlin, and Swift in both language modes)"
+1. Fajr in 0 h 25 min [soon, under an hour]
+2. Dhuhr in 3 h 10 min [later, far away]
+3. Asr in 1 h 15 min [later, one to three hours]
+checked 3 of 3 in Cairo
+split: 3 and 10, same as 3:10
+3h10m
+i=1
+i=2
+i=3
+down=10
+down=6
+down=2
+```
+
+الآن الخطأ نفسه في كل لغة: تغيير ثابت بعد ضبطه. وهذا ما قالته كل أداة:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+reassign.dart:3:3: Error: Can't assign to the final variable 'city'.
+  city = 'Giza';
+  ^^^^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+Reassign.kt:3:5: error: 'val' cannot be reassigned.
+    city = "Giza"
+    ^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 5 and Swift 6 mode (same error)"
+err_let.swift:2:1: error: cannot assign to value: 'city' is a 'let' constant
+1 | let city = "Cairo"
+  | `- note: change 'let' to 'var' to make it mutable
+2 | city = "Giza"
+  | `- error: cannot assign to value: 'city' is a 'let' constant
+```
+
+</TabItem>
+</Tabs>
+
+لوحظ عند التشغيل هنا: طبعت البرامج الثلاثة الأسطر الاثني عشر نفسها. وترجم ملف Swift بلا أي تحذير بـ `-swift-version 5` وبـ `-swift-version 6`، وطبع الملفان التنفيذيان ناتجًا متطابقًا. وترفض `final` في Dart و`val` في Kotlin و`let` في Swift التعيين الثاني وقت الترجمة. وتقترح رسالة Swift الحل أيضًا (`change 'let' to 'var'`).
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="التسميات جزء من النداء وليست اختيارية">
+المعاملات المسماة في Dart أقواس اختيارية تقرر أن تستعملها؛ أما في Swift فلكل معامل تسمية إلا إذا كتبت `_`. ترجمنا أربعة نداءات للدالة `formatDuration(minutes total: Int, short: Bool = false)` وفشل ثلاثة منها: `formatDuration(190)` أعطت `missing argument label 'minutes:' in call`؛ و`formatDuration(total: 190)` أعطت `extra argument 'total' in call` (الاسم الداخلي ليس تسمية)؛ و`formatDuration(short: true, minutes: 190)` أعطت `argument 'minutes' must precede argument 'short'`. ولم يُترجم إلا `formatDuration(minutes: 190)`.
+</Callout>
+
+<Callout type="gotcha" title="الـ switch على Int تحتاج default">
+فشل تعبير `switch` بمدى اثنين وبلا `default` مع `switch must be exhaustive` والملاحظة `add a default clause`. لا تستطيع Swift إثبات أن مدى اثنين يغطيان كل قيم `Int`، فتطلب أن تقول ما يحدث للباقي. وتحتاج `when` في Kotlin إلى `else` للسبب نفسه: `'when' expression must be exhaustive. Add an 'else' branch.`
+</Callout>
+
+<Callout type="pitfall" title="تعبيرا if وswitch يقبلان تعبيرًا واحدًا في كل فرع">
+فشل ترجمة هذا السطر: `let s = if n > 3 { print("side effect"); "big" } else { "small" }`. قال المترجم `non-expression branch of 'if' expression may only end with a 'throw'`. ضع الجملة الإضافية قبل `if`. وهذان التعبيران يحتاجان Swift 5.9 أو أحدث (حالة SE-0380 "Implemented (Swift 5.9)").
+</Callout>
+
+<Callout type="pitfall" title="لا يجتمع @main وكود المستوى الأعلى في وحدة واحدة">
+فشل ملف واحد فيه نوع `@main` فقط مع `swiftc` العادي: `'main' attribute cannot be used in a module that contains top-level code`، لأن الملف المنفرد يُعامل ككود مستوى أعلى. وأصلحه الخيار `-parse-as-library` وطبع البرنامج `started by @main`. وإضافة سطر `print` أعلى الملف أيضًا أفشلته من جديد: مع `swiftc` العادي كرر المترجم خطأ الخاصية `main` وذكر الملاحظة `pass '-parse-as-library' to compiler invocation if this is intentional`، ومع `-parse-as-library` قال `expressions are not allowed at the top level`. اختر نقطة دخول واحدة.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
+
+- نداءاته تُظهر التسميات في كل مكان: `AppDelegate.registerAppChannels(with: self)` و`WorkmanagerPlugin.registerPeriodicTask(withIdentifier: ..., frequency: ...)` و`AdhanNotificationCenterDelegate.install(forwardingTo: self)`.
+
+<RepoSnapshot keys={['ios_app_delegate_main_attribute', 'ios_app_delegate_static_let']} />
+
+## جرّبها بنفسك
+
+**Dart**: احفظ `countdown.dart` ونفّذ `dart run countdown.dart`.
+
+**Kotlin**: احفظ `Countdown.kt` وترجمه بـ `~/tools/kotlinc/bin/kotlinc Countdown.kt -d out` ثم نفّذ `java -cp out:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar CountdownKt`.
+
+**Swift**: احفظ `countdown.swift` ونفّذ `swiftc -swift-version 5 countdown.swift -o countdown5 && ./countdown5`، ثم الأمر نفسه مع `-swift-version 6`. وللتجربة مع `@main` احفظ ملفًا فيه نوع `@main` فقط وترجمه بـ `swiftc -parse-as-library file.swift`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي النداءات تُترجم؟">
+مع الدالة `func formatDuration(minutes total: Int, short: Bool = false) -> String` قل أي النداءات الأربعة التالية تُترجم، ولكل فاشل قل السبب قبل أن تجرّبه: 1) `formatDuration(minutes: 190)`، 2) `formatDuration(190)`، 3) `formatDuration(total: 190)`، 4) `formatDuration(short: true, minutes: 190)`.
+
+<Criteria>
+- نعم أو لا لكل نداء، مكتوبة قبل التجربة.
+- سبب لكل فشل يذكر التسمية أو اسم المعامل أو الترتيب.
+- رسائل المترجم الأربع منسوخة بعد التجربة.
+</Criteria>
+<Hint>التسمية هي الكلمة الأولى في المعامل، والاسم هو الثانية. ويجب أن تظهر التسميات بترتيب إعلانها.</Hint>
+<Solution>
+واحد فقط يُترجم. وقال مترجمنا: للثاني `missing argument label 'minutes:' in call`؛ وللثالث `extra argument 'total' in call` و`missing argument for parameter 'minutes' in call`؛ وللرابع `argument 'minutes' must precede argument 'short'`.
+
+```text title="what swiftc 6.2.4 printed for the four-call file"
+calls.swift:3:22: error: missing argument label 'minutes:' in call
+calls.swift:4:29: error: extra argument 'total' in call
+calls.swift:4:22: error: missing argument for parameter 'minutes' in call
+calls.swift:5:35: error: argument 'minutes' must precede argument 'short'
+```
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="انقل العدّ التنازلي">
+اكتب عدّ الصلوات التنازلي بـ Swift بنفسك انطلاقًا من تبويب Dart، دون نسخ تبويب Swift. استعمل مصفوفة tuples ودالة بتسمية وقيمة افتراضية وتعبير `if` و`switch` بمدى و`stride`. ترجمه في الوضعين وقارن الناتج بناتج Dart.
+
+<Criteria>
+- البرنامج يُترجم بـ `-swift-version 5` وبـ `-swift-version 6`.
+- ناتجه مطابق للأسطر الاثني عشر أعلاه.
+- جملة عن أكبر فرق صادفته بين Dart وSwift.
+</Criteria>
+<Hint>الـ record في Dart `({String name, int minutes})` يقابله tuple بتسميات في Swift: `[(name: String, minutes: Int)]`.</Hint>
+<Solution>
+طبعت نسختنا الأسطر الاثني عشر نفسها كما في Dart وKotlin في الوضعين (الناتج أعلاه). وجواب نموذجي للبند الأخير: تسميات الوسائط إلزامية في Swift إلا إذا كتبت `_`، أما المعاملات المسماة في Dart فاختيارية.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="اقرأ نداءات Swift في التطبيق">
+افتح `ios/Runner/AppDelegate.swift` في المستودع (للقراءة فقط، لا تعدّله). اسرد كل نداء دالة له تسمية، وقل لكل واحد كيف سيبدو النداء نفسه في Dart بمعاملات مسماة. وقل أي إعلاناته `let` وأيها `var`، وهل في الملف كود مستوى أعلى.
+
+<Criteria>
+- أربعة نداءات على الأقل بتسميات، لكل منها إعادة كتابة بأسلوب Dart.
+- إعلان `let` (وهو `adhanTopUpTask`) مسمّى ومشروح.
+- نقطة الدخول محددة بأنها `@main` لا كود مستوى أعلى.
+</Criteria>
+<Hint>ابحث في الملف عن نقطتين بعد كلمة داخل أقواس، مثل `with:` أو `frequency:`.</Hint>
+<Solution>
+من النداءات ذات التسميات `GeneratedPluginRegistrant.register(with: self)` و`AppDelegate.registerAppChannels(with: self)` و`WorkmanagerPlugin.registerPeriodicTask(withIdentifier: ..., frequency: ...)` و`AdhanNotificationCenterDelegate.install(forwardingTo: self)`. وإعادة الكتابة بأسلوب Dart للثالث هي `registerPeriodicTask(identifier: ..., frequency: ...)` مع معاملين مسميين. والإعلان `static let adhanTopUpTask = "..."` (السطر 11) ثابت ينتمي إلى النوع. ليس في الملف جمل في المستوى الأعلى؛ و`@main` في السطر 7 هي نقطة الدخول، والصنف يرث `FlutterAppDelegate`.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أي كلمة في Swift تعلن قيمة لا تتغير بعد ضبطها؟"
+	options={['var', 'let', 'const', 'final']}
+	answer={1}
+	explain="تقول صفحة الأساسيات في Swift إنك تعلن الثوابت بـ let والمتغيرات بـ var. ورفض مختبرنا تعيينًا ثانيًا على ثابت let."
+/>
+<Question
+	id="q2"
+	prompt="مع `func f(minutes total: Int)` أي نداء صحيح؟"
+	options={['f(190)', 'f(total: 190)', 'f(minutes: 190)', 'f(minutes total: 190)']}
+	answer={2}
+	explain="الكلمة الأولى هي تسمية الوسيط التي تُستعمل عند النداء. والثانية total هي الاسم داخل الدالة فقط."
+/>
+<Question
+	id="q3"
+	prompt="ماذا تفعل الشرطة السفلية مكان تسمية الوسيط؟"
+	options={['تجعل المعامل اختياريًا', 'تحذف التسمية فتنادي `split(190)`', 'تجعله متغيرًا', 'تخفيه عن جسم الدالة']}
+	answer={1}
+	explain="يقول فصل الدوال إنك تكتب شرطة سفلية بدل التسمية الصريحة حين لا تريد تسمية عند النداء."
+/>
+<Question
+	id="q4"
+	prompt="أي إصدار من Swift أضاف `if` و`switch` كتعبيرين (SE-0380)؟"
+	options={['Swift 3', 'Swift 4.2', 'Swift 5.9', 'Swift 6.2']}
+	answer={2}
+	explain="سطر الحالة في المقترح يقول Implemented (Swift 5.9). وقد ترجمت في مختبرنا على Swift 6.2.4 في الوضعين."
+/>
+<Question
+	id="q5"
+	prompt="لماذا يفشل ملف فيه جملة print في أعلاه ونوع `@main` في الترجمة؟"
+	options={['لأن @main تعمل في الأصناف فقط', 'لأن للبرنامج نقطة دخول واحدة: كود المستوى الأعلى أو @main لا الاثنين', 'لأن print ممنوعة في الأعلى', 'لأن الملف يحتاج import']}
+	answer={1}
+	explain="يقول كتاب Swift إن البرنامج يحوي نقطة دخول واحدة على الأكثر. وأبلغ المترجم أن الخاصية main لا تُستعمل في وحدة فيها كود مستوى أعلى."
+/>
+<Question
+	id="q6"
+	prompt="دالة تعيد `(hours: Int, minutes: Int)` وخزّنتها في `parts`. أيها يقرأ الساعات؟"
+	options={['parts.hours أو parts.0', 'parts[hours]', 'parts.get(0)', 'parts.first']}
+	answer={0}
+	explain="تُقرأ عناصر الـ tuple بأسمائها أو بمواضعها. وطبع مختبرنا parts.hours وparts.0 جنبًا إلى جنب."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [The Basics (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/)
+- [Functions (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/functions/)
+- [Control Flow (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/)
+- [Declarations: top-level code (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/declarations/)
+- [Attributes: main (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/attributes/)
+- [SE-0380: if and switch expressions (Swift Evolution)](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0380-if-switch-expressions.md)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تكتب أول شاشة iOS لك. كل نداء تكتبه هناك يحمل تسميات وسائط، ويبدأ المشروع من نوع `@main` تمامًا كما يفعل `AppDelegate` في lnastaqim.
+</FeedsInto>

@@ -1,0 +1,726 @@
+---
+title: "الامتدادات والـ lambdas ودوال النطاق"
+description: "كيف تضيف Dart وKotlin وSwift دوالَّ إلى أنواع لا تملكها وتمرّر السلوك كقيمة: الامتدادات والـ lambdas وأنواع الدوال، ودوال النطاق الخمس في Kotlin."
+kind: lesson
+goal: "أن تكتب امتدادًا (extension) في Kotlin وlambda تُمرَّر كوسيط أخير، وتقول ما يستقبله كل من let وrun وwith وapply وalso وما يعيده، وتقابل ذلك بامتدادات Dart والـ closures والـ tear-offs والـ cascades."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-generics-interfaces]
+status: stable
+appliesTo:
+  flutter: "Dart 3.12 (every Dart snippet here ran with Dart 3.12.2)"
+  android: "Kotlin (every snippet here ran with kotlinc 2.3.20 on JRE 21)"
+  ios: "Swift 5 and Swift 6 language modes (each snippet compiled and run in both)"
+verified_on: 2026-11-12
+concepts: []
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **extension** (الامتداد) ورقة لاصقة تلصقها على نوع لم تكتبه ("هذه السلسلة صارت تعرف كيف تصرخ")، والـ **lambda** دالة صغيرة بما يكفي لتسلّمها لغيرك كوسيط.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+كثيرًا ما تريد دالة مساعدة تبدو جزءًا من نوع لا تستطيع تعديله: دالة على `String` أو على `BuildContext` أو على قائمة من مكتبة. توثيق Kotlin يقول إن الامتدادات تتيح إضافة وظائف إلى صنف أو واجهة دون تعديله، وهذا مفيد "عند العمل مع مكتبات خارجية لا تستطيع تعديلها مباشرة". وصفحة امتدادات Dart تصف الفكرة نفسها ("أضف إلى واجهات برمجية موجودة")، ودليل Swift يقول إن الـ extensions "تضيف وظائف جديدة إلى صنف أو بنية أو enum أو بروتوكول موجود"، حتى لو لم تملك شيفرته المصدرية.
+
+والـ lambda هي النصف الآخر. صفحة الدوال في Dart تقول إن الدوال المجهولة تُسمى أيضًا lambdas أو closures؛ ودليل Swift يقول إن الـ closures فيها تشبه "الـ closures والدوال المجهولة والـ lambdas والـ blocks في لغات أخرى" وتستطيع التقاط متغيرات من المكان الذي عُرّفت فيه. ولدى Kotlin الفكرة نفسها مع اصطلاح يجعل الاستدعاء يبدو كصياغة مدمجة (الـ lambda الأخيرة)، وخمس دوال صغيرة في المكتبة تسمى **دوال النطاق** (scope functions) تشغّل كتلة كود "ضمن سياق كائن". ويقول توثيق Kotlin إنها لا تضيف قدرة تقنية جديدة: تجعل الكود أقصر، وأوضح إن استُعملت جيدًا.
+
+## خطوة بخطوة
+
+أولًا تسعة مصطلحات:
+- **المستقبِل (receiver)**: الكائن الذي يعمل عليه الامتداد أو الكتلة (`this` داخلها).
+- **دالة أو خاصية امتداد**: تُعرَّف خارج النوع لكنها تُستدعى بنقطة على قيمه.
+- **lambda**: دالة تُكتب كقيمة، مثل `{ x -> x * 2 }` في Kotlin أو `(x) => x * 2` في Dart.
+- **نوع الدالة (function type)**: نوع قيمة دالة، مثل `(Int) -> Int` في Kotlin أو `int Function(int)` في Dart.
+- **دالة من رتبة أعلى (higher-order)**: دالة تأخذ دالة أو تعيدها.
+- **الـ trailing lambda**: قاعدة Kotlin أن الـ lambda الممرَّرة وسيطًا أخيرًا يجوز كتابتها بعد الأقواس.
+- **الـ closure**: قيمة دالة تتذكر متغيرات النطاق الذي أُنشئت فيه.
+- **الـ tear-off**: استعمال دالة أو طريقة باسمها دون استدعائها كقيمة دالة.
+- **دالة النطاق**: `let` أو `run` أو `with` أو `apply` أو `also`: تشغّل كتلة وفي سياقها كائن.
+
+### 1. أضف امتدادًا
+
+في Kotlin تكتب نوع المستقبِل قبل الاسم: `fun String.shout() = uppercase() + "!"`. وفي Dart تغلّف الأعضاء بـ `extension StringX on String { ... }`؛ ويجوز حذف الاسم. والاستدعاء واحد: `'salam'.shout()`. وتضيف Kotlin *خصائص* امتداد أيضًا لكن لا يكون لها backing field: يقول التوثيق إن "المُهيِّئات غير مسموحة لخصائص الامتداد"، فتكتب getter.
+
+### 2. اعرف حدود الامتداد الثلاثة
+
+الامتداد لا يغيّر الصنف. أولًا، هو **يُحَلّ ساكنًا**: تقول صفحة Kotlin إن "المترجم يحدد أي دالة يستدعي بحسب نوع المستقبِل وقت الترجمة"، وتقول صفحة Dart إن الامتدادات "تُحَلّ مقابل النوع الساكن للمستقبِل" (ولهذا لا تعمل مع `dynamic`). ثانيًا، **العضو يفوز**: تقول صفحة Kotlin إنه مع المستقبِل نفسه والاسم نفسه ووسائط متوافقة "تكون الأسبقية للدالة العضو". ثالثًا، الامتداد المعلَن خارج نوعه "لا يستطيع الوصول إلى الأعضاء الخاصة (private) أو المحمية للمستقبِل" (Kotlin). وجرّبنا الثلاثة أدناه.
+
+### 3. مرّر الدوال كقيم
+
+نوع الدالة يسرد أنواع الوسائط ونوع الإرجاع: `(Int, Int) -> Int` في Kotlin و`int Function(int, int)` في Dart. والـ lambda تملؤه. والدالة التي تأخذ واحدة دالة من رتبة أعلى: `applyTwice(f, x) = f(f(x))`. وفي Kotlin إذا كان آخر وسيط دالة فاكتب الـ lambda بعد الأقواس (`repeatLog(2) { i -> ... }`)، وإذا كان للـ lambda وسيط واحد فاحذف اسمه واستعمل `it`. ليس في Dart trailing lambda ولا `it`: تكتب `(i) => ...` داخل الأقواس. وفي Dart الـ tear-off بدلًا من ذلك: `names.forEach(print)` تمرّر الدالة نفسها.
+
+### 4. استعمل دالة نطاق
+
+خمس دوال وسؤالان. داخل الكتلة هل يُسمّى الكائن `this` (مستقبِل) أم `it` (وسيط)؟ وهل يعيد الاستدعاء كله آخر قيمة في الكتلة (*نتيجة الـ lambda*) أم الكائن نفسه؟ تجيب صفحة Kotlin: `let` و`run` و`with` تعيد نتيجة الـ lambda؛ و`apply` و`also` تعيدان كائن السياق. و`let` و`also` تعطيانك `it`؛ و`run` و`with` و`apply` تعطيك `this`. وتحققنا من كل واحدة ببرنامج أدناه.
+
+### 5. ملاحظة عن `inline`
+
+تقول صفحة inline في Kotlin إن للدوال من الرتبة الأعلى كلفة: "كل دالة كائن، وهي تلتقط closure"، وإن تخصيصات الذاكرة والاستدعاءات الافتراضية "تضيف عبئًا وقت التشغيل". ووسم الدالة بـ `inline` يجعل المترجم ينسخ الدالة والـ lambdas الممرَّرة إليها في موضع الاستدعاء، فيزول العبء لكن الكود المولَّد "قد ينمو". ومعظم دوال المكتبة التي تستعملها هنا (مثل `let` و`map` على المجموعات) معرَّفة هكذا. نادرًا ما تكتب `inline` بنفسك في كود التطبيق؛ يكفي أن تعرف لماذا تفعل المكتبة ذلك.
+
+## شاهدها
+
+<Mermaid
+	caption="اختيار دالة النطاق: قرّر أولًا هل تحتاج نتيجة الكتلة نفسها أم الكائن، ثم هل تريده باسم it أم this."
+	chart={`flowchart TB
+    Q["Which scope function?"]
+    R["Need the block's own result"]
+    O["Need the object back"]
+    LET["let: object is it"]
+    RUN["run or with: object is this"]
+    ALSO["also: object is it"]
+    APPLY["apply: object is this"]
+    Q --> R
+    Q --> O
+    R --> LET
+    R --> RUN
+    O --> ALSO
+    O --> APPLY`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+ثلاثة مختبرات صغيرة. الأول يضيف دوالَّ إلى أنواع لا يملكها الكود. والثاني يمرّر الدوال. والثالث عن دوال النطاق التي لا توجد إلا في Kotlin؛ وتبويبا Dart وSwift يعرضان أقرب اصطلاح. تُدرَّس Swift بالتفصيل في الدروس B12 إلى B21 (الامتدادات والـ closures في B17)، لذلك تبقى تبويباتها قصيرة.
+
+**المختبر 1: الامتدادات.** كل برنامج يضيف `shout` وعدّاد كلمات إلى `String`، ويُظهر قاعدتي "العضو يفوز" و"الحل الساكن".
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="ext_lab.dart (run with: dart run ext_lab.dart)"
+// Dart extension methods: also resolved statically; the member wins.
+class Counter {
+  Counter(this.start);
+  final int start;
+  String describe() => 'member: start=$start';
+}
+
+extension CounterX on Counter {
+  String describe() => 'extension: start=$start';
+  int double() => start * 2;
+}
+
+extension StringX on String {
+  String shout() => '${toUpperCase()}!';
+  int get wordCount =>
+      trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+}
+
+class Shape {}
+
+class Circle extends Shape {}
+
+extension ShapeLabel on Shape {
+  String label() => 'shape';
+}
+
+extension CircleLabel on Circle {
+  String label() => 'circle';
+}
+
+void main() {
+  final c = Counter(5);
+  print(c.describe());
+  print(c.double());
+  print('salam'.shout());
+  print('  one two   three '.wordCount);
+  final Shape s = Circle();
+  print(s.label());
+  print(Circle().label());
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ExtLab.kt (kotlinc ExtLab.kt -d out, then java -cp out:kotlin-stdlib.jar ExtLabKt)"
+// Kotlin extensions: static resolution, member wins, no private access.
+class Counter(val start: Int) {
+    private val secret = 42
+    fun describe() = "member: start=$start"
+}
+
+// Same signature as the member: the member always wins.
+fun Counter.describe() = "extension: start=$start"
+fun Counter.double() = start * 2
+
+fun String.shout(): String = uppercase() + "!"
+val String.wordCount: Int
+    get() = trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
+
+open class Shape
+class Circle : Shape()
+fun Shape.label() = "shape"
+fun Circle.label() = "circle"
+
+fun main() {
+    val c = Counter(5)
+    println(c.describe())
+    println(c.double())
+    println("salam".shout())
+    println("  one two   three ".wordCount)
+    val s: Shape = Circle()
+    println(s.label())
+    println(Circle().label())
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="ext.swift (swiftc ext.swift -o ext)"
+// Swift (taught in B17): an extension on a type you do not own.
+extension String {
+    func shout() -> String { uppercased() + "!" }
+    var wordCount: Int { split(separator: " ").count }
+}
+
+print("salam".shout())
+print("  one two   three ".wordCount)
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج كما التُقط عند التشغيل هنا:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+member: start=5
+10
+SALAM!
+3
+shape
+circle
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+member: start=5
+10
+SALAM!
+3
+shape
+circle
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+SALAM!
+3
+```
+
+</TabItem>
+</Tabs>
+
+السطران `shape` و`circle` هما برهان الحل الساكن: الامتدادان موجودان، والمتغير المعلَن `Shape` يختار امتداد `Shape` مع أنه يحمل `Circle`. والسطر الأول يُظهر دالة `describe` العضو تفوز على امتداد `describe`. والآن حدّ الوصول إلى الخاص، مع رسائل المترجم كما التُقطت عند التشغيل هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error: the extension is in another file than Counter)"
+main.dart:4:17: Error: The getter '_secret' isn't defined for the type 'Counter'.
+ - 'Counter' is from 'counter.dart'.
+Try correcting the name to the name of an existing getter, or defining a getter or field named '_secret'.
+  int peek() => _secret;
+                ^^^^^^^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+kt/ExtPrivate.kt:4:22: error: cannot access 'val secret: Int': it is private in 'Counter'.
+fun Counter.peek() = secret
+                     ^^^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc (compile error, Swift 6 mode; Swift 5 mode printed the same error; two files)"
+main.swift:2:26: error: 'secret' is inaccessible due to 'private' protection level
+1 | extension Counter {
+2 |     func peek() -> Int { secret }
+  |                          `- error: 'secret' is inaccessible due to 'private' protection level
+3 | }
+4 | print(Counter(start: 1).peek())
+
+counter.swift:3:17: note: 'secret' declared here
+1 | class Counter {
+```
+
+</TabItem>
+</Tabs>
+
+**المختبر 2: الـ lambdas وأنواع الدوال والـ trailing lambdas والـ closures.**
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="lambda_lab.dart (run with: dart run lambda_lab.dart)"
+// Dart closures, function types, tear-offs.
+final int Function(int) square = (x) => x * x;
+final int Function(int, int) add = (a, b) => a + b;
+
+int applyTwice(int Function(int) f, int x) => f(f(x));
+
+void repeatLog(int times, void Function(int) action) {
+  for (var i = 1; i <= times; i++) {
+    action(i);
+  }
+}
+
+int Function() makeCounter() {
+  var count = 0;
+  return () => ++count;
+}
+
+void main() {
+  print(square(4));
+  print(add(2, 3));
+  print(applyTwice(square, 3));
+  print([1, 2, 3].map((it) => it * 2).toList());
+  repeatLog(2, (i) => print('run $i'));
+  final next = makeCounter();
+  print('${next()} ${next()} ${next()}');
+  final names = ['Fajr', 'Dhuhr', 'Asr'];
+  // Tear-off: a method reference used as a function value.
+  print(names.map((n) => n.length).toList());
+  names.where((n) => n.length > 3).forEach(print);
+  [10, 20].forEach(print); // print is a tear-off here
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="LambdaLab.kt (kotlinc LambdaLab.kt -d out, then java -cp out:kotlin-stdlib.jar LambdaLabKt)"
+// Kotlin lambdas, function types, trailing lambda, it.
+val square: (Int) -> Int = { x -> x * x }
+val add: (Int, Int) -> Int = { a, b -> a + b }
+
+fun applyTwice(f: (Int) -> Int, x: Int): Int = f(f(x))
+
+fun repeatLog(times: Int, action: (Int) -> Unit) {
+    for (i in 1..times) action(i)
+}
+
+fun makeCounter(): () -> Int {
+    var count = 0
+    return { count += 1; count }
+}
+
+fun main() {
+    println(square(4))
+    println(add(2, 3))
+    println(applyTwice(square, 3))
+    println(listOf(1, 2, 3).map { it * 2 })
+    repeatLog(2) { i -> println("run $i") }
+    val next = makeCounter()
+    println("${next()} ${next()} ${next()}")
+    val names = listOf("Fajr", "Dhuhr", "Asr")
+    println(names.map(String::length))
+    println(names.filter { it.length > 3 }.joinToString())
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="lab.swift (swiftc lab.swift -o lab)"
+// Swift (taught in B12 and B17): closures, trailing closure, extension.
+let square: (Int) -> Int = { $0 * $0 }
+func applyTwice(_ f: (Int) -> Int, _ x: Int) -> Int { f(f(x)) }
+
+func repeatLog(_ times: Int, action: (Int) -> Void) {
+    for i in 1...times { action(i) }
+}
+
+extension String {
+    func shout() -> String { uppercased() + "!" }
+}
+
+print(square(4))
+print(applyTwice(square, 3))
+print([1, 2, 3].map { $0 * 2 })
+repeatLog(2) { i in print("run \(i)") }
+print("salam".shout())
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+16
+5
+81
+[2, 4, 6]
+run 1
+run 2
+1 2 3
+[4, 5, 3]
+Fajr
+Dhuhr
+10
+20
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+16
+5
+81
+[2, 4, 6]
+run 1
+run 2
+1 2 3
+[4, 5, 3]
+Fajr, Dhuhr
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+16
+81
+[2, 4, 6]
+run 1
+run 2
+SALAM!
+```
+
+</TabItem>
+</Tabs>
+
+مرّر نوع وسيط خاطئًا إلى قيمة من نوع دالة فيوقفك المترجم. غيّرنا `twice(4)` إلى `twice("4")`:
+
+
+```text title="kotlinc (compile error)"
+kt/LambdaErr.kt:3:19: error: argument type mismatch: actual type is 'String', but 'Int' was expected.
+    println(twice("4"))
+                  ^^^
+```
+
+**المختبر 3: دوال النطاق.** تشغّل Kotlin الدوال الخمس على كائن واحد وتطبع ما رأته كل منها وما أعادته. وتبويبا Dart وSwift يعرضان أقرب اصطلاح للمهام نفسها.
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="cascade.dart (run with: dart run cascade.dart)"
+// Dart: a cascade (..) runs several operations on the same object, like Kotlin's apply.
+class Person {
+  Person(this.name, this.age);
+  String name;
+  int age;
+}
+
+void main() {
+  final p = Person('Amr', 30)
+    ..age = 31
+    ..name = 'Amr E.';
+  print('${p.name} ${p.age}');
+  final String? maybe = 'salam';
+  // The nearest Dart idiom to `?.let` is a null-aware check with promotion.
+  if (maybe != null) print('not null: $maybe');
+  print(maybe?.length);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ScopeLab.kt (kotlinc ScopeLab.kt -d out, then java -cp out:kotlin-stdlib.jar ScopeLabKt)"
+// Scope functions: what is the receiver, and what is returned?
+data class Person(var name: String, var age: Int)
+
+fun main() {
+    val p = Person("Amr", 30)
+
+    val r1 = p.let { it.name.length }          // argument `it`, returns the lambda result
+    val r2 = p.run { name.length }             // receiver `this`, returns the lambda result
+    val r3 = with(p) { name.length }           // receiver `this`, returns the lambda result
+    val r4 = p.apply { age = 31 }              // receiver `this`, returns the object
+    val r5 = p.also { println("also sees ${it.name}") } // argument `it`, returns the object
+
+    println("let=$r1 run=$r2 with=$r3")
+    println("apply returns the same object: ${r4 === p}, age=${r4.age}")
+    println("also returns the same object: ${r5 === p}")
+
+    // Typical use: run a block only when a value is not null.
+    val maybe: String? = "salam"
+    maybe?.let { println("not null: $it") }
+    val none: String? = null
+    none?.let { println("never printed") }
+    println("done")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="scope.swift (swiftc scope.swift -o scope)"
+// Swift: Optional.map plays the role of Kotlin's `?.let` for a transformation.
+let maybe: String? = "salam"
+let length = maybe.map { $0.count }
+print(length as Any)
+let none: String? = nil
+print(none.map { $0.count } as Any)
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج:
+
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+Amr E. 31
+not null: salam
+5
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output"
+also sees Amr
+let=3 run=3 with=3
+apply returns the same object: true, age=31
+also returns the same object: true
+not null: salam
+done
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+Optional(5)
+nil
+```
+
+</TabItem>
+</Tabs>
+
+قراءة ناتج Kotlin مقابل جدول Kotlin نفسه:
+
+| الدالة | الكائن داخل الكتلة | ما تعيده |
+|---|---|---|
+| `let` | `it` | آخر قيمة في الكتلة (حصلنا على `3`، طول الاسم) |
+| `run` | `this` | آخر قيمة في الكتلة (`3`) |
+| `with(obj)` | `this` | آخر قيمة في الكتلة (`3`) |
+| `apply` | `this` | الكائن نفسه (`r4 === p` كانت `true`) |
+| `also` | `it` | الكائن نفسه (`r5 === p` كانت `true`) |
+
+لوحظ عند التشغيل هنا: برنامجا الامتدادات في Dart وKotlin طبعا السطور الستة نفسها. وطبع مترجم Kotlin تحذيرًا للامتداد المحجوب: `this extension is shadowed by a member: 'fun describe(): String' defined in 'Counter'`. أما `dart run` فلم يطبع تحذيرًا للخطأ نفسه. وطبعت برامج Swift ناتجًا متطابقًا في وضعي Swift 5 وSwift 6.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="الامتداد ليس عضوًا">
+الامتدادان في المختبر 1 موجودان، ومع ذلك طبعت `val s: Shape = Circle(); s.label()` القيمة `shape`. الاختيار يتم من النوع المعلَن وقت الترجمة، لا من الكائن وقت التشغيل. أما `open fun label()` حقيقية في `Shape` تُعاد كتابتها في `Circle` فكانت ستطبع `circle`: وهذا ما وُجد الأعضاء من أجله.
+</Callout>
+
+<Callout type="pitfall" title="العضو يهزم امتدادك بصمت">
+كتبنا `fun Counter.describe()` بجانب عضو له التوقيع نفسه. فطبع الاستدعاء نص العضو. حذّرت Kotlin وقت الترجمة؛ ولم تحذّر Dart. إذا كان امتدادك "لا يفعل شيئًا" فتحقق هل للنوع هذا العضو أصلًا.
+</Callout>
+
+<Callout type="gotcha" title="الخاص يبقى خاصًا">
+الامتداد خارج ملف النوع أو صنفه لا يصل إلى أعضائه الخاصة: قالت Kotlin `cannot access 'val secret: Int': it is private in 'Counter'`، وقالت Dart `The getter '_secret' isn't defined for the type 'Counter'` حين كان الامتداد في ملف آخر، وقالت Swift `'secret' is inaccessible due to 'private' protection level` لامتداد في ملف ثانٍ. والشرطة السفلية في Dart خاصة بالـ library (الملف)، فامتداد في الملف نفسه كان سيراه.
+</Callout>
+
+<Callout type="tip" title="أي دالة نطاق؟ ابدأ من السؤال">
+تحتاج فحص null على قيمة قد تكون null: `maybe?.let { ... }` (تُتخطى الكتلة عند `null`؛ ولم يطبع تشغيلنا شيئًا لها). تهيئة كائن بعد إنشائه: `apply`، وتكتبها Dart كـ cascade (`..age = 31`). تنفيذ أثر جانبي مثل التسجيل في منتصف سلسلة: `also`. حساب نتيجة من أعضاء كائن: `run` أو `with`.
+</Callout>
+
+<Callout type="pitfall" title="لا تُعشِّش دوال النطاق">
+توصي صفحة Kotlin بتجنب تعشيشها والحذر عند سلسلتها لأنه "من السهل أن تلتبس عليك قيمة كائن السياق الحالي و`this` أو `it`". وإن احتجت كائنين في النطاق فسمِّهما.
+</Callout>
+
+<Callout type="gotcha" title="أنواع الامتداد في Dart ميزة مختلفة">
+لدى Dart أيضًا **extension types**. تقول صفحتها إن النوع الامتدادي "تجريد وقت الترجمة يغلّف نوعًا موجودًا بواجهة مختلفة ساكنة فقط"، وإن دالة الامتداد، بخلافه، "تضيف الوظائف مباشرة إلى كل نسخة من نوعها الأساسي". هذا الدرس يغطي دوال الامتداد فقط.
+</Callout>
+
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
+
+- سبعة ملفات Dart غير مولَّدة تعلن امتدادات. `ThemeContext on BuildContext` (`lib/config/theme/theme_context.dart`) يضيف getter اسمه `appColors` و`isDarkTheme` إلى كل `BuildContext`؛ وأخرى تمدّ `String` (`HexColor` و`ArabicNumbersConverter` و`BidiText` تحت `lib/core/utilits/extensions/`).
+- نقطة دخول Android تستعمل lambdas في Kotlin أصلًا: `android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` يمرّر `{ call, result -> ... }` وسيطًا أخيرًا لـ `setMethodCallHandler` (trailing lambda) ويستدعي `fullUrl?.let { result.success(it) }`.
+- وتظهر الـ tear-offs في Dart أيضًا: في `lib/core/utilits/services/audio_service/unified_audio_handler.dart` السطر `items.map(_toMediaItem).toList(growable: false)` الذي يمرّر الدالة نفسها بدل كتابة `(i) => _toMediaItem(i)`.
+- يظهر `.forEach(` أربع مرات في كود `lib/` غير المولَّد، مثلًا في `lib/features/7adis/models/a7adith_model.dart`.
+
+## جرّبها بنفسك
+
+**Dart**: احفظ كل مختبر وشغّل `dart run ext_lab.dart` و`dart run lambda_lab.dart` و`dart run cascade.dart`. ولخطأ العضو الخاص ضع الصنف في `counter.dart` والامتداد في `main.dart`.
+
+**Kotlin**: احفظ `ExtLab.kt` (وغيره)، وترجمه بـ `kotlinc ExtLab.kt -d out` وشغّله بـ `java -cp out:<مسار kotlin-stdlib.jar> ExtLabKt`. الـ jar في مجلد `lib` من مترجم Kotlin؛ وعلى هذا الجهاز المترجم في `~/tools/kotlinc/bin/kotlinc`.
+
+**Swift**: احفظ الملف وشغّل `swiftc -swift-version 5 lab.swift -o lab5 && ./lab5` ثم الأمر نفسه بـ `-swift-version 6`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي دالة نطاق؟">
+لكل مهمة اختر واحدة من `let` و`run` و`with` و`apply` و`also` وعلّل: 1) إنشاء `Person` وضبط حقلين فور إنشائه، 2) طباعة قيمة للتصحيح في منتصف سلسلة دون تغيير السلسلة، 3) استدعاء دالة على `String` قد تكون null فقط حين لا تكون null، 4) حساب رقم من عدة أعضاء في كائن وإعادته.
+
+<Criteria>
+- دالة واحدة لكل مهمة من الأربع.
+- لكل منها سبب يذكر ما تعيده أو اسم الكائن داخل الكتلة.
+</Criteria>
+<Hint>اسأل سؤالين: هل أحتاج الكائن نفسه أم قيمة جديدة، وهل أريد `this` أم `it`؟</Hint>
+<Solution>
+1) `apply`: تعيد الكائن وتعطي `this` فتُقرأ الإسنادات كتهيئة. 2) `also`: تعيد الكائن كما هو فتستمر السلسلة. 3) `?.let { ... }`: تعمل الكتلة لغير null فقط و`it` هي القيمة غير null. 4) `run` (أو `with`): تعيد آخر قيمة في الكتلة وهي الرقم.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أثبت جدول دوال النطاق">
+اكتب برنامج Kotlin فيه `data class Person(var name: String, var age: Int)` واستدعِ `let` و`run` و`with` و`apply` و`also` على `Person` واحد. خزّن كل نتيجة، واطبع ما أعادته `let` و`run` و`with`، وقارن نتيجتي `apply` و`also` بالكائن الأصلي بـ `===`.
+
+<Criteria>
+- خمسة استدعاءات على الكائن نفسه.
+- قيمة مطبوعة للثلاث التي تعيد نتيجة الـ lambda.
+- مقارنتان بـ `===` تطبعان `true`.
+- جملة تقول أي دالتين تستطيع تبديلهما دون تغيير الناتج.
+</Criteria>
+<Hint>`let` و`also` تسميان الكائن `it`؛ والثلاث الأخرى تسميه `this`. داخل `apply` تستطيع كتابة `age = 31` بلا بادئة.</Hint>
+<Solution>
+طبع تشغيلنا `let=3 run=3 with=3` ثم `apply returns the same object: true, age=31` و`also returns the same object: true` (و`also sees Amr` من داخل `also`). و`run` و`with` قابلتان للتبديل هنا: كلتاهما تعطي `this` وتعيد نتيجة الـ lambda؛ وتختلفان في طريقة كتابة الاستدعاء فقط (`p.run { }` مقابل `with(p) { }`).
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل محوّل الأرقام في lnastaqim إلى امتداد Kotlin">
+اقرأ `ArabicNumbersConverter` في `lib/core/utilits/extensions/arabic_numbers.dart` (للقراءة فقط). اكتب خاصية امتداد في Kotlin اسمها `String.toArabicNums` تحوّل الأرقام 0 إلى 9 إلى الأرقام الهندية العربية (U+0660 إلى U+0669) وتترك كل حرف آخر كما هو، ودالة امتداد `toEnglishNums()` للطريق العكسي. استعمل lambda لا حلقة `for`. وشغّلها على `"Fajr 05:30"`.
+
+<Criteria>
+- خاصية امتداد (getter بلا مُهيِّئ) ودالة امتداد.
+- lambda ممرَّرة إلى `map` أو ما يعادلها، دون حلقة.
+- ناتج البرنامج المطبوع لـ `"Fajr 05:30"` والذهاب والعودة.
+- جملة عن سبب أن الخاصية لا يمكن أن تحمل قيمة مخزّنة.
+</Criteria>
+<Hint>`'\u0660' + (c - '0')` تضيف إزاحة إلى `Char`؛ واستعمل `c in '0'..'9'` لاختبار الرقم و`joinToString("")` لإعادة بناء السلسلة.</Hint>
+<Solution>
+```kotlin title="ArabicNums.kt"
+// Challenge: lnastaqim's `ArabicNumbersConverter.toArabicNums` as a Kotlin extension property.
+val String.toArabicNums: String
+    get() = map { c -> if (c in '0'..'9') '٠' + (c - '0') else c }.joinToString("")
+
+fun String.toEnglishNums(): String =
+    map { c -> if (c in '٠'..'٩') '0' + (c - '٠') else c }.joinToString("")
+
+fun main() {
+    val ar = "Fajr 05:30".toArabicNums
+    println(ar)
+    println(ar.toEnglishNums())
+    println("no digits".toArabicNums)
+}
+```
+
+الناتج عند التشغيل هنا (الأرقام هندية عربية):
+
+```text title="output"
+Fajr ٠٥:٣٠
+Fajr 05:30
+no digits
+```
+
+لا يكون للخاصية backing field لأن الامتداد لا يضيف تخزينًا إلى الصنف؛ ويقول توثيق Kotlin إن المُهيِّئات غير مسموحة لخصائص الامتداد.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="مع امتدادين `Shape.label()` و`Circle.label()` ماذا تطبع `val s: Shape = Circle(); println(s.label())`؟"
+	options={['circle', 'shape', 'خطأ ترجمة', 'null']}
+	answer={1}
+	explain="تُحَلّ الامتدادات من النوع المعلَن وقت الترجمة. المتغير معلَن `Shape` فيعمل امتداد `Shape`. وطبع مختبرنا `shape`."
+/>
+<Question
+	id="q2"
+	prompt="لدى صنف عضو `describe()` وكتبت امتدادًا `describe()` بالتوقيع نفسه. أيهما يعمل؟"
+	options={['الامتداد', 'العضو', 'الأحدث كتابة', 'لا أحد: خطأ ترجمة']}
+	answer={1}
+	explain="تقول صفحة Kotlin إن الأسبقية للدالة العضو. وطبع مترجمنا تحذيرًا بأن الامتداد محجوب، وطبع الاستدعاء نص العضو."
+/>
+<Question
+	id="q3"
+	prompt="أي دالة نطاق تعطيك `this` وتعيد الكائن نفسه؟"
+	options={['let', 'run', 'apply', 'also']}
+	answer={2}
+	explain="في `apply` الكائن هو `this` وهي تعيده. وتعيده `also` أيضًا لكنها تسميه `it`؛ أما `let` و`run` فتعيدان نتيجة الـ lambda."
+/>
+<Question
+	id="q4"
+	prompt="في `listOf(1, 2, 3).map { it * 2 }` ما هو `it`؟"
+	options={['القائمة', 'وسيط الـ lambda الوحيد، عنصرًا عنصرًا', 'نتيجة map', 'كلمة مفتاحية بمعنى this']}
+	answer={1}
+	explain="حين يكون للـ lambda وسيط واحد تسمح Kotlin بحذف اسمه وتسميته `it`."
+/>
+<Question
+	id="q5"
+	prompt="متى تستطيع كتابة lambda في Kotlin بعد القوس الأخير كما في `repeatLog(2) { i -> ... }`؟"
+	options={['دائمًا', 'حين تكون الـ lambda آخر وسيط في الدالة', 'داخل apply فقط', 'للدوال الموسومة inline فقط']}
+	answer={1}
+	explain="اصطلاح Kotlin: إذا كان آخر وسيط دالة جاز وضع الـ lambda خارج الأقواس (trailing lambda)."
+/>
+<Question
+	id="q6"
+	prompt="أي ميزة في Dart أقرب إلى `apply { age = 31 }` في Kotlin؟"
+	options={['الـ tear-off', 'الـ cascade: `..age = 31`', 'extension type', 'getter']}
+	answer={1}
+	explain="تقول صفحة Dart إن الـ cascade تتيح سلسلة عمليات على الكائن نفسه، وهذا ما تُستعمل له `apply`."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Extensions (Kotlin)](https://kotlinlang.org/docs/extensions.html)
+- [Higher-order functions and lambdas (Kotlin)](https://kotlinlang.org/docs/lambdas.html)
+- [Scope functions (Kotlin)](https://kotlinlang.org/docs/scope-functions.html)
+- [Inline functions (Kotlin)](https://kotlinlang.org/docs/inline-functions.html)
+- [Extension methods (Dart)](https://dart.dev/language/extension-methods)
+- [Extension types (Dart)](https://dart.dev/language/extension-types)
+- [Functions, tear-offs and closures (Dart)](https://dart.dev/language/functions)
+- [Operators, cascade notation (Dart)](https://dart.dev/language/operators)
+- [Closures (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/closures/)
+- [Extensions (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/extensions/)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تمرّر نقطة دخولك الأصلية lambdas في كل مكان: معالج method channel ومعالجات النقر وكتل محتوى Compose كلها trailing lambdas، وستظهر دوال النطاق مثل `?.let` في كل ملف تكتبه تقريبًا.
+</FeedsInto>

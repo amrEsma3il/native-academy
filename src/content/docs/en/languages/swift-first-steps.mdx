@@ -1,0 +1,415 @@
+---
+title: "Swift first steps (vs Dart and Kotlin)"
+description: "let and var, type inference, functions with argument labels, if and switch as expressions, ranges, tuples and the program entry point in Swift, side by side with Dart and Kotlin, with every snippet compiled and run."
+kind: lesson
+goal: "Read and write basic Swift: declare let and var, call functions with argument labels and defaults, use if and switch as expressions, loop over ranges, return a tuple, and tell top-level code from @main."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/kotlin-flow-basics]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (records and switch patterns are Dart 3 features)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes (if and switch expressions need Swift 5.9 or later)"
+verified_on: 2026-11-12
+concepts: [swift-argument-labels, swift-entry-point]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Swift reads like a letter where every argument is introduced by name (`formatDuration(minutes: 190)`), and where a label on the envelope (the argument label) can differ from the name you use once the letter is opened (the parameter name).
+
+## Why it exists, and a short history
+
+Lesson B1 told the story of Swift's announcement in 2014 and its move to open source. This lesson is about the language you will read first in the iOS project. Its basics page says constants and variables "associate a name with a value of a particular type": you declare constants with `let` and variables with `var`, and a constant's value "can't be changed once it's set". The functions chapter says every parameter has "both an argument label and a parameter name": the label is used when calling the function, and the parameter name inside it, and by default a parameter uses its name as its label. The chapter's introduction says the syntax is flexible enough to express anything from "a simple C-style function with no parameter names to a complex Objective-C-style method with names and argument labels for each parameter"; the project's own `AppDelegate` shows the long style in `didFinishLaunchingWithOptions`. The proposal that made `if` and `switch` usable as expressions, SE-0380, shows its status as "Implemented (Swift 5.9)", so older Swift code uses the statement forms.
+
+## Step by step
+
+Terms first:
+- **Constant** (`let`) and **variable** (`var`).
+- **Type inference**: the compiler works out the type from the value. **Type annotation**: you write it after a colon, as in `let limit: Int = 3`.
+- **Argument label**: the word written at the call. **Parameter name**: the word used inside the function.
+- **Tuple**: a group of values with optional names, such as `(hours: 3, minutes: 10)`. The basics page says you can use one "to return multiple values from a function as a single compound value".
+- **Top-level code**: statements written directly in a file, outside any function. **Entry point**: where the program starts.
+
+### 1. Declare with let and var
+
+`let city = "Cairo"` cannot change, and `var checked = 0` can. Use `let` unless you must change the value. This matches Kotlin's `val` and `var`, and Dart's `final` and `var`. Dart's `const` (a compile-time constant) has no direct Swift keyword; `let` is set at run time like `final`.
+
+### 2. Let the compiler infer the type, or write it
+
+`let limit: Int = 3` writes the type; `let city = "Cairo"` lets Swift infer `String`. Numbers are `Int` and `Double`; text is `String`.
+
+### 3. Write functions with argument labels
+
+`func formatDuration(minutes total: Int, short: Bool = false) -> String` has two parameters. The first has the label `minutes` and the name `total`; the second has the label and name `short`, and a default value. The call is `formatDuration(minutes: 190)` or `formatDuration(minutes: 190, short: true)`. Write `_` as the label to drop it, as in `func split(_ total: Int)`, called as `split(190)`. Parameters with default values go after those without, and labels cannot be reordered.
+
+### 4. Build strings with interpolation
+
+`"\(h) h \(m) min"` puts values inside a string. Wrap the expression in parentheses and escape it with a backslash. Dart writes `$h` or `${h}`, Kotlin writes `$h` or `${h}`.
+
+### 5. Use if and switch as expressions
+
+`let urgency = if p.minutes < 60 { "soon" } else { "later" }` has a value, like Kotlin's `if`. A `switch` can do the same and can match ranges: `case ..<60:` and `case 60..<180:`. A `switch` must be **exhaustive**: for an `Int` you need a `default`. Each branch of an `if` or `switch` expression must be a single expression.
+
+### 6. Loop with ranges
+
+`for i in 1...3` uses the closed range `1...3`; `..<` leaves out the upper bound. For a step, call `stride(from: 10, to: 0, by: -4)`. To get the index too, use `for (index, p) in prayers.enumerated()`.
+
+### 7. Return and read tuples
+
+`func split(_ total: Int) -> (hours: Int, minutes: Int)` returns two values. Read them by name (`parts.hours`) or by position (`parts.0`).
+
+### 8. Know where the program starts
+
+A file with statements at the top starts running at the first statement. Alternatively mark one type with `@main` and give it a `static func main()`. The Swift book says a compiled program can contain at most one top-level entry point, from: a file with top-level code, a `main.swift` file, or the `main` attribute (and the app attributes for macOS and iOS). Optionals (`String?`) come in lesson B13, and `struct` and `class` in B14.
+
+## See it
+
+<Mermaid
+	caption="One call, two names. The caller writes the argument label; inside the function the parameter name is used."
+	chart={`flowchart LR
+    C["call: formatDuration(minutes: 190)"] -->|"label: minutes"| F["func formatDuration(minutes total: Int)"]
+    F -->|"name: total"| B["body uses total"]`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+The same small task in all three languages: list three prayers with minutes to go, format them, choose a label with `if` and a bucket with `switch`, return a tuple or record, and loop. All three tabs are complete programs, and Swift is the one to study.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="countdown.dart (dart run countdown.dart)"
+// Dart: records, named parameters and switch expressions for the countdown task.
+String formatDuration(int total, {bool short = false}) {
+  final h = total ~/ 60;
+  final m = total % 60;
+  return short ? '${h}h${m}m' : '$h h $m min';
+}
+
+(int, int) split(int total) => (total ~/ 60, total % 60);
+
+void main() {
+  final prayers = <({String name, int minutes})>[
+    (name: 'Fajr', minutes: 25),
+    (name: 'Dhuhr', minutes: 190),
+    (name: 'Asr', minutes: 75),
+  ];
+  const city = 'Cairo'; // compile-time constant
+  var checked = 0; // can change
+  const int limit = 3; // explicit type
+
+  for (final (index, p) in prayers.indexed) {
+    checked += 1;
+    final urgency = p.minutes < 60 ? 'soon' : 'later';
+    final bucket = switch (p.minutes) {
+      < 60 => 'under an hour',
+      >= 60 && < 180 => 'one to three hours',
+      _ => 'far away',
+    };
+    print('${index + 1}. ${p.name} in ${formatDuration(p.minutes)} [$urgency, $bucket]');
+  }
+  print('checked $checked of $limit in $city');
+  final parts = split(190);
+  print('split: ${parts.$1} and ${parts.$2}, same as ${parts.$1}:${parts.$2}');
+  print(formatDuration(190, short: true));
+  for (var i = 1; i <= 3; i++) {
+    print('i=$i');
+  }
+  for (var i = 10; i > 0; i -= 4) {
+    print('down=$i');
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Countdown.kt (kotlinc Countdown.kt -d out, then java -cp out:kotlin-stdlib.jar CountdownKt)"
+// Kotlin: the same countdown task.
+fun formatDuration(total: Int, short: Boolean = false): String {
+    val h = total / 60
+    val m = total % 60
+    return if (short) "${h}h${m}m" else "$h h $m min"
+}
+
+fun split(total: Int): Pair<Int, Int> = Pair(total / 60, total % 60)
+
+fun main() {
+    val prayers = listOf("Fajr" to 25, "Dhuhr" to 190, "Asr" to 75)
+    val city = "Cairo" // read-only
+    var checked = 0 // can change
+    val limit: Int = 3 // explicit type
+
+    for ((index, p) in prayers.withIndex()) {
+        checked += 1
+        val urgency = if (p.second < 60) "soon" else "later"
+        val bucket = when (p.second) {
+            in 0..59 -> "under an hour"
+            in 60..179 -> "one to three hours"
+            else -> "far away"
+        }
+        println("${index + 1}. ${p.first} in ${formatDuration(p.second)} [$urgency, $bucket]")
+    }
+    println("checked $checked of $limit in $city")
+    val parts = split(190)
+    println("split: ${parts.first} and ${parts.second}, same as ${parts.first}:${parts.second}")
+    println(formatDuration(190, short = true))
+    for (i in 1..3) println("i=$i")
+    for (i in 10 downTo 1 step 4) println("down=$i")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="countdown.swift (swiftc countdown.swift -o countdown)"
+// Swift: the same countdown task. "minutes" is the argument label, "total" the name inside.
+func formatDuration(minutes total: Int, short: Bool = false) -> String {
+    let h = total / 60
+    let m = total % 60
+    return short ? "\(h)h\(m)m" : "\(h) h \(m) min"
+}
+
+func split(_ total: Int) -> (hours: Int, minutes: Int) {
+    (total / 60, total % 60)
+}
+
+let prayers: [(name: String, minutes: Int)] = [("Fajr", 25), ("Dhuhr", 190), ("Asr", 75)]
+let city = "Cairo" // let: set once
+var checked = 0 // var: can change
+let limit: Int = 3 // explicit type annotation
+
+for (index, p) in prayers.enumerated() {
+    checked += 1
+    let urgency = if p.minutes < 60 { "soon" } else { "later" }
+    let bucket = switch p.minutes {
+    case ..<60: "under an hour"
+    case 60..<180: "one to three hours"
+    default: "far away"
+    }
+    print("\(index + 1). \(p.name) in \(formatDuration(minutes: p.minutes)) [\(urgency), \(bucket)]")
+}
+print("checked \(checked) of \(limit) in \(city)")
+let parts = split(190)
+print("split: \(parts.hours) and \(parts.minutes), same as \(parts.0):\(parts.1)")
+print(formatDuration(minutes: 190, short: true))
+for i in 1...3 { print("i=\(i)") }
+for i in stride(from: 10, to: 0, by: -4) { print("down=\(i)") }
+```
+
+</TabItem>
+</Tabs>
+
+Output, captured when run here:
+
+```text title="output (identical in Dart, Kotlin, and Swift in both language modes)"
+1. Fajr in 0 h 25 min [soon, under an hour]
+2. Dhuhr in 3 h 10 min [later, far away]
+3. Asr in 1 h 15 min [later, one to three hours]
+checked 3 of 3 in Cairo
+split: 3 and 10, same as 3:10
+3h10m
+i=1
+i=2
+i=3
+down=10
+down=6
+down=2
+```
+
+Now the same mistake in each language: change a constant after setting it. This is what each tool said:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error)"
+reassign.dart:3:3: Error: Can't assign to the final variable 'city'.
+  city = 'Giza';
+  ^^^^
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error)"
+Reassign.kt:3:5: error: 'val' cannot be reassigned.
+    city = "Giza"
+    ^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 5 and Swift 6 mode (same error)"
+err_let.swift:2:1: error: cannot assign to value: 'city' is a 'let' constant
+1 | let city = "Cairo"
+  | `- note: change 'let' to 'var' to make it mutable
+2 | city = "Giza"
+  | `- error: cannot assign to value: 'city' is a 'let' constant
+```
+
+</TabItem>
+</Tabs>
+
+Observed when run here: the three programs printed the same twelve lines. The Swift file compiled without any warning in `-swift-version 5` and in `-swift-version 6`, and the two binaries printed identical output. Dart's `final`, Kotlin's `val` and Swift's `let` all refuse the second assignment at compile time. Swift's message also suggests the fix (`change 'let' to 'var'`).
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Labels are part of the call, and they are not optional">
+Dart's named parameters are optional braces you opt into; in Swift every parameter has a label unless you write `_`. We compiled four calls of `formatDuration(minutes total: Int, short: Bool = false)`, and three failed: `formatDuration(190)` gave `missing argument label 'minutes:' in call`; `formatDuration(total: 190)` gave `extra argument 'total' in call` (the inside name is not a label); and `formatDuration(short: true, minutes: 190)` gave `argument 'minutes' must precede argument 'short'`. Only `formatDuration(minutes: 190)` compiled.
+</Callout>
+
+<Callout type="gotcha" title="A switch on an Int needs a default">
+A `switch` expression with two ranges and no `default` failed with `switch must be exhaustive` and the note `add a default clause`. Swift cannot prove that two ranges cover every `Int`, so it asks you to say what happens for the rest. Kotlin's `when` expression needs `else` for the same reason: `'when' expression must be exhaustive. Add an 'else' branch.`
+</Callout>
+
+<Callout type="pitfall" title="if and switch expressions take one expression per branch">
+This line failed to compile: `let s = if n > 3 { print("side effect"); "big" } else { "small" }`. The compiler said `non-expression branch of 'if' expression may only end with a 'throw'`. Put the extra statement before the `if`. These expressions need Swift 5.9 or later (SE-0380 shows status "Implemented (Swift 5.9)").
+</Callout>
+
+<Callout type="pitfall" title="@main and top-level code cannot live in the same module">
+A single file containing only an `@main` type failed to compile with plain `swiftc`: `'main' attribute cannot be used in a module that contains top-level code`, because a lone file is treated as top-level code. Adding `-parse-as-library` fixed it and the program printed `started by @main`. Adding a `print` line at the top of the file as well failed again: with plain `swiftc` the compiler repeated the `main` attribute error and noted `pass '-parse-as-library' to compiler invocation if this is intentional`, and with `-parse-as-library` it said `expressions are not allowed at the top level`. Pick one entry point.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
+
+- Its calls show labels everywhere: `AppDelegate.registerAppChannels(with: self)`, `WorkmanagerPlugin.registerPeriodicTask(withIdentifier: ..., frequency: ...)` and `AdhanNotificationCenterDelegate.install(forwardingTo: self)`.
+
+<RepoSnapshot keys={['ios_app_delegate_main_attribute', 'ios_app_delegate_static_let']} />
+
+## Run it yourself
+
+**Dart**: save `countdown.dart` and run `dart run countdown.dart`.
+
+**Kotlin**: save `Countdown.kt`, compile it with `~/tools/kotlinc/bin/kotlinc Countdown.kt -d out`, and run `java -cp out:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar CountdownKt`.
+
+**Swift**: save `countdown.swift` and run `swiftc -swift-version 5 countdown.swift -o countdown5 && ./countdown5`, then the same with `-swift-version 6`. For the `@main` experiment save a file with only the `@main` type and compile it with `swiftc -parse-as-library file.swift`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which calls compile?">
+Given `func formatDuration(minutes total: Int, short: Bool = false) -> String`, say which of these four calls compile, and for each failure say why before you test it: 1) `formatDuration(minutes: 190)`, 2) `formatDuration(190)`, 3) `formatDuration(total: 190)`, 4) `formatDuration(short: true, minutes: 190)`.
+
+<Criteria>
+- A yes or no for each call, written before testing.
+- A reason for each failure that names label, parameter name or order.
+- The four compiler messages copied after testing.
+</Criteria>
+<Hint>The label is the first word in the parameter, the name is the second. Labels must appear in the order they are declared.</Hint>
+<Solution>
+Only 1 compiles. Our compiler said: for 2, `missing argument label 'minutes:' in call`; for 3, `extra argument 'total' in call` and `missing argument for parameter 'minutes' in call`; for 4, `argument 'minutes' must precede argument 'short'`.
+
+```text title="what swiftc 6.2.4 printed for the four-call file"
+calls.swift:3:22: error: missing argument label 'minutes:' in call
+calls.swift:4:29: error: extra argument 'total' in call
+calls.swift:4:22: error: missing argument for parameter 'minutes' in call
+calls.swift:5:35: error: argument 'minutes' must precede argument 'short'
+```
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Port the countdown">
+Write the Swift countdown yourself from the Dart tab, without copying the Swift tab. Use a tuple array, a function with a label and a default, an `if` expression, a `switch` with ranges, and `stride`. Compile it in both language modes and compare the output with the Dart output.
+
+<Criteria>
+- The program compiles in `-swift-version 5` and `-swift-version 6`.
+- Its output is identical to the twelve lines above.
+- One sentence on the biggest difference you met between Dart and Swift.
+</Criteria>
+<Hint>The Dart `({String name, int minutes})` record is a Swift tuple with labels: `[(name: String, minutes: Int)]`.</Hint>
+<Solution>
+Our version printed the same twelve lines as Dart and Kotlin in both modes (the output is above). A typical answer for the last item: argument labels are mandatory in Swift unless you write `_`, while Dart's named parameters are opt-in.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Read the app's Swift calls">
+Open `ios/Runner/AppDelegate.swift` in the repo (read only, do not edit). List every function call that has a label, and for each one say what the same call would look like as a Dart call with named parameters. Say which of its declarations are `let`, which are `var`, and whether the file has top-level code.
+
+<Criteria>
+- At least four labelled calls found, each with a Dart-style rewrite.
+- The `let` declaration (`adhanTopUpTask`) named and explained.
+- The entry point identified as `@main`, not top-level code.
+</Criteria>
+<Hint>Search the file for a colon after a word inside parentheses, such as `with:` or `frequency:`.</Hint>
+<Solution>
+Calls with labels include `GeneratedPluginRegistrant.register(with: self)`, `AppDelegate.registerAppChannels(with: self)`, `WorkmanagerPlugin.registerPeriodicTask(withIdentifier: ..., frequency: ...)` and `AdhanNotificationCenterDelegate.install(forwardingTo: self)`. A Dart-style rewrite of the third is `registerPeriodicTask(identifier: ..., frequency: ...)` with both as named parameters. The declaration `static let adhanTopUpTask = "..."` (line 11) is a constant that belongs to the type. The file has no top-level statements; `@main` on line 7 is the entry point, and the class extends `FlutterAppDelegate`.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which Swift keyword declares a value that cannot change after it is set?"
+	options={['var', 'let', 'const', 'final']}
+	answer={1}
+	explain="Swift's basics page says you declare constants with let and variables with var. Our lab refused a second assignment to a let constant."
+/>
+<Question
+	id="q2"
+	prompt="For `func f(minutes total: Int)`, which call is correct?"
+	options={['f(190)', 'f(total: 190)', 'f(minutes: 190)', 'f(minutes total: 190)']}
+	answer={2}
+	explain="The first word is the argument label used at the call. The second word, total, is only the name inside the function."
+/>
+<Question
+	id="q3"
+	prompt="What does an underscore in place of an argument label do?"
+	options={['Makes the parameter optional', 'Removes the label so you call `split(190)`', 'Makes it a variable', 'Hides it from the function body']}
+	answer={1}
+	explain="The functions chapter says to write an underscore instead of an explicit label when you do not want a label at the call."
+/>
+<Question
+	id="q4"
+	prompt="Which Swift version added `if` and `switch` as expressions (SE-0380)?"
+	options={['Swift 3', 'Swift 4.2', 'Swift 5.9', 'Swift 6.2']}
+	answer={2}
+	explain="The proposal's status line reads Implemented (Swift 5.9). It compiled in our Swift 6.2.4 lab in both language modes."
+/>
+<Question
+	id="q5"
+	prompt="Why does a file with a print statement at the top and an `@main` type fail to compile?"
+	options={['@main only works in classes', 'A program has one entry point: top-level code or @main, not both', 'print is not allowed at the top', 'The file needs an import']}
+	answer={1}
+	explain="The Swift book says a program can contain at most one top-level entry point. The compiler reported that the main attribute cannot be used in a module that contains top-level code."
+/>
+<Question
+	id="q6"
+	prompt="A function returns `(hours: Int, minutes: Int)` and you store it in `parts`. Which reads the hours?"
+	options={['parts.hours or parts.0', 'parts[hours]', 'parts.get(0)', 'parts.first']}
+	answer={0}
+	explain="A tuple's elements can be read by their names or by position. Our lab printed parts.hours and parts.0 side by side."
+/>
+</Quiz>
+
+## Further reading
+
+- [The Basics (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/)
+- [Functions (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/functions/)
+- [Control Flow (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/)
+- [Declarations: top-level code (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/declarations/)
+- [Attributes: main (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/attributes/)
+- [SE-0380: if and switch expressions (Swift Evolution)](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0380-if-switch-expressions.md)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you write your first iOS screen. Every call you make there carries argument labels, and the project starts from an `@main` type, exactly as lnastaqim's `AppDelegate` does.
+</FeedsInto>

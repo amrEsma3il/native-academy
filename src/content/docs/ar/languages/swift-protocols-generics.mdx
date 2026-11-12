@@ -1,0 +1,501 @@
+---
+title: "البروتوكولات والـ generics"
+description: "كيف تعمل البروتوكولات في Swift مع التنفيذ الافتراضي والأنواع المرتبطة وقيود الـ generics، جنبًا إلى جنب مع interface classes في Dart وinterfaces في Kotlin، وكل مقطع مترجَم ومشغَّل."
+kind: lesson
+goal: "أن تكتب بروتوكولًا في Swift له تنفيذ افتراضي، وتعتمد عليه بدل نوع محدد، وتقيّد دالة generic، وتميّز some من any، وتقابل كل فكرة بـ interface class في Dart وinterface في Kotlin."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-enums-associated-values]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (abstract interface class needs language version 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [dependency-injection]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+**البروتوكول** (protocol) وصف وظيفة يتقدم إليه أي نوع («يجب أن يعرف كيف يقول الوقت»)، والـ **generic** استمارة فيها فراغ («مكدس من ___») مع قاعدة لما يجوز وضعه في الفراغ («أي شيء يمكن مقارنته»).
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+أرانا الدرس B6 الفكرة من جهة Kotlin: يجب أن يعتمد الكود على ما يستطيع الشيء فعله لا على الصنف الذي هو منه، وأن تعمل دالة واحدة مع أنواع كثيرة دون نسخها. وجواب Swift هو البروتوكول. يقول كتاب Swift إن البروتوكول «يعرّف مخططًا للدوال والخصائص والمتطلبات الأخرى» يستطيع صنف أو struct أو enum أن يتبنّاه، وإن أي نوع يحقق المتطلبات «يطابق» (conforms) البروتوكول. وتؤدي Dart المهمة نفسها بأصناف `interface`: تقول صفحة معدِّلات الأصناف إن المكتبات الخارجية تستطيع تنفيذ (implement) صنف `interface` لكن لا تمديده، وإن `abstract interface class` واجهة خالصة. وفي Kotlin كلمة `interface`، وتقول صفحتها إنها تحوي دوال مجردة ودوالَّ بأجسام لكنها لا تخزّن حالة.
+
+وللبروتوكولات في Swift ميزتان لا تنسخهما اللغتان الأخريان واحدة بواحدة. الأولى **امتدادات البروتوكول** (protocol extensions): يقول الكتاب إنك تستعملها لإعطاء تنفيذ افتراضي لأي دالة أو خاصية محسوبة مطلوبة في البروتوكول، وإن نسخة النوع المطابق هي التي تفوز إن وُجدت. والثانية **الأنواع المرتبطة** (associated types): يقول الكتاب إن النوع المرتبط يعطي اسمًا بديلًا لنوع مستعمل داخل البروتوكول، ولا يُحدَّد النوع الحقيقي حتى يتبنّى نوعٌ البروتوكول.
+
+والـ generics النصف الثاني. يقول فصل الـ generics في كتاب Swift إن الدوال الـ generic تعمل مع أي نوع، وإن قيود الأنواع (type constraints) تقول إن معامل النوع يجب أن يرث من صنف أو يطابق بروتوكولًا. ويمكن لـ **generic where clause** أن تشترط أيضًا أن يطابق نوع مرتبط بروتوكولًا. وتقول صفحة الـ generics في Dart إن أنواعها الـ generic **محسّدة** (reified)، أي تحمل معلومات نوعها وقت التشغيل.
+
+## خطوة بخطوة
+
+أولًا ثمانية مصطلحات:
+- **البروتوكول (protocol)**: قائمة مسماة من المتطلبات (خصائص ودوال) يستطيع نوع أن يتبناها.
+- **المطابقة (conform)**: أن يوفّر النوع كل متطلبات البروتوكول.
+- **امتداد البروتوكول (protocol extension)**: `extension` على بروتوكول يُستعمل لإضافة تنفيذات افتراضية.
+- **النوع المرتبط (associated type)**: نوع بديل يُعلَن داخل البروتوكول بـ `associatedtype`.
+- **الـ generic / معامل النوع**: نوع بديل مثل `T` في `Stack<T>`.
+- **القيد (constraint)**: قاعدة على النوع البديل، مثل `T: Comparable`.
+- **`some Protocol` (نوع معتم)**: نوع واحد محدد مخفيّ يعرفه المترجم.
+- **`any Protocol` (نوع مغلَّف)**: صندوق يحمل أي نوع مطابق، ويتحدد وقت التشغيل.
+
+### 1. اكتب العقد
+
+```swift
+protocol Clock {
+    func now() -> String
+}
+```
+
+يستطيع أي نوع أن يتبناه بذكره بعد نقطتين: `struct FixedClock: Clock { ... }`. إن تركت `now()` لم يُترجم.
+
+### 2. اعتمد على العقد لا على نوع
+
+الـ `Logger` الذي يخزّن `any Clock` يعمل بساعة حقيقية في التطبيق وبـ `FixedClock` في الاختبار. هذه فكرة المنافذ (ports) نفسها في كود Dart في lnastaqim.
+
+### 3. أعطِ تنفيذًا افتراضيًا
+
+يستطيع `extension` على البروتوكول أن يوفّر `greet()` فيحصل كل نوع مطابق عليها مجانًا. وللنوع المطابق أن يوفّر نسخته.
+
+### 4. قيّد الـ generic
+
+`func larger<T: Comparable>(_ a: T, _ b: T) -> T` لا تقبل إلا أنواعًا يمكن مقارنتها. والنوع الذي لا يمكن مقارنته يُرفض وقت الترجمة.
+
+### 5. اختر بين `some` و`any`
+
+استعمل `some Shape` حين يكون نوع واحد محدد مخفيًّا ويعرفه المترجم مع ذلك. واستعمل `any Shape` حين تحتاج مجموعة تخلط `Square` و`Circle`. ويسمّي كتاب Swift النوع الثاني أنواع بروتوكولات مغلَّفة (boxed protocol types) ويقول إنها لا تحفظ هوية النوع.
+
+## شاهدها
+
+<Mermaid
+	caption="المستدعي يعتمد على البروتوكول. والكود الحقيقي وكود الاختبار يوفّر كل منهما نوعًا يطابقه."
+	chart={`flowchart LR
+    L["Logger (uses any Clock)"]
+    P["protocol Clock: now()"]
+    R["SystemClock (app)"]
+    F["FixedClock (test)"]
+    L --> P
+    R --> P
+    F --> P`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['dependency-injection']} />
+
+المهمة الصغيرة نفسها في اللغات الثلاث: عقد لساعة، و logger يعتمد على العقد، وساعة ثابتة للاختبار، وعقد فيه دالة افتراضية، ودالة generic مقيَّدة، ومكدس generic.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="port_lab.dart (run with: dart run port_lab.dart)"
+// Dart: an interface (port), a fake for tests, a bounded generic and a generic class.
+abstract interface class Clock {
+  String now();
+}
+
+class FixedClock implements Clock {
+  @override
+  String now() => '12:00';
+}
+
+class Logger {
+  Logger(this._clock);
+  final Clock _clock; // depends on the contract, not on a class
+
+  String log(String msg) => '[${_clock.now()}] $msg';
+}
+
+abstract class Named {
+  String get name;
+  String greet() => 'Hello, $name'; // default body
+}
+
+class Reciter extends Named {
+  Reciter(this.name);
+  @override
+  final String name;
+}
+
+T larger<T extends Comparable<T>>(T a, T b) => a.compareTo(b) >= 0 ? a : b;
+
+class Stack<T> {
+  final List<T> _items = [];
+  void push(T item) => _items.add(item);
+  T? pop() => _items.isEmpty ? null : _items.removeLast();
+  int get count => _items.length;
+}
+
+void main() {
+  print(Logger(FixedClock()).log('started'));
+  print(Reciter('Mishary').greet());
+  print(larger(3, 7));
+  print(larger('apple', 'pear'));
+  final s = Stack<String>()..push('a')..push('b');
+  print(s.pop());
+  print(s.count);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="PortLab.kt (kotlinc PortLab.kt -d out, then java -cp out:kotlin-stdlib.jar PortLabKt)"
+// Kotlin: an interface (port), a fake for tests, a bounded generic and a generic class.
+interface Clock {
+    fun now(): String
+}
+
+class FixedClock : Clock {
+    override fun now() = "12:00"
+}
+
+class Logger(private val clock: Clock) {
+    fun log(msg: String) = "[${clock.now()}] $msg"
+}
+
+interface Named {
+    val name: String
+    fun greet() = "Hello, $name" // default body
+}
+
+class Reciter(override val name: String) : Named
+
+fun <T : Comparable<T>> larger(a: T, b: T): T = if (a >= b) a else b
+
+class Stack<T> {
+    private val items = mutableListOf<T>()
+    fun push(item: T) { items.add(item) }
+    fun pop(): T? = if (items.isEmpty()) null else items.removeAt(items.lastIndex)
+    val count: Int get() = items.size
+}
+
+fun main() {
+    println(Logger(FixedClock()).log("started"))
+    println(Reciter("Mishary").greet())
+    println(larger(3, 7))
+    println(larger("apple", "pear"))
+    val s = Stack<String>()
+    s.push("a"); s.push("b")
+    println(s.pop())
+    println(s.count)
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="port_lab.swift (swiftc port_lab.swift -o lab)"
+// Swift: a protocol (port), a fake for tests, a constrained generic and a generic struct.
+protocol Clock {
+    func now() -> String
+}
+
+struct FixedClock: Clock {
+    func now() -> String { "12:00" }
+}
+
+struct Logger {
+    let clock: any Clock // depends on the contract, not on a type
+
+    func log(_ msg: String) -> String { "[\(clock.now())] \(msg)" }
+}
+
+protocol Named {
+    var name: String { get }
+    func greet() -> String
+}
+
+extension Named {
+    func greet() -> String { "Hello, \(name)" } // default implementation
+}
+
+struct Reciter: Named {
+    let name: String
+}
+
+func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+
+struct Stack<Element> {
+    private var items: [Element] = []
+    mutating func push(_ item: Element) { items.append(item) }
+    mutating func pop() -> Element? { items.popLast() }
+    var count: Int { items.count }
+}
+
+print(Logger(clock: FixedClock()).log("started"))
+print(Reciter(name: "Mishary").greet())
+print(larger(3, 7))
+print(larger("apple", "pear"))
+var s = Stack<String>()
+s.push("a"); s.push("b")
+print(s.pop() ?? "empty")
+print(s.count)
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج كما التُقط عند التشغيل هنا (طبع Swift الشيء نفسه في وضعي Swift 5 وSwift 6):
+
+```text title="output (identical in all three)"
+[12:00] started
+Hello, Mishary
+7
+pear
+b
+1
+```
+
+الآن اكسر العقد بطريقتين. أولًا تبنَّ `Clock` دون كتابة `now()`. ثانيًا نادِ `larger` بنوع لا يمكن مقارنته. هذا ما قاله مترجم Swift (مطابق في الوضعين):
+
+```text title="swiftc: requirement missing (compile error)"
+notconform.swift:5:8: error: type 'BrokenClock' does not conform to protocol 'Clock'
+1 | protocol Clock {
+2 |     func now() -> String
+  |          `- note: protocol requires function 'now()' with type '() -> String'
+3 | }
+4 | 
+5 | struct BrokenClock: Clock {
+  |        |- error: type 'BrokenClock' does not conform to protocol 'Clock'
+  |        `- note: add stubs for conformance
+```
+
+```text title="swiftc: constraint not met (compile error)"
+bound.swift:3:7: error: global function 'larger' requires that 'Thing' conform to 'Comparable'
+1 | func larger<T: Comparable>(_ a: T, _ b: T) -> T { a >= b ? a : b }
+  |      `- note: where 'T' = 'Thing'
+2 | class Thing {}
+3 | print(larger(Thing(), Thing()))
+  |       `- error: global function 'larger' requires that 'Thing' conform to 'Comparable'
+```
+
+وتَرفض Kotlin وDart نداء القيد نفسه أيضًا (انظر B6 لرسائلهما).
+
+### ما تضيفه Swift وحدها
+
+ركض هذا الملف في وضعي اللغة وطبع السطور نفسها. يعرض `associatedtype`، وgeneric where clause، وتركيب البروتوكولات بـ `&`، والمطابقة الشرطية، و`some` مقابل `any`، وبروتوكولًا يُضاف إلى نوع لا تملكه:
+
+```swift title="extras.swift (swiftc -swift-version 5 extras.swift, then -swift-version 6)"
+// Swift protocol and generic features beyond the common task.
+
+// 1. associatedtype: the protocol has a placeholder type of its own.
+protocol Repository {
+    associatedtype Item
+    func all() -> [Item]
+}
+
+struct SurahRepository: Repository {
+    func all() -> [String] { ["Al-Fatiha", "Al-Baqarah"] }
+}
+
+// 2. A generic function constrained through a where clause.
+func firstItem<R: Repository>(of repo: R) -> R.Item? where R.Item: Equatable {
+    repo.all().first
+}
+
+// 3. Protocol composition with &.
+protocol Named { var name: String { get } }
+protocol Aged { var age: Int { get } }
+struct Person: Named, Aged {
+    let name: String
+    let age: Int
+}
+func describe(_ x: Named & Aged) -> String { "\(x.name), \(x.age)" }
+
+// 4. Conditional conformance and a constrained extension.
+struct Box<T> { let value: T }
+extension Box: Equatable where T: Equatable {}
+extension Box where T == Int {
+    var doubled: Int { value * 2 }
+}
+
+// 5. some (one fixed hidden type) versus any (a box that can hold different types).
+protocol Shape { func area() -> Double }
+struct Square: Shape { let side: Double; func area() -> Double { side * side } }
+struct Circle: Shape { let r: Double; func area() -> Double { 3 * r * r } }
+
+func makeShape() -> some Shape { Square(side: 2) }
+let shapes: [any Shape] = [Square(side: 2), Circle(r: 1)]
+
+// 6. Extending a type you do not own, to add a protocol.
+protocol Describable { func describe() -> String }
+extension Int: Describable {
+    func describe() -> String { "int \(self)" }
+}
+
+print(firstItem(of: SurahRepository()) ?? "none")
+print(describe(Person(name: "Aisha", age: 30)))
+print(Box(value: 3) == Box(value: 3), Box(value: 4).doubled)
+print(makeShape().area(), shapes.map { $0.area() })
+print(5.describe())
+```
+
+```text title="output"
+Al-Fatiha
+Aisha, 30
+true 8
+4.0 [4.0, 3.0]
+int 5
+```
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="دالة الامتداد التي ليست متطلبًا يحدّدها نوع المتغير">
+كتبنا بروتوكولًا `Greeter` له متطلب واحد هو `hello()`، وامتدادًا يعرّف أيضًا `bye()` وهي ليست متطلبًا. وفّر struct اسمه `Polite` الاثنتين. عند النداء على متغير من نوع `Polite` طبعت الدالتان نص `Polite`. وعند النداء عبر `any Greeter` طبعت `hello()` نص `Polite` وطبعت `bye()` النص `bye (default)`. فإن أردت دالة قابلة للاستبدال فأعلنها في البروتوكول لا في الامتداد وحده. (هذا ما لاحظناه في المختبر؛ ولا يصفه كتاب Swift في المقاطع التي قرأناها.)
+</Callout>
+
+```text title="dispatch.swift output (Swift 5 and Swift 6 mode)"
+hello (Polite) | hello (Polite)
+bye (Polite) | bye (default)
+```
+
+<Callout type="gotcha" title="البروتوكول ذو النوع المرتبط ليس نوعًا عاديًا">
+استعملنا `Repository` (وفيه `associatedtype Item`) كنوع معامل: `func count(_ repo: Repository) -> Int`. ترجمه Swift 6.2.4 في وضعي اللغة مع هذا التحذير: `use of protocol 'Repository' as a type must be written 'any Repository'; this will be an error in a future Swift language mode`. أما بروتوكول بلا نوع مرتبط مثل `Clock` فترجم مع `let clock: Clock` دون أي تحذير. اكتب `any` على كل حال؛ فهي تقول «صندوق» بصوت مسموع.
+</Callout>
+
+<Callout type="pitfall" title="موضع الكود الافتراضي يختلف في كل لغة">
+في Dart يجبرك `implements` على توفير كل عضو ولا يرث أي كود، بينما يستطيع صنف abstract أن يحمل جسمًا افتراضيًا (كما يفعل `Named` في المختبر). وفي Kotlin جسم الـ interface نفسه يحمل الكود الافتراضي. وفي Swift يعيش الكود الافتراضي في امتداد للبروتوكول، ويحصل عليه النوع بالمطابقة.
+</Callout>
+
+<Callout type="tip" title="النسخة الوهمية لا تغيّر الصنف المختبَر">
+`FixedClock` في المختبر هو البديل الاختباري. ولأن `Logger` يقبل العقد، لا تمسّ `Logger` لتختبره.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12 عند HEAD `c98f438`، وفي البطاقة أدناه تاريخ الفحص لأعدادها التي تتغير.
+
+- جانب Dart يعمل بهذه الطريقة أصلًا. فيه مجلد منافذ (ports) وإعلانات `abstract interface class` كثيرة، وتنفّذ الـ cubits منافذ (مثلًا `TafseerCubit implements TafseerAyahPort`). والأعداد في البطاقة.
+- جانب Swift لا يعلن أي بروتوكول ولا أي امتداد (extension) خاصًّا به في ملفات Swift المتتبَّعة تحت `ios/Runner` (عدٌّ ببحث للقراءة فقط). وهو يتبنّى بروتوكولات Apple وFlutter: يتبنّى `AdhanPlayer` البروتوكول `AVAudioPlayerDelegate`، ويتبنّى `AdhanNotificationCenterDelegate` البروتوكول `UNUserNotificationCenterDelegate`، ويتبنّى `IosAdhanBridge` البروتوكولين `FlutterPlugin` و`FlutterStreamHandler`. فأول بروتوكولات تقابلها في iOS الأصلي هي بروتوكولات الآخرين، ويكون الربط بـ `delegate = self` (في `AdhanPlayer.swift` يضبط `newPlayer.delegate = self`).
+
+<RepoSnapshot keys={['interface_ports']} />
+
+## جرّبها بنفسك
+
+**Swift**: احفظ `port_lab.swift` ونفّذ `swiftc -swift-version 5 port_lab.swift -o lab5 && ./lab5` ثم الأمر نفسه مع `-swift-version 6`. احذف `now()` من نوع يطابق `Clock` لتقرأ الخطأ.
+
+**Kotlin**: احفظ `PortLab.kt` وترجمه بـ `kotlinc PortLab.kt -d out` وشغّله بـ `java -cp out:<path to kotlin-stdlib.jar> PortLabKt`. المترجم على هذا الجهاز هو `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: احفظ `port_lab.dart` ونفّذ `dart run port_lab.dart`.
+
+شغّل `extras.swift` بالطريقة نفسها التي شغّلت بها مختبر Swift.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="بروتوكول أم generic أم some أم any؟">
+لكل بند اختر الأداة الأنسب وقل لماذا: 1) دالة تعيد الأكبر من قيمتين من أي نوع قابل للمقارنة، 2) شاشة يجب أن تعمل بخدمة موقع حقيقية في التطبيق وبخدمة وهمية في الاختبارات، 3) دالة تعيد `Square` لكنها لا تريد أن يعتمد المستدعون على ذلك، 4) مصفوفة تحمل `Square` و`Circle` معًا.
+
+<Criteria>
+- اختيار لكل بند من البنود الأربعة.
+- سبب واحد لكل بند.
+</Criteria>
+<Hint>اسأل: هل النوع معروف وقت الترجمة؟ وهل يجب أن تتشارك أنواع مختلفة متغيرًا واحدًا؟</Hint>
+<Solution>
+1) دالة generic بقيد `Comparable`: أي نوع واحد، معروف وقت الترجمة. 2) بروتوكول، وتخزّن الشاشة `any LocationService` (أو تأخذ generic): نوعان حقيقيان خلف عقد واحد. 3) `some Shape`: نوع واحد مخفيّ يعرفه المترجم مع ذلك. 4) `[any Shape]`: أنواع مختلفة في مصفوفة واحدة تحتاج صندوقًا.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="زيّف ساعة واكسر العقد">
+ابدأ من `port_lab.swift`. اكتب `SystemClock` يعيد `"now"` و`FixedClock` يعيد `"12:00"`. ابنِ `Logger` بكل منهما. ثم أضف نوعًا ثالثًا يتبنّى `Clock` ويترك `now()`، وانسخ الخطأ.
+
+<Criteria>
+- سطرا سجل، واحد لكل ساعة، ودون تغيير `Logger`.
+- خطأ الترجمة الذي يسمّي `now()` الناقصة.
+- ناتج وضعي Swift.
+</Criteria>
+<Hint>`Logger(clock: SystemClock())` و`Logger(clock: FixedClock())` يستعملان النوع نفسه.</Hint>
+<Solution>
+كان السطران `[now] started` و`[12:00] started` في وضعي اللغة. وأعطى المتطلب الناقص `error: type 'BrokenClock' does not conform to protocol 'Clock'` مع `note: protocol requires function 'now()' with type '() -> String'`. لم يتغير `Logger`، وهذا هو المقصود بالعقد.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ضع قاعدة الصوت الاحتياطي في lnastaqim خلف بروتوكول">
+اقرأ تعليق التوثيق على `AdhanSoundLibrary` في `ios/Runner/Adhan/AdhanSoundLibrary.swift` (للقراءة فقط، لا تعدّل المستودع): الملف المفقود يرجع إلى `azan`. في ملف Swift مستقل اكتب `protocol SoundCatalog { func hasClip(_ name: String) -> Bool }` و`FakeCatalog` فيه مجموعة أسماء، ودالة `resolve(_:in:)` تأخذ `some SoundCatalog`، وهيكل `Player` يخزّن `any SoundCatalog`. اكتب نسخة Dart بـ `abstract interface class`. شغّل الاثنتين وقل لماذا يحتاج `Player` إلى `any`.
+
+<Criteria>
+- تعيد `resolve("azan_fajr", ...)` القيمة `azan` لكتالوج لا يحويها و`azan_fajr` لكتالوج يحويها.
+- يستطيع `Player` تبديل كتالوجه بعد إنشائه.
+- ناتج Swift (في الوضعين) وDart، وجملة عن `some` مقابل `any`.
+</Criteria>
+<Hint>`func resolve(_ name: String, in catalog: some SoundCatalog) -> String`. مرّر `catalog` من دالة في `Player`: القيمة المغلَّفة تُمرَّر إلى معامل `some`.</Hint>
+<Solution>
+طبعت إجابة صحيحة `azan` و`azan_fajr` و`azan` و`azan_fajr` في وضع Swift 5 ووضع Swift 6، والسطرين الأولين في Dart. يحتاج `Player` إلى `any` لأن الكتالوج خاصية مخزّنة تُستبدل لاحقًا بقيمة مختلفة؛ و`some` كان سيثبّتها على نوع واحد مخفيّ طوال حياة الـ struct. وفي مختبرنا مرّرت دالة `Player` الـ `any SoundCatalog` مباشرة إلى `resolve(_:in:)` وترجم الكود.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا يعني أن يطابق نوع في Swift بروتوكولًا؟"
+	options={['يرث منه', 'يوفّر كل متطلبات البروتوكول', 'يُخزَّن في الملف نفسه', 'يصير صنفًا']}
+	answer={1}
+	explain="يطابق الـ struct أو الصنف أو الـ enum بتوفير المتطلبات. ويسرد المترجم ما ينقص منها."
+/>
+<Question
+	id="q2"
+	prompt="كيف تعطي كل نوع مطابق تنفيذًا افتراضيًا لدالة؟"
+	options={['تكتبها في امتداد للبروتوكول', 'تعلّمها final', 'تستعمل typealias', 'تضعها في الـ struct']}
+	answer={0}
+	explain="يقول كتاب Swift إن امتدادات البروتوكول تعطي تنفيذًا افتراضيًا لمتطلب دالة أو خاصية محسوبة، وتُستعمل نسخة النوع المطابق بدلها إن كانت له نسخة."
+/>
+<Question
+	id="q3"
+	prompt="ماذا تفعل T: Comparable في func larger<T: Comparable>(...)؟"
+	options={['تجعل T صنفًا', 'لا تقبل إلا أنواعًا تطابق Comparable', 'تسمح بأي نوع', 'تبطّئ الدالة']}
+	answer={1}
+	explain="هو قيد نوع. نداء larger بنوع ليس Comparable خطأ ترجمة، كما أظهر مختبرنا."
+/>
+<Question
+	id="q4"
+	prompt="أيّها يسمح لمصفوفة بأن تحمل Square وCircle معًا؟"
+	options={['some Shape', 'any Shape', 'Shape.Type', 'Square']}
+	answer={1}
+	explain="any Shape صندوق يحمل أي نوع مطابق. أما some Shape فيسمّي نوعًا واحدًا مخفيًّا فلا يستطيع الخلط."
+/>
+<Question
+	id="q5"
+	prompt="أعلنت bye() في امتداد بروتوكول فقط ونادَيتها عبر متغير any Greeter. أي نسخة تعمل؟"
+	options={['نسخة النوع المطابق دائمًا', 'الافتراضية في الامتداد', 'لا شيء: لن يُترجم', 'ينهار']}
+	answer={1}
+	explain="في مختبرنا لم تكن bye() متطلبًا فعملت النسخة الافتراضية في الامتداد عبر نوع البروتوكول، بينما استعملت المتطلب hello() نسخة النوع نفسه."
+/>
+<Question
+	id="q6"
+	prompt="أي بروتوكولات يتبناها كود iOS في lnastaqim اليوم؟"
+	options={['بروتوكولاته الخاصة فقط', 'بروتوكولات Apple وFlutter فقط مثل AVAudioPlayerDelegate', 'لا شيء', 'interfaces من Kotlin']}
+	answer={1}
+	explain="لا تعلن ملفات Swift المتتبَّعة أي بروتوكول خاص بها؛ بل تتبنّى AVAudioPlayerDelegate وUNUserNotificationCenterDelegate وFlutterPlugin وFlutterStreamHandler."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Protocols (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/protocols/)
+- [Generics (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/generics/)
+- [Opaque and Boxed Protocol Types (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/opaquetypes/)
+- [Interfaces (Kotlin)](https://kotlinlang.org/docs/interfaces.html)
+- [Generics (Kotlin)](https://kotlinlang.org/docs/generics.html)
+- [Class modifiers, interface (Dart)](https://dart.dev/language/class-modifiers)
+- [Generics (Dart)](https://dart.dev/language/generics)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** تكتب خدمات native خلف بروتوكولات (Swift) وinterfaces (Kotlin) لتختبر الشاشات بنسخ وهمية. ومنافذ Dart في lnastaqim تتبع هذا الشكل أصلًا.
+</FeedsInto>

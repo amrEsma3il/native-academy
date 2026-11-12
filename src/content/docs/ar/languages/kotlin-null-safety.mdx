@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "2.3 (kotlinc 2.3.20 in the lab; JDK 21)"
   swift: "6.2 (swiftc 6.2.4, compiled in Swift 5 and Swift 6 modes)"
 verified_on: 2026-11-07
-concepts: []
+concepts: [null-safety]
 feedsInto: [M1]
 ---
 
@@ -100,6 +100,8 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 />
 
 ## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['null-safety']} />
 
 كُتب مثال `Profile` الصغير نفسه في اللغات الثلاث: `name` لا يكون null أبدًا، و`nickname` قد يكون، والاستدعاء الآمن، والقيمة البديلة، والقيمة المُرقّاة، والخاصية «سأعطيها قيمة لاحقًا»، والانهيار من `!`/`!!`. وSwift تُدرَّس من الدرس B12؛ لذلك يعرض تبويبها المقابل الاختياري فقط لتقرأ به اللغتين الأخريين.
 
@@ -395,6 +397,8 @@ crash/crash.swift:2: Fatal error: Unexpectedly found nil while unwrapping an Opt
 
 ماذا يفعل lnastaqim؟ في جانب Flutter حقول `late` كثيرة وحقول قابلة لـ null في فئة النموذج نفسها، وفي الجانب الأصلي الصغير صيغ Kotlin وSwift مستعملة فعلًا. هذه المقتطفات قُرئت من المستودع (للقراءة فقط).
 
+<RepoSnapshot keys={['nullable_usage', 'dart_sdk_constraint']} />
+
 ```dart title="lib/core/models/prayers_time_model.dart (excerpt, read-only)"
 class PrayersTimeModel {
   late String fajr;
@@ -408,7 +412,7 @@ class PrayersTimeModel {
   String? lastThirdOfTheNight;
 ```
 
-```kotlin title="android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt (excerpts, read-only)"
+```kotlin title="android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt (excerpts, read-only)"
     private var fullUrl: String? = null
     private var linksReceiver: BroadcastReceiver? = null
     // (lines omitted)
@@ -477,7 +481,7 @@ Kotlin: `fun describe(nickname: String?, name: String?): String = nickname ?: na
 - سطر واحد معاد كتابته دون `!!`.
 - ثلاثة استعمالات لـ `!.` في Dart مع حكم إبقاء أو تغيير لكل منها.
 </Criteria>
-<Hint>`grep -n "!!" android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt` و`grep -rn "[a-z]!\.[a-z]" lib --include='*.dart'` (بحثان للقراءة فقط).</Hint>
+<Hint>`grep -n "!!" android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` و`grep -rn "[a-z]!\.[a-z]" lib --include='*.dart'` (بحثان للقراءة فقط).</Hint>
 <Solution>
 المتغيرات القابلة لـ null في ملف Kotlin هي `fullUrl: String?` و`linksReceiver: BroadcastReceiver?`؛ وتظهر الاستدعاءات الآمنة و`let` على `fullUrl` وعلى `intent.data?.toString()`؛ و`!!` الوحيدة هي `flutterEngine!!`. لو كان المحرك null لرمى هذا السطر NPE داخل ردّ استدعاء بث أو intent. وصيغة أأمن هي `flutterEngine?.let { MethodChannel(it.dartExecutor.binaryMessenger, CHANNEL).invokeMethod("navigateTo", fullUrl) }` التي تتخطى الاستدعاء (ويمكنك تسجيل ذلك). استدعاءات Android API في هذه الإجابة قورنت بالكود الذي قرأته ولم تُترجَم هنا لأنها تحتاج Android SDK. وملف Swift يستعمل `guard let registrar = ... else { return }` وهو خروج مبكر يقابل في Swift الصيغة `?: return`. أما أحكام Dart فتعتمد على الأسطر الثلاثة التي تختارها: أبقِ `!` فقط حيث يجعل السطر الذي فوقها وجود القيمة مؤكدًا، وغيّرها حيث يزيل إعادة الترتيب (نسخة محلية أو `return` مبكر) الخطر.
 </Solution>

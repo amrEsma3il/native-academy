@@ -236,70 +236,70 @@ parts:
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-generics-interfaces]
-        status: planned
+        status: done
       - slug: kotlin-collections
         title_en: "Collections and sequences"
         title_ar: "المجموعات والـ sequences"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-extensions-lambdas]
-        status: planned
+        status: done
       - slug: kotlin-errors
         title_en: "Error handling: exceptions, Result, sealed results"
         title_ar: "معالجة الأخطاء في Kotlin"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-collections]
-        status: planned
+        status: done
       - slug: kotlin-coroutines-basics
         title_en: "Coroutines from zero"
         title_ar: "الـ coroutines من الصفر"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-errors]
-        status: planned
+        status: done
       - slug: kotlin-flow-basics
         title_en: "Flow and StateFlow (vs Stream)"
         title_ar: "Flow وStateFlow"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-coroutines-basics]
-        status: planned
+        status: done
       - slug: swift-first-steps
         title_en: "Swift first steps (vs Dart and Kotlin)"
         title_ar: "الخطوات الأولى في Swift"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/kotlin-flow-basics]
-        status: planned
+        status: done
       - slug: swift-optionals
         title_en: "Optionals"
         title_ar: "الـ optionals في Swift"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-first-steps]
-        status: planned
+        status: done
       - slug: swift-value-vs-reference
         title_en: "Value vs reference types: struct vs class"
         title_ar: "أنواع القيمة مقابل المرجع"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-optionals]
-        status: planned
+        status: done
       - slug: swift-enums-associated-values
         title_en: "Enums with associated values"
         title_ar: "الـ enums بقيم مرفقة"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-value-vs-reference]
-        status: planned
+        status: done
       - slug: swift-protocols-generics
         title_en: "Protocols and generics"
         title_ar: "البروتوكولات والـ generics"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-enums-associated-values]
-        status: planned
+        status: done
       - slug: swift-extensions-closures
         title_en: "Extensions and closures"
         title_ar: "الامتدادات والـ closures"

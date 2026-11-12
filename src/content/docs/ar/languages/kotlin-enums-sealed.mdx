@@ -19,6 +19,7 @@ feedsInto: [M1]
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import Callout from '../../../../components/Callout.astro';
 import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
 import Verify from '../../../../components/Verify.astro';
 import Mermaid from '../../../../components/Mermaid.astro';
 import Task from '../../../../components/Task.astro';
@@ -303,11 +304,13 @@ sw/missing_case.swift:8:5: error: switch must be exhaustive
 تذكر صفحة الـ enum في Dart أن كل enum يمدّد `Enum` تلقائيًا وأنه مختوم: لا يمكن تفريعه ولا تنفيذه ولا خلطه (mixin). ولهذا يمكن أن يكون `switch` على enum شاملًا دون default.
 </Callout>
 
-ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-07، وقد تتغير الأعداد.
+ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط؛ وفي البطاقة أدناه تاريخ الفحص والأعداد، وهي تتغير.
 
 - حالات الشاشات فيه تسلسلات `abstract class` عادية لا مختومة. فـ`HadithState` (`lib/features/7adis/business_logic/a7adiths_state.dart`) فيه `HadithInitial` و`HadithLoading` و`HadithLoaded` و`HadithError` و`HadithDownloadProgress`، وتقرؤه الشاشة بسلسلة فحوص `is` (`lib/features/7adis/presentation/view/a7adith_screen.dart`، مثل `if (state is HadithLoaded)`). فإضافة حالة سادسة هناك لن تكسر البناء.
-- أما تأثيراته لمرة واحدة (one-shot effects) فمختومة: 11 ملفًا يعلن `sealed class` (مثل `RadioEffect` في `lib/features/radio_stream_channels/business_logic/radio_state.dart`)، وتقرؤه `radio_screen.dart` بـ`switch (state.effect)` مع `case null`. هذا هو النمط الذي يعلّمه هذا الدرس، وهو مستعمل فعلًا.
-- ويعلن 58 `enum` من المستوى الأعلى خارج الملفات المولّدة، مثل `RadioPhase` في ملف الراديو نفسه.
+- أما تأثيراته لمرة واحدة (one-shot effects) فمختومة: كل `sealed class` في `lib/` نوع تأثير، وعددها في البطاقة أدناه (مثل `RadioEffect` في `lib/features/radio_stream_channels/business_logic/radio_state.dart`)، وتقرؤه `radio_screen.dart` بـ`switch (state.effect)` مع `case null`. هذا هو النمط الذي يعلّمه هذا الدرس، وهو مستعمل فعلًا.
+- ويعلن عددًا كبيرًا من الـ `enum` من المستوى الأعلى خارج الملفات المولّدة (العدد في البطاقة)، مثل `RadioPhase` في ملف الراديو نفسه.
+
+<RepoSnapshot keys={['state_modelling']} />
 
 ## جرّبها بنفسك
 

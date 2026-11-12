@@ -212,7 +212,7 @@
   since: { flutter: "UI and platform threads merged: 3.29" }
   status: stable
   lessonSlug: fundamentals/flutter-engine-vs-native-ui
-  repo: "android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt, ios/Runner/AppDelegate.swift"
+  repo: "android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt, ios/Runner/AppDelegate.swift"
   verified_on: 2026-11-07
   sources:
     - https://docs.flutter.dev/resources/architectural-overview
@@ -368,3 +368,35 @@
     - https://developer.apple.com/documentation/devicecheck/dcappattestservice
     - https://developer.apple.com/documentation/devicecheck/dcdevice
     - https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity
+
+- id: swift-argument-labels
+  area: interop
+  flutter: "named parameters in braces ({required int minutes}), opt-in"
+  android: "named arguments at the call site (minutes = 190), optional"
+  ios: "every parameter has an argument label unless you write _; the label and the parameter name can differ"
+  notes_en: "In Swift the argument label is written at the call and the parameter name is used inside the function. Writing an underscore removes the label, and a labelled parameter must be labelled at the call. The Swift book describes the style as similar to an Objective-C method with names for each parameter."
+  notes_ar: "في Swift يُكتب الـ argument label عند الاستدعاء، ويُستعمل اسم المعامل (parameter name) داخل الدالة. الشرطة السفلية تحذف الـ label، والمعامل الذي له label يجب أن يُسمّى عند الاستدعاء. ويصف كتاب Swift هذا الأسلوب بأنه شبيه بدالة Objective-C لكل معامل فيها اسم."
+  status: stable
+  lessonSlug: languages/swift-first-steps
+  repo: "ios/Runner/AppDelegate.swift"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/functions/
+    - https://dart.dev/language/functions
+    - https://kotlinlang.org/docs/functions.html
+
+- id: swift-entry-point
+  area: lifecycle
+  flutter: "void main() in lib/main.dart"
+  android: "no main(): the system starts an Application and an Activity from the manifest"
+  ios: "@main on a type with a static main(), or top-level code in main.swift; at most one entry point per executable"
+  notes_en: "The @main attribute marks a structure, class or enumeration as the top-level entry point; the type must provide a static main function with no arguments. The Swift book says the code you compile to make an executable can contain at most one top-level entry point. In the B12 lab, a file with top-level statements and an @main type failed to compile with plain swiftc (observed)."
+  notes_ar: "السمة @main تعلّم struct أو class أو enum على أنه نقطة الدخول العليا، ويجب أن يوفّر النوع دالة static اسمها main بلا معاملات. ويقول كتاب Swift إن الكود الذي تبنيه لإنتاج ملف تنفيذي لا يحتوي أكثر من نقطة دخول عليا واحدة. وفي مختبر B12 فشل ملف فيه تعليمات عليا ونوع @main في التجميع بـ swiftc العادي (ملاحظة من التجربة)."
+  status: stable
+  lessonSlug: languages/swift-first-steps
+  repo: "ios/Runner/AppDelegate.swift"
+  verified_on: 2026-11-12
+  verify: [android, notes]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/attributes/
+    - https://dart.dev/language/functions

@@ -50,3 +50,10 @@ Written by three parallel forks; each log has the claims/sources table and the t
 - `research/part-b-batch1-kotlin-enums-sealed-kotlin-generics-interfaces.md` (B5, B6)
 
 Run environment for all labs: Dart 3.12.2, kotlinc 2.3.20 on JRE 21.0.12, Swift 6.2.4 (every Swift lab compiled and run in `-swift-version 5` and `-swift-version 6`).
+
+## Batch 2 (B7 to B12) source logs and addendum
+- `research/part-b-batch1-addendum.md` (concepts null-safety, value-class, singleton; snapshot keys and the commands that measured them)
+- `research/part-b-batch2-kotlin-extensions-lambdas-kotlin-collections.md` (B7, B8)
+- `research/part-b-batch2-kotlin-errors-kotlin-coroutines-basics.md` (B9, B10)
+- `research/part-b-batch2-kotlin-flow-basics-swift-first-steps.md` (B11, B12)
+kotlinx-coroutines-core-jvm 1.11.0 was re-downloaded on 2026-11-12 (the scratchpad copy had been cleaned) and its SHA-1 matched Maven Central again: `3d57dc678bd8d72a60e7adf0eca5c54e3f4f4b79`.

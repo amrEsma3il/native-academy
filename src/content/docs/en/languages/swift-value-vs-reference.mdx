@@ -1,0 +1,449 @@
+---
+title: "Value vs reference types: struct vs class"
+description: "What Swift's struct and class do when you assign, pass and store them, side by side with Dart classes and records and Kotlin classes and data classes, with every snippet compiled and run."
+kind: lesson
+goal: "Predict what happens to the original when you copy a struct and when you copy a class, use let, var, mutating and inout correctly, tell identity from equality, and choose between struct and class."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-optionals]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (classes are reference types; records are immutable values)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [value-class]
+feedsInto: [M1, M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A struct is a photocopy: pass it on and the other person can scribble on their copy without touching yours; a class is a key to one shared notebook: everyone holding a key sees every change.
+
+## Why it exists, and a short history
+
+In Dart and Kotlin every class you write is a reference type, so "copy" almost always means "share". Swift gives you both. The language guide says a **value type** is "a type whose value is copied when it's assigned to a variable or constant, or when it's passed to a function", and that all structures and enumerations are value types, as are the basic types: integers, floating-point numbers, Booleans, strings, arrays and dictionaries are implemented as structures. Classes are reference types: they "are not copied" on assignment or passing; a reference to the same instance is used. The guide gives its guideline plainly: prefer structures because they are easier to reason about, and use classes when they are appropriate or necessary, so most custom types are structures and enumerations. Apple's page "Choosing Between Structures and Classes" lists the reasons to pick a class: Objective-C interoperability, and when you need to control the identity of the data. In the app's iOS code the three behaviour types are classes that extend `NSObject` and conform to framework protocols (a plugin, an audio player delegate and a notification center delegate), and the one data-carrying type, the notification payload, is a struct.
+
+## Step by step
+
+Terms first:
+- **Value type**: copied on assignment and when passed. Swift structs, enums, tuples, and the standard collections.
+- **Reference type**: assigned and passed as a reference to the same instance. Swift classes.
+- **Identity**: "is it the same instance?" (`===`). **Equality**: "do they hold the same values?" (`==`).
+- **Memberwise initializer**: the initializer Swift generates for a struct from its properties.
+- **mutating**: a keyword on a struct method that is allowed to change the struct's own properties.
+- **inout**: a parameter that is copied in and copied back out.
+
+### 1. Declare a struct and a class
+
+`struct Slot { var name: String; var minutes: Int }` gets a memberwise initializer for free: `Slot(name: "Fajr", minutes: 25)`. The class version in the lab needed an `init` that we wrote ourselves.
+
+### 2. Assign a struct: you get a copy
+
+`var s2 = s1; s2.minutes = 5` changes `s2` only. `s1` still says 25. The language guide shows the same with a `Resolution` struct and an enum.
+
+### 3. Assign a class: you get the same instance
+
+`let r2 = r1; r2.minutes = 5` changes what `r1` sees too, because both names refer to one instance. Identity operators tell you: `r1 === r2` is true. The guide notes this is harder to reason about, because code far apart can change the same instance.
+
+### 4. `let` means different things
+
+`let s = Slot(...)` makes the whole struct constant: you cannot change `s.minutes`. `let r = Reminder(...)` makes only the reference constant: you can still change `r.minutes`. The guide says the constant reference's value does not change; it is the instance's property that does.
+
+### 5. mutating and inout
+
+A struct method that changes the struct's own properties must be marked `mutating`, and can then be called only on a `var`. A function that must change a struct you give it takes it as `inout` and you pass it with `&`. A class method needs neither word.
+
+### 6. Collections copy as values
+
+`var ys = xs` followed by `ys[0].minutes = 99` does not change `xs` when the elements are structs. The guide adds that arrays, dictionaries and strings share storage lazily and copy just before a change, so the behaviour is always as if a copy took place immediately. If the elements are class instances, the array copy is separate but the instances inside are still shared.
+
+### 7. Compare by value or by identity
+
+A struct has no `==` until you add `Equatable` (a simple struct with equatable fields gets it synthesized). `===` works only on class instances. For a class, `==` is whatever you define, and without it the language gives you nothing to compare except identity.
+
+### 8. Choose
+
+Start with a struct. Move to a class when a framework needs a class (Objective-C), or when the thing has an identity you must preserve, such as a player, a delegate or a shared connection.
+
+## See it
+
+<Mermaid
+	caption="Assignment copies a struct, but it only adds another name for a class instance."
+	chart={`flowchart LR
+    subgraph V["struct: var s2 = s1"]
+      S1["s1: Slot (25)"]
+      S2["s2: Slot (25), a copy"]
+    end
+    subgraph R["class: let r2 = r1"]
+      R1["r1"] --> I["one Reminder (25)"]
+      R2["r2"] --> I
+    end`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+The same small task in all three languages: copy a reminder and change the copy, pass it to a function that adds 10, copy a list of them, and compare. Dart has no struct, so the "value" is a record; Kotlin's closest is a data class, but it is still a reference type, as the next section shows. All three tabs are complete programs.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="vr.dart (dart run vr.dart)"
+// Dart: every class is a reference type. A record is the closest thing to a value.
+class Reminder {
+  Reminder(this.name, this.minutes);
+  String name;
+  int minutes;
+}
+
+typedef Slot = ({String name, int minutes});
+
+void bumpClass(Reminder r) => r.minutes += 10;
+Slot bumpValue(Slot s) => (name: s.name, minutes: s.minutes + 10);
+
+void main() {
+  final r1 = Reminder('Fajr', 25);
+  final r2 = r1;
+  r2.minutes = 5;
+  print('class:  r1=${r1.minutes} r2=${r2.minutes} same=${identical(r1, r2)}');
+
+  const Slot s1 = (name: 'Fajr', minutes: 25);
+  var s2 = s1;
+  s2 = (name: s2.name, minutes: 5);
+  print('value:  s1=${s1.minutes} s2=${s2.minutes}');
+
+  bumpClass(r1);
+  print('after bumpClass: r1=${r1.minutes}');
+  s2 = bumpValue(s2);
+  print('after bumpValue: s2=${s2.minutes}');
+
+  final xs = <Slot>[s1];
+  final ys = List<Slot>.of(xs);
+  ys[0] = (name: 'Fajr', minutes: 99);
+  print('arrays of value: xs=${xs[0].minutes} ys=${ys[0].minutes}');
+
+  final rs = <Reminder>[r1];
+  final qs = List<Reminder>.of(rs);
+  qs[0].minutes = 77;
+  print('arrays of class: rs=${rs[0].minutes} qs=${qs[0].minutes}');
+
+  print('equal: ${s1 == (name: 'Fajr', minutes: 25)} ${identical(r1, Reminder('Fajr', 15))} ${identical(r1, r1)}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Vr.kt (kotlinc Vr.kt -d out, then java -cp out:kotlin-stdlib.jar VrKt)"
+// Kotlin: every class (data classes too) is a reference type; copy() makes a new instance.
+class Reminder(var name: String, var minutes: Int)
+
+data class Slot(val name: String, val minutes: Int)
+
+fun bumpClass(r: Reminder) { r.minutes += 10 }
+fun bumpValue(s: Slot): Slot = s.copy(minutes = s.minutes + 10)
+
+fun main() {
+    val r1 = Reminder("Fajr", 25)
+    val r2 = r1
+    r2.minutes = 5
+    println("class:  r1=${r1.minutes} r2=${r2.minutes} same=${r1 === r2}")
+
+    val s1 = Slot("Fajr", 25)
+    var s2 = s1
+    s2 = s2.copy(minutes = 5)
+    println("value:  s1=${s1.minutes} s2=${s2.minutes}")
+
+    bumpClass(r1)
+    println("after bumpClass: r1=${r1.minutes}")
+    s2 = bumpValue(s2)
+    println("after bumpValue: s2=${s2.minutes}")
+
+    val xs = mutableListOf(s1)
+    val ys = xs.toMutableList()
+    ys[0] = Slot("Fajr", 99)
+    println("arrays of value: xs=${xs[0].minutes} ys=${ys[0].minutes}")
+
+    val rs = mutableListOf(r1)
+    val qs = rs.toMutableList()
+    qs[0].minutes = 77
+    println("arrays of class: rs=${rs[0].minutes} qs=${qs[0].minutes}")
+
+    println("equal: ${s1 == Slot("Fajr", 25)} ${r1 === Reminder("Fajr", 15)} ${r1 === r1}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="vr.swift (swiftc vr.swift -o vr)"
+// Swift: struct is a value type (copied on assignment); class is a reference type.
+final class Reminder {
+    var name: String
+    var minutes: Int
+    init(name: String, minutes: Int) {
+        self.name = name
+        self.minutes = minutes
+    }
+}
+
+struct Slot: Equatable {
+    var name: String
+    var minutes: Int
+}
+
+func bumpClass(_ r: Reminder) { r.minutes += 10 }
+func bumpValue(_ s: inout Slot) { s.minutes += 10 }
+
+let r1 = Reminder(name: "Fajr", minutes: 25)
+let r2 = r1
+r2.minutes = 5
+print("class:  r1=\(r1.minutes) r2=\(r2.minutes) same=\(r1 === r2)")
+
+let s1 = Slot(name: "Fajr", minutes: 25)
+var s2 = s1
+s2.minutes = 5
+print("value:  s1=\(s1.minutes) s2=\(s2.minutes)")
+
+bumpClass(r1)
+print("after bumpClass: r1=\(r1.minutes)")
+bumpValue(&s2)
+print("after bumpValue: s2=\(s2.minutes)")
+
+let xs = [s1]
+var ys = xs
+ys[0].minutes = 99
+print("arrays of value: xs=\(xs[0].minutes) ys=\(ys[0].minutes)")
+
+let rs = [r1]
+let qs = rs
+qs[0].minutes = 77
+print("arrays of class: rs=\(rs[0].minutes) qs=\(qs[0].minutes)")
+
+print("equal: \(s1 == Slot(name: "Fajr", minutes: 25)) \(r1 === Reminder(name: "Fajr", minutes: 15)) \(r1 === r1)")
+```
+
+</TabItem>
+</Tabs>
+
+Output, captured when run here:
+
+```text title="output (identical in Dart, Kotlin, and Swift in both language modes)"
+class:  r1=5 r2=5 same=true
+value:  s1=25 s2=5
+after bumpClass: r1=15
+after bumpValue: s2=15
+arrays of value: xs=25 ys=99
+arrays of class: rs=77 qs=77
+equal: true false true
+```
+
+Read the last two lines of the Swift tab closely. `let qs = rs` followed by `qs[0].minutes = 77` is allowed even though `qs` is a `let`, because the array holds references and the change goes to the shared instance. And `Reminder(...)` compared with `===` is `false` even though it holds the same numbers: identity, not equality.
+
+A Kotlin data class is not a value type. We checked with `val a = Slot(...)`, `val b = a`, `val c = a.copy()`: `a === b` printed `true`, `a === c` printed `false`, and `a == c` printed `true`. Assigning shares; only `copy()` makes a new instance, and equality is by content.
+
+Now the same mistake in each language: change a property of a value you declared as constant. This is what each tool said:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="dart run (compile error, record field)"
+e1.dart:4:5: Error: The setter 'minutes' isn't defined for the type '({int minutes, String name})'.
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="kotlinc (compile error, val property)"
+E1.kt:4:7: error: 'val' cannot be reassigned.
+    s.minutes = 5
+      ^^^^^^^
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="swiftc, Swift 6 mode (let struct)"
+e1.swift:3:3: error: cannot assign to property: 's' is a 'let' constant
+```
+
+</TabItem>
+</Tabs>
+
+## More Swift: mutating, and a class that needs no keyword
+
+```swift title="m.swift (swiftc m.swift -o m)"
+struct Counter {
+    var count = 0
+    // mutating lets a method change the struct's own properties.
+    mutating func increment() { count += 1 }
+    func doubled() -> Counter { Counter(count: count * 2) }
+}
+var c = Counter()
+c.increment()
+c.increment()
+let d = c.doubled()
+print(c.count, d.count)
+
+final class Box {
+    var count = 0
+    func increment() { count += 1 }   // no mutating keyword for classes
+}
+let b = Box()
+b.increment()
+print(b.count)
+```
+
+```text title="output (Swift 5 and Swift 6 mode)"
+2 4
+1
+```
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="let on a struct freezes the whole value; let on a class freezes only the reference">
+`let s = Slot(name: "Fajr", minutes: 25)` then `s.minutes = 5` failed with `cannot assign to property: 's' is a 'let' constant`. A function parameter is a constant too: `func shorten(_ s: Slot) { s.minutes = 5 }` failed with the same message. A `let` class instance accepts `r.minutes = 5`, as the output above shows. In Dart a `final` object also accepts changes to its fields.
+</Callout>
+
+<Callout type="pitfall" title="A struct method needs mutating to change itself">
+`func increment() { count += 1 }` inside a struct failed with `left side of mutating operator isn't mutable: 'self' is immutable`. Mark the method `mutating` and call it on a `var`.
+</Callout>
+
+<Callout type="pitfall" title="== and === are not interchangeable">
+A struct without `Equatable` rejects `==`: `binary operator '==' cannot be applied to two 'Slot' operands`. And `===` on a struct failed with `argument type 'Slot' expected to be an instance of a class or class-constrained type`. Add `Equatable` for value comparison; use `===` only on class instances. In Kotlin `==` on a data class compares content and `===` compares identity, as in our lab.
+</Callout>
+
+<Callout type="pitfall" title="A copied array of objects still shares the objects">
+In the output above, `arrays of class: rs=77 qs=77` shows that copying the array did not copy the `Reminder` it holds. This is the same as Dart's `List.of` and Kotlin's `toMutableList`: the list is new, the objects are not.
+</Callout>
+
+What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
+
+- On the Dart side, `ThemeState` is the app's value-style object and `DioClient` is its shared singleton; see the card below.
+- The Swift files under `ios/Runner/Adhan/` declare `AdhanPlayer`, `AdhanNotificationCenterDelegate` and `IosAdhanBridge` as classes, `AdhanNotificationPayload` as a struct whose five properties are all `let`, and `AdhanSoundLibrary` as an enum with no cases that only holds static members. `AppDelegate` is a class too.
+
+<RepoSnapshot keys={['value_class_usage', 'singleton_usage']} />
+
+## Run it yourself
+
+**Dart**: save `vr.dart` and run `dart run vr.dart`.
+
+**Kotlin**: save `Vr.kt`, compile it with `~/tools/kotlinc/bin/kotlinc Vr.kt -d out`, and run `java -cp out:$HOME/tools/kotlinc/lib/kotlin-stdlib.jar VrKt`.
+
+**Swift**: save `vr.swift` and run `swiftc -swift-version 5 vr.swift -o vr5 && ./vr5`, then the same with `-swift-version 6`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="What does each line print?">
+Given `struct Slot { var minutes: Int }`, `var a = Slot(minutes: 1)`, `var b = a`, `b.minutes = 2`, say what `a.minutes` is. Then change `struct` to `final class` (with an `init`) and `var` to `let`, and say what `a.minutes` is now. Write both answers before you run anything.
+
+<Criteria>
+- Both answers written before running.
+- One sentence on why they differ.
+- Both programs compiled and run.
+</Criteria>
+<Hint>Ask whether `var b = a` makes a second instance or a second name.</Hint>
+<Solution>
+For the struct, `a.minutes` is 1. For the class, it is 2, because `b` and `a` name one instance. The struct is copied on assignment and the class is not.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Port the reminder lab">
+Write the Swift program yourself from the Dart tab, without copying the Swift tab. Use a final class, a struct with `Equatable`, `inout` for the struct bump, and an array copy for each. Compile in both language modes and compare the output with the seven lines above.
+
+<Criteria>
+- Compiles in `-swift-version 5` and `-swift-version 6` without a warning.
+- Prints the same seven lines.
+- One sentence on why `arrays of class` shows 77 twice.
+</Criteria>
+<Hint>The Dart record `({String name, int minutes})` becomes a Swift struct, and Dart's `identical` becomes `===`.</Hint>
+<Solution>
+Our version printed the seven lines in both modes. A typical answer for the last item: the copied array holds the same references, so a change through one array is visible through the other.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Classify the app's Swift types">
+Open the Swift files under `ios/Runner/Adhan/` (read only, do not edit). For every `class`, `struct` and `enum` declaration, say which kind it is and whether you would keep that choice if you rewrote it. Then say what you would need to change if `AdhanNotificationPayload` became a class.
+
+<Criteria>
+- Every type named with its kind.
+- A reason for each, using identity, shared state, Objective-C or "just data".
+- For the payload: what depends on it being a struct.
+</Criteria>
+<Hint>Look at what each type does: holds data, plays audio, receives system callbacks, or only groups constants.</Hint>
+<Solution>
+On 2026-11-12 the Adhan files declared `AdhanPlayer`, `AdhanNotificationCenterDelegate` and `IosAdhanBridge` as classes (they own state, receive system or plugin callbacks, and are inherited from or conform to Objective-C-based types), `AdhanNotificationPayload` as a struct with five `let` properties, and `AdhanSoundLibrary` as an enum with no cases, used as a namespace for static members. Keeping them as they are is reasonable. Making the payload a class would add reference sharing with no gain: its properties are constants and it is a parsed copy of what Dart sent. The failable `init?` could stay, and the cost would be that two holders could now share one instance and would have to think about identity.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="After `var b = a` where a is a Swift struct, `b.x = 9` changes what?"
+	options={['Both a and b', 'Only b', 'Only a', 'Nothing, it does not compile']}
+	answer={1}
+	explain="A struct is a value type: the guide says it is copied when assigned to a variable or constant, so a and b are separate instances."
+/>
+<Question
+	id="q2"
+	prompt="After `let r2 = r1` where r1 is a class instance, which is true?"
+	options={['r2 is a copy', 'r1 === r2 is true', 'r2 cannot change r1', 'Both are nil']}
+	answer={1}
+	explain="Classes are reference types: assignment makes a second name for the same instance, and the identity operator === reports it."
+/>
+<Question
+	id="q3"
+	prompt="Why can you write `r.minutes = 5` when `r` is a `let` class instance?"
+	options={['let is ignored for classes', 'let fixes the reference, not the instance\'s properties', 'It is a compiler bug', 'Only inside init']}
+	answer={1}
+	explain="The language guide says the constant reference itself does not change; it is a property of the underlying instance that changes."
+/>
+<Question
+	id="q4"
+	prompt="What does a struct method need if it changes the struct's own properties?"
+	options={['The inout keyword on the method', 'The mutating keyword, and a var to call it on', 'It must return a new struct', 'Nothing']}
+	answer={1}
+	explain="Our lab got left side of mutating operator isn't mutable: self is immutable without it. With mutating, calling increment twice made count 2."
+/>
+<Question
+	id="q5"
+	prompt="Is a Kotlin data class a value type?"
+	options={['Yes, like a Swift struct', 'No, it is a reference type; copy() makes a new instance', 'Only when it has val properties', 'Only inside a list']}
+	answer={1}
+	explain="In our lab val b = a gave a === b true, and only copy() produced a different instance, while == compared content."
+/>
+<Question
+	id="q6"
+	prompt="Which reason does Apple's page give for choosing a class over a structure?"
+	options={['Classes are always faster', 'Objective-C interoperability, or needing to control identity', 'Structs cannot have methods', 'Structs cannot be in arrays']}
+	answer={1}
+	explain="The page says use structures by default, and use classes when you need Objective-C interoperability or need to control the identity of the data."
+/>
+</Quiz>
+
+## Further reading
+
+- [Structures and Classes (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/)
+- [Methods: mutating (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/methods/)
+- [Choosing Between Structures and Classes (Apple)](https://developer.apple.com/documentation/swift/choosing-between-structures-and-classes)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** you write your first iOS screen, and in **M5** you model state. Deciding whether a thing is a struct (a value you copy) or a class (an identity you share) is the first decision for every new type.
+</FeedsInto>

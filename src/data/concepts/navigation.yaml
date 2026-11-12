@@ -41,7 +41,7 @@
   notes_ar: "فتح شاشة معيّنة من رابط. lnastaqim يتعامل مع `qr://muslim.lnastaqim` في Android فقط، وملف Info.plist في iOS لا يسجّل أي URL scheme."
   status: stable
   lessonSlug: android/deep-links
-  repo: "android/app/src/main/kotlin/com/example/lnastaqim/MainActivity.kt"
+  repo: "android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt"
   verified_on: 2026-11-03
   sources:
     - https://docs.flutter.dev/ui/navigation/deep-linking
@@ -59,7 +59,7 @@
   since: { ios: "App protocol: iOS 14" }
   status: stable
   lessonSlug: fundamentals/app-startup-first-frame
-  repo: "lib/main_lnastaqim_dev.dart, lib/main.dart"
+  repo: "lib/main_nastaqim_dev.dart, lib/main.dart"
   verified_on: 2026-11-03
   sources:
     - https://developer.android.com/topic/performance/vitals/launch-time

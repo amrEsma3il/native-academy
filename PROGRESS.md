@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-11-07. State: **Part B batch 1 (B1 to B6) done; gate passed, waiting for approval.** Part B batches 2 to 4 NOT started. Compare the next gate against Baseline 6 below.
+Last updated: 2026-11-07. State: **Part B batch 2 (B7 to B12) done; gate passed, waiting for approval.** Batch 1 approved. Part B batches 3 and 4 NOT started. Compare the next gate against Baseline 8 below.
 
 ## Git baseline (use for every gate report)
 
@@ -73,6 +73,30 @@ Gate check, 2026-11-03 (end of Phase 1): HEAD is now `6b06809` ("feat(calendar):
  M pubspec.lock
 ?? docs/calendar_plan.md
 ```
+
+## Part B, batch 2 (B7 to B12) and the batch 1 addendum, gate report (2026-11-12)
+
+Baseline 7 (session start, `git status --porcelain` plus HEAD): HEAD `534695a` ("fix(home): respect the status bar inset in the home header and hang the occasion string between the icons") on `features/batch-1`; modified: lib/features/home/presentation/view/home_view.dart; untracked: docs/backend_api_spec.md, docs/f3_investigation.md, docs/features_plan.md, docs/fixes_plan.md, docs/memorial_drawer_item_reference.html, docs/memorial_popup_design_reference.html, docs/memorial_popup_v2_reference.html, lib/features/home/presentation/widgets/home_scroll.dart, test/features/home/home_scroll_test.dart.
+Baseline 8 (retaken at this gate): HEAD `4e79101` ("fix(home): keep the home top fixed when pulled down") on `features/batch-1`; modified: lib/features/calender/presentation/widgets/calendar_month_view.dart, test/features/calender/calendar_page_test.dart; untracked: the seven docs/ files above (backend_api_spec.md, f3_investigation.md, features_plan.md, fixes_plan.md and the three memorial_*_reference.html). The home files were committed and the calendar files are new modifications: all your own work on the app, not mine. Nothing outside `_study/native-academy/` was written by this work (the forks wrote only inside it and the scratchpad).
+
+Batch 1 addendum (owner request): concepts `null-safety`, `value-class`, `singleton` added to concepts/state.yaml with sources (verified_on 2026-11-12); repo-snapshot keys `nullable_usage`, `value_class_usage`, `singleton_usage`, `state_modelling`, `interface_ports` added (counts re-measured at HEAD 534695a, commands in research/part-b-batch1-addendum.md); B3 now has `concepts: [null-safety]` (no longer empty) and B3 to B6 carry RepoSnapshot cards in both languages.
+
+| Lesson | Slug | Status |
+|---|---|---|
+| B7 | kotlin-extensions-lambdas | done (en + ar); real outputs prove scope-function receivers and returns |
+| B8 | kotlin-collections | done; read-only views and sequence laziness proved with printed order |
+| B9 | kotlin-errors | done; no checked exceptions, Result limits |
+| B10 | kotlin-coroutines-basics | done; coroutines 1.11.0 (SHA-1 re-verified 2026-11-12), thread names and structured concurrency proved |
+| B11 | kotlin-flow-basics | done; cold vs hot proved; Dart Stream and Cubit compared |
+| B12 | swift-first-steps | done; first Swift-led lesson, real argument-label and switch errors, `@main` vs top-level code |
+
+Method as in batch 1 (parallel forks under isolation rules; every snippet compiled and run: Dart 3.12.2, kotlinc 2.3.20 on JRE 21, kotlinx-coroutines-core-jvm 1.11.0, Swift 6.2.4 in `-swift-version 5` and `6`). Source logs: research/part-b-batch2-*.md.
+
+Gate: `npm run check` passed first time: astro check, build, 9 content checks, Playwright 369 passed, 56 skipped (screenshots only), 0 failed. Pagefind index complete (no zero-byte files; D-037 check).
+
+Repo rename (found during the addendum, not requested): on 2026-11-08 commit 06f5483 renamed the Kotlin package, native channels and local keys (`com.islamic.nastaqim`, `qr.nastaqim/channel`, `qr.nastaqim/events`, `nastaqim/ios_adhan`, `lib/main_nastaqim_dev.dart`). Fixed: the stale path and channel names in A1, A5, B1, B2 and the `native-channel` concept, plus four concept `repo:` paths and two snapshot values. NOT done: a full re-scan of repo-snapshot.yaml, whose other facts were recorded between 2026-11-03 and 2026-11-07 and may have drifted; `cleanup_in_close` has a bare file name as source and `localization_setup` uses a glob. Decision for the owner: approve a read-only snapshot re-scan session (D-038).
+
+Known gaps for the Part B close-out list (batch 2): Android lifecycle-aware Flow collection, `Dispatchers.Main`, `viewModelScope`, `repeatOnLifecycle` are docs-only (no Android environment); "Dart `Future` has no cancel" and "Dart has no `Result` type" are inferred from API pages; the StateFlow conflation result `[12, 20, 22]` depends on scheduling (stated as an observation); repo counts (7 `Future.wait`, 0 `Isolate.run`/`compute`, 3 `dart:isolate` imports, 0 `kotlinx.coroutines` imports) are not yet snapshot keys. Concept ids proposed by the forks and NOT added (B7 to B12 use `concepts: []` except where existing ids apply): `kotlin-flow`, `state-flow`, `swift-async-stream`, `swift-argument-labels`, `swift-entry-point`; snapshot keys `ios.app_delegate.main_attribute`, `ios.app_delegate.static_let`.
 
 ## Part B, batch 1 (B1 to B6), gate report (2026-11-07)
 
@@ -258,3 +282,11 @@ Batch 3 gate (2026-11-07): `npm run check` passed (astro check 0 errors, build, 
 
 Baseline 3 (taken at the batch 3 gate): HEAD 01aea54; modified: ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved, ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved, lib/features/calender/business_logic/calendar_entries_cubit.dart, lib/features/calender/business_logic/calendar_entries_state.dart, lib/features/calender/presentation/view/screens/calender_view.dart, lib/features/calender/presentation/widgets/calendar_texts.dart, lib/features/quran_sound_player/presentation/widgets/surah_slider_widget.dart, macos/Podfile, macos/Runner.xcodeproj/project.pbxproj, pubspec.lock; untracked: docs/fixes_plan.md, lib/features/calender/presentation/widgets/undo_countdown_ring.dart, test/features/calender/calendar_undo_test.dart.
 
+
+## Re-scan session (2026-11-12) before batch 3
+Baseline 9: HEAD c98f438, branch features/batch-1. Modified (user's work): lib/features/home/presentation/widgets/occasion_{ambient,palette,pieces,scenery}.dart; untracked: 8 docs/ files, occasion_{alloc,glow,premium}.dart, test/features/home/occasions/{failures/,occasion_premium_test.dart}. Compared with Baseline 8 (HEAD 4e79101): the calendar files were committed; the home occasion files are new user work. Nothing outside _study/native-academy/ was written by me.
+Done: full repo-snapshot re-scan (see DECISIONS D-038 update), 5 concept ids and 2 AppDelegate snapshot keys added with sources. Batch size for the rest of Part B is 4 lesson pairs (owner decision). Next: batch 3 = B13 to B16.
+Re-scan gate: `npm run check` passed (astro check, build, 9 content checks, Playwright; see the batch 2 numbers for the baseline of 369 passed, 56 skipped).
+
+## Batch 3 gate (2026-11-12): B13 to B16 (4 pairs)
+Done: swift-optionals, swift-value-vs-reference, swift-enums-associated-values, swift-protocols-generics (en + ar). `npm run check` passed: astro check, build, 9 content checks, Playwright 405 passed, 56 skipped, 0 failed. Baseline 10 at the gate: HEAD 67de621 (was c98f438; the user committed their occasion work). Nothing outside _study/native-academy/ was written by me. Next: batch 4 = B17 swift-extensions-closures plus B18 to B20 (4 pairs per batch from now on).

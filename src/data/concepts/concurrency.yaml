@@ -151,3 +151,50 @@
     - https://kotlinlang.org/docs/shared-mutable-state-and-concurrency.html
     - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/
 
+
+- id: kotlin-flow
+  area: concurrency
+  flutter: "Stream (async* generator or StreamController)"
+  android: "Flow: a cold flow built with flow { emit(...) }"
+  ios: "AsyncStream / AsyncSequence"
+  notes_en: "A cold flow is a recipe: nothing runs until a collector calls collect, and each new collector starts a new execution of the flow. A single-subscription Dart Stream is also started by its listener; a broadcast Stream is closer to a hot flow."
+  notes_ar: "الـ cold flow وصفة: لا يعمل شيء حتى يستدعي collector الدالة collect، وكل collector جديد يبدأ تنفيذًا جديدًا للـ flow. الـ Stream أحادي المشترك في Dart يبدأ هو أيضًا عند الاستماع، أما الـ broadcast Stream فأقرب إلى الـ hot flow."
+  status: stable
+  lessonSlug: languages/kotlin-flow-basics
+  verified_on: 2026-11-12
+  sources:
+    - https://kotlinlang.org/docs/coroutines-flow.html
+    - https://dart.dev/libraries/async/creating-streams
+    - https://dart.dev/libraries/async/using-streams
+
+- id: state-flow
+  area: concurrency
+  flutter: "Cubit state (BlocBase.state and BlocBase.stream)"
+  android: "StateFlow / MutableStateFlow"
+  ios: "no single type; an observable property or an AsyncStream you hold yourself"
+  notes_en: "A hot flow that always has a value, readable through value. Updates are conflated: a slow collector skips intermediate values and sees the latest, and equal consecutive values are suppressed (equality-based, like distinctUntilChanged). The Cubit comparison is a design analogy, and the Swift column is the lesson's own mapping, not a docs claim."
+  notes_ar: "هو flow ساخن (hot) له قيمة دائمًا يمكن قراءتها عبر value. التحديثات تُدمج (conflation): المستهلك البطيء يتخطى القيم الوسيطة ويرى الأحدث، والقيم المتتالية المتساوية لا تُصدَر (مقارنة بالمساواة كما في distinctUntilChanged). مقارنة الـ Cubit تشبيه تصميمي، وعمود Swift هو ربط الدرس نفسه وليس ادعاءً من التوثيق."
+  status: stable
+  lessonSlug: languages/kotlin-flow-basics
+  verified_on: 2026-11-12
+  verify: [ios, notes]
+  sources:
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-state-flow/
+    - https://kotlinlang.org/docs/coroutines-flow.html
+    - https://pub.dev/packages/bloc
+
+- id: swift-async-stream
+  area: concurrency
+  flutter: "Stream / StreamController"
+  android: "callbackFlow or a Flow built from callbacks"
+  ios: "AsyncStream with a continuation"
+  notes_en: "An asynchronous sequence created from a closure that receives a continuation: you yield elements into it and call finish when there are no more. It is meant to adapt callback- or delegation-based APIs, and you read it with for await. By default its buffer is unbounded. The Android column (callbackFlow) is the lesson's mapping and is not in the Apple page."
+  notes_ar: "تسلسل غير متزامن يُنشأ من closure يستقبل continuation: تضع العناصر فيه بـ yield وتستدعي finish حين لا يبقى شيء. الغرض منه تكييف الـ APIs القائمة على callbacks أو delegates، وتقرؤه بـ for await. الحد الافتراضي للـ buffer غير محدود. عمود Android (callbackFlow) هو ربط الدرس نفسه وليس في صفحة Apple."
+  since: { ios: "iOS 13.0 (as listed on the Apple page)" }
+  status: stable
+  lessonSlug: languages/kotlin-flow-basics
+  verified_on: 2026-11-12
+  verify: [android]
+  sources:
+    - https://developer.apple.com/documentation/swift/asyncstream
+    - https://dart.dev/libraries/async/creating-streams

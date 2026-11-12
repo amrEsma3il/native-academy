@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "2.3 (kotlinc 2.3.20 in the lab; JDK 21)"
   swift: "6.2 (swiftc 6.2.4, compiled in Swift 5 and Swift 6 modes)"
 verified_on: 2026-11-07
-concepts: [immutable-state-model]
+concepts: [immutable-state-model, value-class, singleton]
 feedsInto: [M1, M5]
 ---
 
@@ -99,7 +99,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 تنمذج التبويبات الثلاثة `Reciter` نفسه وسجلًّا واحدًا نفسه. وSwift تُدرَّس في B12 وB14؛ وتبويبها معاينة تعرض الـ structs التي تتصرف كالـ data classes دون الكلمة `data`.
 
-<ConceptTable ids={['immutable-state-model']} />
+<ConceptTable ids={['immutable-state-model', 'value-class', 'singleton']} />
 
 <Tabs syncKey="language">
 <TabItem label="Dart">
@@ -463,7 +463,7 @@ public final class AdhanPlayer: NSObject, AVAudioPlayerDelegate {
   public static let shared = AdhanPlayer()
 ```
 
-<RepoSnapshot keys={['ios_swift_version']} />
+<RepoSnapshot keys={['value_class_usage', 'singleton_usage', 'ios_swift_version']} />
 
 ## جرّبها بنفسك
 

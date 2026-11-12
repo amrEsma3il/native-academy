@@ -19,6 +19,7 @@ feedsInto: [M1]
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import Callout from '../../../../components/Callout.astro';
 import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
 import Verify from '../../../../components/Verify.astro';
 import Mermaid from '../../../../components/Mermaid.astro';
 import Task from '../../../../components/Task.astro';
@@ -335,10 +336,12 @@ In Dart, `implements` takes the interface only. You provide every member yoursel
 Kotlin's page says a functional interface can have several non-abstract members but only one abstract member, and then a lambda converts to it. In Dart the equivalent is a plain function type.
 </Callout>
 
-What does lnastaqim do? These facts were checked read-only on 2026-11-07, and counts may drift.
+What does lnastaqim do? These facts were checked read-only; the card below has the scan date and the counts, which drift.
 
-- It uses interfaces as **ports**: `lib/core/ports/` holds 11 files, and 20 declarations in `lib/` are `abstract interface class`, for example `CalendarReminderPort` (`lib/core/ports/calendar_reminder_port.dart`), whose comment says it is what the calendar editor needs from the reminder machinery, "without knowing about notifications". `TafseerCubit` declares `implements TafseerAyahPort` (`lib/features/tafaseer/business_logic/tafseer_cubit.dart`, line 12).
-- It has one `mixin` declaration in `lib/`, and one bounded generic function: `T pick<T extends Enum>` in `lib/features/calender/models/calendar_entry.dart`, line 106.
+- It uses interfaces as **ports**: `lib/core/ports/` holds the ports, and many declarations in `lib/` are `abstract interface class` (the counts are on the card below), for example `CalendarReminderPort` (`lib/core/ports/calendar_reminder_port.dart`), whose comment says it is what the calendar editor needs from the reminder machinery, "without knowing about notifications". `TafseerCubit` declares `implements TafseerAyahPort` (`lib/features/tafaseer/business_logic/tafseer_cubit.dart`, line 12).
+- It has only one `mixin` declaration in `lib/`, and it sits in a generated file; it also has one bounded generic function: `T pick<T extends Enum>` in `lib/features/calender/models/calendar_entry.dart`, line 106.
+
+<RepoSnapshot keys={['interface_ports']} />
 
 ## Run it yourself
 

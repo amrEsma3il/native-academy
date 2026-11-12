@@ -113,3 +113,56 @@
     - https://kotlinlang.org/docs/sealed-classes.html
     - https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-result/
     - https://developer.apple.com/documentation/swift/result
+
+- id: null-safety
+  area: state
+  flutter: "sound null safety: String is never null, String? may be; ?., ??, ! and late"
+  android: "Kotlin T versus T?: ?. safe call, ?: Elvis, !! assertion, smart casts, let, lateinit"
+  ios: "Optional: T? with nil, optional binding (if let, guard let), ??, ! forced unwrapping"
+  notes_en: "All three make 'may be missing' part of the type, so the compiler checks it. The escape hatches (Dart `!` and `late`, Kotlin `!!` and `lateinit`, Swift `!`) turn a compile error into a run-time crash, so each one is a promise you make."
+  notes_ar: "المنصات الثلاث تجعل «قد تكون القيمة غائبة» جزءًا من النوع فيفحصها المترجم. وطرق الهروب (`!` و`late` في Dart، و`!!` و`lateinit` في Kotlin، و`!` في Swift) تحوّل خطأ الترجمة إلى انهيار وقت التشغيل، فكل واحدة منها وعد تقطعه."
+  status: stable
+  lessonSlug: languages/kotlin-null-safety
+  repo: "lib/core/models/prayers_time_model.dart, android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt"
+  verified_on: 2026-11-12
+  sources:
+    - https://dart.dev/null-safety
+    - https://dart.dev/null-safety/understanding-null-safety
+    - https://kotlinlang.org/docs/null-safety.html
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/
+
+- id: value-class
+  area: state
+  flutter: "class with == and hashCode (Equatable in this repo) or a record (Dart 3.0+)"
+  android: "data class: equals, hashCode, toString, componentN and copy are generated"
+  ios: "struct: a value type, copied on assignment, with a memberwise initializer"
+  notes_en: "Equality by content, not by identity. Kotlin generates it, Dart records get it from their shape, and a Dart class needs Equatable or hand-written code. Swift structs copy on assignment and need `Equatable` for `==`."
+  notes_ar: "المساواة بالمحتوى لا بالهوية. Kotlin يولّدها، وسجلات Dart تحصل عليها من شكلها، وصنف Dart يحتاج Equatable أو كودًا يدويًا. وتُنسخ الـ struct في Swift عند الإسناد وتحتاج `Equatable` لتعمل `==`."
+  since: { flutter: "records: Dart 3.0" }
+  status: stable
+  lessonSlug: languages/kotlin-classes-data-objects
+  repo: "lib/config/theme/business_logic/theme_cubit.dart, pubspec.yaml"
+  verified_on: 2026-11-12
+  sources:
+    - https://dart.dev/language/records
+    - https://pub.dev/packages/equatable
+    - https://kotlinlang.org/docs/data-classes.html
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/
+
+- id: singleton
+  area: state
+  flutter: "a static final instance behind a factory constructor (Dart class variables are lazily initialized)"
+  android: "object declaration: one instance, initialized thread-safely on first access"
+  ios: "static let shared: stored type properties are lazily initialized on first access, once"
+  notes_en: "One shared instance per process. Kotlin builds it into the language; Dart and Swift use a static field. In the B4 lab, Swift 6.2.4 in Swift 6 language mode rejected a shared instance of a class with mutable state (observed, not taken from a docs page)."
+  notes_ar: "نسخة مشتركة واحدة في العملية. يضمّنها Kotlin في اللغة، بينما يستعمل Dart وSwift حقلًا ساكنًا (static). وفي مختبر الدرس B4 رفض Swift 6.2.4 في وضع Swift 6 نسخة مشتركة لصنف له حالة قابلة للتغيير (ملاحظة من التجربة لا من صفحة توثيق)."
+  status: stable
+  lessonSlug: languages/kotlin-classes-data-objects
+  repo: "lib/core/network/dio_client.dart, ios/Runner/Adhan/AdhanPlayer.swift"
+  verified_on: 2026-11-12
+  verify: [notes]
+  sources:
+    - https://dart.dev/language/constructors
+    - https://dart.dev/language/variables
+    - https://kotlinlang.org/docs/object-declarations.html
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/properties/

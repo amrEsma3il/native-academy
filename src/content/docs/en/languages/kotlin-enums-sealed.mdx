@@ -19,6 +19,7 @@ feedsInto: [M1]
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import Callout from '../../../../components/Callout.astro';
 import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
 import Verify from '../../../../components/Verify.astro';
 import Mermaid from '../../../../components/Mermaid.astro';
 import Task from '../../../../components/Task.astro';
@@ -303,11 +304,13 @@ Write `data object Loading : UiState` instead of a plain `object`. Kotlin's docu
 Dart's enum page notes that all enums automatically extend `Enum` and are sealed: they cannot be subclassed, implemented or mixed in. That is why a `switch` over an enum can be exhaustive without a default.
 </Callout>
 
-What does lnastaqim do? These facts were checked read-only on 2026-11-07, and counts may drift.
+What does lnastaqim do? These facts were checked read-only; the card below has the scan date and the counts, which drift.
 
 - Its screen states are plain `abstract class` hierarchies, not sealed ones. `HadithState` (`lib/features/7adis/business_logic/a7adiths_state.dart`) has `HadithInitial`, `HadithLoading`, `HadithLoaded`, `HadithError` and `HadithDownloadProgress`, and the screen reads it with a chain of `is` checks (`lib/features/7adis/presentation/view/a7adith_screen.dart`, for example `if (state is HadithLoaded)`). Adding a sixth state there would not break the build.
-- Its one-shot effects are sealed: 11 files declare a `sealed class` (for example `RadioEffect` in `lib/features/radio_stream_channels/business_logic/radio_state.dart`), and `radio_screen.dart` reads it with `switch (state.effect)` and a `case null`. This is the pattern this lesson teaches, already in use.
-- It declares 58 top-level `enum`s outside generated files, for example `RadioPhase` in the same radio file.
+- Its one-shot effects are sealed: every `sealed class` in `lib/` is an effect type, with the count on the card below (for example `RadioEffect` in `lib/features/radio_stream_channels/business_logic/radio_state.dart`), and `radio_screen.dart` reads it with `switch (state.effect)` and a `case null`. This is the pattern this lesson teaches, already in use.
+- It declares many top-level `enum`s outside generated files (the card has the count), for example `RadioPhase` in the same radio file.
+
+<RepoSnapshot keys={['state_modelling']} />
 
 ## Run it yourself
 

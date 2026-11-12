@@ -2,7 +2,7 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 205 · done: 27 · planned: 178.
+Lessons: 205 · done: 37 · planned: 168.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
 ## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 21/25 done)
@@ -35,7 +35,7 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A24 | `api-design-auth-pagination` | API design for mobile: REST conventions, auth and token refresh, pagination, retry, errors | تصميم الـ API للموبايل: REST والمصادقة وتجديد الرمز والترقيم وإعادة المحاولة والأخطاء | intermediate | 40 | `fundamentals/networking-http-json`, `fundamentals/security-basics` | planned |
 | A25 | `crash-reporting-analytics` | Crash reporting and analytics (Crashlytics as the running example) | تقارير الأعطال والتحليلات (مع Crashlytics مثالًا) | beginner | 30 | `fundamentals/anr-and-watchdog`, `fundamentals/packaging-signing-distribution` | planned |
 
-## B. Languages · اللغات من الصفر (`languages/`, 6/23 done)
+## B. Languages · اللغات من الصفر (`languages/`, 16/23 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -45,16 +45,16 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | B4 | `kotlin-classes-data-objects` | Classes, data classes, objects | الأصناف وdata classes والـ objects | beginner | 30 | `languages/kotlin-null-safety` | done |
 | B5 | `kotlin-enums-sealed` | Enums and sealed types | الـ enums والأنواع المختومة | beginner | 30 | `languages/kotlin-classes-data-objects` | done |
 | B6 | `kotlin-generics-interfaces` | Generics and interfaces | الـ generics والواجهات | beginner | 30 | `languages/kotlin-enums-sealed` | done |
-| B7 | `kotlin-extensions-lambdas` | Extensions, lambdas, scope functions | الامتدادات والـ lambdas ودوال النطاق | beginner | 30 | `languages/kotlin-generics-interfaces` | planned |
-| B8 | `kotlin-collections` | Collections and sequences | المجموعات والـ sequences | beginner | 30 | `languages/kotlin-extensions-lambdas` | planned |
-| B9 | `kotlin-errors` | Error handling: exceptions, Result, sealed results | معالجة الأخطاء في Kotlin | beginner | 30 | `languages/kotlin-collections` | planned |
-| B10 | `kotlin-coroutines-basics` | Coroutines from zero | الـ coroutines من الصفر | beginner | 30 | `languages/kotlin-errors` | planned |
-| B11 | `kotlin-flow-basics` | Flow and StateFlow (vs Stream) | Flow وStateFlow | beginner | 30 | `languages/kotlin-coroutines-basics` | planned |
-| B12 | `swift-first-steps` | Swift first steps (vs Dart and Kotlin) | الخطوات الأولى في Swift | beginner | 30 | `languages/kotlin-flow-basics` | planned |
-| B13 | `swift-optionals` | Optionals | الـ optionals في Swift | beginner | 30 | `languages/swift-first-steps` | planned |
-| B14 | `swift-value-vs-reference` | Value vs reference types: struct vs class | أنواع القيمة مقابل المرجع | beginner | 30 | `languages/swift-optionals` | planned |
-| B15 | `swift-enums-associated-values` | Enums with associated values | الـ enums بقيم مرفقة | beginner | 30 | `languages/swift-value-vs-reference` | planned |
-| B16 | `swift-protocols-generics` | Protocols and generics | البروتوكولات والـ generics | beginner | 30 | `languages/swift-enums-associated-values` | planned |
+| B7 | `kotlin-extensions-lambdas` | Extensions, lambdas, scope functions | الامتدادات والـ lambdas ودوال النطاق | beginner | 30 | `languages/kotlin-generics-interfaces` | done |
+| B8 | `kotlin-collections` | Collections and sequences | المجموعات والـ sequences | beginner | 30 | `languages/kotlin-extensions-lambdas` | done |
+| B9 | `kotlin-errors` | Error handling: exceptions, Result, sealed results | معالجة الأخطاء في Kotlin | beginner | 30 | `languages/kotlin-collections` | done |
+| B10 | `kotlin-coroutines-basics` | Coroutines from zero | الـ coroutines من الصفر | beginner | 30 | `languages/kotlin-errors` | done |
+| B11 | `kotlin-flow-basics` | Flow and StateFlow (vs Stream) | Flow وStateFlow | beginner | 30 | `languages/kotlin-coroutines-basics` | done |
+| B12 | `swift-first-steps` | Swift first steps (vs Dart and Kotlin) | الخطوات الأولى في Swift | beginner | 30 | `languages/kotlin-flow-basics` | done |
+| B13 | `swift-optionals` | Optionals | الـ optionals في Swift | beginner | 30 | `languages/swift-first-steps` | done |
+| B14 | `swift-value-vs-reference` | Value vs reference types: struct vs class | أنواع القيمة مقابل المرجع | beginner | 30 | `languages/swift-optionals` | done |
+| B15 | `swift-enums-associated-values` | Enums with associated values | الـ enums بقيم مرفقة | beginner | 30 | `languages/swift-value-vs-reference` | done |
+| B16 | `swift-protocols-generics` | Protocols and generics | البروتوكولات والـ generics | beginner | 30 | `languages/swift-enums-associated-values` | done |
 | B17 | `swift-extensions-closures` | Extensions and closures | الامتدادات والـ closures | beginner | 30 | `languages/swift-protocols-generics` | planned |
 | B18 | `swift-collections` | Collections | المجموعات في Swift | beginner | 30 | `languages/swift-extensions-closures` | planned |
 | B19 | `swift-error-handling` | Error handling: throws, Result, typed throws | معالجة الأخطاء في Swift | beginner | 30 | `languages/swift-collections` | planned |

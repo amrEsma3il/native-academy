@@ -241,13 +241,13 @@ Product > Archive  ->  Window > Organizer  ->  Validate App  ->  Distribute App
 
 <Criteria>
 - المنصتان، لكل منهما ست خطوات على الأقل.
-- معرّفات flavor الإنتاج (`com.islam.lnastaqim`) مستعملة بصورة صحيحة.
+- معرّفات flavor الإنتاج (`com.islamic.nastaqim`) مستعملة بصورة صحيحة.
 - خطوة تكتشف التراجع إلى توقيع debug.
 - بندان على الأقل في «لا أستطيع الجزم من الملفات» (مثل فريق iOS والـ profile).
 </Criteria>
 <Hint>التراجع موجود في كتلة `buildTypes { release { ... } }`. وفي iOS تذكّر أن `project.pbxproj` لا يحوي `DEVELOPMENT_TEAM`.</Hint>
 <Solution>
-Android: اختر flavor الإنتاج؛ ارفع `+N` في `pubspec.yaml`؛ تأكد من وجود `android/key.properties` مع upload keystore (خارج Git كما يفعل `android/.gitignore`)؛ ابنِ `flutter build appbundle --flavor lnastaqim_prod` (صيغة الخيار من مفهوم الـ flavors ولم يتحقق منها هنا)؛ افحص توقيع الناتج قبل الرفع لتكتشف تراجع توقيع debug؛ ارفع إلى Play Console؛ ثم اطرحه على مسار اختبار. iOS: اختر scheme الإنتاج؛ ارفع النسخة والبناء؛ اختر فريق التوقيع في Xcode (ملف المشروع لا يسجله)؛ Product > Archive؛ Validate App؛ ارفع؛ ثم وزّع عبر TestFlight. لا يمكن الجزم من الملفات بـ: فريق Apple وحالة الـ provisioning، وإعداد Play Console (المسارات والتسجيل في Play App Signing)، والخيارات الدقيقة لأمر Flutter مع الـ flavors.
+Android: اختر flavor الإنتاج؛ ارفع `+N` في `pubspec.yaml`؛ تأكد من وجود `android/key.properties` مع upload keystore (خارج Git كما يفعل `android/.gitignore`)؛ ابنِ `flutter build appbundle --flavor nastaqim_prod` (صيغة الخيار من مفهوم الـ flavors ولم يتحقق منها هنا)؛ افحص توقيع الناتج قبل الرفع لتكتشف تراجع توقيع debug؛ ارفع إلى Play Console؛ ثم اطرحه على مسار اختبار. iOS: اختر scheme الإنتاج؛ ارفع النسخة والبناء؛ اختر فريق التوقيع في Xcode (ملف المشروع لا يسجله)؛ Product > Archive؛ Validate App؛ ارفع؛ ثم وزّع عبر TestFlight. لا يمكن الجزم من الملفات بـ: فريق Apple وحالة الـ provisioning، وإعداد Play Console (المسارات والتسجيل في Play App Signing)، والخيارات الدقيقة لأمر Flutter مع الـ flavors.
 </Solution>
 </Task>
 
