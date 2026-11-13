@@ -417,9 +417,9 @@ bad.swift:5:5: error: 'async' in a function that does not support concurrency
 
 ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
 
-- حاملو الحالة فيه Cubits: 59 ملفًا متتبَّعًا تحت `lib/` يعلن `extends Cubit`، مثل `ThemeCubit` في `lib/config/theme/business_logic/theme_cubit.dart` الذي ينادي `emit(state.copyWith(preference: preference))`.
+- حاملو الحالة فيه Cubits: ملفات كثيرة متتبَّعة تحت `lib/` يعلن `extends Cubit`، مثل `ThemeCubit` في `lib/config/theme/business_logic/theme_cubit.dart` الذي ينادي `emit(state.copyWith(preference: preference))`.
 - ويستهلك أيضًا streams خام: `lib/features/radio_stream_channels/business_logic/radio_cubit.dart` فيه حقلان من نوع `StreamSubscription` يبدآن بـ `audioPlayer.states.listen(_onPlayerState)` و`audioPlayer.errors.listen(...)`.
-- ليست فيه أي دالة `async*`، ويستعمل `StreamController` في ثلاثة ملفات (`unified_audio_handler.dart` و`location_service.dart` و`adhan_notification_taps.dart`).
+- ليست فيه أي دالة `async*`، ويستعمل `StreamController` في تسعة ملفات في `lib/`، منها `unified_audio_handler.dart` و`location_service.dart` و`adhan_notification_taps.dart`.
 
 ## جرّبها بنفسك
 

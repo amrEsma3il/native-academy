@@ -1,0 +1,731 @@
+---
+title: "الـ property wrappers والـ macros"
+description: "كيف تعيد Swift استعمال كود الخصائص عبر @propertyWrapper وتولّد الكود بالـ macros، بجانب getters وbuild_runner في Dart وdelegates وKSP في Kotlin، وكل مقطع قابل للتشغيل جُمِّع وشُغِّل فعلًا."
+kind: lesson
+goal: "اكتب property wrapper في Swift له projected value، واشرح ما تضيفه @State و@Published و@Observable إلى الخاصية، وميّز الـ macro المستقل من الـ macro الملحق."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-async-await-basics]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (getters, setters, late variables)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime (delegated properties are part of the language; KSP is docs-only)"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes (the @Observable expansion was dumped on macOS; SwiftUI and Combine are docs-only)"
+verified_on: 2026-11-12
+concepts: [observe-state-in-ui]
+feedsInto: [M2, M3]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ property wrapper (غلاف الخاصية) ختمٌ تضعه على خاصية: يحمل الختم القاعدة مرة واحدة (احصر القيمة في مدى، احفظها على القرص، أعلن عن تغيّرها) فتتبعها كل خاصية تحمله، أما الـ macro (الماكرو) فختمٌ يضعه المترجم نفسه قبل البناء، فيكتب الكود المتكرر الذي كنت ستكتبه بيدك.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+بعض القواعد تتكرر على خصائص كثيرة. أبقِ مستوى الصوت بين 0 و100. أبقِ السرعة بين 1 و10. احفظ القيمة كلما تغيرت. وبلا عون تكتب الـ getter والـ setter نفسيهما مرة بعد مرة. يقول كتاب Swift إن الـ property wrapper "يضيف طبقة فصل بين الكود الذي يدير كيفية تخزين الخاصية والكود الذي يعرّف الخاصية"، فتكتب كود الإدارة مرة واحدة وتعيد استعماله. وتستعمل أطر Apple الفكرة في كل مكان: تصف صفحة SwiftUI الخاصة بـ `State` نوعًا من الـ property wrapper يقرأ ويكتب قيمة تديرها SwiftUI، وتصف صفحة Combine الخاصة بـ `Published` نوعًا ينشر الخاصية المعلَّمة بالسمة.
+
+أما الـ macros فتحل نسخة أكبر من المشكلة نفسها. يقول كتاب Swift إن الـ macros "تحوّل شيفرتك المصدرية عند التجميع، فتجنّبك كتابة كود متكرر بيدك"، وإن توسعة الـ macro "عملية إضافية دائمًا: تضيف الـ macros كودًا جديدًا ولا تحذف كودًا موجودًا ولا تعدّله". و`@Observable` من Apple مثال عليها: تقول وثائقه إنه يضيف دعم المراقبة إلى نوع مخصص ويجعل النوع يتبع `Observable`.
+
+وتصل Kotlin وDart إلى الأهداف نفسها بأدوات مختلفة. في Kotlin خصائص مفوَّضة (delegated properties) مبنية في اللغة بالكلمة `by`، إضافة إلى KSP، وهو إطار لتوليد الكود المصدري. وفي Dart الـ getters والـ setters والـ annotations (التعليقات التوضيحية) وملفات مولَّدة بأدوات مثل `build_runner`.
+
+## خطوة بخطوة
+
+أولًا، ثمانية مصطلحات:
+- **Property wrapper**: نوع معلَّم بـ `@propertyWrapper` يتحكم في كيفية قراءة الخاصية وكتابتها.
+- **`wrappedValue`**: الخاصية التي يجب أن يعرّفها كل wrapper؛ وهي القيمة التي يراها الكود الخارجي.
+- **Projected value (القيمة المُسقَطة)**: قيمة إضافية قد يقدمها الـ wrapper، وتُبلَغ بوضع `$` قبل اسم الخاصية.
+- **Property observer (مراقب الخاصية)**: كتلتا `willSet` و`didSet` اللتان تعملان حول عملية الإسناد.
+- **Lazy property (خاصية كسولة)**: خاصية مخزَّنة تُحسب قيمتها الأولى عند أول قراءة.
+- **Macro**: كود يشغّله المترجم وقت البناء لينتج مزيدًا من كود Swift.
+- **Freestanding macro (ماكرو مستقل)**: يُستدعى بـ `#`، مثل `#function`.
+- **Attached macro (ماكرو ملحق)**: يُكتب بـ `@` على تصريح، ويضيف كودًا إلى ذلك التصريح.
+
+### 1. اكتب الـ wrapper مرة واحدة
+
+علّم struct بـ `@propertyWrapper` وأعطه `wrappedValue` له getter وsetter. في الـ setter تعيش القاعدة. يقول الكتاب إن السمة تُنشئ سمة مخصصة بالاسم نفسه الذي للنوع.
+
+### 2. ضعه على خاصية
+
+اكتب `@Clamped(0...100) var volume = 50`. الوسائط بين القوسين تذهب إلى initializer الـ wrapper، و`= 50` تذهب إلى معامله `wrappedValue`.
+
+### 3. اقرأ القيمة المُسقَطة بعلامة الدولار
+
+إن عرّف الـ wrapper الخاصية `projectedValue` فإن `$volume` تقرؤها. يقول الكتاب إن اسم القيمة المُسقَطة هو اسم القيمة المغلَّفة نفسه لكن يبدأ بعلامة دولار، وإن خصائصك لا يمكن أن تبدأ بـ `$` فلا يحدث تعارض.
+
+### 4. اعرف أقاربه المدمجين
+
+`lazy var` تحسب القيمة عند أول استعمال. و`willSet` و`didSet` تراقبان كل إسناد. وهما ميزتان في اللغة وليستا wrappers، وتكفيان للحالات البسيطة.
+
+### 5. اقرأ الـ macro على أنه كود كُتب لك
+
+يبدأ الـ macro المستقل بـ `#` (مثل `#function` و`#warning`). ويبدأ الملحق بـ `@` ويغيّر التصريح الملحق به. يقول الكتاب إن تصريح الـ macro وتنفيذه منفصلان، وإن التنفيذ يستعمل مكتبة يسميها SwiftSyntax للتعامل مع كود Swift على شكل شجرة.
+
+### 6. اعرف ما تفعله بلا حزمة
+
+استدعاء الـ macros والسمات القياسية لا يحتاج شيئًا. أما كتابة attached macro خاص بك فتحتاج حزمة Swift فيها target منفصل للـ macro، وهذا خارج هذا الدرس ولم نبنه.
+
+## شاهدها
+
+<Mermaid
+	caption="ما يفعله المترجم بالـ property wrapper: يضيف wrapper مخزَّنًا مخفيًّا، ويحوّل خاصيتك إلى خاصية محسوبة تمرّر إلى wrappedValue. والاسم ذو الدولار يمرّر إلى projectedValue."
+	chart={`flowchart LR
+    A["@Clamped(0...100) var volume = 50"] --> B["hidden stored property: _volume (a Clamped)"]
+    A --> C["volume: computed, forwards to _volume.wrappedValue"]
+    A --> D["$volume: forwards to _volume.projectedValue"]`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+المهمة نفسها في اللغات الثلاث: خاصيتان صحيحتان تبقيان داخل مدى، وعلم يقول هل اضطُرّ آخر إسناد إلى القصّ، وقيمة لا تُحسب إلا عند أول قراءة. تكتب Swift قاعدة القصّ مرة واحدة كـ wrapper. وتكتبها Kotlin مرة واحدة كصنف delegate يُستعمل بـ `by`. أما Dart فلا طريقة فيها لتسليم getter وsetter الخاصية إلى كائن قابل لإعادة الاستعمال، فتتكرر القاعدة لكل خاصية. <Verify /> هذا الغياب هو قراءتنا لصفحات Dart عن الـ getters والـ setters والمتغيرات والبيانات الوصفية (metadata)، وليس جملة مكتوبة في أي منها.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="wrap_lab.dart (run with: dart run wrap_lab.dart)"
+// Dart: no property wrappers, so each clamped property repeats its getter and setter.
+import 'dart:math';
+
+class Settings {
+  int _volume = 50;
+  bool volumeClamped = false;
+  int get volume => _volume;
+  set volume(int v) {
+    final c = min(max(v, 0), 100);
+    volumeClamped = c != v;
+    _volume = c;
+  }
+
+  int _speed = 5;
+  bool speedClamped = false;
+  int get speed => _speed;
+  set speed(int v) {
+    final c = min(max(v, 1), 10);
+    speedClamped = c != v;
+    _speed = c;
+  }
+
+  // late final with an initializer runs on first read.
+  late final String config = () {
+    print('computing');
+    return 'ready';
+  }();
+}
+
+void main() {
+  final s = Settings();
+  s.volume = 30;
+  print('volume = ${s.volume} (clamped: ${s.volumeClamped})');
+  s.volume = 150;
+  print('volume = ${s.volume} (clamped: ${s.volumeClamped})');
+  s.speed = 3;
+  print('speed = ${s.speed} (clamped: ${s.speedClamped})');
+  s.speed = 99;
+  print('speed = ${s.speed} (clamped: ${s.speedClamped})');
+  print('before config');
+  print(s.config);
+  print(s.config);
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="WrapLab.kt (kotlinc WrapLab.kt -d out, then java -cp out:kotlin-stdlib.jar WrapLabKt)"
+// Kotlin: a delegate class written once and reused with "by"; lazy comes from the standard library.
+import kotlin.reflect.KProperty
+
+class Clamped(private var value: Int, private val range: IntRange) {
+    var wasClamped = false
+        private set
+
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): Int = value
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, newValue: Int) {
+        val c = newValue.coerceIn(range)
+        wasClamped = c != newValue
+        value = c
+    }
+}
+
+class Settings {
+    private val volumeDelegate = Clamped(50, 0..100)
+    private val speedDelegate = Clamped(5, 1..10)
+    var volume: Int by volumeDelegate
+    var speed: Int by speedDelegate
+    val volumeClamped get() = volumeDelegate.wasClamped
+    val speedClamped get() = speedDelegate.wasClamped
+
+    val config: String by lazy {
+        println("computing")
+        "ready"
+    }
+}
+
+fun main() {
+    val s = Settings()
+    s.volume = 30
+    println("volume = ${s.volume} (clamped: ${s.volumeClamped})")
+    s.volume = 150
+    println("volume = ${s.volume} (clamped: ${s.volumeClamped})")
+    s.speed = 3
+    println("speed = ${s.speed} (clamped: ${s.speedClamped})")
+    s.speed = 99
+    println("speed = ${s.speed} (clamped: ${s.speedClamped})")
+    println("before config")
+    println(s.config)
+    println(s.config)
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="wrap_lab.swift (swiftc wrap_lab.swift -o lab)"
+// Swift: a property wrapper written once; $name is its projected value.
+@propertyWrapper
+struct Clamped {
+    private var value: Int
+    private let range: ClosedRange<Int>
+    // projectedValue: true when the last assignment had to be clamped.
+    private(set) var projectedValue = false
+
+    init(wrappedValue: Int, _ range: ClosedRange<Int>) {
+        self.range = range
+        self.value = min(max(wrappedValue, range.lowerBound), range.upperBound)
+    }
+
+    var wrappedValue: Int {
+        get { value }
+        set {
+            let c = min(max(newValue, range.lowerBound), range.upperBound)
+            projectedValue = c != newValue
+            value = c
+        }
+    }
+}
+
+struct Settings {
+    @Clamped(0...100) var volume = 50
+    @Clamped(1...10) var speed = 5
+
+    // lazy runs its initializer on first read.
+    lazy var config: String = {
+        print("computing")
+        return "ready"
+    }()
+}
+
+var s = Settings()
+s.volume = 30
+print("volume = \(s.volume) (clamped: \(s.$volume))")
+s.volume = 150
+print("volume = \(s.volume) (clamped: \(s.$volume))")
+s.speed = 3
+print("speed = \(s.speed) (clamped: \(s.$speed))")
+s.speed = 99
+print("speed = \(s.speed) (clamped: \(s.$speed))")
+print("before config")
+print(s.config)
+print(s.config)
+```
+
+</TabItem>
+</Tabs>
+
+مخرجات كل برنامج كما التُقطت عند تشغيله هنا. طبعت Dart وKotlin وSwift (في وضعي Swift 5 وSwift 6) الأسطر الثمانية نفسها تمامًا:
+
+```text title="output (identical in all three languages and in both Swift modes)"
+volume = 30 (clamped: false)
+volume = 100 (clamped: true)
+speed = 3 (clamped: false)
+speed = 10 (clamped: true)
+before config
+computing
+ready
+ready
+```
+
+يظهر السطر `computing` مرة واحدة، بين `before config` وأول `ready`، في اللغات الثلاث. هذه هي التهيئة الكسولة: `lazy var` في Swift، و`by lazy` في Kotlin، ومتغير `late` له initializer في Dart. وتقول صفحة المتغيرات في Dart إن المتغير `late` إذا هُيِّئ عند تصريحه فإن الـ initializer يعمل أول مرة يُستعمل فيها المتغير.
+
+وتأتي Kotlin أيضًا بـ delegate جاهز يبلّغ عن التغييرات هو `Delegates.observable`. وتقول صفحة Kotlin إن معالجه يُستدعى في كل مرة تسند فيها إلى الخاصية، بعد تنفيذ الإسناد. شغّلناه، ونظيره في Swift هو `willSet` و`didSet`:
+
+```kotlin title="Obs.kt"
+// Kotlin: Delegates.observable reports every change.
+import kotlin.properties.Delegates
+
+class Counter {
+    var count: Int by Delegates.observable(0) { _, old, new ->
+        println("changed: $old -> $new")
+    }
+}
+
+fun main() {
+    val c = Counter()
+    c.count = 3
+    c.count = 4
+}
+```
+
+```text title="Kotlin output"
+changed: 0 -> 3
+changed: 3 -> 4
+```
+
+### ما تضيفه Swift وحدها
+
+شُغّل هذا الملف في وضعي اللغة وطبع الأسطر نفسها. يكتب بيده ما يفعله المترجم من أجل wrapper، ويطبّق wrapper على متغير محلي (يسمح الكتاب بذلك)، ويستعمل wrapper بلا وسائط قيمته المُسقَطة هي الـ wrapper نفسه، ويُظهر `willSet` و`didSet`:
+
+```swift title="extras.swift (swiftc -swift-version 5 extras.swift, then -swift-version 6)"
+// Swift property wrappers beyond the basic case.
+
+@propertyWrapper
+struct Clamped {
+    private var value: Int
+    private let range: ClosedRange<Int>
+    private(set) var projectedValue = false
+    init(wrappedValue: Int, _ range: ClosedRange<Int>) {
+        self.range = range
+        self.value = min(max(wrappedValue, range.lowerBound), range.upperBound)
+    }
+    var wrappedValue: Int {
+        get { value }
+        set {
+            let c = min(max(newValue, range.lowerBound), range.upperBound)
+            projectedValue = c != newValue
+            value = c
+        }
+    }
+}
+
+// 1. What the compiler does for you: a hidden stored property plus a computed one.
+struct ByHand {
+    private var _volume = Clamped(wrappedValue: 50, 0...100)
+    var volume: Int {
+        get { _volume.wrappedValue }
+        set { _volume.wrappedValue = newValue }
+    }
+    var volumeClamped: Bool { _volume.projectedValue }
+}
+var h = ByHand()
+h.volume = 150
+print("by hand:", h.volume, h.volumeClamped)
+
+// 2. A wrapper can be applied to a local variable.
+func localDemo() {
+    @Clamped(0...10) var level = 5
+    level = 42
+    print("local:", level, $level)
+}
+localDemo()
+
+// 3. A wrapper without arguments, and a projected value that is the wrapper itself.
+@propertyWrapper
+struct Trimmed {
+    private var text = ""
+    init(wrappedValue: String) { text = wrappedValue.trimmingSpaces() }
+    var wrappedValue: String {
+        get { text }
+        set { text = newValue.trimmingSpaces() }
+    }
+    var projectedValue: Trimmed { self }
+}
+extension String {
+    func trimmingSpaces() -> String {
+        var s = Substring(self)
+        while s.first == " " { s = s.dropFirst() }
+        while s.last == " " { s = s.dropLast() }
+        return String(s)
+    }
+}
+struct Profile {
+    @Trimmed var name = "  Amr  "
+}
+var p = Profile()
+print("trimmed: [\(p.name)]")
+p.name = "   Sara"
+print("trimmed: [\(p.name)] projected: [\(p.$name.wrappedValue)]")
+
+// 4. didSet is the built-in observer; compare with Kotlin's Delegates.observable.
+struct Counter {
+    var count = 0 {
+        willSet { print("willSet: \(count) -> \(newValue)") }
+        didSet { print("didSet: \(oldValue) -> \(count)") }
+    }
+}
+var c = Counter()
+c.count = 3
+```
+
+```text title="extras.swift output (identical in both language modes)"
+by hand: 100 true
+local: 10 true
+trimmed: [Amr]
+trimmed: [Sara] projected: [Sara]
+willSet: 0 -> 3
+didSet: 0 -> 3
+```
+
+البنية `ByHand` هي الحيلة كلها: الحقل المخفي `_volume` والخاصية المحسوبة `volume` هما ما يمثله السطر `@Clamped`، وقد طبعت النتيجة نفسها التي طبعها الـ wrapper.
+
+والآن اكسر القواعد. هذا ما قاله المترجم عندما شغّلنا كل ملف بـ Swift 6.2.4. وكان السطر الأول من كل زوج متطابقًا في وضعي اللغة.
+
+```text title="swiftc: a wrapper without wrappedValue (compile error)"
+e1.swift:2:8: error: property wrapper type 'NoValue' does not contain a non-static property named 'wrappedValue' [#PropertyWrappers]
+```
+
+```text title="swiftc: assigning to a projected value whose setter is private (compile error)"
+e2.swift:8:3: error: cannot assign to property: '$volume' is immutable
+```
+
+```text title="swiftc: a wrapper on a let (compile error)"
+e3.swift:5:12: error: property wrapper can only be applied to a 'var'
+```
+
+<Callout type="pitfall" title="هذه الرسائل هي ما رأيناه، لا وعد">
+بدت كل رسالة أعلاه هكذا عندما شغّلناها بـ Swift 6.2.4. وهي ليست نصًّا مضمونًا، وليست سلوكًا موثَّقًا من Apple، وقد تتغير بين الإصدارات. لا تطابق النص في سكربت؛ اقرأ رقم السطر والفكرة.
+</Callout>
+
+### macros تستطيع تشغيلها، وواحد تستطيع قراءته
+
+لا تحتاج الـ macros المستقلة من المكتبة القياسية إلى حزمة. استعمل هذا الملف `#function` و`#line`، وجُمِّع في وضعي اللغة وطبع السطرين نفسيهما:
+
+```swift title="free.swift"
+// Freestanding macros from the standard library: expanded at compile time, no packages needed.
+func demo() {
+    print("running \(#function) at line \(#line)")
+}
+demo()
+print(#file.hasSuffix("free.swift"))
+```
+
+```text title="output (identical in both language modes)"
+running demo() at line 3
+true
+```
+
+استدعاء macro غير موجود، أو استعمال attached macro دون استيراد وحدته، خطأ ترجمة. بدت هاتان الرسالتان هكذا عندما شغّلناهما بـ Swift 6.2.4؛ وهما ليستا نصَّين مضمونين، وليستا سلوكًا موثَّقًا من Apple، وقد تتغيران بين الإصدارات:
+
+```text title="swiftc: unknown macros (compile errors)"
+e4.swift:6:10: error: no macro named 'stringify'
+e5.swift:1:2: error: unknown attribute 'Observable'
+```
+
+و`#warning` أيضًا macro. جُمِّع وطبع تحذيرًا بنصنا `check this before release` ولم يوقف البناء.
+
+والـ macro `@Observable` ماكرو ملحق. على macOS مع `import Observation` جُمِّع وشُغِّل في وضعي اللغة (`Corolla true`). وطلبنا من المترجم أن يفرغ الكود الذي ولّده (`swiftc -swift-version 6 obs.swift -Xfrontend -dump-macro-expansions`). هذه نسخة مختصرة مما كتبه للخاصية `name`:
+
+```swift title="expansion of a stored property inside an @Observable class (trimmed)"
+@ObservationIgnored private var _name = "Corolla"
+
+get {
+  access(keyPath: \.name)
+  return _name
+}
+set {
+  guard shouldNotifyObservers(_name, newValue) else {
+    _name = newValue
+    return
+  }
+  withMutation(keyPath: \.name) {
+    _name = newValue
+  }
+}
+```
+
+وأضاف أيضًا `_$observationRegistrar` خاصًّا، والدالتين المساعدتين `access` و`withMutation`، وextension تجعل الصنف يتبع `Observable`. الفكرة هي نفسها في الـ wrapper: خاصيتك ذات السطر الواحد تصير خاصية مخزَّنة مخفية مع كود يخبر المراقب. وتذكر وثائق Apple أدوار الـ macro: member وmemberAttribute وextension. لاحظنا هذه التوسعة على macOS 15.8.1 مع SDK الخاص بـ macOS 26.2؛ وصيغة الإفراغ أداة من المترجم، فاعدّها توضيحًا لا سلوكًا موثَّقًا من Apple، وقد تتغير بين الإصدارات. ولم نجمّع أي شيء مقابل UIKit أو SwiftUI.
+
+<Callout type="tip" title="الـ wrappers في SwiftUI وCombine للتوثيق فقط هنا">
+`@State` و`@Published` تعيشان في SwiftUI وCombine اللتين تحتاجان إلى تطبيق يستضيفهما. قرأنا صفحاتهما عند Apple ولم نشغّل أي كود منهما. ما شغّلناه هو الآلية نفسها في structs عادية: wrapper يحمل قيمة، ويطبّق قاعدة، ويقدم إسقاطًا بـ `$`. وتُظهر صفحة Apple الخاصة بـ `Published` الاسم `$temperature` مستعملًا كـ publisher مع `sink`، وهذه هي القيمة المُسقَطة أثناء العمل.
+</Callout>
+
+<Callout type="gotcha" title="رفض وضع Swift 6 wrapper وسيطه متغير عام">
+كان حل التحدي عندنا أولًا: `@Stored("fontSize", in: disk) var fontSize = 18` مع `let disk = FakeStore()` في أعلى الملف. جمّعه وضع Swift 5 وشغّله. أما وضع Swift 6 فتوقف عند `error: main actor-isolated default value in a nonisolated context`. بدت هذه الرسالة هكذا عندما شغّلناها بـ Swift 6.2.4؛ وهي ليست نصًّا مضمونًا، وليست سلوكًا موثَّقًا من Apple، وقد تتغير بين الإصدارات. أصلحناه بنقل المخزن إلى `static let` داخل صنف معلَّم بـ `@unchecked Sendable`، وهو وعد منّا لا من المترجم بأن المختبر يعمل على خيط واحد.
+</Callout>
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="الـ wrapper يغيّر نوع التخزين المخفي لا نوع خاصيتك">
+`@Clamped(0...100) var volume` تبقى `Int` عند الكود الذي يقرؤها. أما `_volume` المخفية فهي `Clamped`. وإن احتجت إلى الـ wrapper نفسه فاكتب الاسم ذا الدولار (`$volume`) فقط إذا عرّف الـ wrapper قيمة مُسقَطة؛ وإلا فلا وجود له. كما لا يمكن وضع wrapper على متغير محسوب أو متغير عام أو ثابت: يقول ذلك فصل السمات في كتاب Swift، وقد وافقه اختبار `let` عندنا.
+</Callout>
+
+<Callout type="pitfall" title="الكود المولَّد يؤدي العمل نفسه في Dart وKotlin، لكنك ترى الملفات">
+في Dart الـ annotations بيانات وصفية تقرؤها الأدوات. وتقول صفحة build_runner إنها تعمل مع builders، وهي حزم تستعمل نظام البناء في Dart لتوليد المخرجات، فالكود المولَّد ملف في مشروعك تستطيع فتحه. أما KSP في Kotlin فهو، بكلمات صفحته، إطار لتوليد الكود المصدري أشيع استعمالاته توليد الكود من الـ annotations؛ وتُذكر Dagger وMoshi وRoom من مستعمليه. بينما يتوسع الـ macro في Swift داخل المترجم، ولا ترى الناتج إلا إن طلبت الإفراغ كما فعلنا. فالـ attached macros في Swift وbuilders في Dart تحل المشكلة نفسها في لحظتين مختلفتين.
+</Callout>
+
+<Callout type="tip" title="لا تبدأ بالـ wrapper">
+`lazy var` أو `didSet` أو خاصية محسوبة عادية تغطي حالات بسيطة كثيرة. استعملنا wrapper لأن القاعدة نفسها انطبقت على خاصيتين. وإن انطبقت القاعدة على خاصية واحدة فاكتبها حيث تعيش.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12، وقد تتغير الأعداد.
+
+- ملفات Swift المتتبَّعة تحت `ios/Runner` لا تعلن أي property wrapper ولا تطبّق أيًّا منها من عندها؛ ولم يجد البحث أي استعمال لـ `@State` أو `@Published` أو `@Observable` أو `@propertyWrapper` ولا `import` لـ SwiftUI أو Combine هناك. فجزء iOS في التطبيق مضيف Flutter مع جسر صوتي أصلي صغير.
+- كود Android الأصلي فيه لا `by lazy` ولا `by Delegates` ولا `lateinit`، ولا `ksp` ولا `kapt` في ملفات Gradle التي بحثنا فيها.
+- أما جانب Dart فيستعمل التوليد فعلًا: يسرد `pubspec.yaml` الحزمتين `build_runner` و`hive_generator` تحت `dev_dependencies`، وبعض ملفات النماذج تحمل ملفات `part` مولَّدة. وتُظهر البطاقة أدناه تفصيل `freezed`.
+
+فأول property wrapper تكتبه في M2 أو M3 لن يحلّ محل واحد؛ بل سيحلّ محل أزواج getter وsetter المكررة والكود المكتوب بيدك على نمط `ChangeNotifier` الذي كنت ستكتبه لشاشة الإعدادات.
+
+<RepoSnapshot keys={['value_class_usage', 'ios_swift_types_usage']} />
+
+## جرّبها بنفسك
+
+**Swift**: احفظ `wrap_lab.swift` ونفّذ `swiftc -swift-version 5 wrap_lab.swift -o lab5 && ./lab5`، ثم الشيء نفسه مع `-swift-version 6`. شغّل `extras.swift` بالطريقة نفسها. غيّر `@Clamped(0...100)` إلى `let` لتقرأ خطأ `let`. ولترى توسعة macro على Mac احفظ `obs.swift` فيه `import Observation` وصنف `@Observable` ونفّذ `swiftc -swift-version 6 obs.swift -o obs -Xfrontend -dump-macro-expansions`.
+
+**Kotlin**: احفظ `WrapLab.kt` ونفّذ `kotlinc WrapLab.kt -d out`، ثم `java -cp out:<path to kotlin-stdlib.jar> WrapLabKt`. المترجم على هذا الجهاز هو `~/tools/kotlinc/bin/kotlinc`. وافعل الشيء نفسه مع `Obs.kt` (الصنف `ObsKt`).
+
+**Dart**: احفظ `wrap_lab.dart` ونفّذ `dart run wrap_lab.dart`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="Wrapper أم مراقب أم lazy أم macro؟">
+لكل حالة قل أي أداة تناسبها أكثر ولماذا: 1) حجم خط يجب أن يبقى بين 10 و40 في ست إعدادات مختلفة، 2) سطر سجل كلما تغيّر عدّاد، 3) قائمة مكلفة بأسماء المدن لا تلزم إلا إن فتح المستخدم شاشة البحث، 4) صنف يجب أن تخبر كل خاصية مخزَّنة فيه الواجهة بتغيّرها.
+
+<Criteria>
+- أداة لكل حالة من الأربع، تُختار من wrapper أو مراقب (`didSet`) أو `lazy` أو macro.
+- سبب واحد لكل حالة.
+</Criteria>
+<Hint>اسأل: هل تتكرر القاعدة على خصائص كثيرة؟ هل يجب أن تعمل مع كل إسناد؟ هل يجب ألا تعمل أصلًا حتى أول استعمال؟ وهل كنت ستكتب الكود نفسه على كل خاصية في النوع؟</Hint>
+<Solution>
+1) property wrapper: القاعدة نفسها تتكرر على ست خصائص. 2) مراقب خاصية (`didSet`): خاصية واحدة وردّ فعل واحد بلا إعادة استعمال. 3) `lazy var`: يجب أن ينتظر العمل حتى أول استعمال. 4) macro مثل `@Observable`: سيُضاف الكود نفسه إلى كل خاصية مخزَّنة في النوع، والـ macro يكتبه لك.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="عدّاد لا ينزل تحت الصفر">
+اكتب property wrapper في Swift اسمه `NonNegative` لعدّاد تسبيح. إسناد رقم سالب يخزّن 0. وقيمته المُسقَطة تعدّ كم مرة رُفع إسناد إلى 0. ابدأ العدّاد بـ 3، واطرح 1، ثم اطرح 5، ثم اطرح 1، ثم أضف 7، واطبع العدد والقيمة المُسقَطة.
+
+<Criteria>
+- سطر مخرجات واحد: العدد وكم مرة بلغنا الحد الأدنى.
+- المخرجات نفسها في وضعي Swift 5 وSwift 6.
+- delegate في Kotlin يطبع الأرقام نفسها.
+</Criteria>
+<Hint>احتفظ بالقيمة الحقيقية في خاصية مخزَّنة خاصة. وفي الـ setter افحص `newValue < 0` قبل أن تخزّن.</Hint>
+<Solution>
+```swift title="core.swift"
+// Core task: a tasbih counter that never goes below 0; the projected value counts how often it hit the floor.
+@propertyWrapper
+struct NonNegative {
+    private var value: Int
+    private(set) var projectedValue = 0   // times an assignment was raised to 0
+
+    init(wrappedValue: Int) { value = max(wrappedValue, 0) }
+
+    var wrappedValue: Int {
+        get { value }
+        set {
+            if newValue < 0 { projectedValue += 1 }
+            value = max(newValue, 0)
+        }
+    }
+}
+
+struct Tasbih {
+    @NonNegative var count = 3
+}
+
+var t = Tasbih()
+t.count -= 1
+t.count -= 5
+t.count -= 1
+t.count += 7
+print("count:", t.count, "hit the floor:", t.$count)
+```
+
+```kotlin title="core.kt"
+// Kotlin version of the core task, with a delegate.
+import kotlin.reflect.KProperty
+
+class NonNegative(private var value: Int) {
+    var hitFloor = 0
+        private set
+    operator fun getValue(thisRef: Any?, p: KProperty<*>): Int = value
+    operator fun setValue(thisRef: Any?, p: KProperty<*>, v: Int) {
+        if (v < 0) hitFloor++
+        value = maxOf(v, 0)
+    }
+}
+
+class Tasbih {
+    val d = NonNegative(3)
+    var count: Int by d
+}
+
+fun main() {
+    val t = Tasbih()
+    t.count -= 1
+    t.count -= 5
+    t.count -= 1
+    t.count += 7
+    println("count: ${t.count} hit the floor: ${t.d.hitFloor}")
+}
+```
+
+```text title="output (Swift in both modes, and Kotlin: the same numbers)"
+count: 7 hit the floor: 2
+```
+
+العدّاد يمرّ هكذا: 3، ثم 2، ثم 2 ناقص 5 يعطي ناقص 3 فنبلغ الحد الأدنى وتصير القيمة 0، ثم 0 ناقص 1 فنبلغه مرة ثانية، ثم 0 زائد 7 يعطي 7.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Wrapper يحفظ في مخزن">
+اكتب wrapper اسمه `Stored` يقرأ عددًا صحيحًا ويكتبه تحت مفتاح في مخزن وهمي في الذاكرة، مع قيمة افتراضية إن غاب المفتاح. أنشئ قيمة `Settings`، واقرأ حجم الخط، واجعله 24، ثم أنشئ قيمة `Settings` ثانية كأن التطبيق أُعيد تشغيله، واقرأه مرة أخرى. واطبع المخزن الخام. نفّذ ذلك في Swift، وفي Kotlin بـ delegate. واجعل نسخة Swift تُجمَّع في وضعي اللغة.
+
+<Criteria>
+- ثلاثة أسطر مخرجات: التشغيل الأول، والتشغيل الثاني، والمخزن الخام.
+- التشغيل الثاني يُظهر 24.
+- ملف Swift يُجمَّع ويعمل في وضعي Swift 5 وSwift 6.
+</Criteria>
+<Hint>إن اشتكى وضع Swift 6 من متغير عام فضع المخزن في `static let` داخل صنف معلَّم بـ `@unchecked Sendable`.</Hint>
+<Solution>
+```swift title="challenge.swift"
+// Challenge: a wrapper that reads and writes a key in a store, so the property survives "restarts".
+// The store is shared by every Settings value, so it is marked @unchecked Sendable: this lab is single-threaded.
+final class FakeStore: @unchecked Sendable {
+    var values: [String: Int] = [:]
+    static let disk = FakeStore()
+}
+
+@propertyWrapper
+struct Stored {
+    let key: String
+    let store: FakeStore
+    let defaultValue: Int
+
+    init(wrappedValue: Int, _ key: String, in store: FakeStore) {
+        self.key = key
+        self.store = store
+        self.defaultValue = wrappedValue
+    }
+
+    var wrappedValue: Int {
+        get { store.values[key] ?? defaultValue }
+        set { store.values[key] = newValue }
+    }
+}
+
+struct Settings {
+    @Stored("fontSize", in: FakeStore.disk) var fontSize = 18
+}
+
+var first = Settings()
+print("first launch:", first.fontSize)
+first.fontSize = 24
+var second = Settings()      // a new instance, as after a restart
+print("second launch:", second.fontSize)
+print("raw store:", FakeStore.disk.values)
+```
+
+```kotlin title="challenge.kt"
+// Kotlin version of the challenge: a delegate backed by a store.
+import kotlin.reflect.KProperty
+
+class FakeStore { val values = mutableMapOf<String, Int>() }
+
+class Stored(private val key: String, private val store: FakeStore, private val default: Int) {
+    operator fun getValue(thisRef: Any?, p: KProperty<*>): Int = store.values[key] ?: default
+    operator fun setValue(thisRef: Any?, p: KProperty<*>, v: Int) { store.values[key] = v }
+}
+
+val disk = FakeStore()
+
+class Settings { var fontSize: Int by Stored("fontSize", disk, 18) }
+
+fun main() {
+    val first = Settings()
+    println("first launch: ${first.fontSize}")
+    first.fontSize = 24
+    val second = Settings()
+    println("second launch: ${second.fontSize}")
+    println("raw store: ${disk.values}")
+}
+```
+
+```text title="output (Swift in both modes; Kotlin prints the map as {fontSize=24})"
+first launch: 18
+second launch: 24
+raw store: ["fontSize": 24]
+```
+
+سيضع تطبيق حقيقي مخزن المفاتيح والقيم الخاص بالمنصة خلف الـ wrapper نفسه. استعملنا مخزنًا وهميًّا كي لا يحتاج المختبر إطارًا، ولم نشغّل هنا wrapper مقابل مخزن تفضيلات حقيقي.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا يتيح لك الـ property wrapper؟"
+	options={['أن تكتب قاعدة القراءة والكتابة مرة واحدة وتعيد استعمالها على خصائص كثيرة', 'أن تجعل الخاصية آمنة للخيوط تلقائيًا', 'أن تحوّل struct إلى class', 'أن تخفي خاصية عن الملفات الأخرى']}
+	answer={0}
+	explain="يقول كتاب Swift إن الـ wrapper يفصل الكود الذي يدير كيفية تخزين الخاصية عن الكود الذي يعرّفها، فتكتب كود الإدارة مرة واحدة."
+/>
+<Question
+	id="q2"
+	prompt="ماذا تعطيك $volume عندما تكون volume مغلَّفة؟"
+	options={['القيمة المخزَّنة', 'اسم نوع الـ wrapper', 'القيمة المُسقَطة للـ wrapper إن عرّف واحدة', 'نسخة من الـ struct']}
+	answer={2}
+	explain="اسم القيمة المُسقَطة هو اسم القيمة المغلَّفة نفسه لكن يبدأ بعلامة دولار. وإن لم يعرّف الـ wrapper الخاصية projectedValue فلا اسم ذو دولار."
+/>
+<Question
+	id="q3"
+	prompt="على أي مما يلي لا يمكن تطبيق property wrapper؟"
+	options={['var مخزَّنة في struct', 'var مخزَّنة في class', 'متغير محلي', 'ثابت let']}
+	answer={3}
+	explain="يقول فصل السمات إن الثوابت لا تستعمل property wrappers، وطبع اختبارنا: property wrapper can only be applied to a 'var'. هذه الرسالة هي ما رأيناه مع Swift 6.2.4 وليست نصًّا مضمونًا."
+/>
+<Question
+	id="q4"
+	prompt="كيف يعيد Dart استعمال قاعدة القصّ عبر خصائص؟"
+	options={['بـ property wrapper', 'بـ delegate والكلمة by', 'لا ميزة مكافئة هنا، فيُكرَّر الـ getter والـ setter أو يُنقلان إلى صنف مساعد بيدك', 'بـ macro']}
+	answer={2}
+	explain="هذه قراءتنا لصفحات Dart وليست جملة مكتوبة فيها. وفي مختبرنا كرر كود Dart الـ getter والـ setter لكل خاصية."
+/>
+<Question
+	id="q5"
+	prompt="ما الفرق بين الـ macro المستقل والملحق؟"
+	options={['المستقلة تبدأ بـ @ والملحقة بـ #', 'المستقل يُستدعى بـ #؛ والملحق يُكتب بـ @ ويضيف كودًا إلى التصريح الملحق به', 'لا فرق', 'الملحقة تعمل وقت التشغيل']}
+	answer={1}
+	explain="يصف كتاب Swift الـ macro المستقل بعلامة # قبل اسمه، والملحق بعلامة @ يعدّل التصريح المرتبط به."
+/>
+<Question
+	id="q6"
+	prompt="ماذا استعمل كود iOS المتتبَّع في lnastaqim مما في هذا الدرس؟"
+	options={['@Published', '@Observable', 'لا شيء منها: لم يجد البحث wrapper ولا macro من عنده ولا import لـ SwiftUI أو Combine', '@propertyWrapper في أصناف Adhan']}
+	answer={2}
+	explain="جزء iOS مضيف Flutter مع جسر صوتي أصلي صغير. أما جانب Dart فيستعمل ملفات مولَّدة (build_runner وhive_generator) بدلًا من ذلك."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Properties (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/properties/)
+- [Attributes (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/attributes/)
+- [Macros (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/macros/)
+- [Observable() macro (Apple)](https://developer.apple.com/documentation/observation/observable())
+- [State (SwiftUI)](https://developer.apple.com/documentation/swiftui/state)
+- [Published (Combine)](https://developer.apple.com/documentation/combine/published)
+- [Delegated properties (Kotlin)](https://kotlinlang.org/docs/delegated-properties.html)
+- [Kotlin Symbol Processing API (KSP)](https://kotlinlang.org/docs/ksp-overview.html)
+- [Methods: getters and setters (Dart)](https://dart.dev/language/methods)
+- [Variables: late variables (Dart)](https://dart.dev/language/variables)
+- [Metadata (Dart)](https://dart.dev/language/metadata)
+- [build_runner (Dart)](https://dart.dev/tools/build_runner)
+
+## يغذّي
+
+<FeedsInto>
+في **M2** تخزّن شاشة الإعدادات قيمًا مثل وضع السمة، وwrapper صغير فوق مخزن المفاتيح والقيم في المنصة هو الطريقة الأنيقة لذلك على iOS. وفي **M3** تحتاج حالة عدّادك إلى قاعدة (لا ينزل تحت الصفر) وإلى وسيلة تخبر الشاشة بالتغيّر، وهذا بالضبط ما توفره الـ wrappers أو `didSet` أو `@Observable`. وتتجه الدروس B22 وB23 إلى اللغتين الأقدم اللتين ستقابلهما في الكود القديم: Java وObjective-C.
+</FeedsInto>

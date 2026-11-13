@@ -1,0 +1,880 @@
+---
+title: "ما يكفي من Objective-C لقراءة الكود القديم"
+description: "الـ Objective-C التي تقابلها في كود iOS القديم وفي ملفات الـ plugins المولَّدة: الملف الرأسي (header) والتنفيذ، وصيغة الرسائل، والخصائص، والـ blocks، والـ delegates، والـ categories، والـ nullability، والـ ARC، ومعامل الخروج NSError، تُقرأ جنبًا إلى جنب مع Swift وDart، وكل مقطع مترجَم ومشغَّل."
+kind: lesson
+goal: "أن تقرأ صنف Objective-C ورسالة وblock ودالة قائمة على NSError، وتقول كيف تراها Swift، وتتعرف على المواضع الأربعة التي تتصرف فيها Objective-C بخلاف ما يتوقعه مطور Swift أو Dart."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/reading-java]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes; the Objective-C files were compiled with Apple clang 17.0.0 (clang-1700.6.4.2) with ARC on"
+verified_on: 2026-11-12
+concepts: [plugin-registration, automatic-memory]
+feedsInto: [M9]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+Objective-C رسالة مكتوبة في عمودين: **الـ header** يقول ما يعد به الصنف، و**التنفيذ** يقول كيف، وبدل أن تستدعي دالة ترسل رسالة بين قوسين مربعين، فتقرأ `[reminder setMinutes:30]` كطلب مهذّب لا كأمر.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+هذا الدرس يعلّمك قراءة Objective-C لا كتابتها، لأنك ستقابلها في المواضع الثلاثة نفسها التي تقابل فيها Java: الشروحات والأجوبة القديمة لـ iOS، والمكتبات والـ plugins، والملفات التي تولّدها لك أداة Flutter. يبدأ دليل Apple بوصف: «Objective-C هي اللغة الأساسية التي تستعملها لكتابة البرمجيات لـ OS X وiOS. وهي مجموعة شاملة (superset) من لغة C، وتوفر قدرات كائنية التوجه وبيئة تشغيل ديناميكية.» ولأنها superset من C سترى أنواع C (`int` و`NSInteger` والمؤشرات بـ `*`) ممزوجة بصيغة الكائنات.
+
+ثلاثة خيارات في Objective-C تفسر أغلب ما يبدو غريبًا لقارئ Swift. أولًا، يُقسم الصنف إلى ملفين: يقول الدليل إن الواجهة «توضع عادةً في ملف مخصص، يسمّى غالبًا ملف header، وامتداده عادةً .h»، ويوضع التنفيذ في ملف `.m`. ثانيًا، استدعاء الدالة **رسالة**: ينبّه الدليل إلى أن Objective-C ليس فيها معاملات مسماة بالمعنى الموجود في لغات أخرى، وإلى أن «ترتيب المعاملات في استدعاء الدالة يجب أن يطابق تصريح الدالة». والكلمات بين النقطتين الرأسيتين جزء من اسم الدالة. ثالثًا، إرسال رسالة إلى `nil` مسموح: «إذا أرسلت رسالة إلى nil فبديهيٌّ ألا يحدث شيء»، وتكون القيمة المعادة `nil` أو `0` أو `NO` بحسب النوع.
+
+لم نستطع أن نتحقق من صفحات فتحناها من متى حلّت Swift محل Objective-C لغةً توصي بها Apple، فلا يزعم هذا الدرس تواريخ ولا أيّ اللغتين «أحدث» غير ما تقوله الوثائق عن كلٍّ منهما.
+
+## خطوة بخطوة
+
+أولًا، عشرة مصطلحات:
+- **الـ header (`.h`) والتنفيذ (`.m`)**: الوعد والكود. و`#import` يجلب الـ header.
+- **الرسالة (message)**: `[receiver method:argument]`. المستقبِل هو الكائن. ويمكن لأجزاء عدة من الاسم أن تأخذ معاملات: `[a reminder:r didChangeMinutes:30]`.
+- **الـ selector**: اسم الرسالة بوصفه قيمة، ويُكتب `@selector(reminder:didChangeMinutes:)`.
+- **الخاصية (property)**: `@property (attributes) Type *name;` تعلن زوج دوال وصول. وتوضع صفات مثل `readonly` و`copy` و`weak` و`nonatomic` بين القوسين.
+- **الـ block**: قطعة كود بلا اسم تُكتب `^{ ... }` ويمكن تمريرها، وهي closure في Objective-C.
+- **الـ protocol والـ delegate**: الـ protocol قائمة دوال يعد الصنف بتنفيذها؛ والـ delegate كائن يتلقى الاستدعاءات الراجعة عبر protocol كهذا.
+- **الـ category**: `@interface NSString (Clock)` تضيف دوال إلى صنف موجود.
+- **تعليقات الـ nullability**: `nullable` و`nonnull` والمنطقة `NS_ASSUME_NONNULL_BEGIN ... END`.
+- **الـ ARC**: العدّ التلقائي للمراجع، يضيف المترجم إدارة الذاكرة عنك.
+- **`NSError **`**: معامل خروج؛ تعيد الدالة قيمة وتكتب خطأً عبر المؤشر حين تفشل.
+
+### 1. اقرأ الـ header أولًا
+
+`@interface Reminder : NSObject` يسرد اسم الصنف وأباه وخصائصه والدوال التي يجوز لكود آخر استدعاؤها. وكتلة `@implementation Reminder` في ملف `.m` فيها الأجسام.
+
+### 2. اقرأ الرسالة من الخارج إلى الداخل
+
+`[self.delegate reminder:self didChangeMinutes:minutes];` معناها: خذ `self.delegate` وأرسل إليه الرسالة `reminder:didChangeMinutes:` بمعاملين. اقرأ النقطتين الرأسيتين على أنهما مواضع المعاملات. ونسخة Swift هي `delegate?.reminder(self, didChangeMinutes: minutes)`.
+
+### 3. اقرأ صفات الخاصية على أنها ملاحظات ملكية
+
+`copy` تعني أن الـ setter يخزّن نسخة؛ و`weak` تعني أن الكائن لا يُبقي هدفه حيًّا؛ و`readonly` تعني أنه لا setter. ويستعمل دليل Apple خاصية delegate من نوع `weak` لتجنب دورة مراجع قوية. أما `nonatomic` فتقول إن دالة الوصول المولَّدة لا تضمن شيئًا حين يلمس خيطان الخاصية معًا.
+
+### 4. اقرأ الـ block كأنه closure
+
+`^(NSString *name, NSInteger minutes) { ... }` قائمة معاملاته بعد علامة `^`. وخاصية نوعها `void (^)(NSString *name, NSInteger minutes)` تحمل واحدًا. وإذا ذكر الـ block كلمة `self` فقد يُبقي `self` حيًّا: حذّرنا المترجم من ذلك بالضبط (انظر أدناه).
+
+### 5. اقرأ `NS_ASSUME_NONNULL_BEGIN` على أنها «كل ما هنا غير null ما لم يُعلَّم nullable»
+
+داخل المنطقة يكون المؤشر غير المعلَّم غير null، والمؤشر `nullable` قد يكون `nil`. وخارج المنطقة لا يقول المؤشر غير المعلَّم شيئًا.
+
+### 6. اقرأ `NSError **` على أنها «يعود الفشل عبر آخر معامل»
+
+يقول دليل Apple للأخطاء إن دالة كهذه «تعيد مباشرةً NO للدلالة على الفشل، وتعيد بصورة غير مباشرة (إن طلب كود العميل ذلك) كائن NSError في آخر معامل». يمرّر المستدعي `&error`، أو `nil` إن لم يهتم.
+
+### 7. اعرف ماذا تفعل Swift بها
+
+تقرأ Swift الـ header وتعيد التسمية. في مختبرنا صار `initWithTitle:` هو `Legacy(title:)`، وصار `fetchWithCompletion:` هو `fetch(completion:)`، وصارت الأنواع القابلة لـ nullable أنواعًا اختيارية.
+
+## شاهدها
+
+<Mermaid
+	caption="اقرأ Objective-C بهذا الترتيب: الـ header، ثم التنفيذ، ومن تُرسَل إليه الرسالة، وما قد يكون nil، ومن يملك ماذا."
+	chart={`flowchart TB
+    H["header .h: what the class promises"]
+    M["implementation .m: how, plus private methods"]
+    S["message send: [receiver part:arg part:arg]"]
+    N["nullability: nullable, nonnull, region"]
+    O["ownership: strong, weak, copy, ARC"]
+    H --> M --> S
+    H --> N
+    M --> O`}
+/>
+
+## Objective-C مقابل Swift مقابل Dart
+
+المهمة نفسها في اللغات الثلاث: تذكير له اسم ودقائق، وdelegate وblock يُخبَران حين تتغير الدقائق، وتحليل الدقائق مع فشل واضح، ودالة تُضاف إلى نوع النص، وما يحدث حين تسأل عن طول لا شيء.
+
+<Tabs syncKey="language">
+<TabItem label="Objective-C">
+
+```objc title="Lab.m (clang -fobjc-arc -framework Foundation Lab.m -o lab && ./lab)"
+// Objective-C: the "legacy iOS" shape. Header-style interface, implementation, delegate, block, NSError**, category.
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@class Reminder;
+
+// A protocol: Objective-C's version of an interface, used for delegates.
+@protocol ReminderDelegate <NSObject>
+- (void)reminder:(Reminder *)reminder didChangeMinutes:(NSInteger)minutes;
+@end
+
+// The interface (this part normally lives in a .h file).
+@interface Reminder : NSObject
+@property (nonatomic, copy, readonly) NSString *name;
+@property (nonatomic, assign) NSInteger minutes;
+@property (nonatomic, weak, nullable) id<ReminderDelegate> delegate;
+@property (nonatomic, copy, nullable) void (^onChange)(NSString *name, NSInteger minutes);
+- (instancetype)initWithName:(NSString *)name minutes:(NSInteger)minutes;
+@end
+
+// The implementation (this part normally lives in a .m file).
+@implementation Reminder
+- (instancetype)initWithName:(NSString *)name minutes:(NSInteger)minutes {
+    self = [super init];
+    if (self) {
+        _name = [name copy];
+        _minutes = minutes;
+    }
+    return self;
+}
+
+// A custom setter: assigning to the property calls this method.
+- (void)setMinutes:(NSInteger)minutes {
+    _minutes = minutes;
+    [self.delegate reminder:self didChangeMinutes:minutes];
+    if (self.onChange) {
+        self.onChange(_name, minutes);
+    }
+}
+@end
+
+// A category adds a method to an existing class, here NSString.
+@interface NSString (Clock)
+- (NSInteger)clockMinutes;
+@end
+
+@implementation NSString (Clock)
+- (NSInteger)clockMinutes {
+    NSArray<NSString *> *parts = [self componentsSeparatedByString:@":"];
+    return parts[0].integerValue * 60 + parts[1].integerValue;
+}
+@end
+
+// The NSError** pattern: return a value, and report failure through an out parameter.
+static NSInteger ParseMinutes(NSString *text, NSError *_Nullable *_Nullable error) {
+    NSScanner *scanner = [NSScanner scannerWithString:text];
+    NSInteger n = 0;
+    if (![scanner scanInteger:&n] || !scanner.isAtEnd) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"Lab" code:1
+                                     userInfo:@{NSLocalizedDescriptionKey: [@"not a number: " stringByAppendingString:text]}];
+        }
+        return 0;
+    }
+    if (n < 1 || n > 1440) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"Lab" code:2
+                                     userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"out of range: %ld", (long)n]}];
+        }
+        return 0;
+    }
+    return n;
+}
+
+@interface Printer : NSObject <ReminderDelegate>
+@end
+@implementation Printer
+- (void)reminder:(Reminder *)reminder didChangeMinutes:(NSInteger)minutes {
+    printf("delegate: %s changed to %ld\n", reminder.name.UTF8String, (long)minutes);
+}
+@end
+
+int main(void) {
+    @autoreleasepool {
+        Reminder *r = [[Reminder alloc] initWithName:@"Fajr" minutes:20];
+        Printer *p = [[Printer alloc] init];
+        r.delegate = p;
+        r.onChange = ^(NSString *name, NSInteger minutes) {
+            printf("block: %s changed to %ld\n", name.UTF8String, (long)minutes);
+        };
+        r.minutes = 30;
+        printf("%s %ld\n", r.name.UTF8String, (long)r.minutes);
+
+        for (NSString *t in @[@"190", @"abc", @"2000"]) {
+            NSError *error = nil;
+            NSInteger n = ParseMinutes(t, &error);
+            if (error) {
+                printf("bad: %s\n", error.localizedDescription.UTF8String);
+            } else {
+                printf("ok %ld\n", (long)n);
+            }
+        }
+
+        printf("clock: %ld\n", (long)[@"04:55" clockMinutes]);
+
+        // Messaging nil is allowed and returns zero.
+        NSString *nothing = nil;
+        printf("nil length: %lu\n", (unsigned long)[nothing length]);
+        printf("selector: %s\n", NSStringFromSelector(@selector(reminder:didChangeMinutes:)).UTF8String);
+    }
+    return 0;
+}
+
+NS_ASSUME_NONNULL_END
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="lab.swift (swiftc lab.swift -o lab)"
+// Swift: the same task. Protocol with AnyObject, closure property, throws instead of NSError**, extension instead of a category.
+import Foundation
+
+protocol ReminderDelegate: AnyObject {
+    func reminder(_ reminder: Reminder, didChangeMinutes minutes: Int)
+}
+
+final class Reminder {
+    let name: String
+    weak var delegate: ReminderDelegate?
+    var onChange: ((String, Int) -> Void)?
+    var minutes: Int {
+        didSet {
+            delegate?.reminder(self, didChangeMinutes: minutes)
+            onChange?(name, minutes)
+        }
+    }
+
+    init(name: String, minutes: Int) {
+        self.name = name
+        self.minutes = minutes
+    }
+}
+
+extension String {
+    var clockMinutes: Int {
+        let parts = split(separator: ":").compactMap { Int($0) }
+        return parts[0] * 60 + parts[1]
+    }
+}
+
+struct ParseFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
+func parseMinutes(_ text: String) throws -> Int {
+    guard let n = Int(text) else { throw ParseFailure(description: "not a number: \(text)") }
+    guard (1...1440).contains(n) else { throw ParseFailure(description: "out of range: \(n)") }
+    return n
+}
+
+final class Printer: ReminderDelegate {
+    func reminder(_ reminder: Reminder, didChangeMinutes minutes: Int) {
+        print("delegate: \(reminder.name) changed to \(minutes)")
+    }
+}
+
+let r = Reminder(name: "Fajr", minutes: 20)
+let p = Printer()
+r.delegate = p
+r.onChange = { name, minutes in print("block: \(name) changed to \(minutes)") }
+r.minutes = 30
+print(r.name, r.minutes)
+
+for t in ["190", "abc", "2000"] {
+    do {
+        print("ok", try parseMinutes(t))
+    } catch {
+        print("bad: \(error)")
+    }
+}
+
+print("clock:", "04:55".clockMinutes)
+
+let nothing: String? = nil
+print("nil length:", nothing?.count as Any)
+```
+
+</TabItem>
+<TabItem label="Dart">
+
+```dart title="lab.dart (run with: dart run lab.dart)"
+// Dart: the same task. A class used as the delegate interface, a function-typed field, exceptions and an extension.
+abstract interface class ReminderDelegate {
+  void reminderDidChange(Reminder reminder, int minutes);
+}
+
+class Reminder {
+  Reminder(this.name, this._minutes);
+  final String name;
+  int _minutes;
+  ReminderDelegate? delegate;
+  void Function(String name, int minutes)? onChange;
+
+  int get minutes => _minutes;
+  set minutes(int value) {
+    _minutes = value;
+    delegate?.reminderDidChange(this, value);
+    onChange?.call(name, value);
+  }
+}
+
+extension ClockText on String {
+  int get clockMinutes {
+    final parts = split(':').map(int.parse).toList();
+    return parts[0] * 60 + parts[1];
+  }
+}
+
+class ParseFailure implements Exception {
+  ParseFailure(this.message);
+  final String message;
+}
+
+int parseMinutes(String text) {
+  final n = int.tryParse(text);
+  if (n == null) throw ParseFailure('not a number: $text');
+  if (n < 1 || n > 1440) throw ParseFailure('out of range: $n');
+  return n;
+}
+
+class Printer implements ReminderDelegate {
+  @override
+  void reminderDidChange(Reminder reminder, int minutes) {
+    print('delegate: ${reminder.name} changed to $minutes');
+  }
+}
+
+void main() {
+  final r = Reminder('Fajr', 20);
+  r.delegate = Printer();
+  r.onChange = (name, minutes) => print('block: $name changed to $minutes');
+  r.minutes = 30;
+  print('${r.name} ${r.minutes}');
+
+  for (final t in ['190', 'abc', '2000']) {
+    try {
+      print('ok ${parseMinutes(t)}');
+    } on ParseFailure catch (e) {
+      print('bad: ${e.message}');
+    }
+  }
+
+  print('clock: ${'04:55'.clockMinutes}');
+  String? nothing;
+  print('nil length: ${nothing?.length}');
+}
+```
+
+</TabItem>
+</Tabs>
+
+مخرجات كل برنامج كما التُقطت عند تشغيله هنا. كانت الأسطر السبعة الأولى متطابقة في اللغات الثلاث (وSwift في وضعي اللغة). وتختلف الأسطر الأخيرة، وهذا هو غرض الدرس:
+
+```text title="output (first seven lines identical; the rest differ)"
+delegate: Fajr changed to 30
+block: Fajr changed to 30
+Fajr 30
+ok 190
+bad: not a number: abc
+bad: out of range: 2000
+clock: 295
+nil length: 0          <- Objective-C: a message to nil returns 0
+nil length: nil        <- Swift: optional chaining on nil gives nil
+nil length: null       <- Dart: ?. on null gives null
+selector: reminder:didChangeMinutes:    <- Objective-C only: the selector name as text
+```
+
+والآن أربع طرق تجيبك بها Objective-C حين تكسر قواعدها. هذه هي الرسائل التي طبعها Apple clang 17.0.0 (clang-1700.6.4.2) لكل ملف عند ترجمته بـ `clang -fobjc-arc -framework Foundation`؛ وأضفنا `-Wall` للملفات `p1.m` و`p2.m` و`p4.m`. هي ليست سلوكًا موثَّقًا، وليست نصوصًا مضمونة، وقد تتغير بين إصدارات المترجم. اقرأها أمثلة على ما تبحث عنه لا نصوصًا تطابقها.
+
+```text title="clang: pass nil where the header says non-null (warning, program still runs)"
+p1.m:12:34: warning: null passed to a callee that requires a non-null argument [-Wnonnull]
+run: prints "(null)" and keeps going
+```
+
+```text title="clang: send a message the class does not declare (compile error)"
+p2.m:9:12: error: no visible @interface for 'Box' declares the selector 'describe:'
+```
+
+```text title="clang: a block that captures self strongly (warning with -Wall)"
+p4.m:10:22: warning: capturing 'self' strongly in this block is likely to lead to a retain cycle [-Warc-retain-cycles]
+```
+
+المثالان التاليان يتوقفان وقت التشغيل. أرسلنا selector لا ينفّذه الـ class عبر `performSelector:` على متغير من النوع `id` (وهذا يُترجم مع تحذير `-Warc-performSelector-leaks`؛ أما `[b describe:@"x"]` المباشر فهو خطأ الترجمة الظاهر أعلاه)، وأضفنا `nil` إلى مصفوفة:
+
+```text title="run: unrecognized selector, and nil in an array (looked like this on macOS with clang 17.0.0; not guaranteed strings)"
+*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '-[Box describe:]: unrecognized selector sent to instance 0x7f9d0110c730'
+*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: '*** -[__NSArrayM insertObject:atIndex:]: object cannot be nil'
+```
+
+عنوان الذاكرة في السطر الأول يتغير من تشغيل إلى آخر.
+
+### ماذا ترى Swift حين تقرأ header من Objective-C
+
+كتبنا صنف Objective-C صغيرًا وترجمناه واستدعيناه من Swift بملف bridging header. يقول دليل Apple عن استيراد Objective-C إلى Swift إنك «تعتمد على ملف bridging header من Objective-C لإتاحة تلك الملفات لـ Swift».
+
+```objc title="Legacy.h"
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface Legacy : NSObject
+@property (nonatomic, copy, readonly) NSString *title;
+@property (nonatomic, copy, nullable) NSString *note;
+- (instancetype)initWithTitle:(NSString *)title;
+- (nullable NSString *)lookup:(NSString *)key;
+- (NSInteger)parseMinutes:(NSString *)text error:(NSError **)error;
+- (BOOL)saveWithError:(NSError **)error;
+- (nullable NSString *)loadName:(NSString *)name error:(NSError **)error;
+- (void)fetchWithCompletion:(void (^)(NSString *result))completion;
+- (NSString *)legacyCall:(NSString *)name;
+@end
+
+NS_ASSUME_NONNULL_END
+```
+
+```objc title="Legacy.m"
+#import "Legacy.h"
+
+@implementation Legacy
+- (instancetype)initWithTitle:(NSString *)title {
+    self = [super init];
+    if (self) { _title = [title copy]; }
+    return self;
+}
+- (nullable NSString *)lookup:(NSString *)key {
+    return [key isEqualToString:@"fajr"] ? @"Dawn" : nil;
+}
+- (NSInteger)parseMinutes:(NSString *)text error:(NSError **)error {
+    NSInteger n = text.integerValue;
+    if (n < 1) {
+        if (error) { *error = [NSError errorWithDomain:@"Legacy" code:1 userInfo:@{NSLocalizedDescriptionKey: @"not a number"}]; }
+        return 0;
+    }
+    return n;
+}
+- (BOOL)saveWithError:(NSError **)error {
+    if (error) { *error = [NSError errorWithDomain:@"Legacy" code:3 userInfo:@{NSLocalizedDescriptionKey: @"disk full"}]; }
+    return NO;
+}
+- (nullable NSString *)loadName:(NSString *)name error:(NSError **)error {
+    if ([name isEqualToString:@"ok"]) { return @"loaded"; }
+    if (error) { *error = [NSError errorWithDomain:@"Legacy" code:4 userInfo:@{NSLocalizedDescriptionKey: @"missing file"}]; }
+    return nil;
+}
+- (void)fetchWithCompletion:(void (^)(NSString *result))completion {
+    completion(@"done");
+}
+- (NSString *)legacyCall:(NSString *)name {
+    return [NSString stringWithFormat:@"hello %@", name];
+}
+@end
+```
+
+```swift title="use.swift (clang -c -fobjc-arc Legacy.m -o Legacy.o, then swiftc -import-objc-header Legacy.h use.swift Legacy.o -o use)"
+// Swift calling the Objective-C class in Legacy.h: see how each Objective-C line was imported.
+import Foundation
+
+let l = Legacy(title: "Fajr")          // initWithTitle: became init(title:)
+print(l.title)
+l.note = nil                            // nullable property became String?
+print(l.lookup("fajr") as Any)          // nullable return became String?
+print(l.lookup("isha") as Any)
+
+// BOOL return with NSError**: imported as a throwing function.
+do {
+    try l.save()
+} catch {
+    print("save failed:", error.localizedDescription)
+}
+// nullable object return with NSError**: imported as a throwing function that returns String.
+do {
+    print(try l.loadName("ok"))
+    print(try l.loadName("nope"))
+} catch {
+    print("load failed:", error.localizedDescription)
+}
+// NSInteger return with NSError**: in this lab it stayed an out parameter, so Swift passes a pointer.
+var err: NSError?
+print(l.parseMinutes("abc", error: &err), err?.localizedDescription as Any)
+
+l.fetch { result in print("completion:", result) }   // fetchWithCompletion: became fetch(completion:)
+print(l.legacyCall("Ali"))              // legacyCall: became legacyCall(_:)
+```
+
+```text title="output (identical in Swift 5 and Swift 6 mode)"
+Fajr
+Optional("Dawn")
+nil
+save failed: disk full
+loaded
+load failed: missing file
+0 Optional("not a number")
+completion: done
+hello Ali
+```
+
+قواعد الـ nullability موثَّقة: تقول صفحة Apple إن النوع `nonnull` يُستورد غير اختياري، وإن النوع `nullable` يُستورد اختياريًا، وإن النوع بلا تعليق يُستورد اختياريًا مفكوكًا ضمنيًا (implicitly unwrapped). أما إعادة تسمية الـ selectors (`initWithTitle:` إلى `init(title:)` و`fetchWithCompletion:` إلى `fetch(completion:)`) وتحوّل `NSError **` إلى `throws` فهما ما لاحظناه مع Swift 6.2.4 وclang 17.0.0 على هذا الجهاز. وتوثّق Apple أن Swift تستورد دوال Cocoa ذات معامل الخطأ على أنها دوال ترمي (صفحة "Handling Cocoa Errors in Swift")، لكننا لم نجد صفحة لإعادة تسمية الـ selectors ولا للشروط الدقيقة أدناه، فاعتبر هذين سلوكًا ملاحَظًا قد يتغير بين إصدارات المترجم <Verify note="selector renaming and the exact NSError to throws conditions were observed; only the general throws import is documented" />. وبالتحديد، في مختبرنا لم تُستورد دالةً ترمي (`throws`) إلا الدوال التي أعادت `BOOL` أو كائنًا قابلًا لـ nil؛ أما الدالة التي أعادت `NSInteger` فأبقت معاملها `NSError **`.
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="الرسالة إلى nil لا تُسقط البرنامج، بل تعيد صفرًا">
+طبع `[nothing length]` على نص `nil` الرقم `0`. ويقول دليل Apple الشيء نفسه: القيمة المعادة `nil` لأنواع الكائنات و`0` للأنواع الرقمية و`NO` لـ `BOOL`. وفي Swift وDart تحتاج الفكرة نفسها إلى `?.` وتعطي `nil` أو `null`. فحين تقرأ Objective-C قد يختبئ `nil` غير مفحوص في فرع لا يفعل شيئًا.
+</Callout>
+
+<Callout type="pitfall" title="الـ header الذي لا يقول nullable لا يقول شيئًا">
+داخل `NS_ASSUME_NONNULL_BEGIN ... END` مرّرنا `nil` إلى معامل غير null فاكتفى clang بتحذير، وتابع البرنامج وطبع `(null)`. وخارج منطقة كهذه لا يقول الـ header شيئًا، وتقول صفحة Apple إن Swift تستورد هذه الأنواع اختيارية مفكوكة ضمنيًا، وقد تُسقط البرنامج إن كانت `nil`. اعتبر التعليقات الناقصة «اسأل المؤلف».
+</Callout>
+
+<Callout type="pitfall" title="الـ block الذي يذكر self قد يُبقي self حيًّا">
+خزّن ملفنا `p4.m` block في خاصية للكائن نفسه وقرأ `self.name` داخله. فحذّر clang (مع `-Wall`) من دورة مراجع محتملة. ويصف دليل Apple العلاج بمرجع `weak` لتجنب دورة المراجع القوية. يضيف ARC استدعاءات الاحتفاظ والتحرير عنك، لكنه لا يقرر من ينبغي أن يملك ماذا.
+</Callout>
+
+<Callout type="tip" title="الـ selector هو اسم الدالة بنقطتيه الرأسيتين">
+`reminder:didChangeMinutes:` هو الاسم كله، وقد طبعه برنامجنا بـ `NSStringFromSelector`. ويقول دليل Apple إن Objective-C ليس فيها معاملات مسماة بالمعنى الموجود في لغات أخرى: ترتيب المعاملات يجب أن يطابق التصريح. فحين تبحث في مشروع عن دالة، ابحث عن الـ selector كاملًا لا عن كلمته الأولى فقط.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12، وقد تتغير الأعداد.
+
+- لا يتتبع المستودع أي ملف تنفيذ Objective-C. بحثٌ في الملفات المتتبَّعة عن `.m` و`.mm` لم يجد شيئًا. والملف `.h` الوحيد المتتبَّع تحت `ios/` هو `ios/Runner/Runner-Bridging-Header.h` وفيه سطر واحد: `#import "GeneratedPluginRegistrant.h"`.
+- ومع ذلك تبقى Objective-C داخل المشروع عبر كود مولَّد. تكتب أداة Flutter الملفين `ios/Runner/GeneratedPluginRegistrant.h` و`.m`، ويتجاهل `ios/.gitignore` النمط `Runner/GeneratedPluginRegistrant.*`، فهما موجودان في جهاز شغّل أداة Flutter لكنهما ليسا في Git.
+- في الـ header المولَّد `NS_ASSUME_NONNULL_BEGIN`. وفي ملف `.m` دالة صنف `+ (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry` جسمها رسالة واحدة لكل plugin، على الصورة `[SomePlugin registerWithRegistrar:[registry registrarForPlugin:@"SomePlugin"]]`. وقائمة الـ plugins تتغير بتغيّر `pubspec.yaml`، فلا يذكر الدرس عددًا.
+- يستدعي `AppDelegate` في التطبيق (بلغة Swift) `GeneratedPluginRegistrant.register(with: self)`. نستنتج أن هذه هي صورة `+registerWithRegistry:` في Swift لكننا لم نترجم مقابل ملفات Flutter الرأسية الحقيقية <Verify note="the Swift name was inferred, not compiled" />. وفي كوده أيضًا `guard let` على `registry.registrar(forPlugin:)`، وهو القيمة المعادة القابلة لـ nil من دالة Objective-C كما تراها Swift.
+
+## جرّبها بنفسك
+
+**Objective-C**: احفظ `Lab.m` ونفّذ `clang -fobjc-arc -framework Foundation Lab.m -o lab && ./lab`. ثم اكتب ملفات صغيرة تكسر كل قاعدة في الرسائل أعلاه (مرّر `nil` إلى معامل غير null، وأرسل رسالة غير معلنة، والتقط `self` في block مخزَّن على `self`) وترجمها لتقرأ رسائل مترجمك أنت. أضف `-Wall` لترى التحذيرات.
+
+**Swift**: احفظ `lab.swift` ونفّذ `swiftc -swift-version 5 lab.swift -o lab5 && ./lab5`، ثم الأمر نفسه مع `-swift-version 6`. وفي ملف التشغيل البيني نفّذ أولًا `clang -c -fobjc-arc Legacy.m -o Legacy.o` ثم `swiftc -swift-version 6 -import-objc-header Legacy.h use.swift Legacy.o -o use`.
+
+**Dart**: احفظ `lab.dart` ونفّذ `dart run lab.dart`.
+
+لا شيء هنا يبني تطبيق iOS. وقطع UIKit وFlutter iOS موصوفة من الوثائق ومن ملفات المستودع فقط.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع ما تطبعه Objective-C">
+اقرأ هذا الملف واكتب الأسطر الأربعة التي يطبعها قبل أن تشغّله. ثم شغّله بـ `clang -fobjc-arc -framework Foundation Predict.m -o predict && ./predict`.
+
+```objc title="Predict.m"
+// Warm-up: predict the four printed lines before you run it.
+#import <Foundation/Foundation.h>
+
+int main(void) {
+    @autoreleasepool {
+        NSString *none = nil;
+        printf("%lu\n", (unsigned long)[none length]);
+
+        NSArray *xs = @[@10, @20];
+        printf("%lu\n", (unsigned long)xs.count);
+
+        NSString *a = @"isha";
+        NSString *b = [NSString stringWithFormat:@"%@", @"isha"];
+        printf("%d\n", [a isEqualToString:b]);
+
+        BOOL flag = YES;
+        printf("%s\n", flag ? "YES" : "NO");
+    }
+    return 0;
+}
+```
+
+<Criteria>
+- أربعة أسطر متوقَّعة قبل التشغيل، وملاحظة عن كل تخمين خاطئ.
+- شرح من سطر واحد لسبب أن السطر الأول ليس انهيارًا.
+</Criteria>
+<Hint>فكّر فيما يقوله دليل Apple عن القيمة التي تعيدها الرسالة إلى nil، وكيف يُطبع `BOOL` حين تطلب 1 أو 0.</Hint>
+<Solution>
+طبع تشغيلنا:
+
+```text title="output (Apple clang 17.0.0)"
+0
+2
+1
+YES
+```
+
+الرسالة إلى `nil` تعيد `0` لنوع رقمي، فطبع `[none length]` الرقم 0. وفي المصفوفة عنصران. وأعادت `isEqualToString:` القيمة `YES`، أي `1` حين تُطبع بـ `%d`. والسطر الأخير يطبع الكلمة التي اخترناها من `flag`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="ترجم صنف Objective-C فيه block وNSError** إلى Swift">
+خذ ملف Objective-C أدناه وترجمه إلى Swift بحيث يطبع الاثنان المخرجات نفسها بالضبط. استعمل معاملًا من نوع closure بدل الـ block، ودالة `throws` بدل زوج `BOOL` و`NSError **`.
+
+```objc title="Core.m"
+// Core task, the Objective-C side: a class with a block parameter and an NSError** method.
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface Schedule : NSObject
+- (void)enumerateWithBlock:(void (^)(NSString *prayer, NSInteger minutes))block;
+- (BOOL)minutesOf:(NSString *)name result:(NSInteger *)result error:(NSError *_Nullable *_Nullable)error;
+@end
+
+@implementation Schedule {
+    NSArray<NSString *> *_names;
+    NSArray<NSNumber *> *_minutes;
+}
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _names = @[@"Fajr", @"Dhuhr", @"Asr"];
+        _minutes = @[@295, @735, @930];
+    }
+    return self;
+}
+- (void)enumerateWithBlock:(void (^)(NSString *prayer, NSInteger minutes))block {
+    for (NSUInteger i = 0; i < _names.count; i++) {
+        block(_names[i], _minutes[i].integerValue);
+    }
+}
+- (BOOL)minutesOf:(NSString *)name result:(NSInteger *)result error:(NSError *_Nullable *_Nullable)error {
+    NSUInteger i = [_names indexOfObject:name];
+    if (i == NSNotFound) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"Core" code:1
+                                     userInfo:@{NSLocalizedDescriptionKey: [@"unknown prayer: " stringByAppendingString:name]}];
+        }
+        return NO;
+    }
+    *result = _minutes[i].integerValue;
+    return YES;
+}
+@end
+
+int main(void) {
+    @autoreleasepool {
+        Schedule *s = [[Schedule alloc] init];
+        [s enumerateWithBlock:^(NSString *prayer, NSInteger minutes) {
+            printf("%s at %ld:%02ld\n", prayer.UTF8String, (long)(minutes / 60), (long)(minutes % 60));
+        }];
+        for (NSString *name in @[@"Asr", @"Maghrib"]) {
+            NSInteger value = 0;
+            NSError *error = nil;
+            if ([s minutesOf:name result:&value error:&error]) {
+                printf("%ld\n", (long)value);
+            } else {
+                printf("error: %s\n", error.localizedDescription.UTF8String);
+            }
+        }
+    }
+    return 0;
+}
+
+NS_ASSUME_NONNULL_END
+```
+
+<Criteria>
+- برنامج Swift يطبع الأسطر الخمسة نفسها التي تطبعها Objective-C، في وضعي Swift 5 وSwift 6.
+- صنف Swift بلا `NSError` وبلا معامل خروج وبلا `BOOL`.
+- تستطيع أن تقول أين ذهبت قيمة النجاح في نسخة Swift.
+</Criteria>
+<Hint>`names.firstIndex(of:)` تعيد فهرسًا اختياريًا. ارمِ خطأً حين يكون `nil`، وإلا أعد القيمة مباشرة.</Hint>
+<Solution>
+```swift title="core.swift"
+// Core task, the Swift translation: a closure parameter and a throwing method.
+struct UnknownPrayer: Error, CustomStringConvertible {
+    let name: String
+    var description: String { "unknown prayer: \(name)" }
+}
+
+final class Schedule {
+    private let names = ["Fajr", "Dhuhr", "Asr"]
+    private let minutes = [295, 735, 930]
+
+    func enumerate(_ visit: (String, Int) -> Void) {
+        for i in names.indices { visit(names[i], minutes[i]) }
+    }
+
+    func minutesOf(_ name: String) throws -> Int {
+        guard let i = names.firstIndex(of: name) else { throw UnknownPrayer(name: name) }
+        return minutes[i]
+    }
+}
+
+let s = Schedule()
+s.enumerate { prayer, minutes in
+    let mm = minutes % 60
+    print("\(prayer) at \(minutes / 60):\(mm < 10 ? "0" : "")\(mm)")
+}
+for name in ["Asr", "Maghrib"] {
+    do {
+        print(try s.minutesOf(name))
+    } catch {
+        print("error: \(error)")
+    }
+}
+```
+
+البرنامجان، بعد ترجمتهما وتشغيلهما هنا، طبعا الأسطر الخمسة نفسها (وSwift في وضعي اللغة):
+
+```text title="output (Apple clang 17.0.0 and Swift 6.2.4)"
+Fajr at 4:55
+Dhuhr at 12:15
+Asr at 15:30
+930
+error: unknown prayer: Maghrib
+```
+
+صارت قيمة النجاح القيمة المعادة من `minutesOf`، فاختفى معامل الخروج `NSInteger *result`، وصار `BOOL` الفرق بين أن تعيد الدالة وأن ترمي.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="نمذجة GeneratedPluginRegistrant.m بسجلّ وهمي">
+اقرأ `ios/Runner/GeneratedPluginRegistrant.m` في المستودع (للقراءة فقط، لا تعدّله؛ يوجد الملف بعد تشغيل أداة Flutter ويتجاهله Git). في ملف Objective-C مستقل اكتب protocol اسمه `FakeRegistry` فيه دالة `registrarForPlugin:` تعيد قيمة nullable، وتطبيقًا وهميًا يعيد `nil` لاسم plugin واحد، ودالة صنف `+registerWithRegistry:` تدور على ثلاثة أسماء plugins وتطبع سطرًا لكل واحد. ثم اكتب نسخة Swift، حيث تصبح النتيجة القابلة لـ nil قيمة اختيارية و`guard let`.
+
+<Criteria>
+- ثلاثة أسطر مخرجات، سطر لكل plugin، والـ plugin المعطوب يطبع «no registrar».
+- يطبع برنامجا Objective-C وSwift الأسطر الثلاثة نفسها.
+- تستطيع أن تقول بجملة واحدة ماذا يحدث في Objective-C إن تخطيت فحص `if (registrar)`.
+</Criteria>
+<Hint>استعمل `nullable` على نوع القيمة المعادة من دالة الـ protocol. وفي Swift تعيد `registrar(forPlugin:)` القيمة `String?`.</Hint>
+<Solution>
+```objc title="Challenge.m"
+// Challenge: the shape of the generated iOS GeneratedPluginRegistrant.m, with a fake registry.
+// A class method walks a list and asks the registry for a registrar for each plugin name.
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@protocol FakeRegistry <NSObject>
+- (nullable NSString *)registrarForPlugin:(NSString *)name;
+@end
+
+@interface FakeApp : NSObject <FakeRegistry>
+@end
+@implementation FakeApp
+- (nullable NSString *)registrarForPlugin:(NSString *)name {
+    return [name isEqualToString:@"BrokenPlugin"] ? nil : [name stringByAppendingString:@"-registrar"];
+}
+@end
+
+@interface Registrant : NSObject
++ (void)registerWithRegistry:(NSObject<FakeRegistry> *)registry;
+@end
+@implementation Registrant
++ (void)registerWithRegistry:(NSObject<FakeRegistry> *)registry {
+    for (NSString *name in @[@"AudioServicePlugin", @"BrokenPlugin", @"CameraPlugin"]) {
+        NSString *registrar = [registry registrarForPlugin:name];
+        if (registrar) {
+            printf("registered %s with %s\n", name.UTF8String, registrar.UTF8String);
+        } else {
+            printf("no registrar for %s\n", name.UTF8String);
+        }
+    }
+}
+@end
+
+int main(void) {
+    @autoreleasepool {
+        [Registrant registerWithRegistry:[[FakeApp alloc] init]];
+    }
+    return 0;
+}
+
+NS_ASSUME_NONNULL_END
+```
+
+```swift title="challenge.swift"
+// Challenge, the Swift translation: the nullable registrar becomes an Optional and guard let.
+protocol FakeRegistry: AnyObject {
+    func registrar(forPlugin name: String) -> String?
+}
+
+final class FakeApp: FakeRegistry {
+    func registrar(forPlugin name: String) -> String? {
+        name == "BrokenPlugin" ? nil : name + "-registrar"
+    }
+}
+
+enum Registrant {
+    static func register(with registry: FakeRegistry) {
+        for name in ["AudioServicePlugin", "BrokenPlugin", "CameraPlugin"] {
+            guard let registrar = registry.registrar(forPlugin: name) else {
+                print("no registrar for \(name)")
+                continue
+            }
+            print("registered \(name) with \(registrar)")
+        }
+    }
+}
+
+Registrant.register(with: FakeApp())
+```
+
+```text title="output (Apple clang 17.0.0 and Swift 6.2.4, both language modes)"
+registered AudioServicePlugin with AudioServicePlugin-registrar
+no registrar for BrokenPlugin
+registered CameraPlugin with CameraPlugin-registrar
+```
+
+لو تخطيت فحص `if (registrar)` في Objective-C لتابع الكود بـ `nil`، والرسالة المرسلة إلى `nil` لا تفعل شيئًا، فيكون الفشل صامتًا. أما مترجم Swift فلا يتيح لك التخطي لأن القيمة اختيارية. هذا النموذج يحاكي الشكل فقط؛ الملف المولَّد الحقيقي يستدعي أصناف plugins حقيقية من Flutter.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا طبع [nothing length] حين كانت nothing تساوي nil؟"
+	options={['انهيارًا', '0', 'nil', 'خطأ ترجمة']}
+	answer={1}
+	explain="يقول دليل Apple إن الرسالة إلى nil تعيد 0 للأنواع الرقمية. وتحتاج Swift وDart إلى ?. للاستدعاء نفسه وتعطيان nil أو null."
+/>
+<Question
+	id="q2"
+	prompt="في صنف Objective-C، أي ملف يحمل الواجهة عادةً وأيّهما يحمل التنفيذ؟"
+	options={['.m تحمل الواجهة و.h التنفيذ', '.h تحمل الواجهة و.m التنفيذ', 'كلاهما في .swift', 'كلاهما في .plist']}
+	answer={1}
+	explain="يقول دليل Apple إن الواجهة توضع عادةً في ملف header امتداده .h، وإن التنفيذ في ملف مصدر امتداده .m."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يخبرك الجزء reminder:didChangeMinutes: ؟"
+	options={['دالتين', 'الـ selector كاملًا، وكل نقطتين رأسيتين تعلّمان معاملًا', 'اسم خاصية', 'نوع block']}
+	answer={1}
+	explain="الـ selector هو اسم الدالة بنقطتيه الرأسيتين، وقد طبعه برنامجنا بـ NSStringFromSelector."
+/>
+<Question
+	id="q4"
+	prompt="ماذا تفعل عادةً دالة آخر معاملاتها NSError ** حين تفشل، بحسب دليل Apple للأخطاء؟"
+	options={['تستدعي abort', 'تعيد NO أو nil وتكتب NSError عبر آخر معامل', 'ترمي خطأ Swift دائمًا', 'تطبع في الـ console فقط']}
+	answer={1}
+	explain="يقول الدليل إن دالة كهذه تعيد مباشرةً NO للدلالة على الفشل وتعيد بصورة غير مباشرة كائن NSError في آخر معامل."
+/>
+<Question
+	id="q5"
+	prompt="في مختبرنا، أي دالة Objective-C أبقت معامل NSError ** حين رأتها Swift؟"
+	options={['التي تعيد BOOL', 'التي تعيد NSString قابلًا لـ nil', 'التي تعيد NSInteger', 'لا واحدة منها']}
+	answer={2}
+	explain="مع Swift 6.2.4 وclang 17.0.0 لم تُستورد دالةً ترمي إلا دوال BOOL والكائن القابل لـ nil؛ وبقيت دالة NSInteger بمعامل خروج. هذا ملاحَظ لا موثَّق."
+/>
+<Question
+	id="q6"
+	prompt="ماذا كان في المستودع بلغة Objective-C وقت فحصنا؟"
+	options={['view controllers مكتوبة يدويًا', 'لا ملف .m متتبَّع، وbridging header واحد، وGeneratedPluginRegistrant مولَّد ومتجاهَل في Git', 'تطبيق Objective-C كامل', 'ملف Podfile فقط']}
+	answer={1}
+	explain="مصادر iOS المتتبَّعة بلغة Swift. وكل Objective-C الموجود هو الـ bridging header والـ registrant الذي تولّده أداة Flutter ويتجاهله ios/.gitignore."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [About Objective-C (Programming with Objective-C, Apple archive)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/Introduction/Introduction.html)
+- [Defining Classes (Programming with Objective-C)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/DefiningClasses/DefiningClasses.html)
+- [Working with Objects (Programming with Objective-C)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/WorkingwithObjects/WorkingwithObjects.html)
+- [Encapsulating Data (Programming with Objective-C)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/EncapsulatingData/EncapsulatingData.html)
+- [Working with Blocks (Programming with Objective-C)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/WorkingwithBlocks/WorkingwithBlocks.html)
+- [Working with Protocols (Programming with Objective-C)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/WorkingwithProtocols/WorkingwithProtocols.html)
+- [Customizing Existing Classes (Programming with Objective-C)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ProgrammingWithObjectiveC/CustomizingExistingClasses/CustomizingExistingClasses.html)
+- [Creating and Returning NSError Objects (Error Handling Programming Guide)](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/ErrorHandlingCocoa/CreateCustomizeNSError/CreateCustomizeNSError.html)
+- [Transitioning to ARC Release Notes](https://developer.apple.com/library/archive/releasenotes/ObjectiveC/RN-TransitioningToARC/Introduction/Introduction.html)
+- [Designating Nullability in Objective-C APIs](https://developer.apple.com/documentation/swift/designating-nullability-in-objective-c-apis)
+- [Importing Objective-C into Swift](https://developer.apple.com/documentation/swift/importing-objective-c-into-swift)
+- [Handling Cocoa Errors in Swift](https://developer.apple.com/documentation/swift/handling-cocoa-errors-in-swift)
+
+## يغذّي
+
+<FeedsInto>
+في **M9** ستقرأ كود iOS كتبه آخرون قبل أن تربط الإشعارات والعمل في الخلفية، وقد يكون بعضه Objective-C. بعد هذا الدرس تستطيع أن تفتح ملف header وتجد خصائصه والـ delegates والـ blocks والقيم المعادة القابلة لـ nil، وتعرف ماذا سترى Swift. وهذا آخر درس لغات في الجزء B؛ والدروس التالية تبدأ مساري Android وiOS.
+</FeedsInto>

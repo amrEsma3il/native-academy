@@ -198,3 +198,80 @@
   sources:
     - https://developer.apple.com/documentation/swift/asyncstream
     - https://dart.dev/libraries/async/creating-streams
+
+- id: swift-throws-try
+  area: concurrency
+  flutter: "unchecked exceptions: throw, try / catch, nothing in the signature"
+  android: "unchecked exceptions: throw, try / catch; Kotlin treats all exceptions as unchecked"
+  ios: "a function marked throws; the call is marked try (or try? / try!) and handled with do / catch"
+  notes_en: "In Swift the possibility of an error is written in the signature (throws) and at the call (try), so the compiler makes you handle or propagate it. The Swift book lists four ways to handle an error and describes try? (turns the result into an optional) and try! (stops the program if an error is thrown). Dart and Kotlin exceptions are unchecked: nothing in a signature says a function can throw."
+  notes_ar: "في Swift يُكتب احتمال الخطأ في التوقيع (throws) وعند الاستدعاء (try)، فيُلزمك المترجم بمعالجته أو تمريره. يعدّد كتاب Swift أربع طرق لمعالجة الخطأ ويصف try? (تحويل النتيجة إلى optional) وtry! (إيقاف البرنامج إذا رُمي خطأ). استثناءات Dart وKotlin غير مفحوصة (unchecked): لا شيء في التوقيع يقول إن الدالة قد ترمي."
+  status: stable
+  lessonSlug: languages/swift-error-handling
+  repo: "ios/Runner/Adhan/AdhanPlayer.swift"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/errorhandling/
+    - https://kotlinlang.org/docs/exceptions.html
+    - https://dart.dev/language/error-handling
+
+- id: swift-typed-throws
+  area: concurrency
+  flutter: "no equivalent: a function cannot declare which exception types it throws"
+  android: "no equivalent: Kotlin has no throws clause in signatures; Result<T> carries a Throwable"
+  ios: "func f() throws(ParseError): the error type is part of the signature (Swift 6.0)"
+  notes_en: "The Swift book's Specifying the Error Type section describes typed throws, and SE-0413 is marked Implemented in Swift 6.0, with a note that some inference changes were not implemented in 6.0. The lesson also reports, from running Swift 6.2.4, that Result { try typedFn() } needed the closure type written as () throws(ParseError) -> Int; that is an observation, not documented behaviour."
+  notes_ar: "يصف قسم Specifying the Error Type في كتاب Swift الـ typed throws، وتُعلَّم SE-0413 بأنها Implemented في Swift 6.0 مع ملاحظة أن بعض تغييرات الاستنتاج لم تُنفَّذ في 6.0. ويذكر الدرس أيضًا من تشغيل Swift 6.2.4 أن Result { try typedFn() } احتاج إلى كتابة نوع الـ closure على الشكل () throws(ParseError) -> Int؛ وهذه ملاحظة وليست سلوكًا موثَّقًا."
+  since: { ios: "Swift 6.0" }
+  status: stable
+  lessonSlug: languages/swift-error-handling
+  verified_on: 2026-11-12
+  verify: [notes]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/errorhandling/
+    - https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md
+
+- id: swift-task-group
+  area: concurrency
+  flutter: "Future.wait over a list of futures"
+  android: "coroutineScope { launch / async ... }"
+  ios: "withTaskGroup / withThrowingTaskGroup: add child tasks to a group; async let for a fixed number"
+  notes_en: "The Swift book says you can create a task group and explicitly add child tasks, which gives more control over priority and cancellation and lets you create a dynamic number of tasks. Children finish in any order; the lesson's [3, 2, 1] order depends on timing. The Dart and Kotlin columns are the nearest idioms, chosen by the lesson."
+  notes_ar: "يقول كتاب Swift إنك تستطيع إنشاء task group وإضافة child tasks إليه صراحةً، فتتحكم أكثر في الأولوية والإلغاء، وتنشئ عددًا ديناميكيًّا من المهام. تنتهي الأبناء بأي ترتيب؛ وترتيب [3, 2, 1] في الدرس يعتمد على التوقيت. عمودا Dart وKotlin أقرب اصطلاحين اختارهما الدرس."
+  status: stable
+  lessonSlug: languages/swift-async-await-basics
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/
+    - https://developer.apple.com/documentation/swift/taskgroup
+
+- id: swift-actor
+  area: concurrency
+  flutter: "no shared memory between isolates; a single isolate is single-threaded"
+  android: "a Mutex, a single-thread dispatcher or a StateFlow guards shared mutable state"
+  ios: "actor: a reference type that lets only one task touch its mutable state at a time"
+  notes_en: "The Swift book says actors let you safely share information between concurrent code, that like classes they are reference types, and that unlike classes they allow only one task to access their mutable state at a time. Swift detects and prevents most data races at compile time in the Swift 6 language mode. The Dart and Kotlin columns are the lesson's mapping and are not claims from a docs page."
+  notes_ar: "يقول كتاب Swift إن الـ actors تتيح مشاركة المعلومات بأمان بين الكود المتزامن، وإنها مثل الـ classes reference types، وإنها بخلاف الـ classes تسمح لمهمة واحدة فقط بالوصول إلى حالتها القابلة للتغيير في كل مرة. وتكتشف Swift معظم سباقات البيانات وتمنعها وقت الترجمة في وضع Swift 6. عمودا Dart وKotlin ربط الدرس نفسه وليسا ادعاءً من صفحة توثيق."
+  status: stable
+  lessonSlug: languages/swift-async-await-basics
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/
+
+- id: swift-task-cancellation
+  area: concurrency
+  flutter: "a Future has no cancel (inferred from the API pages); a StreamSubscription can be cancelled"
+  android: "Job.cancel(); cancellation is cooperative and suspension points react to it"
+  ios: "Task.cancel(); cooperative: the task checks for cancellation and responds, for example by throwing CancellationError"
+  notes_en: "The Swift book says Swift concurrency uses a cooperative cancellation model: each task checks whether it was canceled and responds, for example by throwing an error. Task.sleep throws if the task is cancelled. Kotlin's cancellation page has a section on making coroutines react to cancellation. That a Dart Future has no cancel is inferred from API pages, not tested."
+  notes_ar: "يقول كتاب Swift إن التزامن في Swift يستعمل نموذج إلغاء تعاونيًّا: كل مهمة تفحص هل أُلغيت وتستجيب، مثل رمي خطأ. وTask.sleep يرمي إن أُلغيت المهمة. وفي صفحة الإلغاء في Kotlin قسم عن جعل الـ coroutines تتفاعل مع الإلغاء. أما أن الـ Future في Dart بلا cancel فاستنتاج من صفحات الـ API وليس اختبارًا."
+  status: stable
+  lessonSlug: languages/swift-async-await-basics
+  verified_on: 2026-11-12
+  verify: [flutter]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/
+    - https://developer.apple.com/documentation/swift/cancellationerror
+    - https://kotlinlang.org/docs/coroutines-cancellation.html

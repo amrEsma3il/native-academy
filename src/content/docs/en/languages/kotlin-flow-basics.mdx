@@ -417,9 +417,9 @@ On Android a screen collects a flow with lifecycle awareness (`collectAsStateWit
 
 What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
 
-- Its state holders are Cubits: 59 tracked files under `lib/` declare `extends Cubit`, for example `ThemeCubit` in `lib/config/theme/business_logic/theme_cubit.dart`, which calls `emit(state.copyWith(preference: preference))`.
+- Its state holders are Cubits: many tracked files under `lib/` declare `extends Cubit`, for example `ThemeCubit` in `lib/config/theme/business_logic/theme_cubit.dart`, which calls `emit(state.copyWith(preference: preference))`.
 - It also consumes raw streams: `lib/features/radio_stream_channels/business_logic/radio_cubit.dart` holds two `StreamSubscription` fields and starts them with `audioPlayer.states.listen(_onPlayerState)` and `audioPlayer.errors.listen(...)`.
-- It has no `async*` function and uses `StreamController` in three files (`unified_audio_handler.dart`, `location_service.dart`, `adhan_notification_taps.dart`).
+- It has no `async*` function and uses `StreamController` in nine files in `lib/`, for example `unified_audio_handler.dart`, `location_service.dart` and `adhan_notification_taps.dart`.
 
 ## Run it yourself
 

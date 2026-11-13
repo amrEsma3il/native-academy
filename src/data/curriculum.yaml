@@ -306,49 +306,49 @@ parts:
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-protocols-generics]
-        status: planned
+        status: done
       - slug: swift-collections
         title_en: "Collections"
         title_ar: "المجموعات في Swift"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-extensions-closures]
-        status: planned
+        status: done
       - slug: swift-error-handling
         title_en: "Error handling: throws, Result, typed throws"
         title_ar: "معالجة الأخطاء في Swift"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-collections]
-        status: planned
+        status: done
       - slug: swift-async-await-basics
         title_en: "async/await from zero"
         title_ar: "async/await من الصفر"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-error-handling]
-        status: planned
+        status: done
       - slug: swift-property-wrappers-macros
         title_en: "Property wrappers and macros"
         title_ar: "الـ property wrappers والـ macros"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-async-await-basics]
-        status: planned
+        status: done
       - slug: reading-java
         title_en: "Just enough Java to read legacy Android"
         title_ar: "ما يكفي من Java لقراءة الكود القديم"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/swift-property-wrappers-macros]
-        status: planned
+        status: done
       - slug: reading-objective-c
         title_en: "Just enough Objective-C to read legacy iOS"
         title_ar: "ما يكفي من Objective-C لقراءة الكود القديم"
         level: beginner
         timeMinutes: 30
         prerequisites: [languages/reading-java]
-        status: planned
+        status: done
   - id: C
     folder: android
     title_en: "Android native"

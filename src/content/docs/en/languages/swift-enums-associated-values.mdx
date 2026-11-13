@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [immutable-state-model, typed-failure]
+concepts: [immutable-state-model, typed-failure, swift-enum-associated-values]
 feedsInto: [M1]
 ---
 
@@ -411,13 +411,13 @@ We removed `: Equatable` from `PlayerState` and compared two states with `==`. T
 Anything you now compare with `==` against a literal string is a candidate: with a `String` raw value, the valid names are the cases and `init(rawValue:)` rejects the rest.
 </Callout>
 
-What does lnastaqim do? These facts were read on 2026-11-12 at HEAD `c98f438`, and the card below has the scan date for its counts, which drift.
+What does lnastaqim do? These facts were read on 2026-11-12 at commit `c98f438`, and the card below has the scan date for its counts, which drift.
 
 - The Swift side is small. The only `enum` declaration in the tracked Swift files of `ios/Runner` is `AdhanSoundLibrary` (`ios/Runner/Adhan/AdhanSoundLibrary.swift`), and it has no cases at all: it is a bundle of `static` constants and functions, an enum used as a namespace so nobody can create an instance of it.
 - The notification payload struct, `AdhanNotificationPayload` (`ios/Runner/Adhan/IosAdhanBridge.swift`), keeps the prayer name as a plain `String`. That is exactly the "closed set held in a string" the tip above is about, and challenge 1 below asks you to model it.
 - On the Dart side the same idea is already in use: screen states are `abstract class` hierarchies read with `is`, one-shot effects are sealed, and enums are common.
 
-<RepoSnapshot keys={['state_modelling']} />
+<RepoSnapshot keys={['state_modelling', 'ios_swift_types_usage']} />
 
 ## Run it yourself
 

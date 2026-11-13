@@ -166,3 +166,152 @@
     - https://dart.dev/language/variables
     - https://kotlinlang.org/docs/object-declarations.html
     - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/properties/
+
+- id: swift-optional-binding
+  area: state
+  flutter: "flow analysis: after if (x != null) a local is promoted to the non-nullable type"
+  android: "smart cast after if (x != null), or x?.let { ... }"
+  ios: "if let x = optional { ... } and guard let x = optional else { ... }"
+  notes_en: "Optional binding checks whether an optional holds a value and, if so, makes the value available as a constant or variable in one step. The Swift book says it works with if, while and guard statements. Dart and Kotlin promote the checked variable itself instead of creating a new name."
+  notes_ar: "الـ optional binding يفحص هل في الـ optional قيمة، وإن وُجدت يتيحها كثابت أو متغير في خطوة واحدة. يقول كتاب Swift إنه يعمل مع if وwhile وguard. أما Dart وKotlin فيرقّيان المتغير نفسه بعد الفحص بدل إنشاء اسم جديد."
+  status: stable
+  lessonSlug: languages/swift-optionals
+  repo: "ios/Runner/Adhan/IosAdhanBridge.swift"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/thebasics/
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/controlflow/
+    - https://dart.dev/null-safety/understanding-null-safety
+    - https://kotlinlang.org/docs/null-safety.html
+
+- id: swift-failable-init
+  area: state
+  flutter: "no direct form: a constructor always returns an instance; the usual workaround is a static method that returns T?"
+  android: "no direct form: a constructor always returns an instance; the usual workaround is a companion function that returns T?"
+  ios: "init? returns nil when initialization fails; the result is an Optional"
+  notes_en: "The Swift book says you define a failable initializer by writing a question mark after init, for a class, structure or enumeration; the created instance has an optional type. The Dart and Kotlin columns describe a common workaround and are not claims from a docs page."
+  notes_ar: "يقول كتاب Swift إنك تعرّف الـ failable initializer بوضع علامة استفهام بعد init، في class أو struct أو enum، والنتيجة نوعها optional. عمودا Dart وKotlin يصفان حلًّا شائعًا وليسا ادعاءً من صفحة توثيق."
+  status: stable
+  lessonSlug: languages/swift-optionals
+  repo: "ios/Runner/Adhan/IosAdhanBridge.swift"
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/initialization/
+
+- id: swift-struct-vs-class
+  area: state
+  flutter: "classes are reference types; a record is an immutable value"
+  android: "classes (data classes too) are reference types; copy() makes a shallow copy"
+  ios: "struct and enum are value types (copied on assignment); class is a reference type"
+  notes_en: "The Swift book says a value type is copied when it is assigned or passed to a function, that all basic types, arrays and dictionaries are structures, and that classes are not copied but referenced. Apple's guidance is to use structures by default and classes for Objective-C interoperability or when identity matters. Kotlin's data class docs show copy() sharing a mutable list, so a data class is not a value type."
+  notes_ar: "يقول كتاب Swift إن نوع القيمة (value type) يُنسخ عند الإسناد أو التمرير لدالة، وإن الأنواع الأساسية والمصفوفات والقواميس كلها structs، وإن الـ classes لا تُنسخ بل يُشار إليها. وإرشاد Apple أن تستعمل structs افتراضيًا وclasses للتوافق مع Objective-C أو حين تهمّ الهوية. وتُظهر وثائق data class في Kotlin أن copy() يشارك قائمة قابلة للتغيير، فالـ data class ليس نوع قيمة."
+  status: stable
+  lessonSlug: languages/swift-value-vs-reference
+  repo: "ios/Runner/Adhan/IosAdhanBridge.swift"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/
+    - https://developer.apple.com/documentation/swift/choosing-between-structures-and-classes
+    - https://kotlinlang.org/docs/data-classes.html
+    - https://dart.dev/language/records
+
+- id: swift-mutating
+  area: state
+  flutter: "no keyword; records have no setters, so you replace the record"
+  android: "no keyword; a val property cannot change, so copy() builds a new instance"
+  ios: "mutating func: a method on a struct or enum that may change self"
+  notes_en: "A structure or enumeration method that changes its properties must opt in with mutating. The Swift book says the changes are written back to the original structure when the method ends, and the method can also assign a completely new instance to self. The Dart and Kotlin columns state the absence of a keyword, which is not on a docs page."
+  notes_ar: "دالة في struct أو enum تغيّر خصائصه يجب أن تفعّل ذلك بـ mutating. يقول كتاب Swift إن التغييرات تُكتب في البنية الأصلية عند انتهاء الدالة، وإن الدالة تستطيع أيضًا أن تسند نسخة جديدة كليًّا إلى self. عمودا Dart وKotlin يذكران غياب الكلمة المفتاحية وهذا ليس في صفحة توثيق."
+  status: stable
+  lessonSlug: languages/swift-value-vs-reference
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/methods/
+    - https://dart.dev/language/records
+    - https://kotlinlang.org/docs/data-classes.html
+
+- id: swift-identity-operator
+  area: state
+  flutter: "identical(a, b)"
+  android: "a === b (referential equality)"
+  ios: "a === b: true when both refer to the same class instance"
+  notes_en: "Identity asks whether two references point to the same instance, which is different from equality of contents. Swift's === is for class instances; Kotlin's === is referential equality; Dart uses the identical function."
+  notes_ar: "الهوية (identity) تسأل هل المرجعان يشيران إلى النسخة نفسها، وهذا غير تساوي المحتوى. في Swift يُستعمل === مع نسخ الـ class، وفي Kotlin هو المساواة المرجعية، وفي Dart تُستعمل الدالة identical."
+  status: stable
+  lessonSlug: languages/swift-value-vs-reference
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/
+    - https://kotlinlang.org/docs/equality.html
+    - https://api.dart.dev/stable/latest/dart-core/identical.html
+
+- id: swift-enum-associated-values
+  area: state
+  flutter: "sealed class hierarchy, or an enhanced enum with final fields"
+  android: "sealed class or sealed interface with a subclass per case"
+  ios: "enum case with associated values: case loading(progress: Double)"
+  notes_en: "A Swift enum case can carry values, and the types can differ per case; the Swift book compares this to unions or variants in other languages. A switch over the enum must be exhaustive. Dart enhanced enums keep the same fields in every instance, so per-case data usually means a sealed class."
+  notes_ar: "حالة (case) في enum بـ Swift تستطيع حمل قيم، وتختلف أنواعها من حالة إلى أخرى؛ ويشبّه كتاب Swift ذلك بالـ unions أو الـ variants في لغات أخرى. والـ switch على الـ enum يجب أن يكون شاملًا. أما enhanced enums في Dart فلها الحقول نفسها في كل نسخة، لذلك تُستعمل sealed class عادةً للبيانات الخاصة بكل حالة."
+  status: stable
+  lessonSlug: languages/swift-enums-associated-values
+  repo: "ios/Runner/Adhan/AdhanSoundLibrary.swift"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/enumerations/
+    - https://kotlinlang.org/docs/sealed-classes.html
+    - https://dart.dev/language/class-modifiers
+    - https://dart.dev/language/enums
+
+- id: swift-closure-capture
+  area: state
+  flutter: "a closure captures the variables it uses; the garbage collector frees cycles, so there is no capture list"
+  android: "a lambda captures the variables it uses; the garbage collector frees cycles, so there is no capture list (Android lifecycle leaks are a separate problem)"
+  ios: "closures capture by reference; a closure stored by an instance that uses self makes a strong reference cycle, broken with a capture list such as [weak self]"
+  notes_en: "The Swift book says closures capture constants and variables from their context, that closures are reference types, and that Swift uses capture lists to break strong reference cycles between a closure and an instance. The Dart and Kotlin columns are the lesson's reading of the garbage-collected model (from the automatic-memory concept) and no leak test was run."
+  notes_ar: "يقول كتاب Swift إن الـ closures تلتقط الثوابت والمتغيرات من سياقها، وإنها reference types، وإن Swift تستعمل capture lists لكسر دورات المرجع القوي بين closure ونسخة. عمودا Dart وKotlin قراءة الدرس للنموذج المُدار بالـ garbage collector (من مفهوم automatic-memory) ولم نجرِ اختبار تسرّب."
+  status: stable
+  lessonSlug: languages/swift-extensions-closures
+  repo: "ios/Runner/Adhan/AdhanPlayer.swift"
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/closures/
+    - https://dart.dev/language/functions
+    - https://kotlinlang.org/docs/lambdas.html
+
+- id: swift-extension
+  area: state
+  flutter: "extension Name on Type { ... }: adds methods, getters and operators to a type you do not own"
+  android: "fun Type.name() { ... }: dispatched statically, and a member with the same signature takes precedence"
+  ios: "extension Type { ... }: adds computed properties, methods, initializers and protocol conformance; no stored properties"
+  notes_en: "All three add behaviour to a type you do not own without subclassing it. The Swift book says extensions can add new computed properties but not stored properties, and compares them to Objective-C categories (without names). Kotlin's page says a member function takes precedence over an extension with the same name and arguments, and that extension calls are resolved statically."
+  notes_ar: "الثلاثة تضيف سلوكًا إلى نوع لا تملكه دون وراثته. يقول كتاب Swift إن الـ extensions تضيف خصائص محسوبة (computed) لكن لا خصائص مخزَّنة، ويشبّهها بـ categories في Objective-C (دون أسماء). وتقول صفحة Kotlin إن الدالة العضو لها الأولوية على امتداد بالاسم والمعاملات نفسها، وإن نداءات الامتداد تُحَل ساكنًا (statically)."
+  status: stable
+  lessonSlug: languages/swift-extensions-closures
+  repo: "lib/core/utilits/extensions"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/extensions/
+    - https://dart.dev/language/extension-methods
+    - https://kotlinlang.org/docs/extensions.html
+
+- id: swift-value-semantics-collections
+  area: state
+  flutter: "List, Set and Map are reference types: two variables see the same collection"
+  android: "List, Set and Map are reference types: two variables see the same collection; listOf only gives a read-only view"
+  ios: "Array, Set and Dictionary are structures: assignment behaves as a copy (copy-on-write); let makes the collection immutable"
+  notes_en: "The Swift book says strings, arrays and dictionaries are value types and that a copy shares storage until one side is modified, so it behaves as if copied immediately. Apple's Array page states copy-on-write. The book names strings, arrays and dictionaries; the lesson tested an array only. The Dart and Kotlin sharing claim comes from the lab run, not from a docs page."
+  notes_ar: "يقول كتاب Swift إن الـ strings والمصفوفات والقواميس أنواع قيمة، وإن النسخة تشارك التخزين حتى يعدّل أحد الطرفين فتتصرف كأنها نُسخت فورًا. وتذكر صفحة Array عند Apple الـ copy-on-write. يسمّي الكتاب strings والمصفوفات والقواميس، والدرس اختبر مصفوفة فقط. وادعاء المشاركة في Dart وKotlin جاء من تشغيل المختبر لا من صفحة توثيق."
+  status: stable
+  lessonSlug: languages/swift-collections
+  repo: "ios/Runner/Adhan/IosAdhanBridge.swift"
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/collectiontypes/
+    - https://developer.apple.com/documentation/swift/array
+    - https://dart.dev/language/collections
+    - https://kotlinlang.org/docs/collections-overview.html

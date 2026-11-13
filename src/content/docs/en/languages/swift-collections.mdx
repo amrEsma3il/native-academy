@@ -1,0 +1,520 @@
+---
+title: "Collections"
+description: "Swift arrays, sets and dictionaries, how they differ from Dart lists, sets and maps and Kotlin lists, sets and maps, and why a Swift collection is copied when you assign it, with every snippet compiled and run."
+kind: lesson
+goal: "Create and transform a Swift array, set and dictionary, use set operations and a dictionary default, explain why assigning a collection copies it, and name what to avoid relying on (set and dictionary order)."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-extensions-closures]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (firstOrNull on Iterable needs Dart 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [immutable-state-model, swift-value-semantics-collections]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+An **array** is a numbered shelf, a **set** is a bag that never holds two of the same thing, a **dictionary** is a row of labelled drawers, and in Swift each of them is handed over as a photocopy, not as the original.
+
+## Why it exists, and a short history
+
+B8 covered the same three shapes in Kotlin. The Swift book says Swift "provides three primary collection types, known as arrays, sets, and dictionaries": arrays are ordered collections of values, sets are unordered collections of unique values, and dictionaries are unordered collections of key-value associations. They are "always clear about the types of values and keys that they can store", so inserting a wrong type is a compile error. Dart's collections page describes a set as "an unordered collection of unique elements". Kotlin's overview says its `Set` "doesn't guarantee iteration order", though specific implementations can keep insertion order.
+
+The big difference is not the shapes but what assignment means. The Swift book says that if you assign a collection to a constant it is immutable, and if you assign it to a variable it is mutable. The Structures and Classes chapter lists strings, arrays and dictionaries among the value types, and says that standard-library collections share storage until one copy is modified: the elements are copied "just before the modification", and "the behavior you see in your code is always as if a copy took place immediately". Apple's `Array` page calls this copy-on-write: multiple copies share storage until you modify one of them. So in Swift, `var copy = original` and then changing `copy` leaves `original` alone. (We ran this copy test on an array only; the passage does not name sets.) In Dart and Kotlin the same line gives you a second name for the same list.
+
+## Step by step
+
+First, eight terms:
+- **Array**: an ordered list, `[Int]`.
+- **Set**: unique values with no promised order, `Set<Int>`.
+- **Dictionary**: keys mapped to values, `[String: Int]`.
+- **Hashable**: the protocol a type needs to be a set element or a dictionary key.
+- **Subscript**: the `[index]` or `[key]` syntax.
+- **Value semantics**: assigning copies the value.
+- **Copy-on-write**: the copy is made only when one side changes.
+- **Slice**: a view of part of an array that keeps the original indices.
+
+### 1. Create them
+
+```swift
+let nums = [5, 3, 8, 1]          // [Int]
+let a: Set = [1, 2, 3]           // Set<Int>
+var counts: [String: Int] = [:]  // empty dictionary
+```
+
+`let` makes the whole collection immutable. Use `var` to add and remove.
+
+### 2. Read safely
+
+`nums[0]` is the first item. `nums.first` is an optional, so an empty array gives `nil`. `nums[10]` on a three-item array stops the program.
+
+### 3. Transform
+
+`map`, `filter`, `reduce` and `sorted` work as in B8, with closures from B17. `sorted()` returns a new array, `sort()` changes a `var` array in place.
+
+### 4. Combine sets
+
+`union`, `intersection`, `subtracting` and `symmetricDifference` return new sets.
+
+### 5. Count with a dictionary
+
+`counts[word, default: 0] += 1` reads a missing key as 0, then writes the new value. A plain `counts["xyz"]` returns `nil` for a missing key.
+
+### 6. Know that assignment copies
+
+`var copy = original` makes a value copy. Changing `copy` leaves `original` unchanged.
+
+## See it
+
+<Mermaid
+	caption="Dart and Kotlin: two names, one list. Swift: two values, with storage shared until one of them changes."
+	chart={`flowchart LR
+    subgraph DK["Dart / Kotlin"]
+      O1["original"] --> L1["one list [1,2,3,4]"]
+      C1["copy"] --> L1
+    end
+    subgraph SW["Swift"]
+      O2["original [1,2,3]"]
+      C2["copy [1,2,3,4] (copied on first change)"]
+    end`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['immutable-state-model']} />
+
+The same small task in all three languages: sort, transform and sum a list; find the first item over 4; union, intersection and difference of two sets; count words in a dictionary and read a missing key; and finally assign a list to a second name, change the second, and print the first.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="coll_lab.dart (run with: dart run coll_lab.dart)"
+// Dart: list, set, map, and what a copy means.
+void main() {
+  final nums = [5, 3, 8, 1];
+  final asc = [...nums]..sort();
+  print('sorted: $asc, original: $nums');
+  print('squares: ${nums.map((x) => x * x).toList()}');
+  print('sum: ${nums.fold(0, (a, b) => a + b)}');
+  print('first over 4: ${nums.where((x) => x > 4).firstOrNull ?? 'none'}');
+  print('contains 8: ${nums.contains(8)}');
+
+  final a = {1, 2, 3};
+  final b = {2, 3, 4};
+  print('union: ${(a.union(b).toList()..sort())}');
+  print('intersection: ${(a.intersection(b).toList()..sort())}');
+  print('difference: ${(a.difference(b).toList()..sort())}');
+
+  final words = ['to', 'be', 'or', 'not', 'to', 'be'];
+  final counts = <String, int>{};
+  for (final w in words) {
+    counts[w] = (counts[w] ?? 0) + 1;
+  }
+  final keys = counts.keys.toList()..sort();
+  print('counts: ${keys.map((k) => '$k=${counts[k]}').join(', ')}');
+  print('missing key: ${counts['xyz']}');
+
+  final original = [1, 2, 3];
+  final copy = original;
+  copy.add(4);
+  print('original after copy.add: $original');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="CollLab.kt (kotlinc CollLab.kt -d out, then java -cp out:kotlin-stdlib.jar CollLabKt)"
+// Kotlin: list, set, map, and what a copy means.
+fun main() {
+    val nums = listOf(5, 3, 8, 1)
+    println("sorted: ${nums.sorted()}, original: $nums")
+    println("squares: ${nums.map { it * it }}")
+    println("sum: ${nums.fold(0) { a, b -> a + b }}")
+    println("first over 4: ${nums.firstOrNull { it > 4 } ?: "none"}")
+    println("contains 8: ${nums.contains(8)}")
+
+    val a = setOf(1, 2, 3)
+    val b = setOf(2, 3, 4)
+    println("union: ${(a union b).sorted()}")
+    println("intersection: ${(a intersect b).sorted()}")
+    println("difference: ${(a subtract b).sorted()}")
+
+    val words = listOf("to", "be", "or", "not", "to", "be")
+    val counts = mutableMapOf<String, Int>()
+    for (w in words) counts[w] = (counts[w] ?: 0) + 1
+    println("counts: ${counts.keys.sorted().joinToString(", ") { "$it=${counts[it]}" }}")
+    println("missing key: ${counts["xyz"]}")
+
+    val original = mutableListOf(1, 2, 3)
+    val copy = original
+    copy.add(4)
+    println("original after copy.add: $original")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="coll_lab.swift (swiftc coll_lab.swift -o lab)"
+// Swift: array, set, dictionary, and what a copy means.
+let nums = [5, 3, 8, 1]
+print("sorted: \(nums.sorted()), original: \(nums)")
+print("squares: \(nums.map { $0 * $0 })")
+print("sum: \(nums.reduce(0, +))")
+print("first over 4: \(nums.first { $0 > 4 }.map(String.init) ?? "none")")
+print("contains 8: \(nums.contains(8))")
+
+let a: Set = [1, 2, 3]
+let b: Set = [2, 3, 4]
+print("union: \(a.union(b).sorted())")
+print("intersection: \(a.intersection(b).sorted())")
+print("difference: \(a.subtracting(b).sorted())")
+
+let words = ["to", "be", "or", "not", "to", "be"]
+var counts: [String: Int] = [:]
+for w in words { counts[w, default: 0] += 1 }
+print("counts: \(counts.keys.sorted().map { "\($0)=\(counts[$0]!)" }.joined(separator: ", "))")
+print("missing key: \(counts["xyz"] as Int?)")
+
+let original = [1, 2, 3]
+var copy = original
+copy.append(4)
+print("original after copy.append: \(original)")
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+sorted: [1, 3, 5, 8], original: [5, 3, 8, 1]
+squares: [25, 9, 64, 1]
+sum: 17
+first over 4: 5
+contains 8: true
+union: [1, 2, 3, 4]
+intersection: [2, 3]
+difference: [1]
+counts: be=2, not=1, or=1, to=2
+missing key: null
+original after copy.add: [1, 2, 3, 4]
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output (the same as Dart)"
+sorted: [1, 3, 5, 8], original: [5, 3, 8, 1]
+squares: [25, 9, 64, 1]
+sum: 17
+first over 4: 5
+contains 8: true
+union: [1, 2, 3, 4]
+intersection: [2, 3]
+difference: [1]
+counts: be=2, not=1, or=1, to=2
+missing key: null
+original after copy.add: [1, 2, 3, 4]
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+sorted: [1, 3, 5, 8], original: [5, 3, 8, 1]
+squares: [25, 9, 64, 1]
+sum: 17
+first over 4: 5
+contains 8: true
+union: [1, 2, 3, 4]
+intersection: [2, 3]
+difference: [1]
+counts: be=2, not=1, or=1, to=2
+missing key: nil
+original after copy.append: [1, 2, 3]
+```
+
+</TabItem>
+</Tabs>
+
+Two lines differ, and they are the lesson. The missing key is `nil` in Swift (`null` in the others). And the last line: after the same three steps, Dart's and Kotlin's original list contains 4, and Swift's does not. Dart and Kotlin did not copy the list. Swift did.
+
+### The errors
+
+Two compile errors and one run-time stop, captured here. First, a `let` array that is changed (identical in both language modes):
+
+```text title="swiftc: changing a let array (compile error)"
+err_a.swift:3:6: error: cannot use mutating member on immutable value: 'nums' is a 'let' constant
+1 | let nums = [1, 2, 3]
+  | `- note: change 'let' to 'var' to make it mutable
+2 | let letItGo = nums
+3 | nums.append(4)
+  |      `- error: cannot use mutating member on immutable value: 'nums' is a 'let' constant
+```
+
+Second, a set of a type that is not `Hashable`:
+
+```text title="swiftc: set element without Hashable (compile error)"
+err_b.swift:2:10: error: type 'Surah' does not conform to protocol 'Hashable'
+1 | struct Surah { let id: Int }
+2 | let ids: Set<Surah> = [Surah(id: 1)]
+  |          `- error: type 'Surah' does not conform to protocol 'Hashable'
+```
+
+Third, reading index 10 of a three-item list, in each language:
+
+```text title="run-time: index out of range"
+Swift:   Swift/ContiguousArrayBuffer.swift:690: Fatal error: Index out of range
+Dart:    Unhandled exception: RangeError (length): Invalid value: Not in inclusive range 0..2: 10
+Kotlin:  Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 10 out of bounds for length 3
+```
+
+*How to read the crash messages above: this is how each message looked when we ran it (Swift 6.2.4, Dart 3.12.2, kotlinc 2.3.20 on Java 21). These strings are not guaranteed, are not documented behaviour, and can change between versions, so never match on them in code or tests.*
+
+Dart and Kotlin throw an exception you can catch. In Swift the program stops with a fatal error (the message above is the text our Swift 6.2.4 printed, in both language modes).
+
+<Callout type="verify" title="Observed with Swift 6.2.4, not documented Apple behaviour: the order of a set and a dictionary">
+The Swift book says sets and dictionaries are unordered, and that is the rule to code to. As an illustration, we compiled one program that prints `Array(Set([1, 2, 3, 4, 5, 6, 7, 8]))` and the keys of a six-key dictionary, and ran it four times. Each run printed a different order, for example `[5, 6, 7, 3, 1, 8, 4, 2]` and `dfaceb` in one run, and `[5, 1, 6, 4, 3, 7, 8, 2]` and `edfcba` in another. That a new order appears on every run is what we saw with this compiler; it is not stated on a page we opened, and it may change between compiler versions. In the same lab, Dart and Kotlin printed a set and a map in the order we inserted the items (`[8, 3, 5, 1]` and `[d, a, c]`). That is also an observation, not a guarantee (Kotlin's documentation explicitly does not promise an order for a set). Sort before you print or compare.
+</Callout>
+
+### What only Swift adds
+
+This file compiled and ran in both language modes with the same output. It shows that a slice keeps the original indices, `enumerated`, `zip`, `compactMap` and `flatMap`, `Dictionary(grouping:by:)`, `removeAll(where:)`, `mapValues`, a lazy chain that stops early, and `Set.insert` reporting whether the item was new:
+
+```swift title="extras18.swift (swiftc -swift-version 5 extras18.swift, then -swift-version 6)"
+// Swift collection features beyond the common task.
+let a = [1, 2, 3, 4, 5]
+
+// 1. A slice shares indices with the array it came from.
+let slice = a[1...3]
+print(slice, slice.startIndex, Array(slice).startIndex)
+
+// 2. enumerated, zip, compactMap, flatMap.
+print(a.enumerated().map { "\($0.offset):\($0.element)" })
+print(zip(a, a.dropFirst()).map { $1 - $0 })
+print(["1", "x", "3"].compactMap { Int($0) })
+print([[1, 2], [3]].flatMap { $0 })
+
+// 3. Grouping and removing.
+let groups = Dictionary(grouping: ["apple", "avocado", "banana"], by: { $0.first! })
+print(groups.keys.sorted(), groups["a"]!)
+var arr = [1, 2, 3, 4, 5, 6]
+arr.removeAll { $0 % 2 == 0 }
+print(arr)
+
+// 4. Dictionary values and sorted entries.
+let dict = ["b": 2, "a": 1, "c": 3]
+print(dict.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
+print(dict.mapValues { $0 * 10 }.values.sorted())
+
+// 5. let makes the whole collection immutable.
+var scores = [1, 2]
+scores.append(3)
+print(scores)
+
+// 6. Lazy evaluation stops early.
+let firstBig = (1...1_000_000).lazy.map { $0 * 2 }.first { $0 > 10 }
+print(firstBig.map(String.init) ?? "none")
+
+// 7. Set.insert tells you whether the element was new.
+var logged = Set<String>()
+print(logged.insert("azan_fajr").inserted, logged.insert("azan_fajr").inserted)
+```
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+[2, 3, 4] 1 0
+["0:1", "1:2", "2:3", "3:4", "4:5"]
+[1, 1, 1, 1]
+[1, 3]
+[1, 2, 3]
+["a", "b"] ["apple", "avocado"]
+[1, 3, 5]
+["a=1", "b=2", "c=3"]
+[10, 20, 30]
+[1, 2, 3]
+12
+true false
+```
+
+The first line is the slice rule from Apple's `ArraySlice` page: "slices maintain the same indices of the larger array for the same elements". The slice starts at index 1, while a new array made from it starts at 0. The last line returns the same answer to "was this new?" that lnastaqim's iOS code asks.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Assigning a collection copies it in Swift, shares it in Dart and Kotlin">
+In Dart, `final copy = original` is a second name for the same list, and `final` does not stop `copy.add(4)` from changing it. In Kotlin, `val copy = original` does the same thing. In Swift, `var copy = original` is a value copy, and the original stays `[1, 2, 3]`. A `final` list in Dart can still grow; a `let` array in Swift cannot (the compile error above). If you pass a Swift array to a function, the function cannot change your array unless you pass it `inout`.
+</Callout>
+
+<Callout type="gotcha" title="A missing dictionary key is nil; a default is one subscript away">
+`counts["xyz"]` gives `nil`, so the result type is optional. `counts["xyz", default: 0]` gives `0` without storing anything, and `counts[w, default: 0] += 1` is the idiomatic counter.
+</Callout>
+
+<Callout type="pitfall" title="A bad index traps the whole app">
+`nums[10]` on a three-item array stops the program with a fatal error. Prefer `nums.first`, `nums.last`, or check `nums.indices.contains(i)` first. This is the Swift counterpart of the `RangeError` you catch in Dart.
+</Callout>
+
+<Callout type="tip" title="Hashable is automatic for simple types">
+Strings, integers and booleans are `Hashable`. Our `Surah` struct was not, so `Set<Surah>` failed; adding `: Hashable` to a struct whose stored properties are all `Hashable` is usually all the compiler needs.
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-12 at HEAD `5b0e148` by a read-only search of the tracked Swift files under `ios/Runner`, and no counts are given because they drift.
+
+- The data that crosses to Flutter is a dictionary: `AdhanPlayer.playback` is a `[String: Any?]` with `isPlaying`, `prayer`, `title` and `body`. `IosAdhanBridge` calls `compactMapValues { $0 }` to drop the `nil` entries before it sends the payload.
+- Arguments come in as a dictionary too: `call.arguments as? [String: Any] ?? [:]`, then `args["names"] as? [String] ?? []`. The `?? [:]` and `?? []` defaults are the same idea as `default:` above.
+- The bridge answers `availableSounds` with `names.filter { AdhanSoundLibrary.hasClip($0) }`, which is `filter` with a closure from B17.
+- `AdhanSoundLibrary` keeps a `Set<String>` of sound names it already warned about, guarded by an `NSLock`, and `logMissingOnce` reads `loggedMissing.insert(name).inserted` to log each missing sound only once.
+
+<RepoSnapshot keys={['ios_collection_usage']} />
+
+## Run it yourself
+
+**Swift**: save `coll_lab.swift` and `extras18.swift`. Run each with `swiftc -swift-version 5 FILE.swift -o lab5 && ./lab5`, then with `-swift-version 6`. Run a program that prints a set several times to see the order change.
+
+**Kotlin**: save `CollLab.kt`, compile it with `kotlinc CollLab.kt -d out` and run it with `java -cp out:<path to kotlin-stdlib.jar> CollLabKt`. On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: `dart run coll_lab.dart`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the copy">
+Without running anything, say what each program prints: Swift `let x = [1, 2]; var y = x; y.append(3); print(x)`, Dart `final x = [1, 2]; final y = x; y.add(3); print(x);`, and Kotlin `val x = mutableListOf(1, 2); val y = x; y.add(3); println(x)`. Then run them.
+
+<Criteria>
+- Three predictions, before running.
+- One sentence naming the difference.
+</Criteria>
+<Hint>Ask whether `y` is a second name for the same list or a separate value.</Hint>
+<Solution>
+Swift prints `[1, 2]`. Dart and Kotlin print `[1, 2, 3]`. A Swift array is a value and assignment copies it. In Dart and Kotlin `y` and `x` are two names for one list.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="The two most common words">
+Count the words in `["to", "be", "or", "not", "to", "be", "to"]` and print the top two as `word=count`, with ties broken alphabetically. Do it in Swift with a dictionary and `sorted`, and in Dart with a map.
+
+<Criteria>
+- Output `to=3` then `be=2`.
+- A tie-breaker in the sort (count descending, then key ascending).
+- Swift run in both language modes, and a Dart run.
+</Criteria>
+<Hint>`counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(2)`.</Hint>
+<Solution>
+```swift
+let words = ["to", "be", "or", "not", "to", "be", "to"]
+var counts: [String: Int] = [:]
+for w in words { counts[w, default: 0] += 1 }
+let top = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(2)
+print(top.map { "\($0.key)=\($0.value)" })
+```
+
+Output in Swift 5 mode and Swift 6 mode: `["to=3", "be=2"]`. The Dart version (`counts.entries.toList()` sorted with the same comparison, then `take(2)`) printed `[to=3, be=2]`. Without the tie-breaker, `be` and `or` would not have a defined order, because a dictionary does not promise one.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Which favourites are not downloaded?">
+Given favourites `Mishary`, `Sudais`, `Husary` and downloaded `Sudais`, `Minshawi`, `Husary`, print the favourites that are not downloaded, the ones that are in both, and all names grouped by first letter with the keys in order. Use sets for the first two and `Dictionary(grouping:by:)` for the third. Write the Dart version too.
+
+<Criteria>
+- `missing: ["Mishary"]` and `both: ["Husary", "Sudais"]`.
+- Three groups: `H`, `M` (with `Minshawi` and `Mishary`) and `S`.
+- Output sorted so it does not depend on set order, from both Swift modes and Dart.
+</Criteria>
+<Hint>`favourites.subtracting(downloaded)`, `favourites.intersection(downloaded)`, and `Dictionary(grouping: names, by: { $0.first! })`. Sort the names and the keys before printing.</Hint>
+<Solution>
+```swift
+let favourites: Set = ["Mishary", "Sudais", "Husary"]
+let downloaded: Set = ["Sudais", "Minshawi", "Husary"]
+print("missing:", favourites.subtracting(downloaded).sorted())
+print("both:", favourites.intersection(downloaded).sorted())
+let byLetter = Dictionary(grouping: favourites.union(downloaded).sorted(), by: { $0.first! })
+for key in byLetter.keys.sorted() {
+    print(key, byLetter[key]!)
+}
+```
+
+Output in both Swift modes: `missing: ["Mishary"]`, `both: ["Husary", "Sudais"]`, `H ["Husary"]`, `M ["Minshawi", "Mishary"]`, `S ["Sudais"]`. The Dart version (`difference`, `intersection`, and a map filled with `putIfAbsent(...).add`) printed the same groups, without quotes around the names.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In Swift, var copy = original for an array, then copy.append(4). What is original?"
+	options={['Unchanged: the assignment copied the value', 'It also has 4', 'It is deleted', 'A compile error']}
+	answer={0}
+	explain="Swift arrays are value types. The elements are copied just before the first change, and the behavior is always as if the copy happened immediately."
+/>
+<Question
+	id="q2"
+	prompt="What does counts[w, default: 0] += 1 do for a word that is not yet a key?"
+	options={['Crashes', 'Reads 0, adds 1 and stores 1', 'Returns nil and does nothing', 'Stores nil']}
+	answer={1}
+	explain="The default: form returns the default when the key is missing, so the += works. A plain counts[w] would be an optional."
+/>
+<Question
+	id="q3"
+	prompt="Which promise does Swift make about the order of a Set or a Dictionary?"
+	options={['Insertion order', 'Sorted order', 'None: they are unordered', 'Reverse order']}
+	answer={2}
+	explain="The Swift book calls sets and dictionaries unordered. In our lab the order changed from run to run, so sort before you compare or print."
+/>
+<Question
+	id="q4"
+	prompt="What does a Swift program do when you read nums[10] on a three-item array?"
+	options={['Returns nil', 'Throws an exception you can catch', 'Stops with a fatal error', 'Returns the last item']}
+	answer={2}
+	explain="Our lab printed 'Fatal error: Index out of range'. Use first, last or an indices check for safe access."
+/>
+<Question
+	id="q5"
+	prompt="What does a slice a[1...3] keep from the original array?"
+	options={['A copy starting at index 0', 'The same indices as the original (it starts at 1)', 'Nothing, it is empty', 'Only the values']}
+	answer={1}
+	explain="Apple's ArraySlice page says slices maintain the same indices as the larger array. The lab printed startIndex 1 for the slice and 0 for Array(slice)."
+/>
+<Question
+	id="q6"
+	prompt="Why does Set<Surah> fail to compile when Surah is a plain struct?"
+	options={['Sets need classes', 'The element type must conform to Hashable', 'Surah has a let property', 'Sets cannot hold structs']}
+	answer={1}
+	explain="Our lab printed: type 'Surah' does not conform to protocol 'Hashable'. A struct of Hashable properties can usually adopt Hashable by listing it."
+/>
+</Quiz>
+
+## Further reading
+
+- [Collection Types (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/collectiontypes/)
+- [Structures and Classes, copy behavior (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/)
+- [Array (Apple developer documentation)](https://developer.apple.com/documentation/swift/array)
+- [ArraySlice (Apple developer documentation)](https://developer.apple.com/documentation/swift/arrayslice)
+- [Collections (Dart)](https://dart.dev/language/collections)
+- [Collections overview (Kotlin)](https://kotlinlang.org/docs/collections-overview.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** the data you hand to Flutter is a dictionary and the lists you show are arrays. Because a Swift collection is a value, a view model can hold one and publish a changed copy without anyone else's list moving underneath.
+</FeedsInto>

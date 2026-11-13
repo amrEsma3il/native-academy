@@ -1,0 +1,520 @@
+---
+title: "المجموعات في Swift"
+description: "مصفوفات Swift ومجموعاتها وقواميسها، وكيف تختلف عن list وset وmap في Dart وعن list وset وmap في Kotlin، ولماذا تُنسخ مجموعة Swift عند إسنادها، وكل مقطع كود مُجمَّع ومُشغَّل فعلًا."
+kind: lesson
+goal: "أنشئ array وset وdictionary في Swift وحوّلها، واستعمل عمليات المجموعات والقيمة الافتراضية للقاموس، وفسّر لماذا يعني إسناد مجموعة نسخَها، وسمِّ ما لا يجوز الاعتماد عليه (ترتيب الـ set والـ dictionary)."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-extensions-closures]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (firstOrNull on Iterable needs Dart 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [immutable-state-model, swift-value-semantics-collections]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **array (المصفوفة)** رفّ مرقَّم، والـ **set (المجموعة)** كيس لا يحتوي الشيء نفسه مرتين، والـ **dictionary (القاموس)** صف أدراج عليها بطاقات أسماء، وفي Swift يُسلَّم كل واحد منها كصورة منسوخة لا كأصل.
+
+## لماذا وُجد، وتاريخ قصير
+
+غطّى الدرس B8 الأشكال الثلاثة نفسها في Kotlin. يقول كتاب Swift إن Swift "توفّر ثلاثة أنواع رئيسية من المجموعات تُعرف بالمصفوفات والمجموعات والقواميس": المصفوفات مجموعات مرتّبة من القيم، والـ sets مجموعات غير مرتّبة من قيم فريدة، والقواميس مجموعات غير مرتّبة من ارتباطات مفتاح بقيمة. وهي "واضحة دائمًا بشأن أنواع القيم والمفاتيح التي تخزّنها"، فإدخال نوع خاطئ خطأ تجميع. وتصف صفحة المجموعات في Dart الـ set بأنه "مجموعة غير مرتّبة من عناصر فريدة". وتقول نظرة Kotlin العامة إن `Set` عندها "لا تضمن ترتيب التكرار"، مع أن تطبيقات بعينها قد تحفظ ترتيب الإدخال.
+
+الفرق الكبير ليس في الأشكال بل في معنى الإسناد. يقول كتاب Swift إن المجموعة المسندة إلى ثابت (constant) غير قابلة للتغيير، والمسندة إلى متغير (variable) قابلة له. ويقول فصل Structures and Classes إن strings وarrays وdictionaries من أنواع القيمة (value types)، وإن مجموعات المكتبة القياسية تتشارك التخزين إلى أن تُعدَّل إحدى النسخ: تُنسخ العناصر "قبل التعديل مباشرة"، و"السلوك الذي تراه في كودك هو دائمًا كأن النسخ حدث فورًا". وتسمّي صفحة `Array` عند Apple هذا copy-on-write: نسخ متعددة من المصفوفة تتشارك التخزين إلى أن تعدّل واحدة منها. لذلك في Swift، `var copy = original` ثم تغيير `copy` يترك `original` كما هي. (أجرينا اختبار النسخ على مصفوفة فقط، والفقرة لا تذكر الـ sets.) أما في Dart وKotlin فالسطر نفسه يعطيك اسمًا ثانيًا للقائمة نفسها.
+
+## خطوة بخطوة
+
+أولًا ثمانية مصطلحات:
+- **Array**: قائمة مرتّبة، `[Int]`.
+- **Set**: قيم فريدة بلا ترتيب موعود، `Set<Int>`.
+- **Dictionary**: مفاتيح مرتبطة بقيم، `[String: Int]`.
+- **Hashable**: الـ protocol الذي يحتاجه النوع ليكون عنصر set أو مفتاح dictionary.
+- **Subscript**: صيغة `[index]` أو `[key]`.
+- **Value semantics**: الإسناد ينسخ القيمة.
+- **Copy-on-write**: لا يحدث النسخ إلا حين يغيّر أحد الطرفين.
+- **Slice**: نافذة على جزء من مصفوفة تحتفظ بفهارس الأصل.
+
+### 1. أنشئها
+
+```swift
+let nums = [5, 3, 8, 1]          // [Int]
+let a: Set = [1, 2, 3]           // Set<Int>
+var counts: [String: Int] = [:]  // empty dictionary
+```
+
+`let` تجعل المجموعة كلها غير قابلة للتغيير. استعمل `var` للإضافة والحذف.
+
+### 2. اقرأ بأمان
+
+`nums[0]` هو العنصر الأول. و`nums.first` اختياري (optional)، فمصفوفة فارغة تعطي `nil`. أما `nums[10]` على مصفوفة من ثلاثة عناصر فيوقف البرنامج.
+
+### 3. حوّل
+
+تعمل `map` و`filter` و`reduce` و`sorted` كما في B8، مع closures من B17. تُرجع `sorted()` مصفوفة جديدة، وتغيّر `sort()` مصفوفة `var` في مكانها.
+
+### 4. اجمع الـ sets
+
+تُرجع `union` و`intersection` و`subtracting` و`symmetricDifference` مجموعات جديدة.
+
+### 5. عُدّ بقاموس
+
+`counts[word, default: 0] += 1` تقرأ المفتاح الناقص على أنه 0 ثم تكتب القيمة الجديدة. أما `counts["xyz"]` وحدها فتُرجع `nil` لمفتاح ناقص.
+
+### 6. اعلم أن الإسناد ينسخ
+
+`var copy = original` ينشئ نسخة قيمة. تغيير `copy` يترك `original` دون تغيير.
+
+## شاهدها
+
+<Mermaid
+	caption="في Dart وKotlin: اسمان وقائمة واحدة. في Swift: قيمتان، والتخزين مشترك إلى أن تتغير إحداهما."
+	chart={`flowchart LR
+    subgraph DK["Dart / Kotlin"]
+      O1["original"] --> L1["one list [1,2,3,4]"]
+      C1["copy"] --> L1
+    end
+    subgraph SW["Swift"]
+      O2["original [1,2,3]"]
+      C2["copy [1,2,3,4] (copied on first change)"]
+    end`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['immutable-state-model']} />
+
+المهمة الصغيرة نفسها في اللغات الثلاث: رتّب قائمة وحوّلها واجمعها؛ واعثر على أول عنصر أكبر من 4؛ واحسب الاتحاد والتقاطع والفرق بين مجموعتين (sets)؛ وعُدّ كلمات في قاموس واقرأ مفتاحًا ناقصًا؛ وأخيرًا أسند قائمة إلى اسم ثانٍ، وغيّر الثانية، واطبع الأولى.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="coll_lab.dart (run with: dart run coll_lab.dart)"
+// Dart: list, set, map, and what a copy means.
+void main() {
+  final nums = [5, 3, 8, 1];
+  final asc = [...nums]..sort();
+  print('sorted: $asc, original: $nums');
+  print('squares: ${nums.map((x) => x * x).toList()}');
+  print('sum: ${nums.fold(0, (a, b) => a + b)}');
+  print('first over 4: ${nums.where((x) => x > 4).firstOrNull ?? 'none'}');
+  print('contains 8: ${nums.contains(8)}');
+
+  final a = {1, 2, 3};
+  final b = {2, 3, 4};
+  print('union: ${(a.union(b).toList()..sort())}');
+  print('intersection: ${(a.intersection(b).toList()..sort())}');
+  print('difference: ${(a.difference(b).toList()..sort())}');
+
+  final words = ['to', 'be', 'or', 'not', 'to', 'be'];
+  final counts = <String, int>{};
+  for (final w in words) {
+    counts[w] = (counts[w] ?? 0) + 1;
+  }
+  final keys = counts.keys.toList()..sort();
+  print('counts: ${keys.map((k) => '$k=${counts[k]}').join(', ')}');
+  print('missing key: ${counts['xyz']}');
+
+  final original = [1, 2, 3];
+  final copy = original;
+  copy.add(4);
+  print('original after copy.add: $original');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="CollLab.kt (kotlinc CollLab.kt -d out, then java -cp out:kotlin-stdlib.jar CollLabKt)"
+// Kotlin: list, set, map, and what a copy means.
+fun main() {
+    val nums = listOf(5, 3, 8, 1)
+    println("sorted: ${nums.sorted()}, original: $nums")
+    println("squares: ${nums.map { it * it }}")
+    println("sum: ${nums.fold(0) { a, b -> a + b }}")
+    println("first over 4: ${nums.firstOrNull { it > 4 } ?: "none"}")
+    println("contains 8: ${nums.contains(8)}")
+
+    val a = setOf(1, 2, 3)
+    val b = setOf(2, 3, 4)
+    println("union: ${(a union b).sorted()}")
+    println("intersection: ${(a intersect b).sorted()}")
+    println("difference: ${(a subtract b).sorted()}")
+
+    val words = listOf("to", "be", "or", "not", "to", "be")
+    val counts = mutableMapOf<String, Int>()
+    for (w in words) counts[w] = (counts[w] ?: 0) + 1
+    println("counts: ${counts.keys.sorted().joinToString(", ") { "$it=${counts[it]}" }}")
+    println("missing key: ${counts["xyz"]}")
+
+    val original = mutableListOf(1, 2, 3)
+    val copy = original
+    copy.add(4)
+    println("original after copy.add: $original")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="coll_lab.swift (swiftc coll_lab.swift -o lab)"
+// Swift: array, set, dictionary, and what a copy means.
+let nums = [5, 3, 8, 1]
+print("sorted: \(nums.sorted()), original: \(nums)")
+print("squares: \(nums.map { $0 * $0 })")
+print("sum: \(nums.reduce(0, +))")
+print("first over 4: \(nums.first { $0 > 4 }.map(String.init) ?? "none")")
+print("contains 8: \(nums.contains(8))")
+
+let a: Set = [1, 2, 3]
+let b: Set = [2, 3, 4]
+print("union: \(a.union(b).sorted())")
+print("intersection: \(a.intersection(b).sorted())")
+print("difference: \(a.subtracting(b).sorted())")
+
+let words = ["to", "be", "or", "not", "to", "be"]
+var counts: [String: Int] = [:]
+for w in words { counts[w, default: 0] += 1 }
+print("counts: \(counts.keys.sorted().map { "\($0)=\(counts[$0]!)" }.joined(separator: ", "))")
+print("missing key: \(counts["xyz"] as Int?)")
+
+let original = [1, 2, 3]
+var copy = original
+copy.append(4)
+print("original after copy.append: \(original)")
+```
+
+</TabItem>
+</Tabs>
+
+ناتج كل برنامج، كما التُقط عند تشغيله هنا:
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```text title="output"
+sorted: [1, 3, 5, 8], original: [5, 3, 8, 1]
+squares: [25, 9, 64, 1]
+sum: 17
+first over 4: 5
+contains 8: true
+union: [1, 2, 3, 4]
+intersection: [2, 3]
+difference: [1]
+counts: be=2, not=1, or=1, to=2
+missing key: null
+original after copy.add: [1, 2, 3, 4]
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```text title="output (the same as Dart)"
+sorted: [1, 3, 5, 8], original: [5, 3, 8, 1]
+squares: [25, 9, 64, 1]
+sum: 17
+first over 4: 5
+contains 8: true
+union: [1, 2, 3, 4]
+intersection: [2, 3]
+difference: [1]
+counts: be=2, not=1, or=1, to=2
+missing key: null
+original after copy.add: [1, 2, 3, 4]
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+sorted: [1, 3, 5, 8], original: [5, 3, 8, 1]
+squares: [25, 9, 64, 1]
+sum: 17
+first over 4: 5
+contains 8: true
+union: [1, 2, 3, 4]
+intersection: [2, 3]
+difference: [1]
+counts: be=2, not=1, or=1, to=2
+missing key: nil
+original after copy.append: [1, 2, 3]
+```
+
+</TabItem>
+</Tabs>
+
+سطران يختلفان وهما الدرس نفسه. المفتاح الناقص `nil` في Swift (و`null` في الأخريين). والسطر الأخير: بعد الخطوات الثلاث نفسها، تحتوي القائمة الأصلية في Dart وKotlin على 4، ولا تحتوي عليها في Swift. لم تنسخ Dart وKotlin القائمة. أما Swift فنسختها.
+
+### الأخطاء
+
+خطآن في التجميع وتوقّف واحد وقت التشغيل، كما التُقطت هنا. أولًا مصفوفة `let` جرى تغييرها (متطابق في وضعَي اللغة):
+
+```text title="swiftc: changing a let array (compile error)"
+err_a.swift:3:6: error: cannot use mutating member on immutable value: 'nums' is a 'let' constant
+1 | let nums = [1, 2, 3]
+  | `- note: change 'let' to 'var' to make it mutable
+2 | let letItGo = nums
+3 | nums.append(4)
+  |      `- error: cannot use mutating member on immutable value: 'nums' is a 'let' constant
+```
+
+ثانيًا set لنوع غير `Hashable`:
+
+```text title="swiftc: set element without Hashable (compile error)"
+err_b.swift:2:10: error: type 'Surah' does not conform to protocol 'Hashable'
+1 | struct Surah { let id: Int }
+2 | let ids: Set<Surah> = [Surah(id: 1)]
+  |          `- error: type 'Surah' does not conform to protocol 'Hashable'
+```
+
+ثالثًا قراءة الفهرس 10 من قائمة فيها ثلاثة عناصر، في كل لغة:
+
+```text title="run-time: index out of range"
+Swift:   Swift/ContiguousArrayBuffer.swift:690: Fatal error: Index out of range
+Dart:    Unhandled exception: RangeError (length): Invalid value: Not in inclusive range 0..2: 10
+Kotlin:  Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 10 out of bounds for length 3
+```
+
+*كيف تقرأ رسائل الانهيار أعلاه: هكذا بدت كل رسالة حين شغّلناها (Swift 6.2.4 وDart 3.12.2 وkotlinc 2.3.20 على Java 21). هذه النصوص غير مضمونة وليست سلوكًا موثَّقًا، وقد تتغير بين الإصدارات، فلا تعتمد عليها في الكود أو الاختبارات.*
+
+Dart وKotlin ترميان استثناءً يمكنك التقاطه. أما في Swift فيتوقف البرنامج بخطأ قاتل (fatal error) (الرسالة أعلاه هي النص الذي طبعه Swift 6.2.4 عندنا، في وضعَي اللغة).
+
+<Callout type="verify" title="مُلاحَظ مع Swift 6.2.4، وليس سلوكًا موثَّقًا من Apple: ترتيب الـ set والـ dictionary">
+يقول كتاب Swift إن الـ sets والقواميس غير مرتّبة، وهذه هي القاعدة التي تُكتب الشيفرة على أساسها. وللتوضيح فقط، جمّعنا برنامجًا واحدًا يطبع `Array(Set([1, 2, 3, 4, 5, 6, 7, 8]))` ومفاتيح قاموس من ستة مفاتيح، وشغّلناه أربع مرات. طبعت كل مرة ترتيبًا مختلفًا، مثل `[5, 6, 7, 3, 1, 8, 4, 2]` و`dfaceb` في مرة، و`[5, 1, 6, 4, 3, 7, 8, 2]` و`edfcba` في أخرى. ظهور ترتيب جديد في كل تشغيل هو ما رأيناه مع هذا المترجم، وهو غير منصوص عليه في صفحة فتحناها، وقد يتغير بين إصدارات المترجم. وفي المختبر نفسه طبعت Dart وKotlin الـ set والـ map بترتيب إدخال العناصر (`[8, 3, 5, 1]` و`[d, a, c]`). وهذه أيضًا ملاحظة لا ضمان (وثائق Kotlin لا تعد صراحة بترتيب للـ set). رتّب قبل أن تطبع أو تقارن.
+</Callout>
+
+### ما تضيفه Swift وحدها
+
+جُمِّع هذا الملف وشُغِّل في وضعَي اللغة بالناتج نفسه. يبيّن أن الـ slice تحتفظ بفهارس الأصل، و`enumerated` و`zip` و`compactMap` و`flatMap`، و`Dictionary(grouping:by:)`، و`removeAll(where:)`، و`mapValues`، وسلسلة lazy تتوقف مبكرًا، و`Set.insert` التي تخبرك هل العنصر جديد:
+
+```swift title="extras18.swift (swiftc -swift-version 5 extras18.swift, then -swift-version 6)"
+// Swift collection features beyond the common task.
+let a = [1, 2, 3, 4, 5]
+
+// 1. A slice shares indices with the array it came from.
+let slice = a[1...3]
+print(slice, slice.startIndex, Array(slice).startIndex)
+
+// 2. enumerated, zip, compactMap, flatMap.
+print(a.enumerated().map { "\($0.offset):\($0.element)" })
+print(zip(a, a.dropFirst()).map { $1 - $0 })
+print(["1", "x", "3"].compactMap { Int($0) })
+print([[1, 2], [3]].flatMap { $0 })
+
+// 3. Grouping and removing.
+let groups = Dictionary(grouping: ["apple", "avocado", "banana"], by: { $0.first! })
+print(groups.keys.sorted(), groups["a"]!)
+var arr = [1, 2, 3, 4, 5, 6]
+arr.removeAll { $0 % 2 == 0 }
+print(arr)
+
+// 4. Dictionary values and sorted entries.
+let dict = ["b": 2, "a": 1, "c": 3]
+print(dict.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
+print(dict.mapValues { $0 * 10 }.values.sorted())
+
+// 5. let makes the whole collection immutable.
+var scores = [1, 2]
+scores.append(3)
+print(scores)
+
+// 6. Lazy evaluation stops early.
+let firstBig = (1...1_000_000).lazy.map { $0 * 2 }.first { $0 > 10 }
+print(firstBig.map(String.init) ?? "none")
+
+// 7. Set.insert tells you whether the element was new.
+var logged = Set<String>()
+print(logged.insert("azan_fajr").inserted, logged.insert("azan_fajr").inserted)
+```
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+[2, 3, 4] 1 0
+["0:1", "1:2", "2:3", "3:4", "4:5"]
+[1, 1, 1, 1]
+[1, 3]
+[1, 2, 3]
+["a", "b"] ["apple", "avocado"]
+[1, 3, 5]
+["a=1", "b=2", "c=3"]
+[10, 20, 30]
+[1, 2, 3]
+12
+true false
+```
+
+السطر الأول هو قاعدة صفحة `ArraySlice` عند Apple: "الـ slices تحتفظ بالفهارس نفسها للمصفوفة الأكبر للعناصر نفسها". تبدأ الـ slice من الفهرس 1، بينما المصفوفة الجديدة المصنوعة منها تبدأ من 0. والسطر الأخير يجيب عن سؤال "هل هذا جديد؟" نفسه الذي يسأله كود iOS في lnastaqim.
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="إسناد مجموعة ينسخها في Swift، ويشاركها في Dart وKotlin">
+في Dart، `final copy = original` اسم ثانٍ للقائمة نفسها، و`final` لا تمنع `copy.add(4)` من تغييرها. وفي Kotlin يفعل `val copy = original` الشيء نفسه. أما في Swift فـ `var copy = original` نسخة قيمة، وتبقى الأصلية `[1, 2, 3]`. قائمة `final` في Dart ما تزال قادرة على النمو، أما مصفوفة `let` في Swift فلا (خطأ التجميع أعلاه). وإذا مرّرت مصفوفة Swift إلى دالة فلن تستطيع الدالة تغيير مصفوفتك إلا إذا مرّرتها بـ `inout`.
+</Callout>
+
+<Callout type="gotcha" title="المفتاح الناقص في القاموس هو nil، والقيمة الافتراضية على بعد subscript واحد">
+`counts["xyz"]` تعطي `nil`، فنوع الناتج اختياري. و`counts["xyz", default: 0]` تعطي `0` دون تخزين شيء، و`counts[w, default: 0] += 1` هي طريقة العدّ المعتادة.
+</Callout>
+
+<Callout type="pitfall" title="فهرس خاطئ يوقف التطبيق كله">
+`nums[10]` على مصفوفة من ثلاثة عناصر توقف البرنامج بخطأ قاتل. فضّل `nums.first` أو `nums.last`، أو تحقق أولًا من `nums.indices.contains(i)`. هذا ما يقابل في Swift الـ `RangeError` التي تلتقطها في Dart.
+</Callout>
+
+<Callout type="tip" title="الـ Hashable تلقائي للأنواع البسيطة">
+الـ strings والأعداد الصحيحة والـ booleans من نوع `Hashable`. أما struct `Surah` عندنا فلم يكن كذلك، فتعذّر `Set<Surah>`؛ وإضافة `: Hashable` إلى struct كل خصائصه المخزَّنة `Hashable` تكفي عادةً المترجم.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12 عند HEAD `5b0e148` ببحث للقراءة فقط في ملفات Swift المتتبَّعة تحت `ios/Runner`، ولا نذكر أعدادًا لأنها تتغير.
+
+- البيانات التي تعبر إلى Flutter قاموس: `AdhanPlayer.playback` من نوع `[String: Any?]` فيه `isPlaying` و`prayer` و`title` و`body`. ويستدعي `IosAdhanBridge` الدالة `compactMapValues { $0 }` لإسقاط الإدخالات `nil` قبل إرسال الـ payload.
+- الوسائط تصل قاموسًا أيضًا: `call.arguments as? [String: Any] ?? [:]`، ثم `args["names"] as? [String] ?? []`. والقيمتان الافتراضيتان `?? [:]` و`?? []` هما الفكرة نفسها التي في `default:` أعلاه.
+- يجيب الجسر عن `availableSounds` بـ `names.filter { AdhanSoundLibrary.hasClip($0) }`، وهي `filter` مع closure من B17.
+- يحتفظ `AdhanSoundLibrary` بـ `Set<String>` من أسماء الأصوات التي حذّر منها سابقًا، يحميه `NSLock`، وتقرأ `logMissingOnce` القيمة `loggedMissing.insert(name).inserted` لتسجّل كل صوت ناقص مرة واحدة فقط.
+
+<RepoSnapshot keys={['ios_collection_usage']} />
+
+## شغّلها بنفسك
+
+**Swift**: احفظ `coll_lab.swift` و`extras18.swift`. شغّل كل ملف بـ `swiftc -swift-version 5 FILE.swift -o lab5 && ./lab5`، ثم بـ `-swift-version 6`. وشغّل برنامجًا يطبع set عدة مرات لترى الترتيب يتغير.
+
+**Kotlin**: احفظ `CollLab.kt` وجمّعه بـ `kotlinc CollLab.kt -d out` وشغّله بـ `java -cp out:<path to kotlin-stdlib.jar> CollLabKt`. المترجم على هذا الجهاز في `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: `dart run coll_lab.dart`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع النسخ">
+دون تشغيل أي شيء، قل ماذا يطبع كل برنامج: Swift `let x = [1, 2]; var y = x; y.append(3); print(x)`، وDart `final x = [1, 2]; final y = x; y.add(3); print(x);`، وKotlin `val x = mutableListOf(1, 2); val y = x; y.add(3); println(x)`. ثم شغّلها.
+
+<Criteria>
+- ثلاثة توقعات قبل التشغيل.
+- جملة واحدة تسمّي الفرق.
+</Criteria>
+<Hint>اسأل: هل `y` اسم ثانٍ للقائمة نفسها أم قيمة منفصلة؟</Hint>
+<Solution>
+تطبع Swift `[1, 2]`. وتطبع Dart وKotlin `[1, 2, 3]`. مصفوفة Swift قيمة والإسناد ينسخها. وفي Dart وKotlin يكون `y` و`x` اسمين لقائمة واحدة.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أكثر كلمتين تكرارًا">
+عُدّ الكلمات في `["to", "be", "or", "not", "to", "be", "to"]` واطبع أكثر كلمتين تكرارًا بصيغة `word=count`، مع فكّ التعادل أبجديًّا. افعل ذلك في Swift بقاموس و`sorted`، وفي Dart بـ map.
+
+<Criteria>
+- الناتج `to=3` ثم `be=2`.
+- فاصل للتعادل في الترتيب (العدد تنازليًّا ثم المفتاح تصاعديًّا).
+- تشغيل Swift في وضعَي اللغة، وتشغيل Dart.
+</Criteria>
+<Hint>`counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(2)`.</Hint>
+<Solution>
+```swift
+let words = ["to", "be", "or", "not", "to", "be", "to"]
+var counts: [String: Int] = [:]
+for w in words { counts[w, default: 0] += 1 }
+let top = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(2)
+print(top.map { "\($0.key)=\($0.value)" })
+```
+
+الناتج في وضع Swift 5 ووضع Swift 6: `["to=3", "be=2"]`. ونسخة Dart (`counts.entries.toList()` مرتَّبة بالمقارنة نفسها ثم `take(2)`) طبعت `[to=3, be=2]`. بدون فاصل التعادل لن يكون لـ `be` و`or` ترتيب محدد، لأن القاموس لا يعد بترتيب.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أي مفضلات لم تُنزَّل؟">
+المفضلات هي `Mishary` و`Sudais` و`Husary`، والمُنزَّل هو `Sudais` و`Minshawi` و`Husary`. اطبع المفضلات غير المنزَّلة، والموجودة في الاثنتين، وكل الأسماء مجمّعة حسب الحرف الأول مع ترتيب المفاتيح. استعمل sets للأوليين و`Dictionary(grouping:by:)` للثالثة. واكتب نسخة Dart أيضًا.
+
+<Criteria>
+- `missing: ["Mishary"]` و`both: ["Husary", "Sudais"]`.
+- ثلاث مجموعات: `H` و`M` (فيها `Minshawi` و`Mishary`) و`S`.
+- ناتج مرتَّب كي لا يعتمد على ترتيب الـ set، من وضعَي Swift ومن Dart.
+</Criteria>
+<Hint>`favourites.subtracting(downloaded)` و`favourites.intersection(downloaded)` و`Dictionary(grouping: names, by: { $0.first! })`. رتّب الأسماء والمفاتيح قبل الطباعة.</Hint>
+<Solution>
+```swift
+let favourites: Set = ["Mishary", "Sudais", "Husary"]
+let downloaded: Set = ["Sudais", "Minshawi", "Husary"]
+print("missing:", favourites.subtracting(downloaded).sorted())
+print("both:", favourites.intersection(downloaded).sorted())
+let byLetter = Dictionary(grouping: favourites.union(downloaded).sorted(), by: { $0.first! })
+for key in byLetter.keys.sorted() {
+    print(key, byLetter[key]!)
+}
+```
+
+الناتج في وضعَي Swift: `missing: ["Mishary"]` و`both: ["Husary", "Sudais"]` و`H ["Husary"]` و`M ["Minshawi", "Mishary"]` و`S ["Sudais"]`. ونسخة Dart (`difference` و`intersection` وmap يُملأ بـ `putIfAbsent(...).add`) طبعت المجموعات نفسها، دون علامات اقتباس حول الأسماء.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في Swift: var copy = original لمصفوفة، ثم copy.append(4). ما حال original؟"
+	options={['دون تغيير: الإسناد نسخ القيمة', 'فيها 4 أيضًا', 'تُحذف', 'خطأ تجميع']}
+	answer={0}
+	explain="مصفوفات Swift أنواع قيمة. تُنسخ العناصر قبل أول تغيير مباشرة، والسلوك دائمًا كأن النسخ حدث فورًا."
+/>
+<Question
+	id="q2"
+	prompt="ماذا تفعل counts[w, default: 0] += 1 لكلمة ليست مفتاحًا بعد؟"
+	options={['تنهار', 'تقرأ 0 وتضيف 1 وتخزّن 1', 'تُرجع nil ولا تفعل شيئًا', 'تخزّن nil']}
+	answer={1}
+	explain="صيغة default: تُرجع القيمة الافتراضية حين يغيب المفتاح، فيعمل +=. أما counts[w] وحدها فاختيارية."
+/>
+<Question
+	id="q3"
+	prompt="أي وعد تقدّمه Swift بشأن ترتيب Set أو Dictionary؟"
+	options={['ترتيب الإدخال', 'ترتيب مرتَّب', 'لا وعد: هما غير مرتّبين', 'ترتيب عكسي']}
+	answer={2}
+	explain="يسمّي كتاب Swift الـ sets والقواميس غير مرتّبة. وفي مختبرنا تغيّر الترتيب من تشغيل إلى آخر، فرتّب قبل أن تقارن أو تطبع."
+/>
+<Question
+	id="q4"
+	prompt="ماذا يفعل برنامج Swift حين تقرأ nums[10] من مصفوفة فيها ثلاثة عناصر؟"
+	options={['يُرجع nil', 'يرمي استثناءً يمكن التقاطه', 'يتوقف بخطأ قاتل', 'يُرجع العنصر الأخير']}
+	answer={2}
+	explain="مختبرنا طبع 'Fatal error: Index out of range'. استعمل first أو last أو فحص indices للوصول الآمن."
+/>
+<Question
+	id="q5"
+	prompt="ماذا تحتفظ به الـ slice a[1...3] من المصفوفة الأصلية؟"
+	options={['نسخة تبدأ من الفهرس 0', 'الفهارس نفسها للأصل (تبدأ من 1)', 'لا شيء، هي فارغة', 'القيم فقط']}
+	answer={1}
+	explain="تقول صفحة ArraySlice عند Apple إن الـ slices تحتفظ بفهارس المصفوفة الأكبر. وطبع المختبر startIndex يساوي 1 للـ slice و0 لـ Array(slice)."
+/>
+<Question
+	id="q6"
+	prompt="لماذا يفشل تجميع Set<Surah> حين يكون Surah مجرد struct؟"
+	options={['الـ sets تحتاج classes', 'يجب أن يطبّق نوع العنصر Hashable', 'لأن Surah فيه خاصية let', 'الـ sets لا تحمل structs']}
+	answer={1}
+	explain="مختبرنا طبع: type 'Surah' does not conform to protocol 'Hashable'. وstruct كل خصائصه Hashable يستطيع عادةً تطبيق Hashable بذكره فقط."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Collection Types (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/collectiontypes/)
+- [Structures and Classes, copy behavior (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/classesandstructures/)
+- [Array (Apple developer documentation)](https://developer.apple.com/documentation/swift/array)
+- [ArraySlice (Apple developer documentation)](https://developer.apple.com/documentation/swift/arrayslice)
+- [Collections (Dart)](https://dart.dev/language/collections)
+- [Collections overview (Kotlin)](https://kotlinlang.org/docs/collections-overview.html)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** البيانات التي تسلّمها إلى Flutter قاموس، والقوائم التي تعرضها مصفوفات. ولأن مجموعة Swift قيمة، يستطيع الـ view model أن يحتفظ بواحدة وينشر نسخة معدَّلة دون أن تتحرك قائمة أحد من تحته.
+</FeedsInto>

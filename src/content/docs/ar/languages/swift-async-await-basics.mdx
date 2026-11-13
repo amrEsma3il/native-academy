@@ -1,0 +1,630 @@
+---
+title: "async/await من الصفر"
+description: "كيف تشغّل Swift عملًا ينتظر: دوال async وawait وasync let ومجموعات المهام والإلغاء والـ actors، جنبًا إلى جنب مع futures في Dart وcoroutines في Kotlin، وكل مقطع مترجَم ومشغَّل."
+kind: lesson
+goal: "أن تكتب وتشغّل دوال async في Swift تنتظر واحدة بعد أخرى أو معًا، وتعالج الأخطاء والإلغاء، وتقابل كل فكرة بـ Future في Dart وcoroutine في Kotlin."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-error-handling]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (Future, async and await)"
+  kotlin: "lab: kotlinc 2.3.20 on Java 21 with kotlinx-coroutines-core-jvm 1.11.0 (Main-thread and lifecycle scopes are docs-only)"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes (async/await arrived in Swift 5.5; Task.sleep(for:) needs iOS 16 or macOS 13)"
+verified_on: 2026-11-12
+concepts: [async-await, swift-task-group, swift-actor, swift-task-cancellation]
+feedsInto: [M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+دالة `async` كطلب في مطعم: تسلّم القسيمة فتتفرغ طاولتك لأمور أخرى، و`await` هو شباك الاستلام حيث تنتظر الطبق، والـ structured concurrency (التزامن المنظَّم) قاعدة تقول إن وردية المطبخ لا تنتهي حتى ينتهي كل طباخ بدأ فيها.
+
+## لماذا يوجد هذا كله؟ ولمحة من التاريخ
+
+الانتظار هو الحال الطبيعية للتطبيق: ينتظر الشبكة أو ملفًا أو مؤقتًا. وقبل async/await كان كود Swift الذي ينتظر يُكتب بـ completion handlers (دوال رد). ويُري كتاب Swift الثمن: حتى في حالة بسيطة «يجب أن يُكتب الكود كسلسلة من completion handlers» فتنتهي بـ closures متداخلة. وإعلان Swift 5.5 (20 سبتمبر 2021) يذكر «قدرات لغوية جديدة للتزامن، منها async/await والتزامن المنظَّم والـ Actors». ووصلت Dart إلى الفكرة نفسها بـ `Future` و`async` و`await`، وأرانا الدرس B10 نسخة Kotlin منها، أي الـ coroutines.
+
+ونسخة Swift فيها اختيارات تستحق المعرفة قبل قراءة الكود. يقول الكتاب إن التنفيذ داخل دالة غير متزامنة لا يتوقف (suspend) إلا حين تنادي دالة غير متزامنة أخرى، و«التوقف لا يكون ضمنيًا ولا استباقيًا أبدًا»، فكل موضع توقف محتمل معلَّم بـ `await`. ويُنظَّم العمل في **مهام** (tasks): «كل كود غير متزامن يعمل ضمن مهمة ما». وتشكّل المهام هرمًا، ويسمّي الكتاب إنشاءها بهذه الطريقة التزامنًا منظَّمًا. والإلغاء تعاوني: «تفحص كل مهمة هل أُلغيت في المواضع المناسبة من تنفيذها، وتستجيب للإلغاء بما يناسب». أما الحالة المتغيرة المشتركة فتحرسها **الـ actors**: يقول الكتاب إن الـ actor كائن يحمي الوصول إلى بيانات متغيرة بإجبار الكود على التناوب في الوصول إليها.
+
+## خطوة بخطوة
+
+أولًا تسعة مصطلحات:
+- **`async`**: تُكتب بعد معاملات الدالة؛ ويجوز إيقاف الدالة وهي تنتظر.
+- **`await`**: تُكتب قبل نداء دالة `async`؛ وتعلّم موضع توقف محتملًا.
+- **المهمة (Task)**: وحدة عمل غير متزامن. وكل كود async يعمل داخل واحدة.
+- **التزامن المنظَّم (structured concurrency)**: مهام تبدأ بـ `async let` أو داخل مجموعة مهام، ولا تعيش أطول من أبيها.
+- **مجموعة المهام (task group)**: مجموعة تضيف إليها مهامًّا فرعية، واحدة لكل عنصر، فيتغير عددها.
+- **المهمة غير المنظَّمة (unstructured task)**: `Task { ... }`، مهمة بلا أب تديرها أنت بنفسك.
+- **الإلغاء (cancellation)**: طلب لا أمر. على المهمة أن تنتبه له.
+- **الـ Actor**: نوع مرجعي لا يلمس حالته إلا مستدعٍ واحد في كل مرة.
+- **`Sendable`**: نوع آمن للمشاركة بين المهام.
+
+### 1. علّم الدالة والنداء
+
+الدالة `func fetchTimes() async throws -> String` تستطيع الانتظار. ويكتب المستدعي `try await fetchTimes()`: `try` لأنها قد ترمي، و`await` لأنها قد تتوقف. احذف `await` فلا يُترجم البرنامج.
+
+### 2. واحدة بعد أخرى أو معًا
+
+سطرا `await` يعملان بالترتيب. وللبدء بالاثنين ثم الانتظار اكتب `async let t = fetchTimes()` و`async let q = fetchQibla()` ثم `await [t, q]`. ويقول الكتاب إن النداءات يمكن أن تعمل في الوقت نفسه إذا توفرت الموارد.
+
+### 3. عدد متغير من المهام
+
+تتيح `withTaskGroup` (أو `withThrowingTaskGroup`) أن تضيف مهمة فرعية لكل عنصر بـ `group.addTask`. وتصل النتائج بترتيب انتهائها لا بترتيب إضافتها.
+
+### 4. الأخطاء تسافر مع await
+
+الدالة `async throws` تبلّغ عن الفشل كما تفعل دالة `throws` (B19). و`do` و`catch` حول `try await` يعالجانه.
+
+### 5. ألغِ، ودع المهمة تنتبه
+
+`task.cancel()` تطلب. و`Task.sleep` ترمي `CancellationError` إن أُلغيت مهمتها، فتنتهي حلقة من النوم. أما الحلقة الطويلة التي لا فيها نقطة توقف فعليها أن تفحص بنفسها.
+
+### 6. ابدأ مهمة من كود عادي
+
+الكود الذي ليس `async` لا يستطيع `await`. لكنه يستطيع بدء `Task { ... }` والاحتفاظ بمقبضها (handle) الذي تنتظر `value` فيه لاحقًا. ويقول الكتاب إن مثل هذه المهمة ترث عزل الـ actor المحيط وأولويته، أما `Task.detached` فلا ترثهما.
+
+### 7. احمِ الحالة المشتركة
+
+يجعل الـ `actor` الكودَ الخارجي ينتظر `await` عند كل نداء له. والـ main actor، المعلَّم بـ `@MainActor`، هو حيث يعمل كود الواجهة. وتكييف واجهة قديمة قائمة على completion handler يستعمل continuation (`withCheckedContinuation`).
+
+## شاهدها
+
+<Mermaid
+	caption="النداءان نفسهما بمئة ميلي ثانية لكل منهما. بانتظار أحدهما بعد الآخر يأخذان نحو 200 ms؛ وببدئهما معًا بـ async let يتداخلان ويأخذان نحو 100 ms."
+	chart={`flowchart LR
+    subgraph S["sequential, about 200 ms"]
+        S1["fetchTimes 100 ms"] --> S2["fetchQibla 100 ms"]
+    end
+    subgraph C["concurrent, about 100 ms"]
+        C1["fetchTimes 100 ms"]
+        C2["fetchQibla 100 ms"]
+    end`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['async-await']} />
+
+المهمة نفسها بالألسنة الثلاثة: اجلب شيئين واحدًا بعد الآخر ثم معًا، وبلّغ عن فشل `async`، وألغِ عاملًا يعدّ. وتلغي لسان Dart بعلَم (flag)، لأن صفحات الـ API التي قرأناها لا تُظهر طريقة لإلغاء `Future` (استنتاج، كما في B10). وتُطبع الأزمنة على شكل true أو false حتى لا تتوقف المخرجات على الجهاز.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="async_lab.dart (run with: dart run async_lab.dart)"
+// Dart: sequential versus concurrent awaits, an async failure, and cancellation by a flag.
+Future<String> fetchTimes() async {
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  return 'times';
+}
+
+Future<String> fetchQibla() async {
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  return 'qibla';
+}
+
+Future<String> fetchBroken() async {
+  await Future<void>.delayed(const Duration(milliseconds: 10));
+  throw StateError('server down');
+}
+
+Future<void> main() async {
+  final sw = Stopwatch()..start();
+  final a = await fetchTimes();
+  final b = await fetchQibla();
+  final sequential = sw.elapsedMilliseconds;
+  print('sequential: $a $b');
+
+  sw.reset();
+  final both = await Future.wait([fetchTimes(), fetchQibla()]);
+  final concurrent = sw.elapsedMilliseconds;
+  print('concurrent: ${both.join(' ')}');
+  print('sequential >= 200 ms: ${sequential >= 200}');
+  print('concurrent faster: ${concurrent < sequential}');
+
+  try {
+    await fetchBroken();
+  } on StateError catch (e) {
+    print('caught: ${e.message}');
+  }
+
+  // A Future cannot be cancelled; a long loop checks a flag that the caller sets.
+  var cancelled = false;
+  var ticks = 0;
+  Future<void> worker() async {
+    for (var i = 0; i < 10 && !cancelled; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      ticks++;
+    }
+  }
+
+  final running = worker();
+  await Future<void>.delayed(const Duration(milliseconds: 120));
+  cancelled = true;
+  await running;
+  print('stopped early: ${ticks < 10}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="AsyncLab.kt (kotlinc AsyncLab.kt -cp coroutines.jar -d out, then java -cp out:coroutines.jar:kotlin-stdlib.jar AsyncLabKt)"
+// Kotlin: sequential versus concurrent calls, an async failure, and real cancellation.
+import kotlinx.coroutines.*
+import kotlin.system.measureTimeMillis
+
+suspend fun fetchTimes(): String { delay(100); return "times" }
+suspend fun fetchQibla(): String { delay(100); return "qibla" }
+suspend fun fetchBroken(): String { delay(10); throw IllegalStateException("server down") }
+
+fun main() = runBlocking {
+    var a = ""; var b = ""
+    val sequential = measureTimeMillis { a = fetchTimes(); b = fetchQibla() }
+    println("sequential: $a $b")
+
+    var both = listOf<String>()
+    val concurrent = measureTimeMillis {
+        coroutineScope {
+            val t = async { fetchTimes() }
+            val q = async { fetchQibla() }
+            both = listOf(t.await(), q.await())
+        }
+    }
+    println("concurrent: ${both.joinToString(" ")}")
+    println("sequential >= 200 ms: ${sequential >= 200}")
+    println("concurrent faster: ${concurrent < sequential}")
+
+    try {
+        fetchBroken()
+    } catch (e: IllegalStateException) {
+        println("caught: ${e.message}")
+    }
+
+    var ticks = 0
+    val job = launch {
+        repeat(10) { delay(50); ticks++ }
+    }
+    delay(120)
+    job.cancelAndJoin()
+    println("stopped early: ${ticks < 10}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="async_lab.swift (swiftc async_lab.swift -o lab)"
+// Swift: sequential versus concurrent calls, an async failure, and cooperative cancellation.
+enum NetError: Error { case serverDown }
+
+func fetchTimes() async throws -> String {
+    try await Task.sleep(for: .milliseconds(100))
+    return "times"
+}
+
+func fetchQibla() async throws -> String {
+    try await Task.sleep(for: .milliseconds(100))
+    return "qibla"
+}
+
+func fetchBroken() async throws -> String {
+    try await Task.sleep(for: .milliseconds(10))
+    throw NetError.serverDown
+}
+
+let clock = ContinuousClock()
+
+let startA = clock.now
+let a = try await fetchTimes()
+let b = try await fetchQibla()
+let sequential = startA.duration(to: clock.now)
+print("sequential: \(a) \(b)")
+
+let startB = clock.now
+async let t = fetchTimes()
+async let q = fetchQibla()
+let both = try await [t, q]
+let concurrent = startB.duration(to: clock.now)
+print("concurrent: \(both.joined(separator: " "))")
+print("sequential >= 200 ms: \(sequential >= .milliseconds(200))")
+print("concurrent faster: \(concurrent < sequential)")
+
+do {
+    _ = try await fetchBroken()
+} catch {
+    print("caught: \(error)")
+}
+
+// Cancellation is cooperative: Task.sleep throws CancellationError when its task is cancelled.
+let worker = Task { () -> Int in
+    var ticks = 0
+    do {
+        for _ in 0..<10 {
+            try await Task.sleep(for: .milliseconds(50))
+            ticks += 1
+        }
+    } catch {
+        // cancelled: fall through with the ticks counted so far
+    }
+    return ticks
+}
+try await Task.sleep(for: .milliseconds(120))
+worker.cancel()
+let ticks = await worker.value
+print("stopped early: \(ticks < 10)")
+```
+
+</TabItem>
+</Tabs>
+
+مخرجات كل برنامج كما التُقطت عند تشغيله هنا. طبعت Dart وKotlin وSwift (في وضعي Swift 5 وSwift 6) السطور نفسها، إلا أن Swift طبعت اسم حالة الخطأ حيث طبعت Dart وKotlin رسالته:
+
+```text title="output (identical in all three except the caught line)"
+sequential: times qibla
+concurrent: times qibla
+sequential >= 200 ms: true
+concurrent faster: true
+caught: server down      <- Swift prints: caught: serverDown
+stopped early: true
+```
+
+الملف أعلاه Swift بأسلوب السكربت مع `await` في المستوى الأعلى، وقد تُرجم في وضعي اللغة. الآن اكسر القواعد. هذا ما قاله المترجم (متطابق في وضعي اللغة). أولًا: نداء دالة `async` دون `await`:
+
+```text title="swiftc: missing await (compile error)"
+q1.swift:3:13: error: expression is 'async' but is not marked with 'await'
+```
+
+ثانيًا: `await` داخل دالة عادية:
+
+```text title="swiftc: await in a synchronous function (compile error)"
+q2.swift:3:19: error: 'async' call in a function that does not support concurrency
+```
+
+### ما تضيفه Swift وحدها
+
+شُغّل هذا الملف في وضعي اللغة وطبع السطور نفسها. وهو يعرض مجموعة مهام، وactor تضربه 100 زيادة متزامنة، وcontinuation تكيّف callback، ومهمة غير منظَّمة، ونومًا ملغى:
+
+```swift title="extras.swift (swiftc -swift-version 5 extras.swift, then -swift-version 6)"
+// Swift concurrency beyond the common task.
+
+// 1. A task group: a dynamic number of child tasks; results arrive in completion order, so sort them.
+func square(_ n: Int) async -> Int {
+    try? await Task.sleep(for: .milliseconds(10 * (5 - n)))
+    return n * n
+}
+let squares = await withTaskGroup(of: Int.self) { group in
+    for n in 1...4 { group.addTask { await square(n) } }
+    var out: [Int] = []
+    for await r in group { out.append(r) }
+    return out
+}
+print(squares.sorted())
+
+// 2. An actor protects its own state: outside code must await.
+actor Counter {
+    private var value = 0
+    func increment() { value += 1 }
+    func read() -> Int { value }
+}
+let counter = Counter()
+await withTaskGroup(of: Void.self) { group in
+    for _ in 1...100 { group.addTask { await counter.increment() } }
+}
+print(await counter.read())
+
+// 3. Adapt a callback API with a continuation.
+func legacyFetch(completion: @escaping @Sendable (String) -> Void) {
+    completion("from callback")
+}
+func modernFetch() async -> String {
+    await withCheckedContinuation { cont in
+        legacyFetch { cont.resume(returning: $0) }
+    }
+}
+print(await modernFetch())
+
+// 4. An unstructured task: you hold the handle and ask for its value.
+let handle = Task { 6 * 7 }
+print(await handle.value)
+
+// 5. Cancellation: checkCancellation throws CancellationError.
+let probe = Task { () -> String in
+    do {
+        try await Task.sleep(for: .seconds(5))
+        return "finished"
+    } catch is CancellationError {
+        return "cancelled with CancellationError"
+    } catch {
+        return "other"
+    }
+}
+probe.cancel()
+print(await probe.value)
+```
+
+```text title="output"
+[1, 4, 9, 16]
+100
+from callback
+42
+cancelled with CancellationError
+```
+
+## ملاحظات لمطور Flutter
+
+<Callout type="gotcha" title="نتائج مجموعة المهام تصل بترتيب الانتهاء">
+في مهمتنا الأساسية أُضيفت ثلاث مهام فرعية للأيام 1 و2 و3، وأُعطيت الأيام المتأخرة نومًا أقصر. فانتهت بالترتيب `[3, 2, 1]`. لا تعتمد على ترتيب نتائج مجموعة المهام: احمل معرّفًا في كل نتيجة ورتّب، كما يفعل المختبر. وترتيب الانتهاء الدقيق يتوقف على التوقيت وقد يختلف في تشغيل آخر أو على جهاز آخر.
+</Callout>
+
+<Callout type="gotcha" title="الكود نفسه خطأ في وضع Swift 6 ويُترجم في وضع Swift 5">
+غيّرنا متغيرًا ملتقَطًا `var count` من ثلاث مهام فرعية لمجموعة مهام (`q3.swift`)، وعدّلنا على حدة نسخة من صنف من داخل `Task.detached` (`q4.swift`). مع `-swift-version 5` تُرجم الاثنان دون أي تشخيص. ومع `-swift-version 6` كان كلاهما خطأً. في الأول: `passing closure as a 'sending' parameter risks causing data races between code in the current task and concurrent execution of the closure` مع الملاحظة `closure captures reference to mutable var 'count' which is accessible to code in the current task`. وفي الثاني: `sending value of non-Sendable type '() async -> ()' risks causing data races`. ويقول كتاب Swift إنه مع دعم التزامن على مستوى اللغة «تنتج أغلب سباقات البيانات (data races) خطأ ترجمة»، لكنه لا يصف الفرق بين وضعي اللغة. **ملاحَظ لا موثَّق:** هذا ما رأيناه عند تشغيل Swift 6.2.4، وهو ليس سلوكًا موثَّقًا من Apple وقد يتغير بين إصدارات المترجم. أي البرنامجين يُقبل في وضع Swift 5 وأي رسالة تظهر في وضع Swift 6 جاءا من تشغيلنا للمترجم. ترجمنا برامج Swift 5 ولم نشغّلها لأنها تتسابق.
+</Callout>
+
+```swift title="q3.swift (compiles in Swift 5 mode, error in Swift 6 mode)"
+// Shared mutable state touched from a child task.
+func race() async {
+    var count = 0
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 1...3 {
+            group.addTask { count += 1 }
+        }
+    }
+    print(count)
+}
+await race()
+```
+
+```text title="swiftc -swift-version 6 q3.swift (compile error)"
+q3.swift:6:19: error: passing closure as a 'sending' parameter risks causing data races between code in the current task and concurrent execution of the closure
+ 4 |     await withTaskGroup(of: Void.self) { group in
+ 5 |         for _ in 1...3 {
+ 6 |             group.addTask { count += 1 }
+   |                   |               `- note: closure captures reference to mutable var 'count' which is accessible to code in the current task
+   |                   `- error: passing closure as a 'sending' parameter risks causing data races between code in the current task and concurrent execution of the closure
+```
+
+<Callout type="pitfall" title="الإلغاء لا يفعل شيئًا حتى ينظر أحد">
+`worker.cancel()` تضع علَمًا على المهمة فقط. وفي مختبرنا توقفت الحلقة لأن `Task.sleep` ترمي `CancellationError` حين تُلغى مهمتها، كما تقول صفحتا Apple لـ `Task.sleep` و`CancellationError`. وحلقة لا تتوقف أبدًا لا يقاطعها شيء؛ افحص `Task.isCancelled` أو نادِ `try Task.checkCancellation()` داخلها.
+</Callout>
+
+<Callout type="pitfall" title="Task.sleep(for:) تحتاج نظامًا حديثًا">
+تذكر صفحة Apple لـ `Task.sleep(for:tolerance:clock:)` أن iOS 16.0 وmacOS 13.0 هما أول إصدارين. أما `Task.sleep(nanoseconds:)` الأقدم فمذكورة من iOS 13.0. وهدف النشر لـ iOS في lnastaqim على البطاقة أدناه: إن كان أقل من 16 فلن تُترجم الصيغة الأولى لذلك الهدف دون فحص توفر (availability check).
+</Callout>
+
+<Callout type="tip" title="عمل الواجهة يعود إلى الـ main actor (توثيق فقط)">
+يقول كتاب Swift إن تعليم الدالة بـ `@MainActor` يجعلها تعمل دائمًا على الـ main actor، وإن الـ main actor يحمي واجهة التطبيق كلها. لم نشغّل هنا أي كود `@MainActor` لأنه يحتاج UIKit أو SwiftUI وتطبيقًا يستضيفه؛ فهذا الجزء من التوثيق فقط.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12، وللبطاقة أدناه تاريخ مسحها الخاص.
+
+- كود Dart فيه مبني على `Future` و`async`، بلا `Isolate.run` ولا `compute()`؛ وتفاصيله على البطاقة أدناه.
+- ملفات Swift المتتبَّعة تحت `ios/Runner` لا تعلن أي دالة `async` ولا تنشئ أي `Task`. وتسليمها غير المتزامن الوحيد هو نداء `DispatchQueue.main.async` في `IosAdhanBridge.register`، الذي يوصل أحداث `AdhanPlayer` إلى مستقبِلات الأحداث في Flutter على الطابور الرئيسي. فكود async الأول الذي تكتبه في M8 لن يحل محل كود async، بل سيحل محل callbacks وطوابير dispatch.
+
+<RepoSnapshot keys={['isolate_usage', 'ios_deployment_target', 'ios_async_usage']} />
+
+## جرّبها بنفسك
+
+**Swift**: احفظ `async_lab.swift` ونفّذ `swiftc -swift-version 5 async_lab.swift -o lab5 && ./lab5` ثم الأمر نفسه مع `-swift-version 6`. احذف `await` لتقرأ أول خطأ ترجمة. ولتجربة سباق البيانات احفظ `q3.swift` وترجمه بالوضعين؛ ولا تشغّل ملف Swift 5.
+
+**Kotlin**: احفظ `AsyncLab.kt`. تحتاج `kotlinx-coroutines-core-jvm` بإصدار 1.11.0 في مسار الأصناف، كما في B10. ترجم بـ `kotlinc AsyncLab.kt -cp <coroutines jar> -d out` وشغّل بـ `java -cp out:<coroutines jar>:<path to kotlin-stdlib.jar> AsyncLabKt`. المترجم على هذا الجهاز هو `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: احفظ `async_lab.dart` ونفّذ `dart run async_lab.dart`.
+
+شغّل `extras.swift` بالطريقة نفسها التي شغّلت بها مختبر Swift.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="متتابع أم متزامن؟">
+لكل حالة قل هل تُنتظر النداءات واحدًا بعد الآخر، أم تُبدأ معًا بـ `async let`، أم توضع في مجموعة مهام، ولماذا: 1) حمّل مدينة المستخدم المحفوظة ثم اجلب مواقيت الصلاة لتلك المدينة، 2) اجلب مواقيت الصلاة واتجاه القبلة، وهما لا يعتمد أحدهما على الآخر، 3) نزّل 20 ملف تلاوة مذكورة في قائمة، 4) أظهر مؤشر تحميل أثناء انتظار طلب.
+
+<Criteria>
+- اختيار لكل حالة من الحالات الأربع.
+- سبب واحد لكل حالة، بكلمة «يعتمد» أو كلمة «مستقل».
+</Criteria>
+<Hint>اسأل هل يحتاج النداء الثاني إلى جواب الأول، وهل عدد النداءات معروف عند كتابة الكود.</Hint>
+<Solution>
+1) واحدًا بعد الآخر: النداء الثاني يحتاج المدينة من الأول. 2) `async let`: نداءان مستقلان وعددهما ثابت. 3) مجموعة مهام: عدد النداءات يعتمد على القائمة وكل منها مستقل. 4) لا شيء منها يخص الترتيب: المؤشر حالة تضبطها قبل `await` وتمسحها بعده (وعند الخطأ)، فهو شأن واجهة لا خيار تزامن.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="مجموعة مهام تحفظ ترتيب المدخلات">
+اكتب `fetchDay(_ day: Int) async throws` تنام `40 - day * 10` ميلي ثانية (فتنتهي الأيام المتأخرة أسرع) وتعيد `(day, "day N")`. اجلب الأيام 1 و2 و3 في `withThrowingTaskGroup`. اطبع ترتيب وصول النتائج، ثم اطبع النصوص بترتيب المدخلات.
+
+<Criteria>
+- سطرا مخرجات: ترتيب الانتهاء وترتيب المدخلات.
+- ترتيب الانتهاء يختلف عن ترتيب المدخلات.
+- المخرجات نفسها في وضعي Swift 5 وSwift 6.
+</Criteria>
+<Hint>يجب أن تحمل كل نتيجة رقم اليوم. رتّب النتائج المجموعة به.</Hint>
+<Solution>
+```swift title="core.swift"
+// Core task: load three prayer-time sources concurrently with a task group and keep the order of the inputs.
+func fetchDay(_ day: Int) async throws -> (day: Int, text: String) {
+    // Later days answer sooner, so completion order differs from input order.
+    try await Task.sleep(for: .milliseconds(40 - day * 10))
+    if day == 9 { throw CancellationError() }
+    return (day, "day \(day)")
+}
+
+let days = [1, 2, 3]
+let results = try await withThrowingTaskGroup(of: (day: Int, text: String).self) { group in
+    for d in days { group.addTask { try await fetchDay(d) } }
+    var arrived: [(day: Int, text: String)] = []
+    for try await r in group { arrived.append(r) }
+    return arrived
+}
+print("completion order:", results.map { $0.day })
+print("input order:", results.sorted { $0.day < $1.day }.map { $0.text })
+```
+
+```text title="output (identical in both language modes; the first line depends on timing)"
+completion order: [3, 2, 1]
+input order: ["day 1", "day 2", "day 3"]
+```
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="مهلة زمنية بالألسنة الثلاثة">
+اكتب جلبًا بطيئًا يستغرق 300 ms وناده بمهلة 50 ms وبمهلة 1000 ms. في Dart استعمل `Future.timeout`، وفي Kotlin استعمل `withTimeout`، وفي Swift اكتب `withTimeout` بنفسك بمجموعة مهام يتسابق فيها مؤقّت مع العمل ويُلغى الخاسر. ثم قل ماذا يحدث للعمل الخاسر في كل لغة.
+
+<Criteria>
+- سطرا مخرجات في كل لغة: مهلة منتهية ثم `late data`.
+- مخرجات Swift في وضعي اللغة.
+- جملة واحدة لكل لغة عن استمرار العمل البطيء أو توقفه.
+</Criteria>
+<Hint>في Swift أضف مهمتين فرعيتين إلى المجموعة، وخذ أول نتيجة بـ `group.next()`، ونادِ `group.cancelAll()` في `defer`.</Hint>
+<Solution>
+```swift title="challenge.swift"
+// Challenge: a timeout. Race a slow fetch against a timer; the first to finish wins, the loser is cancelled.
+enum TimeoutError: Error { case timedOut }
+
+func slowFetch() async throws -> String {
+    try await Task.sleep(for: .milliseconds(300))
+    return "late data"
+}
+
+func withTimeout<T: Sendable>(_ ms: Int, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await work() }
+        group.addTask {
+            try await Task.sleep(for: .milliseconds(ms))
+            throw TimeoutError.timedOut
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
+    }
+}
+
+for ms in [50, 1000] {
+    do {
+        let v = try await withTimeout(ms) { try await slowFetch() }
+        print("timeout \(ms) ms ->", v)
+    } catch {
+        print("timeout \(ms) ms ->", error)
+    }
+}
+```
+
+```dart title="to.dart"
+import 'dart:async';
+
+Future<String> slowFetch() async {
+  await Future<void>.delayed(const Duration(milliseconds: 300));
+  return 'late data';
+}
+
+Future<void> main() async {
+  for (final ms in [50, 1000]) {
+    try {
+      final v = await slowFetch().timeout(Duration(milliseconds: ms));
+      print('timeout $ms ms -> $v');
+    } on TimeoutException {
+      print('timeout $ms ms -> TimeoutException');
+    }
+  }
+}
+```
+
+```kotlin title="To.kt"
+import kotlinx.coroutines.*
+
+suspend fun slowFetch(): String { delay(300); return "late data" }
+
+fun main() = runBlocking {
+    for (ms in listOf(50L, 1000L)) {
+        try {
+            val v = withTimeout(ms) { slowFetch() }
+            println("timeout $ms ms -> $v")
+        } catch (e: TimeoutCancellationException) {
+            println("timeout $ms ms -> TimeoutCancellationException")
+        }
+    }
+}
+```
+
+```text title="output (Swift in both modes; Dart and Kotlin print their exception names)"
+timeout 50 ms -> timedOut                          (Dart: TimeoutException, Kotlin: TimeoutCancellationException)
+timeout 1000 ms -> late data
+```
+
+تقول صفحة Dart لـ `Future.timeout` إن الـ future المصدر يستطيع أن يكتمل طبيعيًا لاحقًا، وإن نتيجته فقط لا تُستعمل. وتقول صفحة Kotlin لـ `withTimeout` إن البلوك يُلغى بـ `TimeoutCancellationException`. وفي نسخة Swift يُلغى العمل البطيء بـ `cancelAll()` ويتوقف لأن `Task.sleep` ترمي `CancellationError`؛ أما جلب لا يتوقف أبدًا عن العمل فيستمر.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا تعلّم await؟"
+	options={['موضعًا قد يُرمى فيه خطأ', 'موضع توقف محتملًا', 'نداء main actor', 'مهمة ملغاة']}
+	answer={1}
+	explain="يقول كتاب Swift إن كل موضع توقف محتمل معلَّم بـ await، وإن التوقف لا يكون ضمنيًا."
+/>
+<Question
+	id="q2"
+	prompt="كيف تبدأ نداءين async مستقلين ليتداخلا؟"
+	options={['تكتب سطري await', 'تغلّفهما بـ try!', 'async let لكل منهما ثم await لهما', 'تعلّم الدالة final']}
+	answer={2}
+	explain="تبدأ async let النداء دون انتظار. أما سطرا await عاديان فيعملان واحدًا بعد الآخر، كما أظهر قياس التتابع عندنا."
+/>
+<Question
+	id="q3"
+	prompt="بأي ترتيب تصل نتائج مجموعة المهام؟"
+	options={['ترتيب إضافة المهام', 'الترتيب الأبجدي', 'ترتيب انتهاء المهام', 'الترتيب المعكوس']}
+	answer={2}
+	explain="أضافت مهمتنا الأساسية الأيام 1 و2 و3 فحصلنا على 3 و2 و1. احمل معرّفًا ورتّب إن كان الترتيب مهمًا."
+/>
+<Question
+	id="q4"
+	prompt="ما الذي يوقف حلقة من نداءات Task.sleep بعد task.cancel()؟"
+	options={['أن Task.sleep ترمي CancellationError', 'أن Swift تقتل الخيط', 'لا شيء؛ تعمل حتى النهاية دائمًا', 'أن عدّاد الحلقة يعود إلى الصفر']}
+	answer={0}
+	explain="الإلغاء تعاوني. تفحصه Task.sleep وترمي CancellationError، والتقطته حلقتنا لتتوقف."
+/>
+<Question
+	id="q5"
+	prompt="ماذا لاحظنا حين غيّرت مهمة فرعية في مجموعة مهام متغيرًا ملتقَطًا؟"
+	options={['خطأ في وضعي Swift 5 وSwift 6', 'عملت بصورة صحيحة في الوضعين', 'خطأ وقت التشغيل فقط', 'ترجمها وضع Swift 5، وأعطى وضع Swift 6 خطأ سباق بيانات']}
+	answer={3}
+	explain="هذا سلوك مترجم لاحظناه مع Swift 6.2.4 وهو غير موثَّق من Apple، فقد يتغير بين الإصدارات."
+/>
+<Question
+	id="q6"
+	prompt="ماذا يستعمل كود iOS في lnastaqim اليوم للقفز إلى الطابور الرئيسي؟"
+	options={['دالة async', 'DispatchQueue.main.async', 'actor', 'مجموعة مهام']}
+	answer={1}
+	explain="يستعمل IosAdhanBridge.register الدالة DispatchQueue.main.async لتوصيل الأحداث؛ وملفات Swift المتتبَّعة لا تعلن دالة async ولا تنشئ Task."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Concurrency (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/)
+- [Task (Swift)](https://developer.apple.com/documentation/swift/task)
+- [TaskGroup (Swift)](https://developer.apple.com/documentation/swift/taskgroup)
+- [CancellationError (Swift)](https://developer.apple.com/documentation/swift/cancellationerror)
+- [Swift 5.5 Released (swift.org)](https://www.swift.org/blog/swift-5.5-released/)
+- [Coroutines basics (Kotlin)](https://kotlinlang.org/docs/coroutines-basics.html)
+- [Coroutine cancellation (Kotlin)](https://kotlinlang.org/docs/coroutines-cancellation.html)
+- [Asynchronous programming: futures, async, await (Dart)](https://dart.dev/libraries/async/async-await)
+
+## يغذّي
+
+<FeedsInto>
+في **M6** تصير نداءات الشبكة عندك دوال `async` تتوقف حين تغيب الشاشة، وفي **M8** يعمل التشغيل والتنزيل في مهام يجب إلغاؤها حين يغادر المستخدم. ويضيف الدرس B21 الـ property wrappers والـ macros، وهي آخر أدوات Swift اللغوية قبل دروس الكود القديم.
+</FeedsInto>

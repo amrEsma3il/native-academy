@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [dependency-injection]
+concepts: [dependency-injection, swift-protocol, swift-generic-constraint, swift-some-any]
 feedsInto: [M1]
 ---
 
@@ -357,7 +357,7 @@ int 5
 ## Flutter-dev gotchas
 
 <Callout type="gotcha" title="An extension method that is not a requirement is chosen by the variable's type">
-We wrote a protocol `Greeter` with one requirement, `hello()`, and an extension that also defined `bye()`, which is not a requirement. A struct `Polite` supplied both. Called on a `Polite` variable, both printed the `Polite` text. Called through `any Greeter`, `hello()` printed the `Polite` text and `bye()` printed `bye (default)`. If you want a method to be replaceable, declare it in the protocol, not only in the extension. (This is what we observed in the lab; the Swift book does not describe it in the passages we read.)
+We wrote a protocol `Greeter` with one requirement, `hello()`, and an extension that also defined `bye()`, which is not a requirement. A struct `Polite` supplied both. Called on a `Polite` variable, both printed the `Polite` text. Called through `any Greeter`, `hello()` printed the `Polite` text and `bye()` printed `bye (default)`. If you want a method to be replaceable, declare it in the protocol, not only in the extension. **Observed, not documented:** this is what we saw when we ran the compiler (Swift 6.2.4, in both language modes). It is not documented Apple behaviour, the Swift book does not describe it in the passages we read, and it may change between compiler versions. Re-run the example before you rely on it.
 </Callout>
 
 ```text title="dispatch.swift output (Swift 5 and Swift 6 mode)"
@@ -366,7 +366,7 @@ bye (Polite) | bye (default)
 ```
 
 <Callout type="gotcha" title="A protocol with an associated type is not a plain type">
-We used `Repository` (with `associatedtype Item`) as a parameter type: `func count(_ repo: Repository) -> Int`. Swift 6.2.4 compiled it in both language modes, with this warning: `use of protocol 'Repository' as a type must be written 'any Repository'; this will be an error in a future Swift language mode`. A protocol with no associated type, like `Clock`, compiled with `let clock: Clock` and no warning at all. Write `any` anyway; it says "a box" out loud.
+We used `Repository` (with `associatedtype Item`) as a parameter type: `func count(_ repo: Repository) -> Int`. Swift 6.2.4 compiled it in both language modes, with this warning: `use of protocol 'Repository' as a type must be written 'any Repository'; this will be an error in a future Swift language mode`. A protocol with no associated type, like `Clock`, compiled with `let clock: Clock` and no warning at all. Write `any` anyway; it says "a box" out loud. **Observed, not documented:** the warning text and the fact that it is only a warning come from running Swift 6.2.4 and are not documented Apple behaviour. The message itself says it "will be an error in a future Swift language mode", so this may change between compiler versions.
 </Callout>
 
 <Callout type="pitfall" title="Where the default code lives is different in each language">
@@ -377,12 +377,12 @@ In Dart, `implements` makes you provide every member and inherits no code, while
 `FixedClock` in the lab is the test double. Because `Logger` accepts the contract, you never touch `Logger` to test it.
 </Callout>
 
-What does lnastaqim do? These facts were read on 2026-11-12 at HEAD `c98f438`, and the card below has the scan date for its counts, which drift.
+What does lnastaqim do? These facts were read on 2026-11-12 at commit `c98f438`, and the card below has the scan date for its counts, which drift.
 
 - The Dart side already works this way. It has a ports folder and many `abstract interface class` declarations, and cubits implement ports (for example `TafseerCubit implements TafseerAyahPort`). The counts are on the card.
 - The Swift side declares no protocol and no extension of its own in the tracked Swift files under `ios/Runner` (counted by a read-only search). It adopts Apple's and Flutter's protocols: `AdhanPlayer` adopts `AVAudioPlayerDelegate`, `AdhanNotificationCenterDelegate` adopts `UNUserNotificationCenterDelegate`, and `IosAdhanBridge` adopts `FlutterPlugin` and `FlutterStreamHandler`. So the first protocols you meet in native iOS are other people's protocols, with `delegate = self` as the wiring (`AdhanPlayer.swift` sets `newPlayer.delegate = self`).
 
-<RepoSnapshot keys={['interface_ports']} />
+<RepoSnapshot keys={['interface_ports', 'ios_swift_types_usage']} />
 
 ## Run it yourself
 

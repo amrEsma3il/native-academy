@@ -2,7 +2,7 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 205 · done: 37 · planned: 168.
+Lessons: 205 · done: 44 · planned: 161.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
 ## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 21/25 done)
@@ -35,7 +35,7 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A24 | `api-design-auth-pagination` | API design for mobile: REST conventions, auth and token refresh, pagination, retry, errors | تصميم الـ API للموبايل: REST والمصادقة وتجديد الرمز والترقيم وإعادة المحاولة والأخطاء | intermediate | 40 | `fundamentals/networking-http-json`, `fundamentals/security-basics` | planned |
 | A25 | `crash-reporting-analytics` | Crash reporting and analytics (Crashlytics as the running example) | تقارير الأعطال والتحليلات (مع Crashlytics مثالًا) | beginner | 30 | `fundamentals/anr-and-watchdog`, `fundamentals/packaging-signing-distribution` | planned |
 
-## B. Languages · اللغات من الصفر (`languages/`, 16/23 done)
+## B. Languages · اللغات من الصفر (`languages/`, 23/23 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
@@ -55,13 +55,13 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | B14 | `swift-value-vs-reference` | Value vs reference types: struct vs class | أنواع القيمة مقابل المرجع | beginner | 30 | `languages/swift-optionals` | done |
 | B15 | `swift-enums-associated-values` | Enums with associated values | الـ enums بقيم مرفقة | beginner | 30 | `languages/swift-value-vs-reference` | done |
 | B16 | `swift-protocols-generics` | Protocols and generics | البروتوكولات والـ generics | beginner | 30 | `languages/swift-enums-associated-values` | done |
-| B17 | `swift-extensions-closures` | Extensions and closures | الامتدادات والـ closures | beginner | 30 | `languages/swift-protocols-generics` | planned |
-| B18 | `swift-collections` | Collections | المجموعات في Swift | beginner | 30 | `languages/swift-extensions-closures` | planned |
-| B19 | `swift-error-handling` | Error handling: throws, Result, typed throws | معالجة الأخطاء في Swift | beginner | 30 | `languages/swift-collections` | planned |
-| B20 | `swift-async-await-basics` | async/await from zero | async/await من الصفر | beginner | 30 | `languages/swift-error-handling` | planned |
-| B21 | `swift-property-wrappers-macros` | Property wrappers and macros | الـ property wrappers والـ macros | beginner | 30 | `languages/swift-async-await-basics` | planned |
-| B22 | `reading-java` | Just enough Java to read legacy Android | ما يكفي من Java لقراءة الكود القديم | beginner | 30 | `languages/swift-property-wrappers-macros` | planned |
-| B23 | `reading-objective-c` | Just enough Objective-C to read legacy iOS | ما يكفي من Objective-C لقراءة الكود القديم | beginner | 30 | `languages/reading-java` | planned |
+| B17 | `swift-extensions-closures` | Extensions and closures | الامتدادات والـ closures | beginner | 30 | `languages/swift-protocols-generics` | done |
+| B18 | `swift-collections` | Collections | المجموعات في Swift | beginner | 30 | `languages/swift-extensions-closures` | done |
+| B19 | `swift-error-handling` | Error handling: throws, Result, typed throws | معالجة الأخطاء في Swift | beginner | 30 | `languages/swift-collections` | done |
+| B20 | `swift-async-await-basics` | async/await from zero | async/await من الصفر | beginner | 30 | `languages/swift-error-handling` | done |
+| B21 | `swift-property-wrappers-macros` | Property wrappers and macros | الـ property wrappers والـ macros | beginner | 30 | `languages/swift-async-await-basics` | done |
+| B22 | `reading-java` | Just enough Java to read legacy Android | ما يكفي من Java لقراءة الكود القديم | beginner | 30 | `languages/swift-property-wrappers-macros` | done |
+| B23 | `reading-objective-c` | Just enough Objective-C to read legacy iOS | ما يكفي من Objective-C لقراءة الكود القديم | beginner | 30 | `languages/reading-java` | done |
 
 ## C. Android native · Android الأصلي (`android/`, 0/45 done)
 

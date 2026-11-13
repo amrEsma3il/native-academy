@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [value-class]
+concepts: [value-class, swift-struct-vs-class, swift-mutating, swift-identity-operator]
 feedsInto: [M1, M5]
 ---
 
@@ -335,7 +335,7 @@ print(b.count)
 - في جانب Dart، `ThemeState` هو الكائن بأسلوب القيمة في التطبيق، و`DioClient` هو الـ singleton المشترك؛ انظر البطاقة أدناه.
 - تعلن ملفات Swift تحت `ios/Runner/Adhan/` كلًّا من `AdhanPlayer` و`AdhanNotificationCenterDelegate` و`IosAdhanBridge` كأصناف، و`AdhanNotificationPayload` كـ struct خصائصها الخمس كلها `let`، و`AdhanSoundLibrary` كـ enum بلا حالات لا يحمل إلا أعضاء ساكنة. و`AppDelegate` صنف أيضًا.
 
-<RepoSnapshot keys={['value_class_usage', 'singleton_usage']} />
+<RepoSnapshot keys={['value_class_usage', 'singleton_usage', 'ios_adhan_type_kinds']} />
 
 ## جرّبها بنفسك
 

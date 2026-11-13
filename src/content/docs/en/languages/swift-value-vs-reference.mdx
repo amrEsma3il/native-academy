@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [value-class]
+concepts: [value-class, swift-struct-vs-class, swift-mutating, swift-identity-operator]
 feedsInto: [M1, M5]
 ---
 
@@ -335,7 +335,7 @@ What does lnastaqim do? These facts were checked read-only on 2026-11-12, and co
 - On the Dart side, `ThemeState` is the app's value-style object and `DioClient` is its shared singleton; see the card below.
 - The Swift files under `ios/Runner/Adhan/` declare `AdhanPlayer`, `AdhanNotificationCenterDelegate` and `IosAdhanBridge` as classes, `AdhanNotificationPayload` as a struct whose five properties are all `let`, and `AdhanSoundLibrary` as an enum with no cases that only holds static members. `AppDelegate` is a class too.
 
-<RepoSnapshot keys={['value_class_usage', 'singleton_usage']} />
+<RepoSnapshot keys={['value_class_usage', 'singleton_usage', 'ios_adhan_type_kinds']} />
 
 ## Run it yourself
 

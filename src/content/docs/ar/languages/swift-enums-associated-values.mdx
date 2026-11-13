@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [immutable-state-model, typed-failure]
+concepts: [immutable-state-model, typed-failure, swift-enum-associated-values]
 feedsInto: [M1]
 ---
 
@@ -411,13 +411,13 @@ some 7
 كل شيء تقارنه الآن بـ `==` مع نص حرفي مرشّح للتحويل: مع قيمة خام من نوع `String` تصير الأسماء الصحيحة هي الحالات، ويرفض `init(rawValue:)` الباقي.
 </Callout>
 
-ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12 عند HEAD `c98f438`، وفي البطاقة أدناه تاريخ الفحص لأعدادها التي تتغير.
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12 عند الـ commit `c98f438`، وفي البطاقة أدناه تاريخ الفحص لأعدادها التي تتغير.
 
 - جانب Swift صغير. الإعلان الوحيد من نوع `enum` في ملفات Swift المتتبَّعة تحت `ios/Runner` هو `AdhanSoundLibrary` (`ios/Runner/Adhan/AdhanSoundLibrary.swift`)، وليس له أي حالة: هو حزمة من الثوابت والدوال من نوع `static`، أي enum يُستعمل كمساحة أسماء (namespace) حتى لا يستطيع أحد إنشاء نسخة منه.
 - يحتفظ هيكل حمولة الإشعار `AdhanNotificationPayload` (`ios/Runner/Adhan/IosAdhanBridge.swift`) باسم الصلاة كـ `String` عادي. وهذا بالضبط «المجموعة المغلقة المحفوظة في نص» التي تتحدث عنها النصيحة أعلاه، ويطلب منك التحدي 1 أدناه نمذجتها.
 - في جانب Dart الفكرة مستعملة أصلًا: حالات الشاشات هرميات `abstract class` تُقرأ بـ `is`، والتأثيرات لمرة واحدة مختومة، والـ enums كثيرة.
 
-<RepoSnapshot keys={['state_modelling']} />
+<RepoSnapshot keys={['state_modelling', 'ios_swift_types_usage']} />
 
 ## جرّبها بنفسك
 

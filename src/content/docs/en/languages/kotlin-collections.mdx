@@ -500,7 +500,7 @@ What does lnastaqim do? These facts were checked read-only on 2026-11-12, and co
 - It already hands out copies. `lib/core/utilits/services/audio_service/unified_audio_handler.dart` stores `_surahQueue = List.unmodifiable(items)`, and `lib/config/theme/app_colors.dart` exposes `Map.unmodifiable(_colors)` as `asMap`. Those are the Dart versions of the habit this lesson teaches.
 - It uses real `Iterable.fold` in `lib/core/utilits/widgets/player_body_layout.dart`: `slots.fold<double>(0, (sum, slot) => sum + slot.$3)` adds up the weights of the layout slots, with a record (`$3`) per slot.
 - It ends many chains with `.toList()`: 97 calls in non-generated `lib/` code, most of them after a `map` or `where`, because Dart's `map` is lazy and a widget list needs a real list.
-- Spread elements appear on 18 lines that start with `...` in non-generated `lib/` code, and list literals with `if` elements are common in the UI files.
+- Spread elements appear on many lines that start with `...` in non-generated `lib/` code, and list literals with `if` elements are common in the UI files.
 
 ## Run it yourself
 

@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [null-safety]
+concepts: [null-safety, swift-optional-binding, swift-failable-init]
 feedsInto: [M1]
 ---
 
@@ -35,7 +35,7 @@ An optional is a gift box that is allowed to be empty, and the label on the box 
 
 ## Why it exists, and a short history
 
-Lesson B3 showed the Kotlin side of this idea. Swift's basics page says Swift handles the absence of a value with optional types: an optional says either "there is a value, and it is x" or "there isn't a value at all". It adds that optionals ensure code always checks whether a value is missing before using it, and that a non-optional value is guaranteed never to be missing. The same page compares it with Objective-C: there, `nil` is a pointer to a nonexistent object; in Swift, `nil` is not a pointer but the absence of a value of a certain type, and optionals of any type can be `nil`, not just object types. The standard library page for `Optional` says it is an enumeration with two cases: `none` and `some(Wrapped)`, and that `Int?` is just another way of writing `Optional<Int>`. So an optional is an ordinary type, not a special flag. The project's iOS code uses optionals the same way: `guard let` appears in `AppDelegate.swift`, and the Adhan files use `if let`, `guard let`, `as?` and `??`.
+Lesson B3 showed the Kotlin side of this idea. Swift's basics page says Swift handles the absence of a value with optional types: an optional says either "there is a value, which is x" or "there isn't a value at all". It adds that optionals ensure code always checks whether a value is missing before using it, and that a non-optional value is guaranteed never to be missing. The same page compares it with Objective-C: there, `nil` is a pointer to a nonexistent object; in Swift, `nil` is not a pointer but the absence of a value of a certain type, and optionals of any type can be `nil`, not just object types. The standard library page for `Optional` says it is an enumeration with two cases: `none` and `some(Wrapped)`, and that `Int?` is just another way of writing `Optional<Int>`. So an optional is an ordinary type, not a special flag. The project's iOS code uses optionals the same way: `guard let` appears in `AppDelegate.swift`, and the Adhan files use `if let`, `guard let`, `as?` and `??`.
 
 ## Step by step
 
@@ -289,6 +289,8 @@ crash/crash.swift:3: Fatal error: Unexpectedly found nil while unwrapping an Opt
 </TabItem>
 </Tabs>
 
+*How to read the crash messages above: this is how each message looked when we ran it (Swift 6.2.4, Dart 3.12.2, kotlinc 2.3.20 on Java 21). These strings are not guaranteed, are not documented behaviour, and can change between versions, so never match on them in code or tests.*
+
 Observed when run here: the three programs printed the same nine lines, the Swift file compiled without a warning in both language modes, and all three `!` crashed after printing `before`. The Swift message names the problem plainly.
 
 ## More Swift: the pieces that have no one-line twin
@@ -395,7 +397,7 @@ An implicitly unwrapped optional can be used without unwrapping, but it holds `n
 </Callout>
 
 <Callout type="tip" title="The if let name shorthand">
-`if let m { ... }` compiled in both of our language modes with Swift 6.2.4. Older code spells it `if let m = m`. The Swift version that introduced the shorthand was not looked up <Verify note="the version that added the shorthand was not checked" />, so use the long form when you must support an older compiler.
+`if let m { ... }` compiled in both of our language modes with Swift 6.2.4. Older code spells it `if let m = m`. The shorthand was added by proposal SE-0345, whose status is "Implemented (Swift 5.7)", so use the long form when you must support an older compiler.
 </Callout>
 
 What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.
@@ -403,7 +405,7 @@ What does lnastaqim do? These facts were checked read-only on 2026-11-12, and co
 - The Kotlin and Dart sides, and the one `guard let` in `AppDelegate.swift`, are in the card below.
 - The Adhan Swift files use `if let` in `AdhanNotificationCenterDelegate.swift`, `guard let` in `AdhanPlayer.swift`, `as?` with `??` in `IosAdhanBridge.swift`, and a failable `init?(userInfo:)` in `AdhanNotificationPayload`. A search of `ios/Runner` for a force unwrap (`x!`) found none.
 
-<RepoSnapshot keys={['nullable_usage', 'ios_swift_version']} />
+<RepoSnapshot keys={['nullable_usage', 'ios_optional_usage', 'ios_swift_version']} />
 
 ## Run it yourself
 

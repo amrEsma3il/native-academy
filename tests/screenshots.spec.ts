@@ -14,8 +14,14 @@ const pages = {
 	a19: 'fundamentals/testing-pyramid/',
 	a20: 'fundamentals/ci-basics/',
 	a21: 'fundamentals/git-for-native-projects/',
+	// Part B close-out: five of the widest Part B pages (code tabs, long compiler output, tables).
+	b3: 'languages/kotlin-null-safety/',
+	b10: 'languages/kotlin-coroutines-basics/',
+	b16: 'languages/swift-protocols-generics/',
+	b20: 'languages/swift-async-await-basics/',
+	b23: 'languages/reading-objective-c/',
 };
-const isLesson = (name: string) => name === 'lesson' || /^a\d+$/.test(name);
+const isLesson = (name: string) => name === 'lesson' || /^[ab]\d+$/.test(name);
 const widths = { mobile: { width: 390, height: 844 }, desktop: { width: 1280, height: 900 } };
 
 for (const locale of ['ar', 'en']) {

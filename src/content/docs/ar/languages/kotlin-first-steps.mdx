@@ -246,7 +246,7 @@ i=2
 i=3
 ```
 
-شيئان في تبويب Swift لا يشرحهما هذا الدرس: الشرطة السفلية `_` قبل `count` (تُسقط تسمية الوسيط عند الاستدعاء)، و`if` كتعبير، وقد تُرجمت هنا في وضعي اللغة مع Swift 6.2.4 <Verify note="the Swift version that added if expressions was not looked up" />. يغطي الدرس B12 الاثنين.
+شيئان في تبويب Swift لا يشرحهما هذا الدرس: الشرطة السفلية `_` قبل `count` (تُسقط تسمية الوسيط عند الاستدعاء)، و`if` كتعبير، وقد تُرجمت هنا في وضعي اللغة مع Swift 6.2.4؛ وحالة المقترح SE-0380 هي "Implemented (Swift 5.9)". يغطي الدرس B12 الاثنين.
 
 الآن الخطآن اللذان يلتقطهما المترجمان. الكود نفسه في اللغتين: إعادة إسناد اسم للقراءة فقط، وإسناد نص إلى رقم:
 
@@ -357,7 +357,7 @@ fun main() {
 </Criteria>
 <Hint>`private val CHANNEL = "..."` لا نوع مكتوب فيه: يستنتج المترجم `String`. وعلامة `?` بعد النوع تخص الدرس B3، والنقطتان بعد اسم الـ class تقدّمان ما ترثه الـ class (الدرس B4).</Hint>
 <Solution>
-`private val CHANNEL` و`private val EVENTS` (السطران 16 و17) نصان للقراءة فقط، مثل حقل `final` في Dart. و`private var fullUrl: String? = null` و`private var linksReceiver: BroadcastReceiver? = null` (السطران 18 و19) حقلان قابلان للتغيير ويمكن ألا يحملا شيئًا، مثل حقول Dart ذات النوع القابل لـ null؛ يشرح الدرس B3 علامة `?`. والسطر 25، `MethodChannel(flutterEngine.dartExecutor, CHANNEL)`، ينشئ كائنًا بلا `new`. وكود Dart لا يحتاجها أيضًا: الأسطر الخمسة الوحيدة في `lib/` في lnastaqim التي فيها كلمة `new` متبوعة بحرف كبير تعليقات. وعبارة `: AudioServiceActivity()` في السطر 14 تقدّم ما ترثه الـ class، وهنا `AudioServiceActivity`؛ ويغطيها الدرس B4.
+`private val CHANNEL` و`private val EVENTS` (السطران 16 و17) نصان للقراءة فقط، مثل حقل `final` في Dart. و`private var fullUrl: String? = null` و`private var linksReceiver: BroadcastReceiver? = null` (السطران 18 و19) حقلان قابلان للتغيير ويمكن ألا يحملا شيئًا، مثل حقول Dart ذات النوع القابل لـ null؛ يشرح الدرس B3 علامة `?`. والسطر 25، `MethodChannel(flutterEngine.dartExecutor, CHANNEL)`، ينشئ كائنًا بلا `new`. وكود Dart لا يحتاجها أيضًا: كل سطر في `lib/` في lnastaqim فيه كلمة `new` متبوعة بحرف كبير هو تعليق. وعبارة `: AudioServiceActivity()` في السطر 14 تقدّم ما ترثه الـ class، وهنا `AudioServiceActivity`؛ ويغطيها الدرس B4.
 </Solution>
 </Task>
 

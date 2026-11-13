@@ -400,3 +400,48 @@
   sources:
     - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/attributes/
     - https://dart.dev/language/functions
+
+- id: swift-protocol
+  area: interop
+  flutter: "abstract interface class (implemented with implements)"
+  android: "interface"
+  ios: "protocol: a blueprint of requirements; default implementations through a protocol extension"
+  notes_en: "A protocol is a blueprint of methods and properties that a type adopts. The Swift book describes default implementations through protocol extensions, with the type's own implementation winning, and composing protocols with &. Kotlin interfaces can hold method bodies but not state."
+  notes_ar: "الـ protocol مخطط لدوال وخصائص يتبناها النوع. يصف كتاب Swift الـ default implementations عبر protocol extensions، ويفوز تنفيذ النوع نفسه، ودمج الـ protocols بـ &. وفي Kotlin يمكن للـ interface أن يحمل أجسام دوال لكن لا يحمل حالة."
+  status: stable
+  lessonSlug: languages/swift-protocols-generics
+  repo: "lib/core/ports"
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/protocols/
+    - https://kotlinlang.org/docs/interfaces.html
+    - https://dart.dev/language/class-modifiers
+
+- id: swift-generic-constraint
+  area: interop
+  flutter: "T extends Comparable<T>"
+  android: "T : Comparable<T> (upper bound)"
+  ios: "T: Comparable, or a generic where clause"
+  notes_en: "A constraint limits which types a generic parameter accepts. Swift adds the where clause for conditions on associated types. Dart generic types are reified, so a List<String> can be told from a List<int> at runtime."
+  notes_ar: "القيد (constraint) يحدّد الأنواع التي يقبلها معامل الـ generic. وتضيف Swift جملة where لشروط على الـ associated types. وأنواع الـ generics في Dart تبقى في وقت التشغيل (reified)، فيمكن التمييز بين List<String> وList<int>."
+  status: stable
+  lessonSlug: languages/swift-protocols-generics
+  verified_on: 2026-11-12
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/generics/
+    - https://dart.dev/language/generics
+    - https://kotlinlang.org/docs/generics.html
+
+- id: swift-some-any
+  area: interop
+  flutter: "no equivalent: a variable typed as an interface class holds any implementation"
+  android: "no equivalent: a variable typed as an interface holds any implementation"
+  ios: "some Protocol (opaque: one hidden concrete type) versus any Protocol (boxed: any conforming type)"
+  notes_en: "The Swift book says an opaque type preserves the identity of the underlying type, while a boxed protocol type does not. The Dart and Kotlin columns describe their normal interface typing, which acts like the boxed case, and are not claims from a docs page."
+  notes_ar: "يقول كتاب Swift إن النوع المعتم (opaque) يحفظ هوية النوع الفعلي، بينما النوع المغلّف (boxed) لا يفعل. عمودا Dart وKotlin يصفان كتابة النوع بالـ interface المعتادة وهي أقرب إلى الحالة المغلّفة، وليسا ادعاءً من صفحة توثيق."
+  status: stable
+  lessonSlug: languages/swift-protocols-generics
+  verified_on: 2026-11-12
+  verify: [flutter, android]
+  sources:
+    - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/opaquetypes/

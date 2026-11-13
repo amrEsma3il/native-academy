@@ -367,6 +367,8 @@ crash/crash.swift:2: Fatal error: Unexpectedly found nil while unwrapping an Opt
 </TabItem>
 </Tabs>
 
+*How to read the message above: this is how it looked when we ran it with Swift 6.2.4. The text is not a guaranteed string, is not documented Apple behaviour, and can change between Swift versions, so never match on it in code or tests.*
+
 Observed when run here. Dart 3.12.2 (`dart run`), Kotlin 2.3.20 (kotlinc, JDK 21) and Swift 6.2.4 (`swiftc`, run after compiling in both Swift 5 and Swift 6 mode, with identical output) all printed the lines in the output blocks. The compile errors above are the real messages from `dart analyze`, `kotlinc` and `swiftc`. Two details worth noticing: in the Kotlin Java-interop lab the failing assignment reported `lookup(...) must not be null`, naming the call, not the variable; and in the Dart lab the `late final` badge was computed only when it was first read, as the line `(computing badge for Amr)` shows.
 
 ## Flutter-dev gotchas

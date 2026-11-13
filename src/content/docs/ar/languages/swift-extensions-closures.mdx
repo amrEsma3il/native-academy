@@ -1,0 +1,607 @@
+---
+title: "الامتدادات والـ closures"
+description: "كيف تضيف امتدادات Swift أعضاءً إلى أنواع لا تملكها، وكيف تلتقط الـ closures الحالة، جنبًا إلى جنب مع امتدادات Dart وclosures فيها ومع امتدادات Kotlin وlambdas، وكل مقطع كود مُجمَّع ومُشغَّل فعلًا."
+kind: lesson
+goal: "أضف دالة وخاصية محسوبة إلى نوع موجود في Swift، واكتب closures بصيغة trailing والصيغة المختصرة، وقل متى يجب وسم الـ closure بـ @escaping، واكسر strong reference cycle بـ [weak self]."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-protocols-generics]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (the record in the challenge needs Dart 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
+verified_on: 2026-11-12
+concepts: [automatic-memory, memory-leak, swift-extension, swift-closure-capture]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## في جملة واحدة
+
+الـ **extension (الامتداد)** درج جديد تركّبه في خزانة لم تصنعها (لا تستطيع إعادة بنائها ولا استبدال أدراجها القديمة)، والـ **closure** ورقة لاصقة فيها تعليمات، وتتذكّر أيضًا الأشياء التي كانت على مكتبك لحظة كتبتها.
+
+## لماذا وُجد، وتاريخ قصير
+
+عرض الدرس B7 الفكرتين من جهة Kotlin، وفي Swift الأداتان نفسهما. يقول كتاب Swift إن الامتدادات "تضيف وظائف جديدة إلى class أو structure أو enumeration أو protocol موجود"، بما في ذلك أنواع "لا تملك الوصول إلى كودها الأصلي"، ويسمّي ذلك retroactive modeling (النمذجة بأثر رجعي). ويشبّهها بالـ categories في Objective-C، ويذكر أن امتدادات Swift، بخلاف الـ categories، ليس لها أسماء. وفي الفصل نفسه حدودها: الامتدادات "لا تستطيع تجاوز (override) وظيفة موجودة"، وتستطيع إضافة خصائص محسوبة لا مخزَّنة. أما Dart فتقول إن extension methods "تضيف وظائف إلى المكتبات الموجودة"، وقد غطّى B7 امتدادات Kotlin.
+
+ويصف كتاب Swift الـ closures بأنها "كتل وظائف مستقلة بذاتها يمكن تمريرها واستعمالها في كودك"، وهي تشبه الـ closures والدوال المجهولة والـ lambdas والـ blocks في لغات أخرى. وحقيقتان أهم من غيرهما: الـ closure تستطيع التقاط (capture) "الثوابت والمتغيرات من السياق المحيط" وتواصل استعمالها بعد انتهاء النطاق الأصلي. والدوال والـ closures أنواع مرجعية (reference types)، فإسناد closure إلى اسم ثانٍ لا ينسخها. وهنا تحتاج Swift إلى حذر: يقول الكتاب إن closure تشير إلى `self` داخل class قد تُنشئ strong reference cycle، وإن Swift تستعمل capture lists لكسرها.
+
+## خطوة بخطوة
+
+أولًا تسعة مصطلحات:
+- **Extension (امتداد)**: كتلة تضيف أعضاءً إلى نوع موجود.
+- **Retroactive modeling**: توسيع نوع لا تملك مصدره، مثل `String`.
+- **Closure**: كتلة كود يمكنك حفظها في متغير واستدعاؤها لاحقًا.
+- **Capture (التقاط)**: تحتفظ الـ closure بمرجع إلى متغير من النطاق الذي كُتبت فيه.
+- **Trailing closure**: closure تُكتب بعد أقواس الاستدعاء.
+- **Shorthand argument**: الرمزان `$0` و`$1`، أي معاملات الـ closure بلا أسماء.
+- **Escaping closure**: closure تُخزَّن وتُستدعى بعد عودة الدالة، ويجب وسم معاملها بـ `@escaping`.
+- **Capture list (قائمة الالتقاط)**: `[weak self]` في بداية الـ closure، وتحدّد كيف تمسك قيمة.
+- **Strong reference cycle**: كائنان يمسك كل منهما الآخر بقوة، فلا يُحرَّر أي منهما أبدًا.
+
+### 1. أضف امتدادًا
+
+```swift
+extension String {
+    func shout() -> String { uppercased() + "!" }
+}
+```
+
+صار `"salam".shout()` يعمل في كل مكان يُرى فيه الامتداد. ويستطيع الامتداد أيضًا إضافة خاصية محسوبة، وinitializer، ونوعًا متداخلًا، ودالة mutating (للـ structs)، وتطبيقًا لـ protocol.
+
+### 2. اعرف الحدود
+
+الامتداد لا يضيف خاصية مخزَّنة ولا يتجاوز عضوًا موجودًا. كلاهما خطأ تجميع، كما يظهر أدناه.
+
+### 3. اكتب closure
+
+تعبير الـ closure هو `{ (parameters) -> result in body }`. تستنتج Swift الأنواع حين تستطيع، فـ `{ x in x * 2 }` ومعها المعاملات المختصرة `{ $0 * 2 }` هما closure واحدة.
+
+### 4. استعمل trailing closure
+
+إذا كان آخر معامل دالة، فاكتب الـ closure بعد الأقواس: `nums.map { $0 * 2 }`.
+
+### 5. التقط الحالة
+
+الـ closure تحتفظ بالمتغيرات التي تستعملها. دالة تعلن `var n = 0` وترجع closure تفعل `n += 1` ترجع عدّادًا، وكل استدعاء للدالة الخارجية يُنشئ `n` جديدًا.
+
+### 6. وسم الـ closure المخزَّنة بـ `@escaping`
+
+إذا خزّنت دالة معاملَها من نوع closure (مثلًا في مصفوفة) فالـ closure تعيش بعد انتهاء الاستدعاء. تطلب Swift `@escaping`، ويقول الكتاب إنك تحصل على خطأ تجميع بدونها.
+
+### 7. اكسر الدورة بـ `[weak self]`
+
+حين يخزّن كائن closure وتستعمل الـ closure `self`، يمسك كل منهما الآخر. يجعل `[weak self]` الـ closure تمسك `self` بضعف، على هيئة optional.
+
+## شاهدها
+
+<Mermaid
+	caption="الالتقاط القوي يصنع حلقة لا يحرّرها ARC أبدًا. و[weak self] يكسر الحلقة من جهة الـ closure."
+	chart={`flowchart LR
+    S["Screen object"]
+    C["onTap closure"]
+    S -- "strong: stores" --> C
+    C -- "strong capture of self" --> S
+    C -. "[weak self]: no ownership" .-> S`}
+/>
+
+## Dart مقابل Kotlin مقابل Swift
+
+<ConceptTable ids={['automatic-memory']} />
+
+مختبران صغيران، والمهمة نفسها في اللغات الثلاث. **المختبر 1** يضيف `shout` وعدّاد كلمات وكلمة تدل على الزوجية ومجموع قائمة إلى أنواع لا يملكها الكود. **المختبر 2** يبني عدّادًا يلتقط متغيرًا، ويمرّر دوالَّ كقيم، ويستعمل closures قصيرة مع `map` و`filter` وترتيب.
+
+**المختبر 1: الامتدادات.**
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="ext_lab.dart (run with: dart run ext_lab.dart)"
+// Dart: extensions on types you do not own.
+extension StringX on String {
+  String shout() => '${toUpperCase()}!';
+  int get wordCount =>
+      trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+}
+
+extension IntX on int {
+  String get parity => isEven ? 'even' : 'odd';
+}
+
+extension ListX on List<int> {
+  int get total => fold(0, (a, b) => a + b);
+}
+
+void main() {
+  print('salam'.shout());
+  print('  one two   three '.wordCount);
+  print('5 is ${5.parity}, 4 is ${4.parity}');
+  print('total: ${[1, 2, 3, 4].total}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ExtLab.kt (kotlinc ExtLab.kt -d out, then java -cp out:kotlin-stdlib.jar ExtLabKt)"
+// Kotlin: extensions on types you do not own.
+fun String.shout(): String = uppercase() + "!"
+val String.wordCount: Int
+    get() = trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.size
+
+val Int.parity: String get() = if (this % 2 == 0) "even" else "odd"
+val List<Int>.total: Int get() = fold(0) { a, b -> a + b }
+
+fun main() {
+    println("salam".shout())
+    println("  one two   three ".wordCount)
+    println("5 is ${5.parity}, 4 is ${4.parity}")
+    println("total: ${listOf(1, 2, 3, 4).total}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="ext_lab.swift (swiftc ext_lab.swift -o ext)"
+// Swift: extensions on types you do not own.
+extension String {
+    func shout() -> String { uppercased() + "!" }
+    var wordCount: Int { split(separator: " ").count }
+}
+
+extension Int {
+    var parity: String { self % 2 == 0 ? "even" : "odd" }
+}
+
+extension Array where Element == Int {
+    var total: Int { reduce(0, +) }
+}
+
+print("salam".shout())
+print("  one two   three ".wordCount)
+print("5 is \(5.parity), 4 is \(4.parity)")
+print("total: \([1, 2, 3, 4].total)")
+```
+
+</TabItem>
+</Tabs>
+
+```text title="output (identical in all three; Swift printed the same in Swift 5 and Swift 6 mode)"
+SALAM!
+3
+5 is odd, 4 is even
+total: 10
+```
+
+**المختبر 2: الـ closures.**
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="clo_lab.dart (run with: dart run clo_lab.dart)"
+// Dart: closures capture variables; functions are values.
+int Function() makeCounter() {
+  var n = 0;
+  return () {
+    n += 1;
+    return n;
+  };
+}
+
+int twice(int Function(int) f, int x) => f(f(x));
+
+void main() {
+  final c = makeCounter();
+  print('counter: ${c()} ${c()} ${c()}');
+  final d = makeCounter();
+  print('second counter: ${d()}');
+  final alias = c;
+  print('same closure: ${alias()}');
+  final nums = [1, 2, 3];
+  print('doubled: ${nums.map((x) => x * 2).toList()}');
+  print('evens: ${nums.where((x) => x.isEven).toList()}');
+  final words = ['banana', 'fig', 'kiwi'];
+  final sorted = [...words]..sort((a, b) => a.length.compareTo(b.length));
+  print('by length: ${sorted.join(', ')}');
+  print('twice: ${twice((x) => x + 3, 10)}');
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="CloLab.kt (kotlinc CloLab.kt -d out, then java -cp out:kotlin-stdlib.jar CloLabKt)"
+// Kotlin: lambdas capture variables; functions are values.
+fun makeCounter(): () -> Int {
+    var n = 0
+    return {
+        n += 1
+        n
+    }
+}
+
+fun twice(f: (Int) -> Int, x: Int): Int = f(f(x))
+
+fun main() {
+    val c = makeCounter()
+    println("counter: ${c()} ${c()} ${c()}")
+    val d = makeCounter()
+    println("second counter: ${d()}")
+    val alias = c
+    println("same closure: ${alias()}")
+    val nums = listOf(1, 2, 3)
+    println("doubled: ${nums.map { it * 2 }}")
+    println("evens: ${nums.filter { it % 2 == 0 }}")
+    val words = listOf("banana", "fig", "kiwi")
+    println("by length: ${words.sortedBy { it.length }.joinToString(", ")}")
+    println("twice: ${twice({ x -> x + 3 }, 10)}")
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="clo_lab.swift (swiftc clo_lab.swift -o clo)"
+// Swift: closures capture variables; functions are values.
+func makeCounter() -> () -> Int {
+    var n = 0
+    return {
+        n += 1
+        return n
+    }
+}
+
+func twice(_ f: (Int) -> Int, _ x: Int) -> Int { f(f(x)) }
+
+let c = makeCounter()
+print("counter: \(c()) \(c()) \(c())")
+let d = makeCounter()
+print("second counter: \(d())")
+let alias = c
+print("same closure: \(alias())")
+let nums = [1, 2, 3]
+print("doubled: \(nums.map { $0 * 2 })")
+print("evens: \(nums.filter { $0 % 2 == 0 })")
+let words = ["banana", "fig", "kiwi"]
+print("by length: \(words.sorted { $0.count < $1.count }.joined(separator: ", "))")
+print("twice: \(twice({ x in x + 3 }, 10))")
+```
+
+</TabItem>
+</Tabs>
+
+```text title="output (identical in all three; Swift printed the same in Swift 5 and Swift 6 mode)"
+counter: 1 2 3
+second counter: 1
+same closure: 4
+doubled: [2, 4, 6]
+evens: [2]
+by length: fig, kiwi, banana
+twice: 16
+```
+
+اقرأ السطر الثالث: `alias` اسم ثانٍ للـ closure نفسها، فتابعت من 3 إلى 4. هذه جملة "الـ closures أنواع مرجعية" من كتاب Swift وقد رأيناها في الناتج. وبدأ العدّاد الثاني من 1 لأن كل استدعاء لـ `makeCounter` يُنشئ `n` خاصًّا به.
+
+### الأخطاء
+
+هذه أخطاء التجميع الثلاثة منسوخة من مترجم Swift (متطابقة في وضعَي اللغة). خاصية مخزَّنة داخل امتداد:
+
+```text title="swiftc: stored property in an extension (compile error)"
+err1.swift:3:9: error: extensions must not contain stored properties
+1 | struct Counter { var start: Int }
+2 | extension Counter {
+3 |     var extra: Int = 0
+  |         `- error: extensions must not contain stored properties
+4 | }
+```
+
+closure مخزَّنة بلا `@escaping`:
+
+```text title="swiftc: non-escaping closure stored (compile error)"
+err2.swift:3:21: error: converting non-escaping parameter 'h' to generic parameter 'Element' may allow it to escape
+1 | var handlers: [() -> Void] = []
+2 | func register(_ h: () -> Void) {
+3 |     handlers.append(h)
+  |                     `- error: converting non-escaping parameter 'h' to generic parameter 'Element' may allow it to escape
+4 | }
+```
+
+امتداد يكرر دالة يعلنها النوع أصلًا:
+
+```text title="swiftc: same member twice (compile error)"
+err3.swift:5:10: error: invalid redeclaration of 'describe()'
+2 |     func describe() -> String { "member" }
+  |          `- note: 'describe()' previously declared here
+5 |     func describe() -> String { "extension" }
+  |          `- error: invalid redeclaration of 'describe()'
+```
+
+<Callout type="verify" title="مُلاحَظ مع Swift 6.2.4، وليس سلوكًا موثَّقًا من Apple">
+يقول كتاب Swift إن الامتداد لا يستطيع تجاوز وظيفة موجودة. أما النتيجة الدقيقة أعلاه، أي خطأ `invalid redeclaration` حين يكون الامتداد والنوع في الـ module نفسه، فهي ما طبعه Swift 6.2.4 في مختبرنا. ليست جملة من الكتاب، وقد تتغير صياغة الرسالة بين إصدارات المترجم. أما Kotlin فتسلك سلوكًا مختلفًا: العضو هناك يفوز بصمت على الامتداد (B7).
+</Callout>
+
+### ما تضيفه Swift وحدها
+
+جُمِّع هذا الملف وشُغِّل في وضعَي اللغة بالناتج نفسه. يعرض المعاملات المختصرة، ودالة تأخذ trailing closure، وقائمة معالجات `@escaping` ترى تغييرًا لاحقًا في متغير ملتقَط، والتقاط `self` القوي مقابل الضعيف، وامتدادات تضيف initializer ونوع enum متداخلًا ودالة mutating وتطبيق protocol، و`@autoclosure`:
+
+```swift title="extras17.swift (swiftc -swift-version 5 extras17.swift, then -swift-version 6)"
+// Swift closure and extension features beyond the common task.
+
+// 1. Shorthand arguments and trailing closures.
+let nums = [3, 1, 2]
+print(nums.sorted(by: >), nums.map { $0 * $0 }, nums.reduce(0) { $0 + $1 })
+
+// 2. A function that takes a closure and uses it as the last argument.
+func repeatAction(times: Int, _ action: (Int) -> Void) {
+    for i in 1...times { action(i) }
+}
+repeatAction(times: 2) { print("run \($0)") }
+
+// 3. An escaping closure is stored and called later.
+final class Registry {
+    private var handlers: [() -> String] = []
+    func register(_ h: @escaping () -> String) { handlers.append(h) }
+    func callAll() -> [String] { handlers.map { $0() } }
+}
+let registry = Registry()
+var label = "first"
+registry.register { label }
+label = "changed"
+print(registry.callAll())
+
+// 4. Capturing self: a strong capture keeps the object alive, [weak self] does not.
+final class Screen {
+    var onTap: (() -> Void)?
+    let name: String
+    init(_ name: String) { self.name = name }
+    deinit { print("deinit \(name)") }
+    func wireStrong() { onTap = { print("tap \(self.name)") } }
+    func wireWeak() { onTap = { [weak self] in print("tap \(self?.name ?? "gone")") } }
+}
+do { let a = Screen("strong"); a.wireStrong() }
+do { let b = Screen("weak"); b.wireWeak() }
+print("end of scope")
+
+// 5. Extensions: initializer, nested enum, mutating method, conformance.
+struct Length { var meters: Double }
+extension Length {
+    init(km: Double) { self.init(meters: km * 1000) }
+    enum Unit { case short, long }
+    var unit: Unit { meters < 1000 ? .short : .long }
+    mutating func double() { meters *= 2 }
+}
+extension Length: CustomStringConvertible {
+    var description: String { "\(meters) m" }
+}
+var len = Length(km: 1.5)
+len.double()
+print(len, len.unit)
+
+// 6. autoclosure: the argument expression is wrapped in a closure.
+func logIf(_ cond: Bool, _ message: @autoclosure () -> String) {
+    if cond { print(message()) }
+}
+logIf(false, { print("never evaluated"); return "x" }())
+logIf(true, "evaluated once")
+```
+
+```text title="output (the same in Swift 5 and Swift 6 mode)"
+[3, 2, 1] [9, 1, 4] 6
+run 1
+run 2
+["changed"]
+deinit weak
+end of scope
+3000.0 m long
+evaluated once
+```
+
+ثلاثة أسطر تحمل الدرس. `["changed"]` تبيّن أن الـ closure المخزَّنة قرأت القيمة الحالية للمتغير لا قيمته لحظة كتابتها. و`deinit weak` ظهرت أما `deinit strong` فلم تظهر أبدًا: الشاشة المربوطة بالتقاط قوي كانت ما تزال حيّة عند نهاية البرنامج، وهذه هي strong reference cycle من كتاب Swift. وغابت `never evaluated` لأن وسيط `@autoclosure` لا يُنفَّذ إلا إذا استدعته الدالة.
+
+## مطبّات لمطوّر Flutter
+
+<Callout type="gotcha" title="الـ closure تلتقط المتغير نفسه لا نسخة من قيمته">
+سجّلنا `{ label }` وقيمة `label` هي `"first"`، ثم كتبنا `label = "changed"`. استدعاء الـ closure المخزَّنة طبع `changed`. وتسلك closures في Dart وKotlin السلوك نفسه (عدّادات المختبر 2 تعتمد عليه). الفرق في Swift هو ما يترتب على ذلك أيضًا: إذا التقطت الـ closure `self` كذلك فإنها تُبقيه حيًّا.
+</Callout>
+
+<Callout type="pitfall" title="دورات ARC تحتاج capture list، أما الـ garbage collector فلا">
+يشرح مفهوم `automatic-memory` أعلاه الفرق: تعدّ Swift المراجع القوية لكل نسخة من class وتحرّرها حين يصل العدد إلى صفر، فكائنان يمسك كل منهما الآخر لا يصلان إلى صفر أبدًا. في مختبرنا لم تطبع `Screen("strong")` أي `deinit`، وطبعته `Screen("weak")`. أما Dart وAndroid فتجدان الكائنات التي لم يعد الوصول إليها ممكنًا وتحرّرانها لاحقًا، فحلقة بين كائنين لا يصل إليهما أحد ليست ما يُبقيهما حيَّين هناك، وليس في أيٍّ من اللغتين capture list لهذا الغرض. ولهذا يمتلئ كود Swift الذي ستقرؤه بـ `[weak self]`.
+</Callout>
+
+<Callout type="verify" title="مُلاحَظ مع Swift 6.2.4، وليس سلوكًا موثَّقًا من Apple: متغير عام ووضع Swift 6">
+كتبنا في أعلى ملف `var handlers: [() -> String] = []`، ودالة تضيف إليه، واستدعاءً. في وضع Swift 5 جُمِّع الملف وطبع `1`. وفي وضع Swift 6 فشل التجميع برسالة `main actor-isolated var 'handlers' can not be mutated from a nonisolated context` مع اقتراح إضافة `@MainActor` إلى الدالة. لم نجد هذه الصياغة في صفحة فتحناها، فاعتبرها ما فعله Swift 6.2.4 في مختبرنا، وقد يتغير بين إصدارات المترجم. يتجنّبه المختبر أعلاه بإبقاء القائمة داخل نسخة من class.
+</Callout>
+
+```text title="err4.swift (global var mutated by a function), Swift 6 mode"
+err4.swift:2:46: error: main actor-isolated var 'handlers' can not be mutated from a nonisolated context
+1 | var handlers: [() -> String] = []
+  |     `- note: mutation of this var is only permitted within the actor
+2 | func register(_ h: @escaping () -> String) { handlers.append(h) }
+  |      |                                       `- error: main actor-isolated var 'handlers' can not be mutated from a nonisolated context
+  |      `- note: add '@MainActor' to make global function 'register' part of global actor 'MainActor'
+```
+
+<Callout type="tip" title="@escaping في التوقيع تعني أن الـ closure تعيش بعد الاستدعاء">
+حين تقرأ دالة في iOS يظهر في توقيعها `@escaping`، فأنت أمام closure قد تُستدعى بعد عودة الدالة، فلا بد أن يخزّنها المستقبِل. دوال الـ delegate في lnastaqim أدناه أمثلة على ذلك.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-12 عند HEAD `5b0e148` ببحث للقراءة فقط في ملفات Swift المتتبَّعة تحت `ios/Runner`، ولا نذكر أعدادًا لأنها تتغير.
+
+- جهة Swift لا تعلن أي `extension` خاص بها. الـ closures فيها تأتي من واجهات Apple وFlutter.
+- الدالة `AdhanPlayer.observeInterruptions()` تسجّل مراقب إشعارات تبدأ closure فيه بـ `[weak self]` وتنتهي بـ `self?.stop(reason: "focus_loss")`. هذا هو النمط الذي في هذا الدرس، داخل التطبيق.
+- يخزّن `AdhanNotificationCenterDelegate` الـ delegate التالي بصيغة `private weak var next`، فلا يملك أبدًا الـ `AppDelegate` الذي ركّبه.
+- دوال الـ delegate تأخذ completion handlers من نوع `@escaping` لأن توقيعات Apple تقول ذلك.
+- يُسند `IosAdhanBridge` closure إلى `AdhanPlayer.shared.emit` تنتقل إلى الـ main queue وتمرّر كل payload إلى أقنية الأحداث.
+- في جهة Dart الامتدادات على أنواع لا يملكها التطبيق، مثل `HexColor on String` و`ThemeContext on BuildContext`.
+
+<RepoSnapshot keys={['ios_closure_usage', 'dart_extension_usage']} />
+
+## شغّلها بنفسك
+
+**Swift**: احفظ `ext_lab.swift` و`clo_lab.swift` و`extras17.swift`. شغّل كل ملف بـ `swiftc -swift-version 5 FILE.swift -o lab5 && ./lab5`، ثم بـ `-swift-version 6`. ولترى الأخطاء أضف `var extra: Int = 0` إلى امتداد.
+
+**Kotlin**: جمّع `ExtLab.kt` و`CloLab.kt` بـ `kotlinc FILE.kt -d out` وشغّلهما بـ `java -cp out:<path to kotlin-stdlib.jar> ExtLabKt` (و`CloLabKt`). المترجم على هذا الجهاز في `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: `dart run ext_lab.dart` و`dart run clo_lab.dart`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع قيم العدّادات">
+دون تشغيل أي شيء، قل ماذا يطبع هذا ولماذا: `let a = makeCounter(); let b = makeCounter(); print(a(), a(), b(), a())`، مستعملًا `makeCounter` بلغة Swift من المختبر 2. ثم شغّله.
+
+<Criteria>
+- أربعة أرقام متوقَّعة قبل التشغيل.
+- جملة واحدة عن سبب عدم تأثّر `b()` بـ `a()`.
+</Criteria>
+<Hint>كل استدعاء لـ `makeCounter` ينشئ `n` خاصًّا به. واستدعاء `a()` يمسّ فقط الـ `n` الذي التقطته `a`.</Hint>
+<Solution>
+يطبع `1 2 1 3`. تلتقط `a` و`b` متغيرين مختلفين، فيبدأ `b()` من 1، وتتابع `a()` من 2 إلى 3.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="امتدادان على أنواع لا تملكها">
+اكتب `String.isPalindrome` (حروف فقط، وتجاهل حالة الأحرف) و`Array<Int>.average` (من نوع `Double?`، وقيمتها `nil` لمصفوفة فارغة) بلغة Swift، ثم الامتدادين نفسيهما في Dart. شغّل الاثنين وقارن.
+
+<Criteria>
+- `"Level"` palindrome وليست كذلك `"Swift"`.
+- `average` لـ `[2, 4, 9]` هي `5.0`، ومصفوفة فارغة تعطي `nil` (في Dart: `null`).
+- ناتج من وضعَي Swift ومن Dart.
+</Criteria>
+<Hint>`extension Array where Element == Int { ... }` تحصر الامتداد في مصفوفات الأعداد الصحيحة. استعمل `filter { $0.isLetter }` و`String(letters.reversed())`.</Hint>
+<Solution>
+```swift
+extension String {
+    var isPalindrome: Bool {
+        let letters = lowercased().filter { $0.isLetter }
+        return letters == String(letters.reversed())
+    }
+}
+
+extension Array where Element == Int {
+    var average: Double? {
+        isEmpty ? nil : Double(reduce(0, +)) / Double(count)
+    }
+}
+
+print("Level".isPalindrome, "Swift".isPalindrome)
+print([2, 4, 9].average ?? -1, [Int]().average ?? -1)
+```
+
+الناتج (وضع Swift 5 ووضع Swift 6): `true false` ثم `5.0 -1.0`. ونسخة Dart (`extension on String` و`extension on List<int>` مع `fold` للمجموع) طبعت `true false` و`5.0 -1.0`.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="دالتان تتشاركان متغيرًا واحدًا، وتسريب">
+الجزء 1: اكتب `makeToggle()` ترجع closure اثنتين هما `flip` و`current` تتشاركان `Bool` واحدًا ملتقَطًا. الجزء 2: اكتب class اسمه `Timer2` يخزّن closure باسم `onFire` وفيه `deinit` يطبع. اجعل `start()` تخزّن closure تزيد `ticks`. أثبت أن `Timer2` يُحرَّر عند خروجه من النطاق، وقل أي capture list استعملت ولماذا.
+
+<Criteria>
+- `current()` تطبع `false` ثم `true` بعد `flip()`.
+- تُطبع `Timer2 freed` قبل `after scope`.
+- جملة واحدة تسمّي الـ capture list والدورة التي تتجنّبها.
+</Criteria>
+<Hint>أرجع tuple بتسميات: `(flip: () -> Void, current: () -> Bool)`. وللـ class استعمل `[weak self] in self?.ticks += 1`.</Hint>
+<Solution>
+```swift
+func makeToggle() -> (flip: () -> Void, current: () -> Bool) {
+    var on = false
+    return (flip: { on.toggle() }, current: { on })
+}
+let t = makeToggle()
+print(t.current())
+t.flip()
+print(t.current())
+
+final class Timer2 {
+    var onFire: (() -> Void)?
+    var ticks = 0
+    deinit { print("Timer2 freed") }
+    func start() { onFire = { [weak self] in self?.ticks += 1 } }
+}
+do {
+    let timer = Timer2()
+    timer.start()
+    timer.onFire?()
+    print("ticks:", timer.ticks)
+}
+print("after scope")
+```
+
+الناتج في وضعَي اللغة: `false` و`true` و`ticks: 1` و`Timer2 freed` و`after scope`. الكائن يخزّن الـ closure، والـ closure كانت ستمسك الكائن بقوة بدون `[weak self]`، أي strong reference cycle. ونسخة Dart من الـ toggle (record بحقلَي دالة) طبعت `false` ثم `true`.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أي مما يلي لا يستطيع امتداد Swift فعله؟"
+	options={['إضافة خاصية محسوبة', 'إضافة خاصية مخزَّنة', 'إضافة initializer', 'إضافة تطبيق protocol']}
+	answer={1}
+	explain="يقول كتاب Swift إن الامتدادات تضيف خصائص محسوبة لا مخزَّنة. ومختبرنا طبع 'extensions must not contain stored properties'."
+/>
+<Question
+	id="q2"
+	prompt="لماذا تطبع alias() في المختبر 2 الرقم 4 بعد أن استُدعيت c() ثلاث مرات؟"
+	options={['alias نسخة تتذكر 3', 'alias تشير إلى الـ closure نفسها فتشارك الـ n الملتقَط', 'المترجم يحسّن الكود', 'تُصفَّر الـ closures عند الإسناد']}
+	answer={1}
+	explain="الدوال والـ closures أنواع مرجعية. إسناد c إلى alias يعطي اسمًا ثانيًا للـ closure نفسها وللـ n الملتقَط نفسه."
+/>
+<Question
+	id="q3"
+	prompt="متى يجب وسم معامل من نوع closure بـ @escaping؟"
+	options={['حين تأخذ وسائط', 'حين تُخزَّن أو تُستدعى بعد عودة الدالة', 'حين تكون trailing closure', 'حين ترجع قيمة']}
+	answer={1}
+	explain="الـ closure التي تعيش بعد الاستدعاء تحتاج @escaping. وبدونها يكون تخزينها في مصفوفة خطأ تجميع، كما أظهر مختبرنا."
+/>
+<Question
+	id="q4"
+	prompt="class يخزّن closure، والـ closure تستعمل self بقوة. ماذا يحدث حين يزول آخر مرجع خارجي إلى الكائن؟"
+	options={['يُحرَّر الكائن', 'يبقى الكائن حيًّا لأن الـ closure ما تزال تمسكه', 'تُحذف الـ closure أولًا', 'ينهار البرنامج']}
+	answer={1}
+	explain="هذه strong reference cycle. في مختبرنا لم تطبع Screen('strong') أي deinit. وcapture list مثل [weak self] تكسرها."
+/>
+<Question
+	id="q5"
+	prompt="ماذا يجعل [weak self] قيمة self داخل الـ closure؟"
+	options={['نسخة من self', 'optional تصبح nil بعد تحرير الكائن', 'ثابتًا لا يمكن استعماله', 'مرجعًا unowned ينهار']}
+	answer={1}
+	explain="مع [weak self] لا تملك الـ closure الكائن، ويصبح self اختياريًّا داخلها. ولهذا استعمل الدرس self?.name وself?.ticks."
+/>
+<Question
+	id="q6"
+	prompt="في كود iOS لدى lnastaqim، أين تظهر capture list الضعيفة؟"
+	options={['في امتداد على String', 'في closure مراقب انقطاع الصوت داخل AdhanPlayer', 'في AppDelegate فقط', 'لا مكان، فلا توجد closures']}
+	answer={1}
+	explain="تسجّل AdhanPlayer.observeInterruptions مراقبًا تبدأ closure فيه بـ [weak self]. وملفات Swift المتتبَّعة لا تعلن أي امتداد خاص بها."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Extensions (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/extensions/)
+- [Closures (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/closures/)
+- [Extension methods (Dart)](https://dart.dev/language/extension-methods)
+- [Functions (Dart)](https://dart.dev/language/functions)
+- [Extensions (Kotlin)](https://kotlinlang.org/docs/extensions.html)
+- [Higher-order functions and lambdas (Kotlin)](https://kotlinlang.org/docs/lambdas.html)
+
+## يغذّي
+
+<FeedsInto>
+في **M1** معظم الاستدعاءات التي تكتبها closures: completion handlers، و`map` و`filter` على القوائم، والمراقبات. ومعرفة متى تكتب `[weak self]` تمنع الشاشات التي تبنيها من التسرّب.
+</FeedsInto>

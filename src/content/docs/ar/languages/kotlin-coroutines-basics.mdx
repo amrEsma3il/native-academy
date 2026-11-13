@@ -77,7 +77,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 ### 7. الـ dispatchers وwithContext
 
-`Dispatchers.Default` «backed by a shared pool of threads»، بحد أقصى من الخيوط يساوي عدد أنوية المعالج (اثنان على الأقل). و`Dispatchers.IO` للإدخال والإخراج الحاجز، وتقول صفحة API إنه «shares threads with the Default dispatcher»، ولهذا طبع مختبرنا اسم الخيط `DefaultDispatcher-worker` نفسه لكليهما. وتشغّل `withContext(Dispatchers.Default) { }` كتلة على dispatcher آخر وتعلّق نفسها حتى تنتهي وتُرجع نتيجتها على الـ dispatcher الأصلي.
+`Dispatchers.Default` «backed by a shared pool of threads»، بحد أقصى من الخيوط يساوي عدد أنوية المعالج (اثنان على الأقل). و`Dispatchers.IO` للإدخال والإخراج الحاجز، وتقول صفحة API إن هذا الـ dispatcher وما يتفرع منه «share threads with the Default dispatcher»، ولهذا طبع مختبرنا اسم الخيط `DefaultDispatcher-worker` نفسه لكليهما. وتشغّل `withContext(Dispatchers.Default) { }` كتلة على dispatcher آخر وتعلّق نفسها حتى تنتهي وتُرجع نتيجتها على الـ dispatcher الأصلي.
 
 ### 8. الاستثناءات في launch وasync
 

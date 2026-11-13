@@ -77,7 +77,7 @@ On a single thread, three coroutines that each `delay(200)` finish in about 200 
 
 ### 7. Dispatchers and withContext
 
-`Dispatchers.Default` is "backed by a shared pool of threads", with at most as many threads as CPU cores (at least two). `Dispatchers.IO` is for blocking input and output, and the API page says it "shares threads with the Default dispatcher", which is why our lab printed the same `DefaultDispatcher-worker` thread name for both. `withContext(Dispatchers.Default) { }` runs a block on another dispatcher, suspends until it finishes, and returns its result on the original one.
+`Dispatchers.Default` is "backed by a shared pool of threads", with at most as many threads as CPU cores (at least two). `Dispatchers.IO` is for blocking input and output, and the API page says this dispatcher and its views "share threads with the Default dispatcher", which is why our lab printed the same `DefaultDispatcher-worker` thread name for both. `withContext(Dispatchers.Default) { }` runs a block on another dispatcher, suspends until it finishes, and returns its result on the original one.
 
 ### 8. Exceptions in launch and async
 

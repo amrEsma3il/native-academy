@@ -1,0 +1,666 @@
+---
+title: "Error handling: throws, Result, typed throws"
+description: "How Swift reports failure with throws, try, do and catch, Result and typed throws, side by side with Dart exceptions and Kotlin exceptions and Result, with every snippet compiled and run."
+kind: lesson
+goal: "Write a throwing Swift function, handle it with do and catch, try? or Result, choose when typed throws is worth it, and map each idea to Dart exceptions and Kotlin exceptions and Result."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-collections]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2 (sealed classes and switch patterns need Dart 3.0)"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
+  swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes (typed throws is a Swift 6.0 feature)"
+verified_on: 2026-11-12
+concepts: [typed-failure, swift-throws-try, swift-typed-throws]
+feedsInto: [M6]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A function that **throws** is a vending machine that either gives you the item or a coded error slip, and `try` is the signature you write every time you press its button, so the compiler can check that nobody pressed it without being ready for the slip.
+
+## Why it exists, and a short history
+
+Lesson B9 showed how Kotlin and Dart report failure: both treat every exception as unchecked, so nothing in a function's signature warns the caller. Swift chose differently. The Swift book says Swift provides "first-class support for throwing, catching, propagating, and manipulating recoverable errors at runtime". A function that can fail is marked `throws`, and every call to it must be marked with `try`. The book gives the reason in one line: it is important that you can quickly identify the places in your code that can throw errors.
+
+The book lists four ways to deal with an error: propagate it to the caller, handle it with a `do`-`catch` statement, turn it into an optional value with `try?`, or assert that it will not happen with `try!`. Swift also has a `Result` type, which the Apple page describes as "a value that represents either a success or a failure, including an associated value in each case". It is the same idea as Kotlin's `Result` and as the `Either` that lnastaqim's Dart code uses.
+
+Swift 6.0 added one more tool, **typed throws**. By default a Swift function can throw any value that conforms to `Error`. The Swift book says most Swift code does not specify the type, and names three cases where limiting it is worth it: embedded systems that cannot allocate memory, errors that are an implementation detail of a library, and code that only forwards errors described by generic parameters. The proposal that introduced it (SE-0413) is marked "Implemented (Swift 6.0)".
+
+## Step by step
+
+First, eight terms:
+- **`Error`**: the protocol a type must conform to before it can be thrown. An `enum` is the usual choice.
+- **`throws`**: written after a function's parameters to say it can fail.
+- **`try`**: written before a call to a throwing function. It marks the place where control can leave.
+- **`do` and `catch`**: run code that may throw, and handle the errors by pattern.
+- **`try?`**: turn a failure into `nil`.
+- **`try!`**: assert that there is no failure; a failure stops the program.
+- **`defer`**: code that runs when the current scope ends, however it ends.
+- **Typed throws**: `throws(MyError)`, a function that can throw only that one type.
+
+### 1. Describe the failures
+
+```swift
+enum ParseError: Error {
+    case notANumber(String)
+    case outOfRange(Int)
+}
+```
+
+Each case can carry data. This is the same shape as the sealed result in B9, but it is thrown rather than returned.
+
+### 2. Mark the function and the call
+
+`func parseMinutes(_ text: String) throws -> Int` can throw. Inside it, `throw ParseError.notANumber(text)` leaves the function. A caller writes `try parseMinutes("190")`. Leave out `try` and the program does not compile.
+
+### 3. Handle it where you can
+
+A `do` block with `catch` clauses runs the code and matches errors by pattern: `catch ParseError.outOfRange(let v)`. A last bare `catch` catches the rest, with the error available as `error`. If a function has no matching `catch` for everything, it must be a throwing function itself, so the error propagates.
+
+### 4. Pick the lighter forms when they fit
+
+`try?` gives an optional: the value or `nil`. `try!` gives the value or stops the program. Use `try!` only when a failure would be a bug in your own code.
+
+### 5. Clean up with defer
+
+A `defer` block runs when the scope ends, whether by a `return`, a `throw` or the end of the block. Several `defer`s run in reverse order, last-written first.
+
+### 6. Store the outcome with Result
+
+`Result { try parseMinutes(text) }` runs the code and keeps either the value or the error. Read it with a `switch`, or call `get()` to throw the error again.
+
+### 7. Name the error type when it helps
+
+`func parse(...) throws(ParseError) -> Int` promises the function throws only `ParseError`. A `do throws(ParseError)` block then gives the `catch` an `error` of type `ParseError`, so a `switch` over it needs no `default`.
+
+## See it
+
+<Mermaid
+	caption="The four ways Swift lets you answer a throwing call. Only the first two keep the failure visible to the caller."
+	chart={`flowchart TB
+    C["try parseMinutes(text)"]
+    P["propagate: the caller is also throws"]
+    D["do and catch: handle by pattern"]
+    O["try?: value or nil"]
+    A["try!: value or stop the program"]
+    C --> P
+    C --> D
+    C --> O
+    C --> A`}
+/>
+
+## Dart vs Kotlin vs Swift
+
+<ConceptTable ids={['typed-failure']} />
+
+The same task in all three languages: parse a number of minutes, report "not a number" or "out of range" (1 to 1440), print a line from a cleanup block each time, and then do it again by returning the failure instead of throwing it.
+
+<Tabs syncKey="language">
+<TabItem label="Dart">
+
+```dart title="errors_lab.dart (run with: dart run errors_lab.dart)"
+// Dart: custom exceptions, try/on/finally, and a sealed result for the "return the failure" style.
+sealed class ParseError implements Exception {}
+
+class NotANumber extends ParseError {
+  NotANumber(this.text);
+  final String text;
+}
+
+class OutOfRange extends ParseError {
+  OutOfRange(this.value);
+  final int value;
+}
+
+int parseMinutes(String text) {
+  final n = int.tryParse(text);
+  if (n == null) throw NotANumber(text);
+  if (n < 1 || n > 1440) throw OutOfRange(n);
+  return n;
+}
+
+String describe(String text) {
+  try {
+    final m = parseMinutes(text);
+    return 'ok $m';
+  } on NotANumber catch (e) {
+    return 'not a number: ${e.text}';
+  } on OutOfRange catch (e) {
+    return 'out of range: ${e.value}';
+  } finally {
+    print('checked "$text"');
+  }
+}
+
+// The result style: Dart has no Result type, so write a small sealed class.
+sealed class Parsed {}
+
+class Good extends Parsed {
+  Good(this.minutes);
+  final int minutes;
+}
+
+class Bad extends Parsed {
+  Bad(this.error);
+  final ParseError error;
+}
+
+Parsed tryParse(String text) {
+  try {
+    return Good(parseMinutes(text));
+  } on ParseError catch (e) {
+    return Bad(e);
+  }
+}
+
+void main() {
+  for (final t in ['190', 'abc', '2000']) {
+    print(describe(t));
+  }
+  for (final t in ['190', 'abc']) {
+    final p = tryParse(t);
+    print(switch (p) {
+      Good(:final minutes) => 'good $minutes',
+      Bad(:final error) => 'bad ${error.runtimeType}',
+    });
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="ErrorsLab.kt (kotlinc ErrorsLab.kt -d out, then java -cp out:kotlin-stdlib.jar ErrorsLabKt)"
+// Kotlin: exceptions with try/catch/finally, and Result for the "return the failure" style.
+sealed class ParseError : Exception()
+class NotANumber(val text: String) : ParseError()
+class OutOfRange(val value: Int) : ParseError()
+
+fun parseMinutes(text: String): Int {
+    val n = text.toIntOrNull() ?: throw NotANumber(text)
+    if (n < 1 || n > 1440) throw OutOfRange(n)
+    return n
+}
+
+fun describe(text: String): String {
+    try {
+        val m = parseMinutes(text)
+        return "ok $m"
+    } catch (e: NotANumber) {
+        return "not a number: ${e.text}"
+    } catch (e: OutOfRange) {
+        return "out of range: ${e.value}"
+    } finally {
+        println("checked \"$text\"")
+    }
+}
+
+fun main() {
+    for (t in listOf("190", "abc", "2000")) println(describe(t))
+    for (t in listOf("190", "abc")) {
+        val r: Result<Int> = runCatching { parseMinutes(t) }
+        println(r.fold(onSuccess = { "good $it" }, onFailure = { "bad ${it::class.simpleName}" }))
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Swift">
+
+```swift title="errors_lab.swift (swiftc errors_lab.swift -o lab)"
+// Swift: throwing functions, do/catch with patterns, defer, and Result for the "return the failure" style.
+enum ParseError: Error {
+    case notANumber(String)
+    case outOfRange(Int)
+}
+
+func parseMinutes(_ text: String) throws -> Int {
+    guard let n = Int(text) else { throw ParseError.notANumber(text) }
+    guard (1...1440).contains(n) else { throw ParseError.outOfRange(n) }
+    return n
+}
+
+func describe(_ text: String) -> String {
+    defer { print("checked \"\(text)\"") }
+    do {
+        let m = try parseMinutes(text)
+        return "ok \(m)"
+    } catch ParseError.notANumber(let t) {
+        return "not a number: \(t)"
+    } catch ParseError.outOfRange(let v) {
+        return "out of range: \(v)"
+    } catch {
+        return "other: \(error)"
+    }
+}
+
+for t in ["190", "abc", "2000"] {
+    print(describe(t))
+}
+for t in ["190", "abc"] {
+    let r = Result { try parseMinutes(t) }
+    switch r {
+    case .success(let m): print("good \(m)")
+    case .failure(let e): print("bad \(e)")
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here. Dart, Kotlin and Swift (in Swift 5 and Swift 6 mode) printed the same lines except for the last one, where Swift printed the whole enum value:
+
+```text title="output (identical in all three except the last line)"
+checked "190"
+ok 190
+checked "abc"
+not a number: abc
+checked "2000"
+out of range: 2000
+good 190
+bad NotANumber        <- Dart and Kotlin print the class name
+bad notANumber("abc") <- Swift prints the enum case and its data
+```
+
+Now break the contract three ways. This is what the Swift compiler said (identical in both language modes). First, call a throwing function without `try`:
+
+```text title="swiftc: missing try (compile error)"
+p1.swift:2:7: error: call can throw but is not marked with 'try'
+  |       |- error: call can throw but is not marked with 'try'
+  |       |- note: did you mean to use 'try'?
+  |       |- note: did you mean to handle error as optional value?
+  |       `- note: did you mean to disable error propagation?
+```
+
+Second, a non-throwing function whose `catch` does not cover every error:
+
+```text title="swiftc: catch not exhaustive (compile error)"
+p2.swift:5:16: error: errors thrown from here are not handled because the enclosing catch is not exhaustive
+```
+
+Third, a `try!` on a call that does throw. It compiles, and the program stops when it runs:
+
+```text title="run: try! on a failure"
+p3/p3.swift:3: Fatal error: 'try!' expression unexpectedly raised an error: p3.E.a
+(the process ended with exit status 132)
+```
+
+*How to read the message above: this is how it looked when we ran it with Swift 6.2.4. The text is not a guaranteed string, is not documented Apple behaviour, and can change between Swift versions, so never match on it in code or tests.*
+
+### What only Swift adds
+
+This file ran in both language modes and printed the same lines. It shows `try?`, propagation through `map`, `Result`, `get()`, typed throws with an exhaustive `switch`, the type of an untyped error, and `defer` order:
+
+```swift title="extras.swift (swiftc -swift-version 5 extras.swift, then -swift-version 6)"
+// Swift error handling beyond the common task.
+enum ParseError: Error {
+    case notANumber(String)
+    case outOfRange(Int)
+}
+
+func parseMinutes(_ text: String) throws -> Int {
+    guard let n = Int(text) else { throw ParseError.notANumber(text) }
+    guard (1...1440).contains(n) else { throw ParseError.outOfRange(n) }
+    return n
+}
+
+// 1. try? turns a failure into nil, and ?? gives a default.
+let a = try? parseMinutes("45")
+let b = try? parseMinutes("x")
+print(a as Any, b as Any)
+print((try? parseMinutes("x")) ?? -1)
+
+// 2. A throwing function propagates with try; map accepts a throwing closure and rethrows.
+func totalMinutes(_ texts: [String]) throws -> Int {
+    try texts.map(parseMinutes).reduce(0, +)
+}
+print(try totalMinutes(["10", "20"]))
+do {
+    _ = try totalMinutes(["10", "oops", "2000"])
+} catch {
+    print("stopped at the first failure:", error)
+}
+
+// 3. Result: build it from a throwing closure, read it with get(), change the error with mapError.
+let r = Result { try parseMinutes("2000") }
+print(r)
+do {
+    _ = try r.get()
+} catch {
+    print("get() throws it again:", error)
+}
+
+// 4. Typed throws: the function and the do block name the one error type.
+func parseTyped(_ text: String) throws(ParseError) -> Int {
+    guard let n = Int(text) else { throw .notANumber(text) }
+    guard (1...1440).contains(n) else { throw .outOfRange(n) }
+    return n
+}
+do throws(ParseError) {
+    _ = try parseTyped("2000")
+} catch {
+    // Here error is ParseError, so the switch needs no default.
+    switch error {
+    case .notANumber(let t): print("typed: not a number", t)
+    case .outOfRange(let v): print("typed: out of range", v)
+    }
+}
+let typedResult = Result { () throws(ParseError) -> Int in try parseTyped("abc") }
+print(typedResult)
+
+// 5. Untyped: the caught error is any Error, so you must cast to look inside.
+do {
+    _ = try parseMinutes("abc")
+} catch {
+    print(type(of: error), (error as? ParseError) != nil)
+}
+
+// 6. defer runs when the scope ends, last-written first.
+func cleanup() {
+    defer { print("first deferred written, runs last") }
+    defer { print("second deferred written, runs first") }
+    print("body")
+}
+cleanup()
+```
+
+```text title="output"
+Optional(45) nil
+-1
+30
+stopped at the first failure: notANumber("oops")
+failure(extras.ParseError.outOfRange(2000))
+get() throws it again: outOfRange(2000)
+typed: out of range 2000
+failure(extras.ParseError.notANumber("abc"))
+ParseError true
+body
+second deferred written, runs first
+first deferred written, runs last
+```
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Swift makes you write try, and the signature does not say which error">
+In Dart and Kotlin you can call a function that throws and the compiler stays silent. In Swift the call itself must carry `try`, and our missing-`try` program did not compile. The signature `throws` says only that something can be thrown, not what: in the untyped form the caught `error` is `any Error`, and our lab had to ask `(error as? ParseError) != nil` to look inside. Read the function's documentation, or use typed throws when the set of errors is closed.
+</Callout>
+
+<Callout type="pitfall" title="try! is a crash switch">
+`try!` compiled and then stopped the program with `Fatal error: 'try!' expression unexpectedly raised an error`. The Swift book gives one acceptable use: loading an image that ships inside the app, where a failure would be a bug. For anything that touches the network, a file the user can change or a string someone typed, use `do` and `catch`, or `try?` if you can accept `nil`.
+</Callout>
+
+<Callout type="gotcha" title="Typed throws does not flow into a closure by itself">
+We wrote `let r: Result<Int, ParseError> = Result { try parseTyped("abc") }` and Swift 6.2.4 refused it in both language modes: `invalid conversion of thrown error type 'any Error' to 'ParseError'`. Writing the closure's own type fixed it: `Result { () throws(ParseError) -> Int in try parseTyped("abc") }`. The SE-0413 proposal says that some type-inference changes it planned for Swift 6.0 were not implemented, and moved them to future directions. **Observed with Swift 6.2.4, not documented Apple behaviour, and it may change between compiler versions:** the exact error text and the need to spell out the closure type come from our run of the compiler, not from a documentation page.
+</Callout>
+
+<Callout type="pitfall" title="A catch that does not cover everything makes the function throwing">
+Our `safe()` function had `catch E.a` only. Swift did not let the other error disappear: it reported `errors thrown from here are not handled because the enclosing catch is not exhaustive`. Add a last bare `catch`, or mark the function `throws` so the error goes to the caller.
+</Callout>
+
+<Callout type="tip" title="Bug or expected failure?">
+The rule from B9 still holds. A bug (an index that cannot be out of range) can stop the program. A failure that normally happens (a bad number, a missing file, a network error) should be a `throws` function with a small `Error` enum, or a `Result` that you return.
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-12, and the card below has its own scan date.
+
+- Its Dart repositories return `Either<Failure, T>` from the dartz package instead of throwing, which is the "return the failure" style (see B9 and the concept table above).
+- Its Swift code is small. `AdhanPlayer.play(...)` in `ios/Runner/Adhan/AdhanPlayer.swift` wraps three throwing audio calls in one `do` block, and its `catch` restores the audio session and reports a "stopped, error" event. Inside that block it also throws its own `NSError(domain: "AdhanPlayer", code: 1)` when the player refuses to play. `AdhanSoundLibrary.swift` uses `try?` for file operations where `nil` is acceptable and a `do` and `catch` with a log line where it is not. A read-only search found no function of its own marked `throws`, no `Result` and no typed throws in the tracked Swift files under `ios/Runner`.
+
+<RepoSnapshot keys={['ios_swift_version', 'ios_error_handling_usage']} />
+
+## Run it yourself
+
+**Swift**: save `errors_lab.swift` and run `swiftc -swift-version 5 errors_lab.swift -o lab5 && ./lab5`, then the same with `-swift-version 6`. Delete the `try` in front of `parseMinutes(text)` to read the first compile error.
+
+**Kotlin**: save `ErrorsLab.kt`, compile it with `kotlinc ErrorsLab.kt -d out`, and run it with `java -cp out:<path to kotlin-stdlib.jar> ErrorsLabKt`. On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`.
+
+**Dart**: save `errors_lab.dart` and run `dart run errors_lab.dart`.
+
+Run `extras.swift` the same way as the Swift lab.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="try, try?, try! or Result?">
+For each situation choose the best way to answer a throwing call and say why: 1) reading a settings file the user may have edited, 2) loading a PNG that is bundled inside the app, 3) turning the text in a field into a number, where an empty answer is fine, 4) storing the outcome of a download so another part of the code can look at it later.
+
+<Criteria>
+- A choice for each of the four situations.
+- One reason per situation, using the words bug and expected failure.
+</Criteria>
+<Hint>Ask who is able to fix the failure, and whether the caller needs to know the reason.</Hint>
+<Solution>
+1) `do` and `catch` (or propagate): a user-edited file fails in normal life and the reason matters. 2) `try!` is acceptable, because a missing bundled image is a bug in the app. 3) `try?`, because `nil` is a fine answer and the reason does not matter. 4) `Result`: it is a value you can store and read later, and `get()` rethrows if needed.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Parse HH:MM with typed throws">
+Write `func parseClock(_ text: String) throws(ClockError) -> Int` that turns `"04:55"` into minutes after midnight. `ClockError` has three cases: the text has the wrong shape, the hour is outside 0 to 23, the minute is outside 0 to 59. Call it for `04:55`, `23:59`, `24:00`, `12:75` and `noon` in a `do throws(ClockError)` block whose `switch` has no `default`. Write the Dart version with exceptions.
+
+<Criteria>
+- Five output lines, one per input, in Swift 5 and Swift 6 mode.
+- A `switch` over `error` with exactly three cases and no `default`.
+- The Dart version prints the same five lines.
+</Criteria>
+<Hint>`text.split(separator: ":")` gives the parts. Convert each part with `Int(...)` and fail with `.wrongShape` if either is `nil`.</Hint>
+<Solution>
+Swift (compiled and run in both language modes, with identical output):
+
+```swift title="core.swift"
+// Core task: parse "HH:MM" into minutes since midnight with typed throws.
+enum ClockError: Error, Equatable {
+    case wrongShape(String)
+    case hourOutOfRange(Int)
+    case minuteOutOfRange(Int)
+}
+
+func parseClock(_ text: String) throws(ClockError) -> Int {
+    let parts = text.split(separator: ":")
+    guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else {
+        throw .wrongShape(text)
+    }
+    guard (0...23).contains(h) else { throw .hourOutOfRange(h) }
+    guard (0...59).contains(m) else { throw .minuteOutOfRange(m) }
+    return h * 60 + m
+}
+
+for t in ["04:55", "23:59", "24:00", "12:75", "noon"] {
+    do throws(ClockError) {
+        print(t, "->", try parseClock(t))
+    } catch {
+        switch error {
+        case .wrongShape(let s): print(t, "-> wrong shape:", s)
+        case .hourOutOfRange(let h): print(t, "-> hour out of range:", h)
+        case .minuteOutOfRange(let m): print(t, "-> minute out of range:", m)
+        }
+    }
+}
+```
+
+Dart (run with `dart run core.dart`, same output):
+
+```dart title="core.dart"
+// Dart version of the core task: exceptions, since Dart has no typed throws.
+sealed class ClockError implements Exception {}
+class WrongShape extends ClockError { WrongShape(this.text); final String text; }
+class HourOutOfRange extends ClockError { HourOutOfRange(this.h); final int h; }
+class MinuteOutOfRange extends ClockError { MinuteOutOfRange(this.m); final int m; }
+
+int parseClock(String text) {
+  final parts = text.split(':');
+  final h = parts.length == 2 ? int.tryParse(parts[0]) : null;
+  final m = parts.length == 2 ? int.tryParse(parts[1]) : null;
+  if (h == null || m == null) throw WrongShape(text);
+  if (h < 0 || h > 23) throw HourOutOfRange(h);
+  if (m < 0 || m > 59) throw MinuteOutOfRange(m);
+  return h * 60 + m;
+}
+
+void main() {
+  for (final t in ['04:55', '23:59', '24:00', '12:75', 'noon']) {
+    try {
+      print('$t -> ${parseClock(t)}');
+    } on WrongShape catch (e) {
+      print('$t -> wrong shape: ${e.text}');
+    } on HourOutOfRange catch (e) {
+      print('$t -> hour out of range: ${e.h}');
+    } on MinuteOutOfRange catch (e) {
+      print('$t -> minute out of range: ${e.m}');
+    }
+  }
+}
+```
+
+```text title="output (Swift 5, Swift 6 and Dart)"
+04:55 -> 295
+23:59 -> 1439
+24:00 -> hour out of range: 24
+12:75 -> minute out of range: 75
+noon -> wrong shape: noon
+```
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Make AdhanPlayer.play's recovery shape testable">
+Read `AdhanPlayer.play` in `ios/Runner/Adhan/AdhanPlayer.swift` (read only, do not edit the repo): it saves the audio session, tries several steps, and on any failure restores the session and reports an error event. In a standalone Swift file write a `FakePlayer` whose steps (`setCategory`, `setActive`, `load`, `play`) are throwing functions that log their name, with a `failAt` property that makes one chosen step throw. Run it with no failure and with a failure at each step, and print the steps taken and whether it is playing.
+
+<Criteria>
+- Four output lines, one per scenario, naming the steps taken.
+- `restore` appears exactly when a step failed, and right after the failing step.
+- The same output in Swift 5 and Swift 6 mode.
+</Criteria>
+<Hint>Put all four `try step(...)` calls in one `do` block and call the restore step in the `catch`. Log a `restore` entry there.</Hint>
+<Solution>
+```swift title="challenge.swift"
+// Challenge: the shape of AdhanPlayer.play, with fake steps instead of AVFoundation.
+enum StartError: Error { case sessionBusy, fileUnreadable, playRefused }
+
+final class FakePlayer {
+    var failAt: String?
+    var log: [String] = []
+    var playing = false
+
+    private func step(_ name: String) throws {
+        log.append(name)
+        if failAt == name {
+            switch name {
+            case "setActive": throw StartError.sessionBusy
+            case "load": throw StartError.fileUnreadable
+            default: throw StartError.playRefused
+            }
+        }
+    }
+
+    func start() -> String {
+        let saved = "session-saved"
+        log.append(saved)
+        do {
+            try step("setCategory")
+            try step("setActive")
+            try step("load")
+            try step("play")
+            playing = true
+            return "started"
+        } catch {
+            log.append("restore")
+            return "stopped (error: \(error))"
+        }
+    }
+}
+
+for failAt in [nil, "setActive", "load", "play"] {
+    let p = FakePlayer()
+    p.failAt = failAt
+    let outcome = p.start()
+    print("fail at", failAt ?? "nothing", "->", outcome, "| steps:", p.log.joined(separator: ","), "| playing:", p.playing)
+}
+```
+
+```text title="output (identical in both language modes)"
+fail at nothing -> started | steps: session-saved,setCategory,setActive,load,play | playing: true
+fail at setActive -> stopped (error: sessionBusy) | steps: session-saved,setCategory,setActive,restore | playing: false
+fail at load -> stopped (error: fileUnreadable) | steps: session-saved,setCategory,setActive,load,restore | playing: false
+fail at play -> stopped (error: playRefused) | steps: session-saved,setCategory,setActive,load,play,restore | playing: false
+```
+
+This fake does not use AVFoundation, so it only models the shape of the recovery, not the real audio behaviour.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What must a caller write before a call to a function marked throws?"
+	options={['await', 'try', 'catch', 'defer']}
+	answer={1}
+	explain="The call must be marked with try (or try? or try!). Without it the program did not compile in our lab."
+/>
+<Question
+	id="q2"
+	prompt="What does try? give you when the call fails?"
+	options={['The program stops', 'A Result', 'nil', 'The error value']}
+	answer={2}
+	explain="try? turns the failure into nil, so the value is an optional. The reason for the failure is lost."
+/>
+<Question
+	id="q3"
+	prompt="What happened when our program used try! on a call that threw?"
+	options={['It returned nil', 'It printed a warning and went on', 'It stopped with Fatal error and exit status 132', 'It would not compile']}
+	answer={2}
+	explain="try! compiled, and at run time it stopped the program with Fatal error: 'try!' expression unexpectedly raised an error."
+/>
+<Question
+	id="q4"
+	prompt="In which order do two defer blocks in the same scope run?"
+	options={['Last written first', 'First written first', 'In parallel', 'Only the first one runs']}
+	answer={0}
+	explain="The Swift book says deferred statements run in reverse order, and our lab printed the second one first."
+/>
+<Question
+	id="q5"
+	prompt="What does throws(ParseError) change for the code that catches?"
+	options={['The error is any Error', 'The function cannot be called from Dart', 'The function becomes async', 'The error is typed ParseError, so a switch over it needs no default']}
+	answer={3}
+	explain="With typed throws, a do throws(ParseError) block gives the catch an error of that type, and the compiler checks the switch for completeness."
+/>
+<Question
+	id="q6"
+	prompt="How does lnastaqim's Dart code usually report an expected failure?"
+	options={['By throwing a string', 'With checked exceptions', 'By returning Either<Failure, T> from dartz', 'With try!']}
+	answer={2}
+	explain="Its repositories return Either, the Dart counterpart of a Swift Result or a Kotlin sealed result."
+/>
+</Quiz>
+
+## Further reading
+
+- [Error Handling (The Swift Programming Language)](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/errorhandling/)
+- [Result (Swift)](https://developer.apple.com/documentation/swift/result)
+- [SE-0413: Typed throws (Swift Evolution)](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md)
+- [Exceptions (Kotlin)](https://kotlinlang.org/docs/exceptions.html)
+- [Result (Kotlin standard library)](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/-result/)
+- [Error handling (Dart)](https://dart.dev/language/error-handling)
+
+## Feeds into
+
+<FeedsInto>
+In **M6** your native repositories must report network failures without crashing a screen. In Swift that is a `throws` function with a small `Error` enum, or a `Result`, which gives you what dartz's `Either` gives lnastaqim today. Lesson B20 adds `async`, and an `async throws` function combines both.
+</FeedsInto>

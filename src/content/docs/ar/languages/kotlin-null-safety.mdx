@@ -367,6 +367,8 @@ crash/crash.swift:2: Fatal error: Unexpectedly found nil while unwrapping an Opt
 </TabItem>
 </Tabs>
 
+*كيف تقرأ الرسالة أعلاه: هكذا بدت حين شغّلناها بـ Swift 6.2.4. النص غير مضمون وليس سلوكًا موثَّقًا من Apple، وقد يتغير بين إصدارات Swift، فلا تعتمد عليه في الكود أو الاختبارات.*
+
 الناتج الذي لوحظ عند التشغيل هنا: طبع Dart 3.12.2 (`dart run`) وKotlin 2.3.20 (kotlinc مع JDK 21) وSwift 6.2.4 (`swiftc`، وشُغّل البرنامج بعد الترجمة بوضعي Swift 5 وSwift 6 بناتج متطابق) الأسطر الظاهرة في كتل الناتج. وأخطاء الترجمة أعلاه هي الرسائل الحقيقية من `dart analyze` و`kotlinc` و`swiftc`. وتفصيلان يستحقان الانتباه: في مختبر Java وKotlin فشل الإسناد برسالة `lookup(...) must not be null` التي تذكر الاستدعاء لا اسم المتغير؛ وفي مختبر Dart لم تُحسب الشارة `late final` إلا عند قراءتها أول مرة كما يدل السطر `(computing badge for Amr)`.
 
 ## ملاحظات لمطور Flutter

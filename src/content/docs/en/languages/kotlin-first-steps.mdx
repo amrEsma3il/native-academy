@@ -246,7 +246,7 @@ i=2
 i=3
 ```
 
-Two things in the Swift tab are not explained in this lesson: the `_` before `count` (it drops the argument label at the call), and `if` as an expression, which compiled here in both language modes with Swift 6.2.4 <Verify note="the Swift version that added if expressions was not looked up" />. Lesson B12 covers both.
+Two things in the Swift tab are not explained in this lesson: the `_` before `count` (it drops the argument label at the call), and `if` as an expression, which compiled here in both language modes with Swift 6.2.4; the proposal SE-0380 shows status "Implemented (Swift 5.9)". Lesson B12 covers both.
 
 Now the two mistakes the compilers catch. Same code in both languages: reassign a read-only name, and assign a string to a number:
 
@@ -357,7 +357,7 @@ Open `android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt` (read-on
 </Criteria>
 <Hint>`private val CHANNEL = "..."` has no type written: the compiler infers `String`. The `?` after a type belongs to lesson B3, and the `:` after the class name introduces what the class inherits from (lesson B4).</Hint>
 <Solution>
-`private val CHANNEL` and `private val EVENTS` (lines 16 and 17) are read-only strings, like a Dart `final` field. `private var fullUrl: String? = null` and `private var linksReceiver: BroadcastReceiver? = null` (lines 18 and 19) are mutable fields that may hold nothing, like Dart fields of a nullable type; lesson B3 explains the `?`. Line 25, `MethodChannel(flutterEngine.dartExecutor, CHANNEL)`, creates an object with no `new`. Dart code does not need it either: the only five lines in lnastaqim's `lib/` that contain the word `new` followed by a capital letter are comments. The `: AudioServiceActivity()` on line 14 introduces what the class inherits from, here `AudioServiceActivity`; lesson B4 covers it.
+`private val CHANNEL` and `private val EVENTS` (lines 16 and 17) are read-only strings, like a Dart `final` field. `private var fullUrl: String? = null` and `private var linksReceiver: BroadcastReceiver? = null` (lines 18 and 19) are mutable fields that may hold nothing, like Dart fields of a nullable type; lesson B3 explains the `?`. Line 25, `MethodChannel(flutterEngine.dartExecutor, CHANNEL)`, creates an object with no `new`. Dart code does not need it either: every line in lnastaqim's `lib/` that contains the word `new` followed by a capital letter is a comment. The `: AudioServiceActivity()` on line 14 introduces what the class inherits from, here `AudioServiceActivity`; lesson B4 covers it.
 </Solution>
 </Task>
 

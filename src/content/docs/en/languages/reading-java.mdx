@@ -1,0 +1,682 @@
+---
+title: "Just enough Java to read legacy Android"
+description: "The Java you meet in older Android code and generated plugin files: getters and setters, interfaces, anonymous classes, checked exceptions, null and type erasure, read side by side with Kotlin and Dart, with every snippet compiled and run."
+kind: lesson
+goal: "Read a Java class, listener and try/catch block, say what each would look like in Kotlin and Dart, and name the four places where Java behaves differently from what a Kotlin or Dart developer expects."
+level: beginner
+timeMinutes: 30
+prerequisites: [languages/swift-property-wrappers-macros]
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2"
+  kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime; the Java files were compiled with javac 21.0.12.1"
+verified_on: 2026-11-12
+concepts: [plugin-registration, null-safety]
+feedsInto: [M9]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import Verify from '../../../../components/Verify.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+Java is the Android code your grandparents wrote: the sentences are longer and every object introduces itself with a formal title (a getter, a setter, an interface, a `throws` clause), but once you know the five or six patterns you can read it as fluently as Kotlin.
+
+## Why it exists, and a short history
+
+This lesson does not teach you to write Java. It teaches you to read it, because you will meet it in three places even if every file you write is Kotlin: old Android tutorials and answers, the libraries and plugins you depend on, and files the Flutter tool generates for you. The Kotlin documentation says "Kotlin is designed with Java interoperability in mind. Existing Java code can be called from Kotlin in a natural way, and Kotlin code can be used from Java as well." That sentence is why Java and Kotlin sit in one Android project without any bridge.
+
+Some Java habits come from decisions with a stated reason. The Oracle tutorial on exceptions describes **checked exceptions** as "exceptional conditions that a well-written application should anticipate and recover from", and checked exceptions are subject to the Catch or Specify Requirement: you must either catch them or declare them. The tutorial on generics says the compiler applies **type erasure** so that "no new classes are created for parameterized types; consequently, generics incur no runtime overhead". Both choices are the cause of surprises you will see below. A third piece of history is small but useful for debugging: JEP 358 delivered "helpful NullPointerExceptions" in Java 14, so an error message now says which variable was null.
+
+We could not verify, from pages we opened, when Android moved from Java to Kotlin as its main language, so this lesson makes no claim about dates.
+
+## Step by step
+
+First, eight terms:
+- **Getter and setter**: a pair of methods `getX()` and `setX(...)` that guard a private field. Java has no property syntax.
+- **Interface**: a type with methods and no state. A **listener** is an interface you pass to an object so it can call you back.
+- **Anonymous class**: a class with no name, declared and created at one place, usually to implement a listener.
+- **Lambda**: a short form of an anonymous class when the interface has one abstract method (a **functional interface**).
+- **Checked exception**: an exception the compiler forces you to catch or declare with `throws`.
+- **`null`**: the value of any reference that points to nothing. The type does not tell you which references can be null.
+- **Type erasure**: the compiler removes the type arguments of generics, so `List<String>` and `List<Integer>` are the same class at run time.
+- **Annotation**: a marker such as `@Override` or `@Nullable` written before a declaration.
+
+### 1. Read a class as fields, then constructor, then accessors
+
+A Java class lists private fields, a constructor with the same name as the class, and `getX` and `setX` methods. A setter often does more than assign: in our lab `setMinutes` also calls the listener. Read the setter, not only the field.
+
+### 2. Read an interface and the anonymous class that implements it
+
+`interface OnChange { void changed(String name, int minutes); }` is a contract. `new OnChange() { @Override public void changed(...) { ... } }` is an object that fulfils it, created on the spot. The Oracle tutorial says anonymous classes "enable you to declare and instantiate a class at the same time". Callback listeners in Android code usually look like this. We did not compile any Android SDK code for this lesson, so take that as a reading hint, not a verified fact <Verify note="Android SDK listener code was not compiled" />.
+
+### 3. Notice the capture rule
+
+The same tutorial says an anonymous class "cannot access local variables in its enclosing scope that are not declared as final or effectively final". A local variable you changed after creating the object cannot be read inside it.
+
+### 4. Follow the `throws`
+
+A method that declares `throws BadMinutes` forces every caller to either wrap the call in `try`/`catch` or declare `throws` too. The Oracle tutorial says that all exceptions are checked "except for those indicated by Error, RuntimeException, and their subclasses".
+
+### 5. Treat every reference as possibly null
+
+`map.get("key")` may return null, and nothing in the signature says so. A `@Nullable` annotation (the Android reference says it "denotes that a parameter, field or method return value can be null") is the only hint, and the compiler does not enforce it by itself.
+
+### 6. Remember that `<String>` is not there at run time
+
+Because of erasure you cannot write `o instanceof List<String>`, and two lists of different element types have the same class.
+
+### 7. Know how Kotlin reads your Java
+
+Kotlin turns `getCount()` and `setCount(...)` into a property `count`, and turns a Java return type into a **platform type**: Kotlin does not report nullability errors on it, "but the call may fail at runtime".
+
+## See it
+
+<Mermaid
+	caption="Read Java in this order: the type, who is called back, what can fail, what can be null."
+	chart={`flowchart TB
+    C["class with fields, getters, setters"]
+    I["interface (listener contract)"]
+    A["anonymous class or lambda implements it"]
+    T["throws: checked exception, caller must catch or declare"]
+    N["return value: might be null, the type does not say"]
+    C --> I --> A
+    C --> T
+    C --> N`}
+/>
+
+## Java vs Kotlin vs Dart
+
+The same task in all three languages: a reminder with a name and minutes, a change listener, parsing minutes with a clear failure, a lookup that may find nothing, and a check of whether two lists of different element types are the same class.
+
+<Tabs syncKey="language">
+<TabItem label="Java">
+
+```java title="Lab.java (javac -d jout Lab.java, then java -cp jout Lab)"
+// Java: the "legacy Android" shape. Getter/setter, interface, anonymous class, checked exception, null, erasure.
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+public class Lab {
+    // An interface with one method: Android's click and change listeners look like this.
+    interface OnChange {
+        void changed(String name, int minutes);
+    }
+
+    // A class with a private field, a getter and a setter.
+    static class Reminder {
+        private final String name;
+        private int minutes;
+        private OnChange listener;
+
+        Reminder(String name, int minutes) {
+            this.name = name;
+            this.minutes = minutes;
+        }
+
+        public String getName() { return name; }
+        public int getMinutes() { return minutes; }
+
+        public void setMinutes(int minutes) {
+            this.minutes = minutes;
+            if (listener != null) {
+                listener.changed(name, minutes);
+            }
+        }
+
+        public void setOnChange(OnChange listener) { this.listener = listener; }
+    }
+
+    // A checked exception: callers must catch it or declare it.
+    static class BadMinutes extends Exception {
+        BadMinutes(String message) { super(message); }
+    }
+
+    static int parse(String text) throws BadMinutes {
+        try {
+            int n = Integer.parseInt(text);
+            if (n < 1 || n > 1440) throw new BadMinutes("out of range: " + n);
+            return n;
+        } catch (NumberFormatException e) {
+            throw new BadMinutes("not a number: " + text);
+        }
+    }
+
+    public static void main(String[] args) {
+        Reminder r = new Reminder("Fajr", 20);
+        // An anonymous class: a class with no name, declared and created in one place.
+        r.setOnChange(new OnChange() {
+            @Override
+            public void changed(String name, int minutes) {
+                System.out.println(name + " changed to " + minutes);
+            }
+        });
+        r.setMinutes(30);
+        System.out.println(r.getName() + " " + r.getMinutes());
+
+        for (String t : new String[] {"190", "abc", "2000"}) {
+            try {
+                System.out.println("ok " + parse(t));
+            } catch (BadMinutes e) {
+                System.out.println("bad: " + e.getMessage());
+            }
+        }
+
+        // null: any reference may be null, and the type does not say so.
+        Map<String, String> labels = new HashMap<>();
+        labels.put("fajr", "Dawn");
+        String missing = labels.get("isha");
+        System.out.println("lookup: " + missing);
+
+        // Erasure: the type argument is gone at run time.
+        List<String> a = new ArrayList<>();
+        List<Integer> b = new ArrayList<>();
+        System.out.println("same class: " + (a.getClass() == b.getClass()));
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Kotlin">
+
+```kotlin title="Lab.kt (kotlinc Lab.kt -d kout, then java -cp kout:kotlin-stdlib.jar LabKt)"
+// Kotlin: the same task. Property instead of getter/setter, lambda instead of anonymous class, unchecked exceptions.
+class Reminder(val name: String, minutes: Int) {
+    var minutes: Int = minutes
+        set(value) {
+            field = value
+            onChange?.invoke(name, value)
+        }
+    var onChange: ((String, Int) -> Unit)? = null
+}
+
+class BadMinutes(message: String) : Exception(message)
+
+fun parse(text: String): Int {
+    val n = text.toIntOrNull() ?: throw BadMinutes("not a number: $text")
+    if (n < 1 || n > 1440) throw BadMinutes("out of range: $n")
+    return n
+}
+
+fun main() {
+    val r = Reminder("Fajr", 20)
+    r.onChange = { name, minutes -> println("$name changed to $minutes") }
+    r.minutes = 30
+    println("${r.name} ${r.minutes}")
+
+    for (t in listOf("190", "abc", "2000")) {
+        try {
+            println("ok ${parse(t)}")
+        } catch (e: BadMinutes) {
+            println("bad: ${e.message}")
+        }
+    }
+
+    val labels = mapOf("fajr" to "Dawn")
+    val missing: String? = labels["isha"]
+    println("lookup: $missing")
+
+    val a = listOf("x")
+    val b = listOf(1)
+    println("same class: ${a.javaClass == b.javaClass}")
+}
+```
+
+</TabItem>
+<TabItem label="Dart">
+
+```dart title="lab.dart (run with: dart run lab.dart)"
+// Dart: the same task. Properties, a function-typed field, exceptions, null safety and reified generics.
+class Reminder {
+  Reminder(this.name, this._minutes);
+  final String name;
+  int _minutes;
+  void Function(String name, int minutes)? onChange;
+
+  int get minutes => _minutes;
+  set minutes(int value) {
+    _minutes = value;
+    onChange?.call(name, value);
+  }
+}
+
+class BadMinutes implements Exception {
+  BadMinutes(this.message);
+  final String message;
+}
+
+int parse(String text) {
+  final n = int.tryParse(text);
+  if (n == null) throw BadMinutes('not a number: $text');
+  if (n < 1 || n > 1440) throw BadMinutes('out of range: $n');
+  return n;
+}
+
+void main() {
+  final r = Reminder('Fajr', 20);
+  r.onChange = (name, minutes) => print('$name changed to $minutes');
+  r.minutes = 30;
+  print('${r.name} ${r.minutes}');
+
+  for (final t in ['190', 'abc', '2000']) {
+    try {
+      print('ok ${parse(t)}');
+    } on BadMinutes catch (e) {
+      print('bad: ${e.message}');
+    }
+  }
+
+  final labels = {'fajr': 'Dawn'};
+  final String? missing = labels['isha'];
+  print('lookup: $missing');
+
+  print('same class: ${<String>[].runtimeType == <int>[].runtimeType}');
+}
+```
+
+</TabItem>
+</Tabs>
+
+Output of each program, captured when run here. Java and Kotlin printed the same seven lines. Dart printed the same lines except the last one:
+
+```text title="output (Java and Kotlin identical; Dart differs on the last line)"
+Fajr changed to 30
+Fajr 30
+ok 190
+bad: not a number: abc
+bad: out of range: 2000
+lookup: null
+same class: true      <- Java and Kotlin: the type argument is erased
+same class: false     <- Dart: generic types are kept at run time
+```
+
+Now break the rules in five ways. These are the messages `javac` 21.0.12.1 printed for each file when we compiled it. They are not documented behaviour, they are not guaranteed strings, and they may change between compiler versions. Read them as examples of what to look for, not as text to match.
+
+```text title="javac: call a throwing method without catching it (compile error)"
+E1.java:5: error: unreported exception Bad; must be caught or declared to be thrown
+```
+
+```text title="javac: a typo in a method marked @Override (compile error)"
+E2.java:5: error: method does not override or implement a method from a supertype
+```
+
+```text title="javac: instanceof with a type argument (compile error)"
+E3.java:5: error: Object cannot be safely cast to List<String>
+```
+
+```text title="javac: a list of the wrong element type (compile error)"
+E4.java:4: error: incompatible types: ArrayList<Integer> cannot be converted to List<String>
+```
+
+```text title="javac: read a local variable that changed from inside an anonymous class (compile error)"
+E5.java:6: error: local variables referenced from an inner class must be final or effectively final
+```
+
+The last probe compiles and then fails at run time. We dereferenced a value that `HashMap.get` returned as null. With `javac -g` (debug information kept) the message named the variable; without it, it named a placeholder:
+
+```text title="run: NullPointerException (looked like this with OpenJDK 21.0.12.1; not a guaranteed string)"
+with -g:    Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "s" is null
+without -g: Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "<local2>" is null
+```
+
+### What Kotlin sees when it reads a Java class
+
+We compiled a small Java class (`getCount`, `setCount`, `isEnabled`, and a `label(key)` that can return null) and called it from Kotlin:
+
+```java title="Counter.java"
+import java.util.HashMap;
+import java.util.Map;
+
+// A tiny Java class as legacy Android code often looks.
+public class Counter {
+    private int count;
+    private final Map<String, String> labels = new HashMap<>();
+
+    public int getCount() { return count; }
+    public void setCount(int count) { this.count = count; }
+    public boolean isEnabled() { return count > 0; }
+    public String label(String key) { return labels.get(key); }
+    public void putLabel(String key, String value) { labels.put(key, value); }
+}
+```
+
+```kotlin title="use.kt (javac -d out Counter.java, then kotlinc use.kt -cp out -d out)"
+// Kotlin reading a Java class: getters and setters become properties, and a Java return type is a platform type.
+fun main() {
+    val c = Counter()
+    c.count = 3
+    println(c.count)
+    println(c.isEnabled)
+    c.putLabel("a", "Alpha")
+    val safe: String? = c.label("zzz")
+    println(safe)
+    val risky = c.label("zzz")
+    println(risky?.length)
+    println(c.label("zzz").length)
+}
+```
+
+```text title="output (looked like this with kotlinc 2.3.20 and Java 21; the last line is the run-time failure, not a guaranteed string)"
+3
+true
+null
+null
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because the return value of "Counter.label(String)" is null
+	at UseKt.main(use.kt:12)
+```
+
+The Kotlin compiler accepted the last call with no warning, because `label` returns a platform type. The Kotlin page says nullability annotations on the Java side change that: "Java types that have nullability annotations are represented not as platform types, but as actual nullable or non-nullable Kotlin types". We did not compile the Android `@Nullable` annotation, because it needs the Android libraries; this part is from the documentation only.
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Java makes you catch the exception, or say you throw it">
+In Dart and Kotlin you can call a function that throws and the compiler stays silent. In Java, a method that declares a checked exception forces its callers to handle it or declare it too. Our `E1.java` did not compile. Reading old Android code, a long `throws IOException, JSONException` list is the cost of this rule, not noise.
+</Callout>
+
+<Callout type="pitfall" title="A null in Java does not show in the type">
+`String missing = labels.get("isha")` compiled with no sign that `missing` is null, and our program printed `lookup: null`. The same call in Kotlin gave a `String?` we had to handle. When you read Java, treat every returned reference as nullable unless an annotation or the documentation says otherwise. Our NullPointerException probe died on the first method call on the null.
+</Callout>
+
+<Callout type="gotcha" title="Java's List<String> and List<Integer> are the same class at run time">
+Our program printed `same class: true` in Java and in Kotlin (Kotlin runs on the same Java runtime) and `false` in Dart. The Oracle tutorial explains why: erasure keeps the bytecode free of type arguments. This is why Java will not let you write `o instanceof List<String>` (our `E3.java`). Dart, in contrast, keeps its generics: the Dart generics page says generic types "carry their type information around at runtime", as lesson B6 noted.
+</Callout>
+
+<Callout type="tip" title="A getter and a setter are a property written the long way">
+`getMinutes()` and `setMinutes(...)` in Java are `minutes` in Kotlin and `get minutes`/`set minutes` in Dart. Kotlin goes further: it lets you write `c.count = 3` against a Java class. The Kotlin page says methods "that follow the Java conventions for getters and setters ... are represented as properties in Kotlin".
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-12, and counts may drift.
+
+- The repository has no tracked Java file. A search of tracked files for `.java` found none, and its Android source is Kotlin: `MainActivity.kt` under `android/app/src/main/kotlin/`.
+- Java still sits inside the project through generated code. The Flutter tool writes `android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java`, and `android/.gitignore` ignores it, so it exists on a machine that ran the Flutter tool but is not in Git.
+- That file has the shapes from this lesson: a `public final class` marked `@Keep`, one `static` method `registerWith(@NonNull FlutterEngine flutterEngine)`, and one `try { flutterEngine.getPlugins().add(new ...Plugin()); } catch (Exception e) { Log.e(TAG, "Error registering plugin ...", e); }` block per plugin. The list of plugins changes with `pubspec.yaml`, so this lesson names no count.
+- The plugins themselves (for example the Android part of `adhan_engine`) may contain Java. We did not read plugin sources for this lesson.
+
+## Run it yourself
+
+**Java**: save `Lab.java` and run `javac -d jout Lab.java && java -cp jout Lab`. Then write small files that break each rule in the messages above (call a method that declares `throws` without handling it, misspell a method under `@Override`, use `instanceof List<String>`, assign an `ArrayList<Integer>` to a `List<String>`, read a changed local variable inside an anonymous class) and compile them one by one to read your own compiler's messages.
+
+**Kotlin**: save `Lab.kt`, compile it with `kotlinc Lab.kt -d kout`, and run it with `java -cp kout:<path to kotlin-stdlib.jar> LabKt`. On this machine the compiler is `~/tools/kotlinc/bin/kotlinc`. For the interop file, compile `Counter.java` with `javac -d out Counter.java` first, then `kotlinc use.kt -cp out -d out`.
+
+**Dart**: save `lab.dart` and run `dart run lab.dart`.
+
+Nothing here builds an Android project. The Android SDK pieces (`@Nullable` from androidx, `View.OnClickListener`) are described from documentation only.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict what Java prints">
+Read this file and write the four lines it prints before you run it. Then run it with `javac -d jo Predict.java && java -cp jo Predict`.
+
+```java title="Predict.java"
+// Warm-up: predict the four printed lines before you run it.
+import java.util.ArrayList;
+import java.util.List;
+
+public class Predict {
+    public static void main(String[] args) {
+        String a = "isha";
+        String b = new String("isha");
+        System.out.println(a == b);
+        System.out.println(a.equals(b));
+
+        List<Integer> xs = new ArrayList<>();
+        xs.add(10);
+        xs.add(20);
+        xs.remove(Integer.valueOf(10));
+        System.out.println(xs);
+
+        int[] counts = new int[3];
+        counts[1]++;
+        System.out.println(counts[0] + counts[1] + counts[2]);
+    }
+}
+```
+
+<Criteria>
+- Four predicted lines before running, and a note for each wrong guess.
+- A one-line explanation of why `==` and `equals` differ here.
+</Criteria>
+<Hint>In Java, `==` on objects compares whether they are the same object. `new String(...)` always makes a new one.</Hint>
+<Solution>
+Our run printed:
+
+```text title="output (OpenJDK 21.0.12.1)"
+false
+true
+[20]
+1
+```
+
+`==` compared two different String objects, so it was false, while `equals` compared their text. `xs.remove(Integer.valueOf(10))` removed the element equal to 10; `xs.remove(10)` would have meant "remove the element at index 10". The array started as three zeros, and one slot was incremented.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Translate a Java class and a visitor into Kotlin">
+Take the Java file below and translate it into Kotlin so that both print exactly the same output. Use a function parameter instead of the anonymous class, and decide what to do about the `throws Exception`.
+
+```java title="Core.java"
+// Core task, the Java side: an interface, an anonymous class and a checked exception.
+public class Core {
+    interface Visitor { void visit(String prayer, int minutes); }
+
+    static class Schedule {
+        private final String[] names = {"Fajr", "Dhuhr", "Asr"};
+        private final int[] minutes = {295, 735, 930};
+
+        void forEach(Visitor v) {
+            for (int i = 0; i < names.length; i++) v.visit(names[i], minutes[i]);
+        }
+
+        int minutesOf(String name) throws Exception {
+            for (int i = 0; i < names.length; i++) {
+                if (names[i].equals(name)) return minutes[i];
+            }
+            throw new Exception("unknown prayer: " + name);
+        }
+    }
+
+    public static void main(String[] args) {
+        Schedule s = new Schedule();
+        s.forEach(new Visitor() {
+            @Override
+            public void visit(String prayer, int minutes) {
+                System.out.println(prayer + " at " + minutes / 60 + ":" + String.format("%02d", minutes % 60));
+            }
+        });
+        try {
+            System.out.println(s.minutesOf("Asr"));
+            System.out.println(s.minutesOf("Maghrib"));
+        } catch (Exception e) {
+            System.out.println("error: " + e.getMessage());
+        }
+    }
+}
+```
+
+<Criteria>
+- The Kotlin program prints the same five lines as the Java one.
+- The Kotlin class has no interface and no `throws`.
+- You can say why the Java version needed the `try`/`catch` and the Kotlin one still uses it.
+</Criteria>
+<Hint>`names.indices` gives the indexes, and a parameter of type `(String, Int) -> Unit` replaces the interface.</Hint>
+<Solution>
+```kotlin title="Core.kt"
+// Core task, the Kotlin translation: a class with lists, a lambda parameter, and an exception that needs no throws clause.
+class Schedule {
+    private val names = listOf("Fajr", "Dhuhr", "Asr")
+    private val minutes = listOf(295, 735, 930)
+
+    fun forEach(visit: (String, Int) -> Unit) {
+        for (i in names.indices) visit(names[i], minutes[i])
+    }
+
+    fun minutesOf(name: String): Int {
+        val i = names.indexOf(name)
+        if (i < 0) throw Exception("unknown prayer: $name")
+        return minutes[i]
+    }
+}
+
+fun main() {
+    val s = Schedule()
+    s.forEach { prayer, minutes ->
+        println("$prayer at ${minutes / 60}:${"%02d".format(minutes % 60)}")
+    }
+    try {
+        println(s.minutesOf("Asr"))
+        println(s.minutesOf("Maghrib"))
+    } catch (e: Exception) {
+        println("error: ${e.message}")
+    }
+}
+```
+
+Both programs, compiled and run here, printed the same five lines:
+
+```text title="output (Java 21 and Kotlin 2.3.20)"
+Fajr at 4:55
+Dhuhr at 12:15
+Asr at 15:30
+930
+error: unknown prayer: Maghrib
+```
+
+The Java compiler required the `try`/`catch` (or a `throws` on `main`) because `minutesOf` declares a checked exception. Kotlin does not force it, but the failure is real, so the program still catches it.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Model GeneratedPluginRegistrant with fake plugins">
+Read `android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java` in the repository (read only, do not edit; the file exists after the Flutter tool has run, and Git ignores it). In a standalone Kotlin file write a `FakeEngine` and three fake plugins, one of which throws when constructed, and a `registerWith` function that adds each plugin inside its own `try`/`catch`, so one failing plugin does not stop the others. Print the registered plugin names and the error lines.
+
+<Criteria>
+- Two plugins registered, and one error line naming the plugin that failed.
+- The third plugin is registered even though the second failed.
+- You can say, in one sentence, why each plugin has its own `try`/`catch`.
+</Criteria>
+<Hint>Put the `add` call, including the constructor, inside the `try`. The constructor runs there.</Hint>
+<Solution>
+```kotlin title="Challenge.kt"
+// Challenge: the shape of the generated Android GeneratedPluginRegistrant, with fake plugins.
+// Each plugin is added inside its own try/catch, so one failing plugin does not stop the others.
+interface Plugin { val name: String }
+
+class GoodPlugin(override val name: String) : Plugin
+class BrokenPlugin(override val name: String) : Plugin {
+    init { throw IllegalStateException("cannot start $name") }
+}
+
+class FakeEngine {
+    val plugins = mutableListOf<Plugin>()
+    fun add(p: Plugin) { plugins.add(p) }
+}
+
+fun registerWith(engine: FakeEngine, log: MutableList<String>) {
+    try {
+        engine.add(GoodPlugin("adhan_engine"))
+    } catch (e: Exception) {
+        log.add("Error registering plugin adhan_engine: ${e.message}")
+    }
+    try {
+        engine.add(BrokenPlugin("audio_service"))
+    } catch (e: Exception) {
+        log.add("Error registering plugin audio_service: ${e.message}")
+    }
+    try {
+        engine.add(GoodPlugin("camera"))
+    } catch (e: Exception) {
+        log.add("Error registering plugin camera: ${e.message}")
+    }
+}
+
+fun main() {
+    val engine = FakeEngine()
+    val log = mutableListOf<String>()
+    registerWith(engine, log)
+    println("registered: ${engine.plugins.map { it.name }}")
+    log.forEach { println(it) }
+}
+```
+
+```text title="output (kotlinc 2.3.20 on Java 21)"
+registered: [adhan_engine, camera]
+Error registering plugin audio_service: cannot start audio_service
+```
+
+Each plugin has its own `try`/`catch` because the constructor of one plugin can fail, and the engine should still start with the others. This fake only models the shape; the real file registers real plugins with a real `FlutterEngine`.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What did javac require when we called a method that declares a checked exception?"
+	options={['Nothing', 'That we catch it or declare throws', 'That we add @Override', 'That we make the method static']}
+	answer={1}
+	explain="Our E1.java did not compile until the call was caught or the caller declared throws. In Kotlin and Dart this is not required."
+/>
+<Question
+	id="q2"
+	prompt="What is an anonymous class used for in old Android code?"
+	options={['To hide a class from other files', 'To declare and create an implementation of an interface at one place, usually a listener', 'To make a field private', 'To avoid type erasure']}
+	answer={1}
+	explain="The Oracle tutorial says anonymous classes let you declare and instantiate a class at the same time, which is the shape of an Android click listener."
+/>
+<Question
+	id="q3"
+	prompt="Our Java and Kotlin programs printed 'same class: true' for a List<String> and a List<Integer>. Why?"
+	options={['The two lists had the same contents', 'Type erasure removes the type arguments at run time', 'Kotlin copies Java lists', 'It is a bug in the lab']}
+	answer={1}
+	explain="The Oracle tutorial says the compiler replaces type parameters with their bounds or Object, so no new classes are created for parameterized types."
+/>
+<Question
+	id="q4"
+	prompt="What does Kotlin call the type of a Java method's return value that has no nullability annotation?"
+	options={['A nullable type', 'A non-null type', 'A platform type', 'A raw type']}
+	answer={2}
+	explain="The Kotlin page calls Java declaration types platform types: Kotlin reports no nullability errors on them at compile time, but a call may fail at run time."
+/>
+<Question
+	id="q5"
+	prompt="How does Kotlin let you use a Java class with getCount() and setCount(int)?"
+	options={['As a property named count', 'As two functions only', 'It does not allow it', 'As a field named getCount']}
+	answer={0}
+	explain="The Kotlin page says methods that follow the Java conventions for getters and setters are represented as properties, and our use.kt wrote c.count = 3."
+/>
+<Question
+	id="q6"
+	prompt="What did the repository's Android side contain in Java at the time of our scan?"
+	options={['A hand-written MainActivity.java', 'No tracked Java file, but a generated, Git-ignored GeneratedPluginRegistrant.java', 'Twenty hand-written Java services', 'Java in the pubspec.yaml']}
+	answer={1}
+	explain="MainActivity is Kotlin. The only Java we found in the project folder was the file the Flutter tool generates, which android/.gitignore ignores."
+/>
+</Quiz>
+
+## Further reading
+
+- [Anonymous Classes (The Java Tutorials)](https://docs.oracle.com/javase/tutorial/java/javaOO/anonymousclasses.html)
+- [Lambda Expressions (The Java Tutorials)](https://docs.oracle.com/javase/tutorial/java/javaOO/lambdaexpressions.html)
+- [The Catch or Specify Requirement (The Java Tutorials)](https://docs.oracle.com/javase/tutorial/essential/exceptions/catchOrDeclare.html)
+- [Type Erasure (The Java Tutorials)](https://docs.oracle.com/javase/tutorial/java/generics/erasure.html)
+- [Annotations basics (The Java Tutorials)](https://docs.oracle.com/javase/tutorial/java/annotations/basics.html)
+- [JEP 358: Helpful NullPointerExceptions](https://openjdk.org/jeps/358)
+- [Calling Java from Kotlin](https://kotlinlang.org/docs/java-interop.html)
+- [Nullable (androidx.annotation, Android reference)](https://developer.android.com/reference/androidx/annotation/Nullable)
+
+## Feeds into
+
+<FeedsInto>
+In **M9** you will read Android code written by other people before you wire alarms, and some of it may be Java. After this lesson you can open a Java file, find its getters, listeners, `throws` clauses and nullable returns, and tell which of them your Kotlin code must handle. The next lesson does the same for Objective-C on the iOS side.
+</FeedsInto>

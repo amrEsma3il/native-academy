@@ -500,7 +500,7 @@ sw/coll_err.swift:2:9: error: cannot use mutating member on immutable value: 'nu
 - هو يسلّم نسخًا أصلًا. يخزّن `lib/core/utilits/services/audio_service/unified_audio_handler.dart` القيمة `_surahQueue = List.unmodifiable(items)`، ويكشف `lib/config/theme/app_colors.dart` القيمة `Map.unmodifiable(_colors)` باسم `asMap`. وهذه نسخ Dart من العادة التي يعلّمها هذا الدرس.
 - يستعمل `Iterable.fold` حقيقية في `lib/core/utilits/widgets/player_body_layout.dart`: `slots.fold<double>(0, (sum, slot) => sum + slot.$3)` يجمع أوزان خانات التخطيط، مع record (`$3`) لكل خانة.
 - ينهي سلاسل كثيرة بـ `.toList()`: 97 استدعاءً في كود `lib/` غير المولَّد، أغلبها بعد `map` أو `where`، لأن `map` في Dart كسولة وقائمة الـ widgets تحتاج قائمة حقيقية.
-- تظهر عناصر spread في 18 سطرًا تبدأ بـ `...` في كود `lib/` غير المولَّد، وكثيرًا ما تحوي literals القوائم عناصر `if` في ملفات الواجهة.
+- تظهر عناصر spread في أسطر كثيرة تبدأ بـ `...` في كود `lib/` غير المولَّد، وكثيرًا ما تحوي literals القوائم عناصر `if` في ملفات الواجهة.
 
 ## جرّبها بنفسك
 

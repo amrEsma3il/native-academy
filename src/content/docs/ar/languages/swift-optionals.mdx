@@ -12,7 +12,7 @@ appliesTo:
   kotlin: "lab: kotlinc 2.3.20 on a Java 21 runtime"
   swift: "lab: Swift 6.2.4, compiled in Swift 5 and Swift 6 language modes"
 verified_on: 2026-11-12
-concepts: [null-safety]
+concepts: [null-safety, swift-optional-binding, swift-failable-init]
 feedsInto: [M1]
 ---
 
@@ -35,7 +35,7 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 ## لماذا يوجد هذا كله؟ ولمحة من التاريخ
 
-عرض الدرس B3 الجانب الخاص بـ Kotlin من هذه الفكرة. تقول صفحة الأساسيات في Swift إنها تعالج غياب القيمة بأنواع optional: الـ optional يقول إما «هناك قيمة وهي x» وإما «لا توجد قيمة أصلًا». وتضيف أنه يضمن أن يتحقق الكود دائمًا من غياب القيمة قبل استعمالها، وأن القيمة غير الاختيارية مضمون ألا تغيب أبدًا. وتقارنها الصفحة نفسها بـ Objective-C: هناك `nil` مؤشر إلى كائن غير موجود؛ أما في Swift فـ `nil` ليس مؤشرًا بل غياب قيمة من نوع معيّن، ويمكن أن يكون الـ optional من أي نوع `nil` لا أنواع الكائنات فقط. وتقول صفحة المكتبة القياسية عن `Optional` إنه enum له حالتان: `none` و`some(Wrapped)`، وإن `Int?` طريقة أخرى لكتابة `Optional<Int>`. فالـ optional نوع عادي لا علامة خاصة. ويستعمل كود iOS في المشروع الأمر نفسه: يظهر `guard let` في `AppDelegate.swift`، وتستعمل ملفات Adhan كلًّا من `if let` و`guard let` و`as?` و`??`.
+عرض الدرس B3 الجانب الخاص بـ Kotlin من هذه الفكرة. تقول صفحة الأساسيات في Swift إنها تعالج غياب القيمة بأنواع optional: الـ optional يقول إما «هناك قيمة هي x» وإما «لا توجد قيمة أصلًا». وتضيف أنه يضمن أن يتحقق الكود دائمًا من غياب القيمة قبل استعمالها، وأن القيمة غير الاختيارية مضمون ألا تغيب أبدًا. وتقارنها الصفحة نفسها بـ Objective-C: هناك `nil` مؤشر إلى كائن غير موجود؛ أما في Swift فـ `nil` ليس مؤشرًا بل غياب قيمة من نوع معيّن، ويمكن أن يكون الـ optional من أي نوع `nil` لا أنواع الكائنات فقط. وتقول صفحة المكتبة القياسية عن `Optional` إنه enum له حالتان: `none` و`some(Wrapped)`، وإن `Int?` طريقة أخرى لكتابة `Optional<Int>`. فالـ optional نوع عادي لا علامة خاصة. ويستعمل كود iOS في المشروع الأمر نفسه: يظهر `guard let` في `AppDelegate.swift`، وتستعمل ملفات Adhan كلًّا من `if let` و`guard let` و`as?` و`??`.
 
 ## خطوة بخطوة
 
@@ -289,6 +289,8 @@ crash/crash.swift:3: Fatal error: Unexpectedly found nil while unwrapping an Opt
 </TabItem>
 </Tabs>
 
+*كيف تقرأ رسائل الانهيار أعلاه: هكذا بدت كل رسالة حين شغّلناها (Swift 6.2.4 وDart 3.12.2 وkotlinc 2.3.20 على Java 21). هذه النصوص غير مضمونة وليست سلوكًا موثَّقًا، وقد تتغير بين الإصدارات، فلا تعتمد عليها في الكود أو الاختبارات.*
+
 لوحظ عند التشغيل هنا: طبعت البرامج الثلاثة الأسطر التسعة نفسها، وترجم ملف Swift بلا تحذير في وضعي اللغة، وانهارت علامات `!` الثلاث كلها بعد طباعة `before`. ورسالة Swift تسمّي المشكلة بوضوح.
 
 ## المزيد من Swift: أجزاء لا يقابلها سطر واحد
@@ -395,7 +397,7 @@ bad is nil: true
 </Callout>
 
 <Callout type="tip" title="اختصار اسم if let">
-ترجمت `if let m { ... }` في وضعي اللغة عندنا مع Swift 6.2.4. ويكتبها الكود الأقدم `if let m = m`. ولم يُبحث عن إصدار Swift الذي أدخل الاختصار <Verify note="the version that added the shorthand was not checked" />، فاستعمل الصيغة الطويلة إن كان عليك دعم مترجم أقدم.
+ترجمت `if let m { ... }` في وضعي اللغة عندنا مع Swift 6.2.4. ويكتبها الكود الأقدم `if let m = m`. وقد أدخل الاختصار المقترح SE-0345 وحالته "Implemented (Swift 5.7)"، فاستعمل الصيغة الطويلة إن كان عليك دعم مترجم أقدم.
 </Callout>
 
 ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
@@ -403,7 +405,7 @@ bad is nil: true
 - جانبا Kotlin وDart، و`guard let` الواحدة في `AppDelegate.swift`، في البطاقة أدناه.
 - تستعمل ملفات Adhan في Swift `if let` في `AdhanNotificationCenterDelegate.swift` و`guard let` في `AdhanPlayer.swift` و`as?` مع `??` في `IosAdhanBridge.swift`، و`init?(userInfo:)` فاشلة في `AdhanNotificationPayload`. وبحثٌ في `ios/Runner` عن فك إجباري (`x!`) لم يجد شيئًا.
 
-<RepoSnapshot keys={['nullable_usage', 'ios_swift_version']} />
+<RepoSnapshot keys={['nullable_usage', 'ios_optional_usage', 'ios_swift_version']} />
 
 ## جرّبها بنفسك
 
