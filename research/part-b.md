@@ -29,7 +29,7 @@ Both archives were verified against GitHub's published asset digest (same origin
 
 Inputs and devices found (read-only):
 - Android: a debug APK of the dev flavor exists (built by the owner). No built iOS `.app` or IPA exists (`build/ios` holds only `XCBuildData`), so the iOS anatomy lesson needs the owner to produce one, or it stays docs-only for the Mach-O tools.
-- One physical Android device is attached (serial `41bdebfb`; not touched, root status unknown). The only AVD is `Medium_Phone_API_37.0` on a `google_apis_playstore` image (Play Store images cannot be rooted). Xcode simulators exist; there is no jailbreak-capable iOS device. Dynamic-analysis (Frida, objection) is therefore docs-only unless the owner provides a rooted device or a non-Play AVD. This is the single open question in the session report.
+- One physical Android device is attached (not touched, root status unknown). The only AVD is `Medium_Phone_API_37.0` on a `google_apis_playstore` image (Play Store images cannot be rooted). Xcode simulators exist; there is no jailbreak-capable iOS device. Dynamic-analysis (Frida, objection) is therefore docs-only unless the owner provides a rooted device or a non-Play AVD. This is the single open question in the session report.
 - sqlite3, javac and clang are installed, so A22 and the Java and Objective-C reading lessons can run real examples.
 
 ## Source notes for the new concept rows (verified_on 2026-11-07)

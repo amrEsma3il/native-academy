@@ -161,28 +161,35 @@ parts:
         level: beginner
         timeMinutes: 40
         prerequisites: [fundamentals/persistence-kinds]
-        status: planned
+        status: done
       - slug: caching-and-offline-first
         title_en: "Caching and offline-first: HTTP cache, ETag, TTL, single source of truth"
         title_ar: "التخزين المؤقت والعمل دون اتصال: ذاكرة HTTP وETag وTTL ومصدر الحقيقة الواحد"
         level: intermediate
         timeMinutes: 40
         prerequisites: [fundamentals/networking-http-json, fundamentals/sql-fundamentals]
-        status: planned
+        status: done
       - slug: api-design-auth-pagination
         title_en: "API design for mobile: REST conventions, auth and token refresh, pagination, retry, errors"
         title_ar: "تصميم الـ API للموبايل: REST والمصادقة وتجديد الرمز والترقيم وإعادة المحاولة والأخطاء"
         level: intermediate
         timeMinutes: 40
         prerequisites: [fundamentals/networking-http-json, fundamentals/security-basics]
-        status: planned
+        status: done
       - slug: crash-reporting-analytics
         title_en: "Crash reporting and analytics (Crashlytics as the running example)"
         title_ar: "تقارير الأعطال والتحليلات (مع Crashlytics مثالًا)"
         level: beginner
         timeMinutes: 30
         prerequisites: [fundamentals/anr-and-watchdog, fundamentals/packaging-signing-distribution]
-        status: planned
+        status: done
+      - slug: screen-density-and-scaling
+        title_en: "Screen size, pixel density and scaling: dp, points, @2x/@3x and devicePixelRatio"
+        title_ar: "حجم الشاشة وكثافة البكسلات والتحجيم: dp والنقاط وصور @2x/@3x وdevicePixelRatio"
+        level: beginner
+        timeMinutes: 40
+        prerequisites: [fundamentals/rendering-pipeline]
+        status: done
   - id: B
     folder: languages
     title_en: "Languages"
@@ -431,6 +438,13 @@ parts:
         timeMinutes: 30
         prerequisites: [android/compose-state-recomposition]
         status: planned
+      - slug: responsive-adaptive-android
+        title_en: "Responsive and adaptive layouts on Android: window size classes, ConstraintLayout, qualifiers vs Compose"
+        title_ar: "التخطيطات المتجاوبة والتكيفية في Android: أصناف حجم النافذة وConstraintLayout والمؤهِّلات مقابل Compose"
+        level: intermediate
+        timeMinutes: 50
+        prerequisites: [android/compose-modifiers-layouts, fundamentals/screen-density-and-scaling]
+        status: done
       - slug: compose-lists-pagers
         title_en: "Lazy lists and pagers"
         title_ar: "القوائم الكسولة والـ Pagers"
@@ -751,6 +765,13 @@ parts:
         timeMinutes: 30
         prerequisites: [ios/swiftui-observation]
         status: planned
+      - slug: responsive-adaptive-ios
+        title_en: "Responsive and adaptive layouts on iOS: Auto Layout, size classes, ViewThatFits, NavigationSplitView"
+        title_ar: "التخطيطات المتجاوبة والتكيفية في iOS: Auto Layout وأصناف الحجم وViewThatFits وNavigationSplitView"
+        level: intermediate
+        timeMinutes: 50
+        prerequisites: [ios/swiftui-layout, fundamentals/screen-density-and-scaling]
+        status: done
       - slug: swiftui-lists
         title_en: "Lists and lazy stacks"
         title_ar: "القوائم والـ lazy stacks"

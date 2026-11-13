@@ -1,0 +1,970 @@
+---
+title: "تصميم الـ API للموبايل: REST والمصادقة وتجديد الرمز والترقيم وإعادة المحاولة والأخطاء"
+description: "كيف يتحدث تطبيق الموبايل مع API منضبط: الطرق ورموز الحالة، وaccess token وrefresh token، والترقيم بالـ cursor مقابل الـ offset، وإعادة المحاولة مع backoff وjitter، ومفاتيح idempotency، وشكل واحد للأخطاء، كل ذلك مُشغَّل فعلًا على خادم محلي بـ Dart وKotlin وSwift."
+kind: lesson
+goal: "أن تشرح لماذا ينزاح الترقيم بالـ offset ولا ينزاح الترقيم بالـ cursor، وتجدد access token منتهيًا مرة واحدة دون سباق، وتعيد محاولة فشل عابر مع exponential backoff وjitter، وتجعل طلب POST آمنًا للتكرار، وتقرأ جسم خطأ متسقًا."
+level: intermediate
+timeMinutes: 40
+prerequisites: [fundamentals/networking-http-json, fundamentals/security-basics]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Dio 5; the lab used dart:io only, Dart 3.12.2)"
+  android: "API 24+ (OkHttp Authenticator and the Paging library are docs-only; the lab used java.net.http on Java 21, kotlinc 2.3.20)"
+  ios: "15+ (URLSession async API; the lab ran with Swift 6.2.4 in language modes 5 and 6)"
+verified_on: 2026-11-13
+concepts: [api-pagination, token-refresh, retry-backoff, idempotency-key, error-body-shape, secure-storage]
+feedsInto: [M6]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+الـ API مثل قائمة مطعم لها قواعد: تطلب بطريقة (method) ومسار (path)، وتُبرز سوارًا (الـ access token) ينتهي لكن يمكن تجديده مرة واحدة بتذكرة أطول عمرًا (الـ refresh token)، وتصلك القوائم الطويلة على دفعات صغيرة، وحين يكون المطبخ مشغولًا يقول ذلك بطريقة معيارية فتنتظر مدة تزداد وفيها شيء من العشوائية قبل أن تسأل ثانية.
+
+## Why it exists, and a short history
+
+تطبيق الموبايل عميل (client) لخادم يملكه غيرك، عبر شبكة تنقطع، ولا يُسمح له أن يحتفظ بكلمة مرور إلى الأبد. لذلك نشأت حول HTTP عادات مستقرة. تحدد RFC 9110 («HTTP Semantics»، يونيو 2022) معنى الطرق ورموز الحالة: `GET` آمنة، و`PUT` و`DELETE` هما idempotent (تكرارهما له أثر إرسالهما مرة واحدة)، و`POST` ليست هذا ولا ذاك، والرد `401` يجب أن يحمل ترويسة `WWW-Authenticate`، والرد `503` قد يحمل `Retry-After`. وتصف RFC 6749 (OAuth 2.0، أكتوبر 2012) الـ access token والـ refresh token، وتسمّي RFC 6750 الخطأ `invalid_token` الذي يستعمله خادم الـ bearer token. وتعرّف RFC 9457 (يوليو 2023) شكلًا قياسيًا لأجسام الأخطاء هو «problem details».
+
+لكن هذه المعايير لا تقول لمطوّر الموبايل ماذا يفعل حين تفشل شاشتان في اللحظة نفسها، أو حين تتغير القائمة والمستخدم يمرّرها، أو حين يُرسَل ضغط واحد مرتين. هذا هو الفراغ الذي يملؤه الدرس بخمس أفكار صغيرة يحتاجها كل عميل API حقيقي.
+
+## Step by step
+
+نعرّف الكلمات أولًا:
+- **اصطلاحات REST**: المسار يسمّي شيئًا (`/items` و`/orders`)، والطريقة تقول ما نفعله به، ورمز الحالة يقول ما حدث. وهي اصطلاحات لا قانون.
+- **Access token (رمز الوصول)**: بيانات اعتماد قصيرة العمر تُرسَل في الترويسة `Authorization: Bearer <token>`.
+- **Refresh token (رمز التجديد)**: بيانات اعتماد أطول عمرًا لا تُستعمل إلا للحصول على access token جديد. وتقول RFC 6749 إن الخادم قد يصدر refresh token جديدًا مع الـ access token الجديد، وعندها يجب أن يتخلص العميل من القديم.
+- **Token rotation (تدوير الرمز)**: يقبل الخادم كل refresh token مرة واحدة فقط. وفي التجربة يردّ على الرمز القديم بـ `400` مع `invalid_grant`.
+- **Single flight (رحلة واحدة)**: حين تحتاج عدة طلبات الشيء نفسه معًا، ينفذ واحد منها العمل وينتظر الباقون نتيجته.
+- **Offset pagination**: تطلب `offset=3&limit=3` أي «تجاوز ثلاثة وأعطني ثلاثة».
+- **Cursor (keyset) pagination**: تطلب «العناصر بعد هذا العنصر»؛ ويعيد الخادم `next_cursor` تستعمله للصفحة التالية، وقيمته `null` عند النهاية.
+- **Backoff (التراجع)**: تنتظر أطول بعد كل فشل. و**Exponential** تعني أن السقف يتضاعف في كل مرة. و**Jitter** تعني أن الانتظار الفعلي عشوائي تحت ذلك السقف كي لا يعيد ألف عميل المحاولة في اللحظة نفسها. ويشرح السبب مقال «Timeouts, retries, and backoff with jitter» في AWS Builders' Library.
+- **Idempotency key**: قيمة فريدة يضعها العميل في ترويسة كي يعرف الخادم أن طلب `POST` مكرر.
+- **Error shape (شكل الخطأ)**: بنية متفق عليها للفشل، فيقرأه العميل بالطريقة نفسها في كل مكان.
+
+المختبر خادم Python صغير (`server.py`، من المكتبة القياسية فقط، نحو 100 سطر) يستمع على `http://127.0.0.1:8090`. يقدّم قائمة من عشرة عناصر (المعرّفات من 10 إلى 1) بنمطي الترقيم، ونقطتي login وrefresh تدوّران الرموز، ونقطة `/me` تفحص الـ bearer token، ونقطة `/flaky` ترد `503` مرتين ثم `200`، ونقطة `/orders` تحترم `Idempotency-Key`. هو خادم للتعليم لا نموذج لخادم إنتاج. وتشغّل ثلاثة عملاء (Dart وKotlin وSwift) السيناريوهات الثلاثة نفسها عليه: `paginate` و`refresh` و`retry`.
+
+### 1. Pagination: offset drifts, cursor does not
+
+يطلب عميل الـ cursor ثلاثة عناصر في كل مرة ويتبع `next_cursor` حتى يصير `null`. وطبعت العملاء الثلاثة الشيء نفسه:
+
+```text title="paginate (Dart, Kotlin, Swift 5 and Swift 6 printed the same lines)"
+page 1: [10, 9, 8] next_cursor=8
+page 2: [7, 6, 5] next_cursor=5
+page 3: [4, 3, 2] next_cursor=2
+page 4: [1] next_cursor=null
+total 10 items in 4 pages: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+```
+
+والآن القائمة نفسها بينما تتغير البيانات بين الصفحة 1 والصفحة 2. يستعمل `drift.sh` الأداة curl ونقطتي الخادم `/admin/insert` (عنصر جديد في الأعلى) و`/admin/delete` (يحذف العنصر 9):
+
+```sh title="drift.sh"
+# drift.sh: offset versus cursor while the data changes. Run with the lab server (server.py) already started.
+B=http://127.0.0.1:8090
+get() { curl -s "$B$1"; echo; }
+echo "== A. insert between pages"
+get /reset >/dev/null
+echo "offset page 1:"; get "/items?offset=0&limit=3"
+get /admin/insert
+echo "offset page 2:"; get "/items?offset=3&limit=3"
+echo "== B. delete between pages (offset)"
+get /reset >/dev/null
+echo "offset page 1:"; get "/items?offset=0&limit=3"
+get /admin/delete
+echo "offset page 2:"; get "/items?offset=3&limit=3"
+echo "== C. delete between pages (cursor)"
+get /reset >/dev/null
+echo "cursor page 1:"; get "/items?cursor=&limit=3"
+get /admin/delete
+echo "cursor page 2 (cursor=8):"; get "/items?cursor=8&limit=3"
+```
+
+```text title="drift.sh output"
+== A. insert between pages
+offset page 1:
+{"items": [10, 9, 8], "total": 10}
+{"inserted": 11}
+offset page 2:
+{"items": [8, 7, 6], "total": 11}
+== B. delete between pages (offset)
+offset page 1:
+{"items": [10, 9, 8], "total": 10}
+{"deleted": 9}
+offset page 2:
+{"items": [6, 5, 4], "total": 9}
+== C. delete between pages (cursor)
+cursor page 1:
+{"items": [10, 9, 8], "next_cursor": "8"}
+{"deleted": 9}
+cursor page 2 (cursor=8):
+{"items": [7, 6, 5], "next_cursor": "5"}
+```
+
+اقرأ بتمهل. القائمة مرتبة من الأحدث: `10, 9, 8, 7, ...`. في الحالة A يُدرَج العنصر الجديد 11 في الأعلى بعد الصفحة 1، فينزلق كل شيء موضعًا واحدًا إلى الأسفل، فيعيد `offset=3` القيمة `[8, 7, 6]`: **العنصر 8 يظهر مرتين** (تكرار). وفي الحالة B يُحذف العنصر 9 بعد الصفحة 1، فينزلق كل شيء موضعًا إلى الأعلى، فيعيد `offset=3` القيمة `[6, 5, 4]`: **العنصر 7 لا يظهر أبدًا** (تخطٍّ). وفي الحالة C يقول الـ cursor «بعد 8» فلا يغيّر الحذف شيئًا، وتكون الصفحة `[7, 6, 5]`. القاعدة: الإدراج قبل الموضع الحالي يسبب تكرارًا، والحذف قبله يسبب تخطيًا، لأن الـ offset يعدّ المواضع والمواضع تحركت.
+
+### 2. Auth: one refresh, one retry
+
+مسار الطلب الذي يحمل bearer token:
+1. أرسل الطلب مع `Authorization: Bearer <access>`.
+2. إذا جاء الرد `401` فجدّد الرموز **مرة واحدة** (`POST /refresh` مع الـ refresh token).
+3. أعد **الطلب نفسه مرة واحدة** بالـ access token الجديد.
+4. إذا جاء `401` ثانية فتوقف واعرض شاشة تسجيل الدخول. لا تكرر في حلقة أبدًا.
+
+هكذا ردّ خادم المختبر على رمز منتهٍ (curl 8.7.1 على خادم Python):
+
+```text title="curl against the lab server (looked like this; the exact text is not guaranteed)"
+$ curl -s -X POST /login
+{"access_token": "A1", "refresh_token": "R1", "expires_in": 900}
+$ curl -s -i -H "Authorization: Bearer A1" /me
+HTTP/1.0 200 OK
+{"user": "amr", "token": "A1"}
+
+$ (after /expire) curl -i -H "Authorization: Bearer A1" /me
+HTTP/1.0 401 Unauthorized
+WWW-Authenticate: Bearer error="invalid_token"
+{"error": {"code": "invalid_token", "message": "The access token expired"}}
+
+$ curl -s -X POST -d {"refresh_token":"R1"} /refresh
+{"access_token": "A2", "refresh_token": "R2", "expires_in": 900}
+$ same again with the OLD refresh token R1
+HTTP/1.0 400 Bad Request
+{"error": "invalid_grant"}
+
+$ curl -i /flaky (three times)
+HTTP/1.0 503 Service Unavailable
+Retry-After: 0
+HTTP/1.0 503 Service Unavailable
+Retry-After: 0
+HTTP/1.0 200 OK
+```
+
+السطر `WWW-Authenticate: Bearer error="invalid_token"` هو ما تشترطه RFC 9110 في الرد `401`، وقيمة `invalid_token` تعرّفها RFC 6750. وسطور الأوامر تحذف عنوان الأساس `http://127.0.0.1:8090`. وسطر الحالة `HTTP/1.0` يأتي من خادم Python لا من HTTP نفسه.
+
+الحالة الصعبة هي أن يفشل طلبان معًا. مع تدوير الـ refresh token ينجح التجديد الأول فيتحول `R1` إلى `R2`، ويُرفض أي تجديد ثانٍ ما زال يحمل `R1`. يشغّل عملاء المختبر طلبين معًا. أولًا النسخة **الساذجة** بلا single flight:
+
+```text title="refresh naive (Dart). Which request is rejected varies by client and by run."
+request A: 401 (Bearer error="invalid_token"), refreshing
+request B: 401 (Bearer error="invalid_token"), refreshing
+request B: refresh rejected: 400 invalid_grant
+statuses: [200, 401]
+server saw refresh calls: 2, rejected: 1
+```
+
+طبع Kotlin القيمة `[401, 200]` (رُفض الطلب A)، وكذلك Swift 5، أما Swift 6 وDart فطبعا `[200, 401]`. هذا سباق (race): النتيجة تتبع التوقيت، فشغّله عدة مرات على جهازك. والآن نسخة الـ single flight في التشغيلات الأربع:
+
+```text title="refresh with single flight (Dart, Kotlin, Swift 5, Swift 6)"
+request A: 401 (Bearer error="invalid_token"), refreshing
+request B: 401 (Bearer error="invalid_token"), refreshing
+statuses: [200, 200]
+server saw refresh calls: 1, rejected: 0
+```
+
+تلقى الطلبان كلاهما `401`، لكن تجديدًا واحدًا فقط وصل إلى الخادم، ونجح الطلبان. وتفعل اللغات الثلاث ذلك بأداة كل منصة: `Future` مخزَّنة في Dart، وكتلة `synchronized` مع فحص «هل الرمز الذي فشلت به ما زال هو الحالي؟» في Kotlin، و`actor` يحمل `Task` جارية في Swift.
+
+### 3. Retry with exponential backoff and full jitter
+
+أعد المحاولة فقط لما يصح تكراره وفي الأعطال العابرة مثل `503` و`429` وانتهاء المهلة. يستعمل المختبر أساسًا 100 ms وسقفًا 1000 ms و«full jitter»: انتظر زمنًا عشوائيًا بين 0 والسقف، والسقف هو `min(cap, base * 2^(attempt-1))`. ولكي تتطابق المخرجات في كل تشغيل، تستعمل العملاء مولّد أرقام عشوائية صغيرًا بـ seed ثابت (linear congruential generator وseed يساوي 42) بدل مولّد حقيقي.
+
+```text title="retry (Dart, Kotlin, Swift 5, Swift 6 printed the same lines)"
+attempt 1: 503, retry-after=0, ceiling 100 ms, wait 79 ms
+attempt 2: 503, retry-after=0, ceiling 200 ms, wait 122 ms
+attempt 3: 200 ok
+```
+
+أرسل الخادم `Retry-After: 0`. تقول RFC 9110 إن القيمة إما تاريخ HTTP أو عدد ثوانٍ للانتظار. والعميل الذي يحترمها ينتظر على الأقل هذه المدة. يطبعها المختبر لكن انتظار الـ jitter عنده أطول من صفر أصلًا، فتظهر أهميتها في المهمة `core-1`.
+
+### 4. Idempotency: make a POST safe to repeat
+
+إذا انتهت مهلة `POST /orders`، فهل تم الطلب؟ لا تعرف، وقد تنشئ إعادة المحاولة العمياء طلبًا ثانيًا. تتيح ترويسة `Idempotency-Key`، وهي قيمة فريدة يولّدها العميل لكل فعل من المستخدم، أن يردّ الخادم على التكرار بنتيجة الطلب الأول. وتوثق واجهة Stripe هذا الاصطلاح. وللـ IETF مسودة لترويسة قياسية (`draft-ietf-httpapi-idempotency-key-header`، النسخة -08 وقت فتحها)؛ وهي Internet-Draft و**ليست** RFC.
+
+```sh title="idem.sh"
+# idem.sh: a repeated POST with and without an Idempotency-Key. Run with server.py already started.
+B=http://127.0.0.1:8090
+curl -s -X POST -H 'Idempotency-Key: k1' $B/orders; echo
+curl -s -X POST -H 'Idempotency-Key: k1' $B/orders; echo
+curl -s -X POST $B/orders; echo
+curl -s $B/stats; echo
+```
+
+```text title="idem.sh output"
+{"order": 1, "replayed": false}
+{"order": 1, "replayed": true}
+{"order": 2, "replayed": false}
+{"refresh_calls": 0, "refresh_rejected": 0, "flaky_hits": 0, "order_count": 2, "access": "A1", "refresh": "R1"}
+```
+
+أعاد المفتاح `k1` نفسه الطلب 1 مع `"replayed": true` في المرة الثانية، بينما أنشأ الطلب الخالي من المفتاح الطلب 2. ولّد المفتاح عند ضغطة المستخدم، واحتفظ به لإعادات تلك الضغطة، واستعمل مفتاحًا جديدًا للضغطة التالية.
+
+### 5. One error shape
+
+اختر شكل JSON واحدًا لكل فشل واستعمله في كل مكان. يستعمل المختبر `{"error": {"code": "invalid_token", "message": "The access token expired"}}`. وتعرّف RFC 9457 شكلًا جاهزًا هو «problem details» يُقدَّم بنوع `application/problem+json` وفيه الحقول `type` و`title` و`status` و`detail` و`instance`. يقرر العميل بحسب رمز الحالة والرمز المقروء آليًا، ولا يعرض إلا الرسالة المكتوبة للإنسان؛ ولا يقارن أبدًا بنص الرسالة لأنه قد يتغير أو يُترجم.
+
+## See it
+
+<Mermaid
+	caption="فشل طلبان معًا. مع single flight ينتظر B تجديد A ثم يعيد كلاهما المحاولة مرة واحدة. وبدونه يحمل تجديد B رمزًا قديمًا فيُرفض."
+	chart={`sequenceDiagram
+    participant A as Request A
+    participant B as Request B
+    participant S as Session
+    participant API as Server
+    A->>API: GET /me (Bearer A1)
+    B->>API: GET /me (Bearer A1)
+    API-->>A: 401 invalid_token
+    API-->>B: 401 invalid_token
+    A->>S: need a refresh
+    B->>S: need a refresh
+    S->>API: POST /refresh (R1), only once
+    API-->>S: A2 + R2
+    S-->>A: new token
+    S-->>B: same new token
+    A->>API: GET /me (Bearer A2)
+    B->>API: GET /me (Bearer A2)
+    API-->>A: 200
+    API-->>B: 200`}
+/>
+
+<Mermaid
+	caption="أي الإخفاقات يجوز للعميل إعادة محاولتها. القرار يعتمد على الطريقة ونوع الفشل، لا على رقم الحالة وحده."
+	chart={`flowchart TD
+    F[Request failed] --> K{Kind of failure}
+    K -->|401| R[Refresh once, retry once, then sign in]
+    K -->|4xx other| N[Do not retry: fix the request]
+    K -->|503 or 429 or timeout| M{Safe to repeat?}
+    M -->|GET, PUT, DELETE, or POST with an Idempotency-Key| W[Wait: Retry-After or backoff with jitter, then retry up to a cap]
+    M -->|POST without a key| X[Do not retry blindly]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['api-pagination', 'token-refresh', 'retry-backoff', 'idempotency-key', 'error-body-shape', 'secure-storage', 'http-client', 'typed-failure']} />
+
+الجزء القابل للتشغيل واحد على المنصات الثلاث: السيناريوهات الثلاثة أعلاه على خادم المختبر، مكتوبة بأدوات HTTP والتزامن الخاصة بكل منصة وبلا أي حزمة خارجية. أما `Authenticator` في OkHttp ومكتبة Paging والـ Android Keystore والـ iOS Keychain فتحتاج تطبيقًا، وهي هنا **docs-only** ومعلَّمة كذلك.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="client.dart (run: dart run client.dart paginate | refresh | refresh naive | retry)"
+// A24 lab client in Dart (dart:io only).
+// Usage: dart run client.dart paginate | refresh [naive] | retry
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+const base = 'http://127.0.0.1:8090';
+final http = HttpClient();
+
+class Reply {
+  Reply(this.status, this.json, this.headers);
+  final int status;
+  final Map<String, dynamic> json;
+  final HttpHeaders headers;
+}
+
+Future<Reply> send(String method, String path, {Map<String, String>? headers, Object? body}) async {
+  final req = await http.openUrl(method, Uri.parse('$base$path'));
+  headers?.forEach(req.headers.set);
+  if (body != null) {
+    final bytes = utf8.encode(jsonEncode(body));
+    req.headers.contentType = ContentType.json;
+    req.contentLength = bytes.length; // the lab server reads Content-Length, not chunked bodies
+    req.add(bytes);
+  }
+  final res = await req.close();
+  final text = await res.transform(utf8.decoder).join();
+  return Reply(res.statusCode, jsonDecode(text) as Map<String, dynamic>, res.headers);
+}
+
+// ---- 1. cursor pagination: follow next_cursor until it is null ----
+Future<void> paginate() async {
+  final all = <int>[];
+  String? cursor = '';
+  var pages = 0;
+  while (cursor != null) {
+    final r = await send('GET', '/items?cursor=$cursor&limit=3');
+    final items = (r.json['items'] as List).cast<int>();
+    pages++;
+    print('page $pages: $items next_cursor=${r.json['next_cursor']}');
+    all.addAll(items);
+    cursor = r.json['next_cursor'] as String?;
+  }
+  print('total ${all.length} items in $pages pages: $all');
+}
+
+// ---- 2. token refresh: one refresh, even when two requests get a 401 together ----
+class Session {
+  Session(this.access, this.refreshToken);
+  String access;
+  String refreshToken;
+  Future<void>? _inFlight; // the single-flight: everyone who needs a refresh awaits this one Future
+  int refreshes = 0;
+
+  Future<void> refresh({required bool single}) {
+    if (single && _inFlight != null) return _inFlight!;
+    final f = _doRefresh();
+    if (single) {
+      _inFlight = f.whenComplete(() => _inFlight = null);
+      return _inFlight!;
+    }
+    return f;
+  }
+
+  Future<void> _doRefresh() async {
+    refreshes++;
+    final r = await send('POST', '/refresh', body: {'refresh_token': refreshToken});
+    if (r.status != 200) throw StateError('refresh rejected: ${r.status} ${r.json['error']}');
+    access = r.json['access_token'] as String;
+    refreshToken = r.json['refresh_token'] as String;
+  }
+
+  // 401 -> refresh once -> retry the SAME request once. A second 401 is returned to the caller.
+  Future<Reply> get(String path, {required bool single, required String name}) async {
+    var r = await send('GET', path, headers: {'Authorization': 'Bearer $access'});
+    if (r.status == 401) {
+      print('$name: 401 (${r.headers.value('www-authenticate')}), refreshing');
+      try {
+        await refresh(single: single);
+      } on StateError catch (e) {
+        print('$name: ${e.message}');
+        return r;
+      }
+      r = await send('GET', path, headers: {'Authorization': 'Bearer $access'});
+    }
+    return r;
+  }
+}
+
+Future<void> refreshDemo(bool naive) async {
+  final login = await send('POST', '/login');
+  final s = Session(login.json['access_token'] as String, login.json['refresh_token'] as String);
+  await send('GET', '/expire');
+  final results = await Future.wait([
+    s.get('/me', single: !naive, name: 'request A'),
+    s.get('/me', single: !naive, name: 'request B'),
+  ]);
+  print('statuses: ${results.map((r) => r.status).toList()}');
+  final stats = (await send('GET', '/stats')).json;
+  print('server saw refresh calls: ${stats['refresh_calls']}, rejected: ${stats['refresh_rejected']}');
+}
+
+// ---- 3. retry with exponential backoff and full jitter (fixed seed => stable output) ----
+class Lcg {
+  Lcg(this.x);
+  int x;
+  int next(int bound) {
+    x = (x * 1103515245 + 12345) & 0x7fffffff;
+    return x % bound;
+  }
+}
+
+Future<void> retryDemo() async {
+  final rng = Lcg(42);
+  const baseMs = 100, capMs = 1000, maxAttempts = 5;
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    final r = await send('GET', '/flaky');
+    if (r.status == 200) {
+      print('attempt $attempt: 200 ok');
+      return;
+    }
+    final ceiling = [capMs, baseMs * (1 << (attempt - 1))].reduce((a, b) => a < b ? a : b);
+    final wait = rng.next(ceiling + 1);
+    print('attempt $attempt: ${r.status}, retry-after=${r.headers.value('retry-after')}, ceiling $ceiling ms, wait $wait ms');
+    await Future<void>.delayed(Duration(milliseconds: wait));
+  }
+  print('gave up after $maxAttempts attempts');
+}
+
+Future<void> main(List<String> args) async {
+  switch (args.first) {
+    case 'paginate':
+      await paginate();
+    case 'refresh':
+      await refreshDemo(args.length > 1 && args[1] == 'naive');
+    case 'retry':
+      await retryDemo();
+  }
+  http.close(force: true);
+}
+```
+
+الـ single flight هو `_inFlight`: يبدأ أول نداء التجديد ويخزّن `Future` الخاصة به؛ ويستلم من يأتي بعده الـ `Future` نفسها، ثم تمسحها `whenComplete`. وفي تطبيق Dio يوضع هذا في interceptor. تذكر صفحة حزمة Dio الصنف `QueuedInterceptor` الذي يعطي الـ interceptors وصولًا متسلسلًا إلى الطلبات؛ وهل يناسب منطق التجديد عندك أمر تجربه بنفسك، فالمختبر لم يستعمل Dio.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Client.kt (run: kotlinc Client.kt -d out, then java -cp out:kotlin-stdlib.jar ClientKt refresh)"
+// A24 lab client in Kotlin (JDK java.net.http only, no libraries).
+// Usage: java -cp out:kotlin-stdlib.jar ClientKt paginate | refresh [naive] | retry
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import kotlin.concurrent.thread
+
+const val BASE = "http://127.0.0.1:8090"
+val http: HttpClient = HttpClient.newHttpClient()
+
+class Reply(val status: Int, val text: String, val headers: Map<String, List<String>>) {
+    // The lab replies are tiny flat JSON, so a regex is enough here. A real app uses a JSON library.
+    fun str(key: String): String? = Regex("\"$key\": \"([^\"]*)\"").find(text)?.groupValues?.get(1)
+    fun ints(key: String): List<Int> =
+        Regex("\"$key\": \\[([^\\]]*)\\]").find(text)?.groupValues?.get(1)
+            ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.map { it.toInt() } ?: emptyList()
+    fun int(key: String): Int? = Regex("\"$key\": (\\d+)").find(text)?.groupValues?.get(1)?.toInt()
+    fun header(name: String): String? = headers[name.lowercase()]?.firstOrNull()
+}
+
+fun send(method: String, path: String, headers: Map<String, String> = emptyMap(), body: String? = null): Reply {
+    val b = HttpRequest.newBuilder(URI.create(BASE + path))
+    headers.forEach { (k, v) -> b.header(k, v) }
+    if (body != null) b.header("Content-Type", "application/json")
+    b.method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body))
+    val r = http.send(b.build(), HttpResponse.BodyHandlers.ofString())
+    return Reply(r.statusCode(), r.body(), r.headers().map())
+}
+
+// ---- 1. cursor pagination ----
+fun paginate() {
+    val all = mutableListOf<Int>()
+    var cursor: String? = ""
+    var pages = 0
+    while (cursor != null) {
+        val r = send("GET", "/items?cursor=$cursor&limit=3")
+        val items = r.ints("items")
+        pages++
+        val next = r.str("next_cursor")
+        println("page $pages: $items next_cursor=${next ?: "null"}")
+        all += items
+        cursor = next
+    }
+    println("total ${all.size} items in $pages pages: $all")
+}
+
+// ---- 2. token refresh with a single flight ----
+class Session(var access: String, var refreshToken: String) {
+    private val lock = Any()
+    class Rejected(msg: String) : Exception(msg)
+
+    // Single flight: take the lock, then check whether the token that failed is STILL the current one.
+    // If another request already refreshed, just use the new token.
+    fun refresh(failedToken: String, single: Boolean) {
+        if (single) synchronized(lock) { if (access == failedToken) doRefresh() } else doRefresh()
+    }
+
+    private fun doRefresh() {
+        val r = send("POST", "/refresh", body = "{\"refresh_token\": \"$refreshToken\"}")
+        if (r.status != 200) throw Rejected("refresh rejected: ${r.status} ${r.str("error")}")
+        access = r.str("access_token")!!
+        refreshToken = r.str("refresh_token")!!
+    }
+
+    fun get(path: String, single: Boolean, name: String, log: MutableList<String>): Reply {
+        val used = access
+        var r = send("GET", path, mapOf("Authorization" to "Bearer $used"))
+        if (r.status == 401) {
+            log += "$name: 401 (${r.header("www-authenticate")}), refreshing"
+            try {
+                refresh(used, single)
+            } catch (e: Rejected) {
+                log += "$name: ${e.message}"
+                return r
+            }
+            r = send("GET", path, mapOf("Authorization" to "Bearer $access"))
+        }
+        return r
+    }
+}
+
+fun refreshDemo(naive: Boolean) {
+    val login = send("POST", "/login")
+    val s = Session(login.str("access_token")!!, login.str("refresh_token")!!)
+    send("GET", "/expire")
+    val logs = listOf(mutableListOf<String>(), mutableListOf())
+    val results = arrayOfNulls<Reply>(2)
+    val threads = listOf("request A", "request B").mapIndexed { i, name ->
+        thread { results[i] = s.get("/me", !naive, name, logs[i]) }
+    }
+    threads.forEach { it.join() }
+    logs.forEach { l -> l.forEach(::println) }       // printed per request so the output order is stable
+    println("statuses: ${results.map { it!!.status }}")
+    val stats = send("GET", "/stats")
+    println("server saw refresh calls: ${stats.int("refresh_calls")}, rejected: ${stats.int("refresh_rejected")}")
+}
+
+// ---- 3. retry with exponential backoff and full jitter (fixed seed) ----
+class Lcg(var x: Long) {
+    fun next(bound: Int): Int {
+        x = (x * 1103515245L + 12345L) and 0x7fffffffL
+        return (x % bound).toInt()
+    }
+}
+
+fun retryDemo() {
+    val rng = Lcg(42)
+    val baseMs = 100; val capMs = 1000; val maxAttempts = 5
+    for (attempt in 1..maxAttempts) {
+        val r = send("GET", "/flaky")
+        if (r.status == 200) { println("attempt $attempt: 200 ok"); return }
+        val ceiling = minOf(capMs, baseMs * (1 shl (attempt - 1)))
+        val wait = rng.next(ceiling + 1)
+        println("attempt $attempt: ${r.status}, retry-after=${r.header("retry-after")}, ceiling $ceiling ms, wait $wait ms")
+        Thread.sleep(wait.toLong())
+    }
+    println("gave up after $maxAttempts attempts")
+}
+
+fun main(args: Array<String>) {
+    when (args[0]) {
+        "paginate" -> paginate()
+        "refresh" -> refreshDemo(args.size > 1 && args[1] == "naive")
+        "retry" -> retryDemo()
+    }
+}
+```
+
+الـ single flight هنا هو كتلة `synchronized` مع فحص `access == failedToken`: ينتظر الخيط الثاني القفل، فيرى أن الرمز الذي فشل به لم يعد هو الحالي، فيتخطى التجديد.
+
+في تطبيق Android حقيقي لن تكتب هذا بيدك. المقطع التالي **docs-only ولم يُصرَّف**. يُستدعى `Authenticator` في OkHttp بعد الرد `401`؛ ويوثق مصدره أنه يعيد طلبًا لاحقًا ببيانات اعتماد جديدة، أو `null` إذا رفض، وأن عليه أن يستسلم إذا كان الطلب قد حمل أصلًا محاولة مصادقة.
+
+```kotlin title="docs-only sketch, not compiled or run"
+class TokenAuthenticator(private val tokens: TokenStore) : Authenticator {
+    override fun authenticate(route: Route?, response: Response): Request? {
+        // Already retried once with a new token? Give up so we never loop.
+        // X-Retried is a marker header invented for this sketch; a real app may count prior responses instead.
+        if (response.request.header("X-Retried") != null) return null
+        return synchronized(this) {
+            val failed = response.request.header("Authorization")?.removePrefix("Bearer ")
+            // If another thread already refreshed, reuse its token; otherwise refresh once.
+            val fresh = if (tokens.access != failed) tokens.access else tokens.refreshBlocking() ?: return null
+            response.request.newBuilder()
+                .header("Authorization", "Bearer $fresh")
+                .header("X-Retried", "1")
+                .build()
+        }
+    }
+}
+```
+
+الصنف `TokenStore` مختلَق لأجل المقطع. والترقيم في التطبيق الحقيقي يستعمل مكتبة Paging (`androidx.paging`) التي توصف بأنها تساعد على تحميل وعرض صفحات من بيانات أكبر. وهي أيضًا docs-only هنا.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="main.swift (run: swiftc -swift-version 6 main.swift -o client && ./client refresh)"
+// A24 lab client in Swift (Foundation URLSession only).
+// Usage: ./client paginate | refresh [naive] | retry
+import Foundation
+
+let base = "http://127.0.0.1:8090"
+
+struct Reply: Sendable {
+    let status: Int
+    let data: Data            // Data is Sendable; [String: Any] is not, so the JSON is parsed on demand
+    let headers: [String: String]
+    var json: [String: Any] { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:] }
+    func str(_ key: String) -> String? { json[key] as? String }
+}
+
+func send(_ method: String, _ path: String, headers: [String: String] = [:], body: String? = nil) async throws -> Reply {
+    var req = URLRequest(url: URL(string: base + path)!)
+    req.httpMethod = method
+    for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+    if let body {
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(body.utf8)
+    }
+    let (data, response) = try await URLSession.shared.data(for: req)
+    let http = response as! HTTPURLResponse
+    var h: [String: String] = [:]
+    for (k, v) in http.allHeaderFields { h[("\(k)").lowercased()] = "\(v)" }
+    return Reply(status: http.statusCode, data: data, headers: h)
+}
+
+// ---- 1. cursor pagination ----
+func paginate() async throws {
+    var all: [Int] = []
+    var cursor: String? = ""
+    var pages = 0
+    while let c = cursor {
+        let r = try await send("GET", "/items?cursor=\(c)&limit=3")
+        let items = r.json["items"] as? [Int] ?? []
+        pages += 1
+        let next = r.json["next_cursor"] as? String
+        print("page \(pages): \(items) next_cursor=\(next ?? "null")")
+        all += items
+        cursor = next
+    }
+    print("total \(all.count) items in \(pages) pages: \(all)")
+}
+
+// ---- 2. token refresh with a single flight (an actor owns the tokens and the in-flight Task) ----
+struct Rejected: Error { let message: String }
+
+actor Session {
+    private(set) var access: String
+    private var refreshToken: String
+    private var inFlight: Task<Void, Error>?
+
+    init(access: String, refreshToken: String) { self.access = access; self.refreshToken = refreshToken }
+
+    func currentAccess() -> String { access }
+
+    func refresh(single: Bool) async throws {
+        if single, let t = inFlight { return try await t.value }   // join the refresh that is already running
+        let t = Task { try await self.doRefresh() }
+        if single { inFlight = t }
+        defer { if single { inFlight = nil } }
+        try await t.value
+    }
+
+    private func doRefresh() async throws {
+        let r = try await send("POST", "/refresh", body: "{\"refresh_token\": \"\(refreshToken)\"}")
+        guard r.status == 200 else { throw Rejected(message: "refresh rejected: \(r.status) \(r.str("error") ?? "?")") }
+        access = r.str("access_token")!
+        refreshToken = r.str("refresh_token")!
+    }
+}
+
+func authedGet(_ path: String, _ s: Session, single: Bool, name: String) async -> (log: [String], status: Int) {
+    var log: [String] = []
+    do {
+        var r = try await send("GET", path, headers: ["Authorization": "Bearer \(await s.currentAccess())"])
+        if r.status == 401 {
+            log.append("\(name): 401 (\(r.headers["www-authenticate"] ?? "?")), refreshing")
+            do { try await s.refresh(single: single) } catch let e as Rejected {
+                log.append("\(name): \(e.message)")
+                return (log, r.status)
+            }
+            r = try await send("GET", path, headers: ["Authorization": "Bearer \(await s.currentAccess())"])
+        }
+        return (log, r.status)
+    } catch {
+        return (["\(name): error \(error)"], 0)
+    }
+}
+
+func refreshDemo(naive: Bool) async throws {
+    let login = try await send("POST", "/login")
+    let s = Session(access: login.str("access_token")!, refreshToken: login.str("refresh_token")!)
+    _ = try await send("GET", "/expire")
+    var results: [Int: (log: [String], status: Int)] = [:]
+    await withTaskGroup(of: (Int, [String], Int).self) { group in
+        for (i, name) in ["request A", "request B"].enumerated() {
+            group.addTask { let r = await authedGet("/me", s, single: !naive, name: name); return (i, r.log, r.status) }
+        }
+        for await (i, log, status) in group { results[i] = (log, status) }
+    }
+    for i in 0..<2 { results[i]!.log.forEach { print($0) } }   // printed per request so the output order is stable
+    print("statuses: \([results[0]!.status, results[1]!.status])")
+    let stats = try await send("GET", "/stats")
+    print("server saw refresh calls: \(stats.json["refresh_calls"]!), rejected: \(stats.json["refresh_rejected"]!)")
+}
+
+// ---- 3. retry with exponential backoff and full jitter (fixed seed) ----
+struct Lcg {
+    var x: Int
+    mutating func next(_ bound: Int) -> Int {
+        x = (x &* 1103515245 &+ 12345) & 0x7fffffff
+        return x % bound
+    }
+}
+
+func retryDemo() async throws {
+    var rng = Lcg(x: 42)
+    let baseMs = 100, capMs = 1000, maxAttempts = 5
+    for attempt in 1...maxAttempts {
+        let r = try await send("GET", "/flaky")
+        if r.status == 200 { print("attempt \(attempt): 200 ok"); return }
+        let ceiling = min(capMs, baseMs * (1 << (attempt - 1)))
+        let wait = rng.next(ceiling + 1)
+        print("attempt \(attempt): \(r.status), retry-after=\(r.headers["retry-after"] ?? "?"), ceiling \(ceiling) ms, wait \(wait) ms")
+        try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+    }
+    print("gave up after \(maxAttempts) attempts")
+}
+
+let args = CommandLine.arguments.dropFirst()
+switch args.first {
+case "paginate": try await paginate()
+case "refresh": try await refreshDemo(naive: args.dropFirst().first == "naive")
+case "retry": try await retryDemo()
+default: print("usage: client paginate | refresh [naive] | retry")
+}
+```
+
+الـ single flight هو `actor Session`: تُخزَّن مهمته الجارية `inFlight` عند أول نداء، ويقوم من يأتي بعده بـ `await` للمهمة نفسها. وعزل الـ actor يمنع نداءين من رؤية `inFlight == nil` في اللحظة نفسها. لا توجد مكتبة ترقيم من Apple في الصفحات التي قُرئت لهذا الدرس، فالترقيم على iOS يُكتب يدويًا كما أعلاه. أما delegate تحديات المصادقة في `URLSession` فمخصص لتحديات مصادقة HTTP؛ وتجديد bearer token شيفرة تطبيق <Verify />.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="pitfall" title="التجديد في كل طلب فاشل يصنع السباق">
+الـ interceptor الذي يجدد عند كل `401` صحيح لطلب واحد وخاطئ لطلبين. ومع تدوير الـ refresh token يُرفض الخاسر في السباق بـ `invalid_grant`، وقد يخرج العميل الساذج المستخدم من حسابه مع أنه لم يفعل شيئًا. استعمل single flight، وبعد التجديد أعد الطلب الأصلي مرة واحدة بالضبط.
+</Callout>
+
+<Callout type="gotcha" title="الترقيم بالـ offset يعرض تكرارًا وتخطيًا بصمت">
+لا يوجد خطأ ولا طلب فاشل؛ القائمة فقط خاطئة. الإدراج قبل الموضع الحالي يعطي تكرارًا، والحذف يعطي تخطيًا. إذا قدّم الخادم cursor فاستعمله. وإذا قدّم offset فقط فأزل التكرار بالـ id في العميل وتقبّل أن التخطي قد يبقى ممكنًا.
+</Callout>
+
+<Callout type="pitfall" title="لا تعد محاولة POST عمياء">
+قد تخصم إعادة محاولة `POST` انتهت مهلتها من بطاقة مرتين أو تنشئ سجلًا مرتين. أرسل `Idempotency-Key` أو لا تعد المحاولة. أما إعادة محاولة `GET` و`PUT` و`DELETE` فآمنة بحسب التعريف في RFC 9110.
+</Callout>
+
+<Callout type="legacy" title="EncryptedSharedPreferences صارت deprecated">
+يقول مرجع Android للصنف `EncryptedSharedPreferences`: «This class is deprecated. Use android.content.SharedPreferences instead»، ويحذر من نسخه احتياطيًا بـ Auto Backup. ومكان حفظ الـ refresh token قرار أمني: الـ Android Keystore يحمي المفاتيح، والـ iOS Keychain هو المكان الذي توثقه Apple للأسرار الصغيرة. وتخزين الرموز **docs-only** في هذا الدرس. يحتفظ المختبر بالرموز في الذاكرة ولا يكتبها على القرص. راجع درس أساسيات الأمان.
+</Callout>
+
+<Callout type="verify" title="النصوص والتوقيتات ونتيجة السباق من تشغيل واحد">
+أسطر curl وسطر الحالة `HTTP/1.0` ونصوص الأخطاء وأزمنة إعادة المحاولة (`79 ms` و`122 ms` ناتجة من المولّد ذي الـ seed الثابت ومن السقوف) والطلب الذي خسر السباق الساذج، كلها بدت هكذا عند التشغيل بـ Dart 3.12.2 وkotlinc 2.3.20 على Java 21 وSwift 6.2.4 وcurl 8.7.1 وPython 3.9.6. هي ليست نصوصًا مضمونة، وليست سلوكًا موثقًا، وقد تتغير بين الإصدارات. ونتيجة السباق تتبع التوقيت، فقد يختلف جهازك.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-13، والأعداد تتغير. في المستودع عميل HTTP واحد مُعدّ وتحويل مكتوب للأخطاء، لكن لا مصادقة ولا إعادة محاولة ولا ترقيم.
+
+<RepoSnapshot keys={['api_design_usage', 'network_setup', 'secrets_setup']} />
+
+ثلاث ملاحظات قراءة، لا بلاغات أخطاء. الأولى: بما أن التطبيق لا يرسل رمزًا فلا شيء يُجدَّد اليوم؛ وتصميم الجلسة في هذا الدرس يهمّ يوم يطلب الخادم تسجيل الدخول. الثانية: يحوّل `NetworkExceptions` الرموز `400` و`401` و`403` إلى الحالة نفسها `unauthorizedRequest`، فلا تستطيع الواجهة أن تميز «طلب سيئ» من «رمز منتهٍ» من «ممنوع»؛ وطبقة التجديد تحتاج أن تفحص `401` قبل هذا التحويل. الثالثة: يقع `429` في الحالة الافتراضية برسالة عامة، فيرى المستخدم المحدود المعدل خطأ غامضًا ويتجاهل التطبيق `Retry-After`.
+
+احذر مما تدّعيه: عنوان الخادم يشير إلى خادم لا يحتويه المستودع، فلا يستطيع المستودع أن يخبرك كيف يصمم ذلك الخادم الـ API الخاص به، بل فقط كيف يعامله العميل.
+
+## Run it yourself
+
+**الخادم** (خارج مستودع lnastaqim): احفظ هذا في `server.py` وشغّل `python3 server.py`. أوقفه بـ Ctrl+C عند الانتهاء.
+
+```python title="server.py"
+# Lab server for lesson A24. Python 3 standard library only. Run: python3 server.py
+import json, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+LOCK = threading.Lock()
+STATE = {}
+
+def reset():
+    STATE.clear()
+    STATE.update(
+        items=list(range(10, 0, -1)),      # newest first: ids 10..1
+        next_id=11,
+        access="A1", refresh="R1",         # current valid tokens
+        refresh_calls=0, refresh_rejected=0,
+        flaky_hits=0,
+        orders={},                         # Idempotency-Key -> order id
+        order_count=0,
+    )
+reset()
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def send(self, code, body=None, headers=None):
+        data = json.dumps(body if body is not None else {}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def do_GET(self):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+        with LOCK:
+            if u.path == "/items":
+                limit = int(q.get("limit", 3)); items = STATE["items"]
+                if "cursor" in q:                       # keyset: ids smaller than the cursor
+                    cur = int(q["cursor"]) if q["cursor"] else 10**9
+                    page = [i for i in items if i < cur][:limit]
+                    more = any(i < (page[-1] if page else 0) for i in items)
+                    return self.send(200, {"items": page, "next_cursor": (str(page[-1]) if page and more else None)})
+                off = int(q.get("offset", 0))
+                return self.send(200, {"items": items[off:off + limit], "total": len(items)})
+            if u.path == "/me":
+                auth = self.headers.get("Authorization", "")
+                if auth == "Bearer " + STATE["access"]:
+                    return self.send(200, {"user": "amr", "token": STATE["access"]})
+                return self.send(401, {"error": {"code": "invalid_token", "message": "The access token expired"}},
+                                 {"WWW-Authenticate": 'Bearer error="invalid_token"'})
+            if u.path == "/flaky":
+                STATE["flaky_hits"] += 1
+                if STATE["flaky_hits"] <= 2:
+                    return self.send(503, {"error": {"code": "unavailable", "message": "try again"}}, {"Retry-After": "0"})
+                return self.send(200, {"ok": True, "hits": STATE["flaky_hits"]})
+            if u.path == "/stats":
+                return self.send(200, {k: STATE[k] for k in ("refresh_calls", "refresh_rejected", "flaky_hits", "order_count", "access", "refresh")})
+            if u.path == "/reset":
+                reset(); return self.send(200, {"reset": True})
+            if u.path == "/expire":                     # the access token stops being valid
+                STATE["access"] = "EXPIRED-" + STATE["access"]; return self.send(200, {"expired": True})
+            if u.path == "/admin/insert":
+                STATE["items"].insert(0, STATE["next_id"]); STATE["next_id"] += 1
+                return self.send(200, {"inserted": STATE["items"][0]})
+            if u.path == "/admin/delete":
+                gone = STATE["items"].pop(1); return self.send(200, {"deleted": gone})
+        self.send(404, {"error": {"code": "not_found", "message": u.path}})
+
+    def do_POST(self):
+        u = urlparse(self.path); b = self.body()
+        with LOCK:
+            if u.path == "/login":
+                return self.send(200, {"access_token": STATE["access"], "refresh_token": STATE["refresh"], "expires_in": 900})
+            if u.path == "/refresh":
+                STATE["refresh_calls"] += 1
+                if b.get("refresh_token") != STATE["refresh"]:   # rotation: an old refresh token is dead
+                    STATE["refresh_rejected"] += 1
+                    return self.send(400, {"error": "invalid_grant"})
+                n = STATE["refresh_calls"]
+                STATE["access"], STATE["refresh"] = f"A{n + 1}", f"R{n + 1}"
+                return self.send(200, {"access_token": STATE["access"], "refresh_token": STATE["refresh"], "expires_in": 900})
+            if u.path == "/orders":
+                key = self.headers.get("Idempotency-Key")
+                if key and key in STATE["orders"]:
+                    return self.send(200, {"order": STATE["orders"][key], "replayed": True})
+                STATE["order_count"] += 1
+                if key: STATE["orders"][key] = STATE["order_count"]
+                return self.send(201, {"order": STATE["order_count"], "replayed": False})
+        self.send(404, {"error": {"code": "not_found", "message": u.path}})
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 8090), H).serve_forever()
+```
+
+**Flutter**: والخادم يعمل، شغّل `dart run client.dart paginate` ثم `refresh` و`refresh naive` و`retry`. لا تثبّت أي حزمة.
+
+**Android**: `kotlinc Client.kt -d out` ثم `java -cp out:kotlin-stdlib.jar ClientKt refresh` (ملف المكتبة القياسية في مجلد `lib` داخل kotlinc). لا تحتاج مشروع Android. أما أمثلة `Authenticator` وPaging فتحتاج مشروع Gradle وهي docs-only.
+
+**iOS**: `swiftc -swift-version 6 main.swift -o client && ./client refresh`، وكرّر مع `-swift-version 5`. لا تحتاج مشروع Xcode.
+
+**curl**: `sh drift.sh` و`sh idem.sh` (كلاهما في الأقسام أعلاه). نادِ `curl localhost:8090/reset` بين التجارب لإعادة العناصر العشرة والرموز `A1`/`R1`.
+
+بعد تشغيلات `refresh`، يعرض `curl localhost:8090/stats` القيمتين `refresh_calls` و`refresh_rejected`، وهما الرقمان نفساهما اللذان طبعهما العملاء.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="اقرأ الرد 401 بـ curl">
+شغّل الخادم ونادِ `/reset`. سجّل الدخول، ثم نادِ `/me` بالرمز، ثم نادِ `/expire`، ثم نادِ `/me` ثانية مع `-i`. دوّن سطر الحالة وترويسة `WWW-Authenticate` وجسم الـ JSON.
+
+<Criteria>
+- ثلاثة ردود ملاحَظة: `200` ثم `401`، ويظهر في الـ `401` الترويسة والجسم.
+- تقول أي RFC تشترط الترويسة في الرد `401` وأيها تعرّف `invalid_token`.
+- لصقت المخرجات الحقيقية من جهازك.
+</Criteria>
+<Hint>الأوامر في كتلة curl أعلاه. وقيمة ترويسة `Authorization` هي `Bearer A1`.</Hint>
+<Solution>
+الشكل المتوقع: `HTTP/1.0 200 OK` مع `{"user": "amr", "token": "A1"}`؛ وبعد `/expire` يأتي `HTTP/1.0 401 Unauthorized` مع `WWW-Authenticate: Bearer error="invalid_token"` والجسم `{"error": {"code": "invalid_token", "message": "The access token expired"}}`. تشترط RFC 9110 الترويسة `WWW-Authenticate` في الرد `401`؛ وتعرّف RFC 6750 الخطأ `invalid_token`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="احترم Retry-After في حلقة إعادة المحاولة">
+غيّر `/flaky` في `server.py` ليرسل `Retry-After: 1`، وغيّر أحد العملاء ليكون انتظاره الأكبر من انتظار الـ jitter وقيمة `Retry-After` بالمللي ثانية. شغّل سيناريو `retry` والصق المخرجات.
+
+<Criteria>
+- الانتظار المطبوع للمحاولتين 1 و2 لا يقل عن 1000 ms.
+- حين تغيب `Retry-After` أو لا تكون رقمًا يعود العميل إلى انتظار الـ jitter دون أن ينهار.
+- تشرح أي صيغة من الترويسة لا يعالجها العميل (صيغة تاريخ HTTP).
+</Criteria>
+<Hint>تصل `retry-after` نصًا. حلّلها بدالة تحويل الأعداد الصحيحة في اللغة واعتبر الفشل «لا تلميح».</Hint>
+<Solution>
+احسب `hint = int.tryParse(header ?? '') ?? 0` ثم `wait = max(jitterWait, hint * 1000)` قبل النوم. يصير الانتظاران 1000 ms على الأقل. أما قيمة مثل `Wed, 21 Oct 2026 07:28:00 GMT` فهي صيغة تاريخ HTTP التي تسمح بها RFC 9110؛ ولا تُحلَّل عددًا صحيحًا، فيعود هذا العميل إلى الـ jitter ويتجاهلها. والعميل الأكمل يحلل التاريخ أيضًا.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="صمّم طبقة المصادقة والأخطاء التي لا يملكها lnastaqim">
+اقرأ `lib/core/network/dio_client.dart` و`lib/core/network/network_service.dart` و`lib/core/errors/network_exceptions.dart` في مستودع lnastaqim (للقراءة فقط؛ لا تعدّل التطبيق). اكتب تصميمًا في صفحة واحدة ليوم يطلب فيه الخادم تسجيل الدخول. يجب أن يغطي: أين تعيش الرموز وكيف تصل إلى الطلب، وماذا يحدث عند `401`، وكيف يتشارك طلبان فاشلان تجديدًا واحدًا، وكيف تُعاد محاولة `429` و`503`، وأي الحالات يجب أن يميز تحويل الأخطاء بينها. وأنشئ نموذجًا للتجديد وإعادة المحاولة خارج المستودع بـ Dart أو Kotlin أو Swift على خادم المختبر.
+
+<Criteria>
+- يقول التصميم أين يُخزَّن كل رمز ويسمّي صنف التخزين على أنه docs-only (Keystore وKeychain) لم يُشغَّل.
+- يطبع النموذج المشغَّل على خادم المختبر `refresh calls: 1` لطلبين متزامنين يردّان `401`.
+- يُفصل `401` عن `400` و`403` في تحويل الأخطاء، ويكون لـ `429` حالة خاصة تحتفظ بـ `Retry-After`.
+- تذكر ما يجب أن يفعله التطبيق إذا فشل التجديد نفسه (يُخرج المستخدم من حسابه ولا يكرر في حلقة).
+</Criteria>
+<Hint>ابدأ من `refreshDemo` في عميل لغتك. ضع التجديد في مكان واحد تمر به كل الطلبات.</Hint>
+<Solution>
+الجواب السليم يبقي الـ access token في الذاكرة والـ refresh token في الـ Keystore أو الـ Keychain، ويضيف الترويسة في interceptor واحد، ويستعمل تجديدًا بـ single flight كما سبق، ويعيد الطلب الأصلي مرة واحدة، ويعامل فشل التجديد على أنه تسجيل خروج. ويكسب تحويل الأخطاء حالات منفصلة لـ `401` (جرّب التجديد) و`403` (صلاحية، بلا تجديد) و`429` (أعد المحاولة بعد المدة في الترويسة) و`400` (أصلح الطلب). ويجب أن يُظهر النموذج `server saw refresh calls: 1, rejected: 0`.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="حمّلت الصفحة 1 من قائمة مرقّمة بالـ offset، وأُدرج عنصر جديد في الأعلى قبل أن تحمّل الصفحة 2. ماذا ترى؟"
+	options={['يُتخطى عنصر', 'يظهر عنصر مرتين', 'لا يتغير شيء', 'يرد الخادم 409']}
+	answer={1}
+	explain="انزلق كل شيء موضعًا واحدًا إلى الأسفل، فصار آخر عنصر في الصفحة 1 هو أول عنصر في الصفحة 2. في المختبر جعل إدراج 11 العنصر 8 يظهر في الصفحتين."
+/>
+<Question
+	id="q2"
+	prompt="القائمة نفسها، لكن حُذف عنصر قبل الصفحة 2. ماذا يفعل الترقيم بالـ offset، وماذا يفعل الـ cursor؟"
+	options={['الـ offset يتخطى عنصرًا والـ cursor لا يتخطى', 'الـ offset يكرر عنصرًا والـ cursor يتخطى واحدًا', 'كلاهما يتخطى عنصرًا', 'لا يتأثر أي منهما']}
+	answer={0}
+	explain="الحذف يرفع العناصر اللاحقة موضعًا، فيقفز offset=3 فوق عنصر. أما الـ cursor فيقول «بعد 8»، فأعاد المختبر [7, 6, 5] ولم يضِع شيء."
+/>
+<Question
+	id="q3"
+	prompt="طلبان تلقيا 401 معًا والـ refresh token يُدوَّر. ماذا قد يحدث دون single flight؟"
+	options={['ينجح الاثنان', 'يستعمل التجديد الثاني رمزًا ميتًا فيُرفض بـ invalid_grant', 'يجدد الخادم مرتين مجانًا', 'لا يُعاد أي من الطلبين']}
+	answer={1}
+	explain="حوّل التجديد الأول R1 إلى R2. والتجديد الثاني الذي ما زال يحمل R1 يُرفض: أظهر المختبر refresh calls 2, rejected 1."
+/>
+<Question
+	id="q4"
+	prompt="لماذا نضيف jitter إلى exponential backoff؟"
+	options={['لتقصير الانتظار في المتوسط', 'كي لا يعيد عملاء كثيرون المحاولة في اللحظة نفسها', 'لأن HTTP تشترطه', 'لتجنب استعمال Retry-After']}
+	answer={1}
+	explain="بلا عشوائية يعيد العملاء الذين فشلوا معًا المحاولة معًا. ويفرّقهم الـ full jitter، وهذه حجة مقال AWS Builders' Library."
+/>
+<Question
+	id="q5"
+	prompt="أي الطلبات يجوز للعميل إعادة محاولتها دون أي حماية إضافية، بحسب تعريفات RFC 9110؟"
+	options={['POST', 'GET وPUT وDELETE', 'GET فقط', 'لا شيء منها']}
+	answer={1}
+	explain="تعرّف RFC 9110 الطرق PUT وDELETE والطرق الآمنة بأنها idempotent. أما POST فلا، فتحتاج Idempotency-Key أو لا إعادة محاولة."
+/>
+<Question
+	id="q6"
+	prompt="في lnastaqim، ماذا يحدث للرد 429؟"
+	options={['يصير حالة تحديد معدل تنتظر Retry-After', 'يقع في حالة الخطأ الافتراضية برسالة عامة', 'يُعاد ثلاث مرات', 'يُعامل كأنه غير مصرح']}
+	answer={1}
+	explain="يحوّل NetworkExceptions قائمة ثابتة من الرموز؛ وأي رمز آخر، ومنه 429، يصير defaultError. ولا توجد شيفرة إعادة محاولة في التطبيق."
+/>
+</Quiz>
+
+## Further reading
+
+- [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
+- [RFC 6749: The OAuth 2.0 Authorization Framework](https://www.rfc-editor.org/rfc/rfc6749.html)
+- [RFC 6750: The OAuth 2.0 Bearer Token Usage](https://www.rfc-editor.org/rfc/rfc6750.html)
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html)
+- [Timeouts, retries, and backoff with jitter (AWS Builders' Library)](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)
+- [Idempotent requests (Stripe)](https://docs.stripe.com/api/idempotent_requests)
+- [The Idempotency-Key HTTP header field (IETF Internet-Draft)](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)
+- [429 Too Many Requests (MDN)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429)
+- [Authenticator source (OkHttp, GitHub)](https://github.com/square/okhttp/blob/master/okhttp/src/commonJvmAndroid/kotlin/okhttp3/Authenticator.kt)
+- [Paging library overview (Android)](https://developer.android.com/topic/libraries/architecture/paging/v3-overview)
+- [Android Keystore system](https://developer.android.com/privacy-and-security/keystore)
+- [Keychain services (Apple)](https://developer.apple.com/documentation/security/keychain-services)
+- [URLSession (Apple)](https://developer.apple.com/documentation/foundation/urlsession)
+- [dio (pub.dev)](https://pub.dev/packages/dio)
+
+## Feeds into
+
+<FeedsInto>
+في **M6**، مرحلة الشبكة والمحتوى، تقرر كيف تُرقَّم كل قائمة بعيدة، وكيف تنجو الجلسة من رمز منتهٍ، وما الذي يُعاد محاولته، وماذا يرى المستخدم عند فشل طلب؛ والعميل بالـ cursor وتجديد الـ single flight وحلقة الـ backoff في هذا الدرس هي شكل ذلك العمل.
+</FeedsInto>

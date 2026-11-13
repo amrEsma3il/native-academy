@@ -1,0 +1,556 @@
+---
+title: "Responsive and adaptive layouts on iOS: Auto Layout, size classes, ViewThatFits, NavigationSplitView"
+description: "How one iOS app fills an iPhone, an iPad and a resized window: Auto Layout priorities, size classes in UIKit and SwiftUI, ViewThatFits against GeometryReader, NavigationSplitView and the safe area, with a lab app captured on real simulators and the same breakpoint written in Flutter."
+kind: lesson
+goal: "Choose the layout of an iOS screen from the size class and the space it was given instead of the device type, build a notes screen that reflows between a tab-and-stack layout and a split view, explain Auto Layout priorities, hugging and compression resistance, and write the same breakpoint in Flutter."
+level: intermediate
+timeMinutes: 50
+prerequisites: [ios/swiftui-layout, fundamentals/screen-density-and-scaling]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab ran with Flutter 3.44.9)"
+  ios: "16+ for ViewThatFits and NavigationSplitView, 17+ for safeAreaPadding (the lab app has a deployment target of 17.0 and ran on simulators with iOS 26.3.1, Xcode 26.3, Swift 6.2.4)"
+verified_on: 2026-11-13
+concepts: [window-size-class, adaptive-breakpoints, constraint-layout, canonical-layouts, view-that-fits, safe-area, auto-layout-priorities, navigation-split-view]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import phoneShot from '../../../../assets/lessons/adaptive-ios-iphone17.png';
+import landscapeShot from '../../../../assets/lessons/adaptive-ios-landscape.png';
+import ipadShot from '../../../../assets/lessons/adaptive-ios-ipad.png';
+
+## In one sentence
+
+A good layout is like a shop window dresser: given a narrow window she stacks a few items in a column, given a wide one she lays out a whole scene, and she decides from the size of the window she was handed, never from the brand of the shop.
+
+## Why it exists, and a short history
+
+The first iPhone had one screen size and one orientation that mattered, so a layout could be a list of coordinates. Then came more phone sizes, the iPad, landscape, Split View and Slide Over on iPad, and windows that the user resizes freely (an iPad app on a Mac, or an iPhone app mirrored to a Mac). The same app can now be given a window 320 points wide or 1000 points wide, and it can change while the app runs.
+
+Apple's answer has two layers. The first is **Auto Layout** (UIKit, iOS 6): instead of coordinates you state relations between views and let a solver find the frames. The second is **size classes** (iOS 8): instead of asking "which device is this?" you ask a coarse question, "is there a lot of room across, or not?", and answer it with only two values. SwiftUI (iOS 13) kept the size classes as environment values and added a layout system where the parent proposes a size and the child answers, which `ViewThatFits` (iOS 16) and `NavigationSplitView` (iOS 16) build on.
+
+The words "responsive" and "adaptive" are where the platforms differ. Android's guide splits them: small adjustments that fill the space are responsive, replacing one layout with another is adaptive (lesson [Responsive and adaptive layouts on Android](/en/android/responsive-adaptive-android/)). Flutter's guide gives a similar split: "responsive design is about fitting the UI into the space and adaptive design is about the UI being usable in the space", and adds that "adaptive design is used to refer to both" most often (Adaptive and responsive design in Flutter, opened 2026-11-13). Apple's Human Interface Guidelines page "Layout" does not use that pair. On 2026-11-13 the page text contained neither "responsive" nor "adaptive"; its section is called **Adaptability**, and it says apps "need to adapt to different display sizes, orientation changes, window sizes, and multitasking states". So when you read an iOS document, "adapt" covers both halves, and the real vocabulary is size classes, safe areas and Dynamic Type.
+
+<Callout type="history" title="Why only two size classes">
+Apple's HIG says each dimension "is represented by one of two size classes: compact or regular". A design with two values per axis has four combinations to think about instead of one design per device, and the HIG tells you to consider all of them. The cost is that a class is coarse: an iPhone 17 Pro Max in portrait and a small iPhone are both "compact width" (the lab below shows 440 points reported as compact). When coarse is not enough, you measure the actual space, which is what `GeometryReader` and `ViewThatFits` are for.
+</Callout>
+
+## Step by step
+
+### 1. Measure the window, not the device
+
+Lesson A26 ([Screen size, pixel density and scaling](/en/fundamentals/screen-density-and-scaling/)) gave the unit: layout on iOS is in points, so an iPhone 17 screen of 1206 by 2622 pixels at a scale of 3 is 402 by 874 points. This lesson works only in points.
+
+The HIG says it directly: "Determine layout based on size classes, not device type or orientation. Size classes describe the actual space available, regardless of whether an app is in portrait or landscape. Conversely, a device's orientation and type (also called its idiom) aren't useful for making layout decisions because they don't provide your app with information about how much space is available." It also says to keep the functionality the same as the class changes: "you can change the amount of functionality that's visible onscreen as the amount of space changes", for example by showing more of it at once. Both statements are from the HIG Layout page, opened 2026-11-13.
+
+### 2. Auto Layout in UIKit: constraints, priorities, hugging and compression
+
+You do not need to write UIKit to learn SwiftUI, but Auto Layout explains the vocabulary of every iOS layout document and still runs under many system views, so read this once.
+
+A **constraint** (`NSLayoutConstraint`) is, in Apple's words, "a linear equation": `item1.attribute1 = multiplier × item2.attribute2 + constant`. Apple's own example is `button2.leading = 1.0 × button1.trailing + 8.0`. Because it is an equation the solver may move either side. Constraints can also be inequalities (`>=`, `<=`). A layout is valid when the constraints have "one and only one possible solution"; more than one solution is ambiguous, none is conflicting.
+
+Every constraint has a **priority** from 1 to 1000. The page says 1000 is required, everything below is optional, and the solver first satisfies the required ones, then tries the optional ones "in priority order from highest to lowest", coming "as close as possible" when it cannot satisfy one. Why have optional constraints at all? Because a flexible layout is full of wishes that cannot all come true at once ("be 8 points from the neighbour" and "fit inside this width"), and priorities say which wish gives way.
+
+Two priorities per axis are built into every view, because a view usually has an **intrinsic content size** (what a label needs to show its text; `intrinsicContentSize` in the docs):
+
+- **Content hugging** is how strongly a view resists being made *larger* than its intrinsic size (Apple: "the priority with which a view resists being made larger than its intrinsic size").
+- **Content compression resistance** is how strongly it resists being made *smaller* (Apple: "resists being made smaller than its intrinsic size").
+
+Think of two people on a sofa that is too short: the one with higher compression resistance keeps their seat and the other gets squeezed. And on a sofa that is too long, the one with lower hugging priority is the one who spreads out. The constants are `UILayoutPriority.required` (1000), `.defaultHigh` and `.defaultLow`. The lab printed their raw values: required 1000.0, defaultHigh 750.0, defaultLow 250.0.
+
+The lab put a `UILabel` ("A rather long note title", intrinsic width 170 points) and a system `UIButton` ("Edit", intrinsic width 30 points) side by side in a `UIView` with the constraints `label.leading = container.leading`, `button.leading = label.trailing + 8` and `button.trailing = container.trailing`, then set the priorities and called `layoutIfNeeded()` off screen:
+
+```swift title="AutoLayoutProbe.swift (excerpt)"
+label.setContentHuggingPriority(UILayoutPriority(labelHug), for: .horizontal)
+button.setContentHuggingPriority(UILayoutPriority(buttonHug), for: .horizontal)
+label.setContentCompressionResistancePriority(UILayoutPriority(labelComp), for: .horizontal)
+button.setContentCompressionResistancePriority(UILayoutPriority(buttonComp), for: .horizontal)
+container.layoutIfNeeded()
+```
+
+It printed this (Xcode 26.3, iOS 26.3.1 simulator; observed, not guaranteed, may change):
+
+```text title="what the app logged"
+compression, button 751 over label 750: container=140 label.w=102 (intrinsic 170) button.w=30 (intrinsic 30)
+compression, label 751 over button 750: container=140 label.w=132 (intrinsic 170) button.w=0 (intrinsic 30)
+hugging, label 250 under button 251: container=400 label.w=362 (intrinsic 170) button.w=30 (intrinsic 30)
+hugging, label 252 over button 251: container=400 label.w=170 (intrinsic 170) button.w=222 (intrinsic 30)
+```
+
+Read it as a rule. In a 140-point container that cannot hold 170 + 8 + 30 points, the view with compression priority 751 kept its full width and the one with 750 gave way: with the button at 751 the label shrank to 102; with the label at 751 the label took 132 and the button collapsed to 0. In a 400-point container with spare room, the view with the *lower* hugging priority stretched: label 250 under button 251 gave the label 362; swapping to 252 gave the button 222. (The second run printed 223 in a later launch, so treat the last digit as rounding of a fractional frame.)
+
+### 3. Size classes: UIKit's trait collection
+
+A **trait collection** (`UITraitCollection`, iOS 8) is a bundle of facts about the environment of a view, view controller, window or screen. Apple's page lists "size class, display scale, and layout direction" among them. Two of its properties are `horizontalSizeClass` and `verticalSizeClass`, each a `UIUserInterfaceSizeClass` with three cases: `unspecified`, `compact` and `regular`. The HIG says the system sets the classes "based on the device type, configuration, and state; for example, whether an app is full screen, in Slide Over, or mirrored from an iPhone to a Mac".
+
+The lab read the same values from UIKit and from SwiftUI. UIKit gave raw values (the app printed `unspecified=0 compact=1 regular=2`), and the window scene held the trait collection:
+
+```swift title="Probe.swift (excerpt)"
+if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+    let t = scene.traitCollection
+    log("uikit scene h=\(t.horizontalSizeClass.rawValue) v=\(t.verticalSizeClass.rawValue) scale=\(scene.screen.scale)")
+}
+```
+
+### 4. Size classes in SwiftUI
+
+SwiftUI exposes the same two values as environment values. Apple's page for `horizontalSizeClass` says you read it with `@Environment(\.horizontalSizeClass)`, that it tells you "about the amount of horizontal space available to the view that reads it", and that SwiftUI sets it from "the current device type", "the orientation of the device" and "the appearance of Slide Over and Split View on iPad". Its type is `UserInterfaceSizeClass?` (an optional). The page also warns: "be prepared to handle size class changes while your app runs". Availability: `horizontalSizeClass` and `verticalSizeClass` are iOS 13.0 and later.
+
+```swift title="RootView.swift (excerpt)"
+struct RootView: View {
+    @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
+    // The selection lives above the layout switch, so it survives a size class change.
+    @State private var selection: Note.ID?
+
+    @ViewBuilder private var content: some View {
+        if hSize == .regular {
+            NavigationSplitView {
+                NoteList(selection: $selection).navigationTitle("Notes")
+            } detail: {
+                NoteDetail(note: sampleNotes.first { $0.id == selection })
+            }
+        } else {
+            TabView {
+                NavigationStack {
+                    NoteList(selection: $selection)
+                        .navigationTitle("Notes")
+                        .navigationDestination(item: $selection) { id in
+                            NoteDetail(note: sampleNotes.first { $0.id == id })
+                        }
+                }
+                .tabItem { Label("Notes", systemImage: "note.text") }
+                Text("Settings").tabItem { Label("Settings", systemImage: "gear") }
+            }
+        }
+    }
+}
+```
+
+This is the same shape as the Android lesson's `when` over the window size class, and the same rule applies: make the big layout choice once, near the top, and keep state above it. When the class flips (an iPhone Pro Max turned to landscape), SwiftUI builds the other branch, and the selection is still there because it is in `@State` above the `if`.
+
+### 5. ViewThatFits or GeometryReader?
+
+Both react to space, but they answer different questions.
+
+`GeometryReader` (iOS 13) is "a container view that defines its content as a function of its own size and coordinate space", and the page adds that it "returns a flexible preferred size to its parent layout": it wants all the space it can get. You use it when you need the number. It is the closest thing to Flutter's `LayoutBuilder`.
+
+`ViewThatFits` (iOS 16) is for when you only need the answer to "does the wide version fit?". Apple: it "evaluates its child views in the order you provide them to the initializer. It selects the first child whose ideal size on the constrained axes fits within the proposed size", so "you provide views in order of preference", usually largest to smallest. By default it constrains both axes, and `ViewThatFits(in: .horizontal)` only the horizontal one. Our reading of why it exists (Apple's page does not say): it removes the breakpoint number, because nobody has to decide that 340 points is the threshold, since the content decides. The lab's row uses it with three arrangements:
+
+```swift title="NoteRow.swift (excerpt)"
+// ViewThatFits tries the children in order and shows the first whose ideal width fits.
+ViewThatFits(in: .horizontal) {
+    HStack(spacing: 12) {            // title, preview, tag and date on one line
+        Text(note.title).font(.headline).lineLimit(1)
+        Text(note.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        Spacer(minLength: 8)
+        Text(note.tag).font(.caption)
+        Text(note.date).font(.caption).foregroundStyle(.secondary)
+    }
+    VStack(alignment: .leading, spacing: 2) {   // title and date, preview below
+        HStack { Text(note.title).font(.headline).lineLimit(1); Spacer(minLength: 8); Text(note.date).font(.caption) }
+        Text(note.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+    }
+    Text(note.title).font(.headline).lineLimit(1)   // last resort: the title alone
+}
+```
+
+Two traps follow from "ideal size". First, a `Text` with `lineLimit(1)` has an ideal width of its whole line, so a long preview makes the first arrangement too wide for most columns; without `lineLimit` the text could wrap and the first child would always "fit". Second, `ViewThatFits` picks by fit only, so it cannot choose between a tab bar and a sidebar: the two options there also differ in navigation structure and state. That is a decision for the size class (step 4).
+
+### 6. NavigationSplitView
+
+`NavigationSplitView` (iOS 16) "presents views in two or three columns, where selections in leading columns control presentations in subsequent columns" and is typically "the root view in a Scene". The docs show a two-column form with a `List(selection:)` in the sidebar and a detail view, and a three-column form (sidebar, content, detail). The part that matters here: "On watchOS and tvOS, and with narrow sizes like on iPhone or on iPad in Slide Over, the navigation split view collapses all of its columns into a stack, and shows the last column that displays useful information." The visibility control (`NavigationSplitViewVisibility`) "is ignored when it collapses its columns into a stack", and `preferredCompactColumn` lets you say which column shows when collapsed.
+
+So Apple's own list-detail container already does the compact-to-regular switch for you, driven by the size class. The lab did not rely on that: it branched on `hSize` by hand to show you both sides in one file. The collapse itself is docs-only here, because the lab never ran a bare `NavigationSplitView` at a compact width (a task asks you to). <Verify note="the automatic collapse was read from the docs and not run in the lab" />
+
+The Android lesson reached the same shape with `ListDetailPaneScaffold` or a hand-written `when`; the common idea is called list-detail in Android's "canonical layouts".
+
+### 7. The safe area
+
+The HIG defines it: "A safe area defines the area within a window that isn't covered on the edge by a hardware feature or another view within the window, like a toolbar, tab bar, or status bar." UIKit exposes it as `UIView.safeAreaInsets` (iOS 11) and `safeAreaLayoutGuide`. In SwiftUI, "by default, the SwiftUI layout system sizes and positions views to avoid certain safe areas" (the `ignoresSafeArea` page), and three modifiers change that:
+
+| Modifier | What it does (from the docs) | iOS |
+|---|---|---|
+| `ignoresSafeArea(_:edges:)` | "Expands the safe area of a view", so content (usually a background) extends under bars and the Dynamic Island | 14.0 |
+| `safeAreaInset(edge:alignment:spacing:content:)` | shows content beside the view and insets the view by its size, "with its safe area increased by the same amount" (bottom bar, side bar) | 15.0 |
+| `safeAreaPadding(_:)` | adds a fixed amount to the safe area ("Adds the provided insets into the safe area of this view") | 17.0 |
+
+```swift title="SafeAreaDemo (compile-checked, not run)"
+ScrollView { Text("content").frame(maxWidth: .infinity) }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+        Text("bottom bar").frame(maxWidth: .infinity).padding().background(.bar)
+    }
+    .safeAreaPadding(.horizontal, 20)
+    .background(Color.blue.opacity(0.1).ignoresSafeArea())
+```
+
+Our reading of why `safeAreaInset` exists rather than a plain `VStack` with a bar: the bar grows the safe area, so every view inside that respects the safe area (a list, for example) is inset by the bar's size without you computing it. The reason for `ignoresSafeArea` on a background only, not on content, is the HIG's rule that respecting the safe area "is essential to make sure system UI and hardware features like the Dynamic Island don't obstruct content and controls".
+
+## See it
+
+<Mermaid
+	caption="Where each decision lives in a SwiftUI app: the size class is read once, near the top; a row only asks whether its own arrangement fits."
+	chart={`flowchart TD
+    W[Window of the app: any size, changes while it runs] --> E[environment: horizontalSizeClass]
+    E --> C{regular width?}
+    C -->|no, compact| A[TabView + NavigationStack: one pane]
+    C -->|yes, regular| B[NavigationSplitView: sidebar + detail]
+    A --> R[Rows: ViewThatFits]
+    B --> R
+    R --> F{first arrangement that fits}
+    F --> X[one line, two lines, or title only]`}
+/>
+
+The lab app is a notes list. The screenshots are real, taken with `xcrun simctl io screenshot` on iOS simulators with iOS 26.3.1 and then resized; the yellow strip is a header line the app prints itself (size classes and the size SwiftUI reported). The status bar was set to a fixed clock and full signal with `simctl status_bar override` and cleared afterwards. They looked like this when run with Xcode 26.3; not guaranteed, may change.
+
+<figure>
+	<img src={phoneShot.src} width={phoneShot.width} height={phoneShot.height} alt="The lab app on an iPhone 17 simulator in portrait: a header line reading h equals compact, v equals regular, window 402 by 778 points, a single list of notes whose rows show the title and date above a preview line, and a floating tab bar with Notes and Settings at the bottom." loading="lazy" />
+	<figcaption>iPhone 17 portrait, 402 points wide: compact width, one pane with a tab bar, rows in their two-line arrangement.</figcaption>
+</figure>
+
+<figure>
+	<img src={landscapeShot.src} width={landscapeShot.width} height={landscapeShot.height} alt="The lab app on an iPhone 17 Pro Max simulator in landscape: a header line reading h equals regular, v equals compact, window 832 by 420 points, a notes sidebar on the left showing only note titles, and a large empty detail area that says Pick a note on the right." loading="lazy" />
+	<figcaption>iPhone 17 Pro Max in landscape: regular width and compact height, so the split view appears on a phone.</figcaption>
+</figure>
+
+<figure>
+	<img src={ipadShot.src} width={ipadShot.width} height={ipadShot.height} alt="The lab app on an iPad Pro 11-inch simulator in portrait: a header line reading h equals regular, v equals regular, window 834 by 1158 points, a notes sidebar on the left and a large detail area that says Pick a note." loading="lazy" />
+	<figcaption>iPad Pro 11-inch portrait, 834 points wide: regular width, sidebar and detail at once.</figcaption>
+</figure>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['window-size-class', 'adaptive-breakpoints', 'constraint-layout', 'canonical-layouts', 'view-that-fits', 'safe-area', 'auto-layout-priorities', 'navigation-split-view']} />
+
+Every value below that is not marked "docs-only" was read or run for this lesson. Observed outputs are what these tool versions printed; they are not guaranteed and may change between versions.
+
+### Real values from the lab
+
+Each row is one simulator launch of the same app. The "SwiftUI classes" and "GeometryReader" columns are what the app itself logged (stderr and a file read back with `simctl get_app_container`); the "screen" column is the UIKit scene's screen bounds, also logged by the app.
+
+| Simulator | Screen (points) and scale | SwiftUI size classes (h, v) | `GeometryReader` size | Safe area top, bottom |
+|---|---|---|---|---|
+| iPhone 17, portrait | 402 × 874, 3x | compact, regular | 402 × 778 | 62, 34 |
+| iPhone 17 Pro Max, portrait | 440 × 956, 3x | compact, regular | 440 × 860 | 62, 34 |
+| iPhone 17 Pro Max, landscape (asked by the app with `requestGeometryUpdate`) | not logged in this state | regular, compact | 832 × 420 | not logged |
+| iPad Pro 11-inch (M5), portrait | 834 × 1210, 2x | regular, regular | 834 × 1158 | 32, 20 |
+| iPad mini (A17 Pro), portrait | 744 × 1133, 2x | regular, regular | 744 × 1081 | 32, 20 |
+
+What the table teaches:
+
+- **The Pro Max is compact in portrait.** A phone of 440 points is still compact width. It becomes regular width only when turned, and at the same time its height becomes compact: the third row logged `regular, compact`, and the layout switched from tab bar to split view while the app was running (the app logged a `swiftui-change` line).
+- **`GeometryReader` is smaller than the screen.** It reports the space inside the safe area: 874 − 62 − 34 = 778 on the iPhone 17, and 1210 − 32 − 20 = 1158 on the iPad. The landscape width 832 is consistent with 956 minus two side insets of 62, but those insets were not logged, so that is arithmetic, not an observation.
+- **Four simulators, two classes of width.** Only compact and regular appeared for width, which is all iOS has.
+- **The iPad's two rows of the same class** show why size classes are not a size: 744 and 834 points are both regular, so the same split view is used.
+
+No iPhone SE simulator exists on this machine, so the smallest phone width was 402 points (the list also contains an iPhone 16e, which this lab did not run). iPad landscape, Slide Over and Split View were not run: the app asked the system to rotate with `requestGeometryUpdate`, which worked on the iPhone and did nothing on the iPad simulator in the same lab (the iPad log shows no size change). So "the class changes in Slide Over" is Apple's documentation, not a lab result. <Verify note="iPad landscape, Slide Over and Split View were not run" />
+
+The row arrangement in the screenshots is also a real observation. In the phone screenshot every row used the second arrangement (title and date over the preview). In the sidebar column of the iPad and the landscape iPhone most rows fell back to the third (title only), except the "Shopping" row on the iPad, whose short preview fits in the second. The first arrangement, all on one line, never appeared: it needs more than any column in these screenshots offered (a task asks you to find a window where it shows).
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+Flutter has no built-in size class. The pattern is the one the Flutter guide describes: measure, then branch on breakpoints you write yourself. The guide says `MediaQuery.sizeOf` "returns the current size of the app's entire screen and not just a single widget", and that you can use either it or `LayoutBuilder` "depending on whether you want the size of the whole app window, or more local sizing". `LayoutBuilder` provides "the parent widget's constraints" at layout time (API page, opened 2026-11-13). So `MediaQuery.sizeOf` plays the part of the size class source, and `LayoutBuilder` plays the part of `GeometryReader`.
+
+The breakpoint number is yours. 600 here is this lab's choice, not an Apple value: Apple's classes are not defined by a number the app can read (its documentation names the factors, not a threshold).
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: NotesApp()));
+
+enum WidthClass { compact, regular }
+
+// Breakpoints are a pattern you write yourself: Flutter has no built-in size class.
+// 600 is this lab's choice; it is not an Apple number.
+WidthClass widthClassOf(double widthPt) =>
+    widthPt >= 600 ? WidthClass.regular : WidthClass.compact;
+
+const notes = ['Fajr reading plan', 'Tafseer questions', 'Weekly calendar'];
+
+class NotesApp extends StatelessWidget {
+  const NotesApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // MediaQuery.sizeOf: the whole window (the source of a size class).
+    final size = MediaQuery.sizeOf(context);
+    final cls = widthClassOf(size.width);
+    debugPrint('MediaQuery.sizeOf -> ${size.width} x ${size.height} -> $cls');
+    return Scaffold(
+      // LayoutBuilder: the space given to this subtree (like GeometryReader).
+      body: LayoutBuilder(builder: (context, constraints) {
+        debugPrint('LayoutBuilder   -> ${constraints.maxWidth} wide');
+        return switch (cls) {
+          WidthClass.compact => const NoteList(key: Key('one-pane')),
+          WidthClass.regular => const Row(children: [
+              SizedBox(width: 320, child: NoteList(key: Key('sidebar'))),
+              Expanded(child: Center(child: Text('Pick a note', key: Key('detail')))),
+            ]),
+        };
+      }),
+    );
+  }
+}
+
+class NoteList extends StatelessWidget {
+  const NoteList({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        children: [for (final n in notes) ListTile(title: Text(n))],
+      );
+}
+```
+
+The widget test sets the same windows by pixels and scale, so the logical size is the point size of the simulator, and this time it asserts which layout was built:
+
+```dart title="test/adaptive_test.dart"
+import 'package:adaptive_ios_flutter_lab/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  // Physical pixels and scale of three iOS simulators, so the logical size is the point size.
+  final windows = <String, (Size, double, String)>{
+    'iPhone 17          1206x2622 @3': (const Size(1206, 2622), 3.0, 'one-pane'),
+    'iPhone 17 Pro Max  1320x2868 @3': (const Size(1320, 2868), 3.0, 'one-pane'),
+    'iPad Pro 11-inch   1668x2420 @2': (const Size(1668, 2420), 2.0, 'sidebar'),
+  };
+  for (final entry in windows.entries) {
+    testWidgets(entry.key, (tester) async {
+      tester.view.physicalSize = entry.value.$1;
+      tester.view.devicePixelRatio = entry.value.$2;
+      addTearDown(tester.view.reset);
+      debugPrint('--- ${entry.key}');
+      await tester.pumpWidget(const MaterialApp(home: NotesApp()));
+      expect(find.byKey(Key(entry.value.$3)), findsOneWidget);
+      expect(find.byKey(const Key('detail')), entry.value.$3 == 'sidebar' ? findsOneWidget : findsNothing);
+    });
+  }
+}
+```
+
+It printed this with Flutter 3.44.9 and Dart 3.12.2, and all three tests passed (not guaranteed; may change between versions):
+
+```text title="flutter test output"
+--- iPhone 17          1206x2622 @3
+MediaQuery.sizeOf -> 402.0 x 874.0 -> WidthClass.compact
+LayoutBuilder   -> 402.0 wide
+--- iPhone 17 Pro Max  1320x2868 @3
+MediaQuery.sizeOf -> 440.0 x 956.0 -> WidthClass.compact
+LayoutBuilder   -> 440.0 wide
+--- iPad Pro 11-inch   1668x2420 @2
+MediaQuery.sizeOf -> 834.0 x 1210.0 -> WidthClass.regular
+LayoutBuilder   -> 834.0 wide
+```
+
+The points equal the iOS lab's screen values, which is the point of working in logical units. One difference to remember: Flutter's `MediaQuery.sizeOf` printed the whole 874-point height, while SwiftUI's `GeometryReader` printed 778, because SwiftUI's reader sits inside the safe area. In Flutter you subtract the insets yourself, or let `SafeArea` do it (the API page says it insets its child "with sufficient padding to avoid intrusions by the operating system").
+
+The test does not say what happens on an iPad in Slide Over, a Mac window or a rotated phone; on iOS those change the Flutter window size too, and `MediaQuery.sizeOf` rebuilds the widget with it. That part was not run. <Verify note="Flutter on a rotated iPhone or a resized iPad window was not run" />
+
+</TabItem>
+<TabItem label="Android (Compose)">
+
+The Android sibling of this lesson is [Responsive and adaptive layouts on Android](/en/android/responsive-adaptive-android/). The mapping, with the names each side uses:
+
+| Idea | Android (Compose) | iOS (SwiftUI) |
+|---|---|---|
+| Class of the whole window | `WindowSizeClass`: compact, medium, expanded (and large, extra large) from width in dp | `horizontalSizeClass`: compact or regular, with no number to read |
+| Space of one view | `BoxWithConstraints` | `GeometryReader` |
+| Pick the first arrangement that fits | no direct equivalent | `ViewThatFits` |
+| List-detail | `ListDetailPaneScaffold`, or a `when` | `NavigationSplitView` |
+| Constraint solver | ConstraintLayout (not recommended in Compose) | Auto Layout (still used by UIKit and system views) |
+
+Android's classes are numbers (compact is under 600 dp); iOS's are not exposed as a number, only as two values the system assigns from the device and its state. That is the biggest conceptual difference: on Android you can compute a width class from a width you measure, and on iOS you read the system's answer.
+
+</TabItem>
+<TabItem label="iOS">
+
+The lab is a scratch SwiftUI project outside the lnastaqim repository. Its source files are shown above (`RootView`, `NoteRow`, `AutoLayoutProbe`, `Probe`). It was built with `xcodebuild` for the iOS simulator and installed with `simctl`; the Xcode project was written by hand with a file-system-synchronized group, so the only project file lists no sources. Versions recorded: Xcode 26.3 (build 17C529), Swift 6.2.4, simulator runtime iOS 26.3.1, deployment target 17.0, Swift language mode 6.
+
+```text title="Terminal"
+xcodebuild -project AdaptiveLab.xcodeproj -scheme AdaptiveLab \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath ./dd build
+```
+
+Two compile checks beyond the app: `swiftc -typecheck` of a file with the snippets of steps 4 to 7 (the environment value, `safeAreaInset`, `safeAreaPadding`, `ignoresSafeArea`, `GeometryReader`, a bare `NavigationSplitView` with a selection) passed in Swift 5 and Swift 6 language modes against the simulator SDK. Compiling is not running: those framework snippets were not run apart from the parts that are in the app.
+
+<Callout type="gotcha" title="A detour that cost time: logs and rotation">
+Capturing the app's output with `simctl launch --stderr=<file>` produced no file in this lab, so the app also writes its log lines to a file in its Documents folder and the host reads it back with `simctl get_app_container <device> <bundle id> data`. To turn a phone to landscape without clicking, the app calls `requestGeometryUpdate` on its window scene when the environment variable `LAB_ORIENT` (passed with the `SIMCTL_CHILD_` prefix) says so. The landscape screenshot from `simctl io screenshot` came out rotated by 90 degrees (the framebuffer stays in portrait), so it was rotated back with `sips`.
+</Callout>
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="GeometryReader is greedy and sits inside the safe area">
+Wrapping a view in `GeometryReader` changes its layout: the reader "returns a flexible preferred size to its parent layout", so it takes all the space it is offered instead of hugging its child (this is unlike `LayoutBuilder`, which does not draw anything and just gives you the constraints). And the number it gives you is the space inside the safe area, 778 points high on the iPhone 17, not 874. If you copy a Flutter habit and compare `GeometryReader` with `MediaQuery.sizeOf`, the two will differ by the insets.
+</Callout>
+
+<Callout type="pitfall" title="Do not choose a layout from the device or the orientation">
+The HIG says orientation and idiom "aren't useful for making layout decisions". The lab shows why: an iPhone 17 Pro Max in landscape is regular width, so `UIDevice`-style logic ("phone means one pane") shows the wrong layout. Read the size class, or measure the space.
+</Callout>
+
+<Callout type="gotcha" title="A size class is not a pixel count, and there is no number to compare">
+In Flutter you write `width >= 600`. In SwiftUI you compare with `.regular`. Do not try to recover the threshold: The Apple pages opened for this lesson list the factors (device type, orientation, Slide Over and Split View) and give no point value. 744 and 834 points were both regular in the lab, so two devices ninety points apart got the same class, and a phone turned sideways got regular too.
+</Callout>
+
+<Callout type="tip" title="Keep the state above the switch">
+Whether the layout is a `when` in Compose, a `switch` in Flutter or an `if hSize == .regular` in SwiftUI, the selection must live above it. In the lab `@State private var selection` is declared in `RootView`, not inside either branch, so the selected note survives the compact-to-regular change. State inside the branch would be lost when the other branch replaces it.
+</Callout>
+
+<RepoSnapshot keys={['size_handling_usage', 'safe_area_usage']} />
+
+Two reading notes, not bug reports. First, the iOS Info.plist allows portrait and both landscapes on iPhone and all four orientations on iPad, while the Dart code locks portrait. On iPad, our reading of the HIG ("even if your app is locked to a certain orientation... it's still important to ensure your interface resizes well") is that window sizes still vary with multitasking, and the repository has no branch that picks another layout for a wide window. Nothing here ran on an iPad with the Flutter app. Second, the app uses the `SafeArea` widget widely and `extendBody: true` once, which is the Flutter way of doing what `safeAreaInset` and `ignoresSafeArea` do in SwiftUI.
+
+## Run it yourself
+
+**Flutter**: create a scratch project outside the repository (`flutter create --empty --platforms=ios --project-name adaptive_ios_flutter_lab adaptive_ios_flutter_lab`), put the two files above into `lib/main.dart` and `test/adaptive_test.dart` (create the `test` folder), then run `flutter analyze` and `flutter test`. Change the sizes to a window of your own.
+
+**Android**: lesson [Responsive and adaptive layouts on Android](/en/android/responsive-adaptive-android/) has the Compose lab.
+
+**iOS**: create a new iOS App project in Xcode (SwiftUI, deployment target 17.0) outside your repository, copy the code of steps 2 to 6 into files, then use only simulators you already have: `xcrun simctl list devices available` shows them; `xcrun simctl boot <udid>` starts one; `xcrun simctl install <udid> <path to AdaptiveLab.app>` and `xcrun simctl launch <udid> <bundle id>` run the app; `xcrun simctl io <udid> screenshot out.png` captures it; `xcrun simctl status_bar <udid> override --time 9:41` makes a clean status bar and `status_bar <udid> clear` restores it; `xcrun simctl shutdown <udid>` ends the session. Keep the log lines the app prints (size classes and `GeometryReader` size) next to each screenshot.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Points and class from pixels">
+A simulator screenshot is 1320 by 2868 pixels at a scale of 3, another is 1488 by 2266 pixels at a scale of 2. Compute the size in points of each, then say which size class width you expect in portrait and why you are only sure for one of them.
+
+<Criteria>
+- You divided pixels by the scale: 440 by 956 and 744 by 1133.
+- You said the first is compact width in portrait and the second regular, and that the class is read from the system and not computed from the number.
+- You said that the first becomes regular width when turned to landscape.
+</Criteria>
+
+<Hint>Lesson A26 gave points = pixels ÷ scale. The class is Apple's answer, so the number can only support a guess; use the lab table to check.</Hint>
+
+<Solution>
+1320 ÷ 3 = 440 and 2868 ÷ 3 = 956; 1488 ÷ 2 = 744 and 2266 ÷ 2 = 1133. In the lab the 440-point phone logged compact width in portrait and the 744-point iPad mini logged regular. You cannot derive the class from the number alone, because Apple's documentation gives no threshold and the class also depends on the device state (Slide Over, Split View). The phone logged regular width, compact height after the app turned it to landscape.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Build the notes screen and read the classes">
+In your own scratch SwiftUI project, build the notes screen of this lesson: a size-class `if` that chooses between a tab view with a navigation stack and a `NavigationSplitView`, a row built with `ViewThatFits`, and the selection in `@State` above the choice. Log the size classes and the `GeometryReader` size. Run it on the iPhone 17, the iPhone 17 Pro Max and an iPad, and capture a screenshot of each.
+
+<Criteria>
+- The three screenshots show the size classes and the point size the app printed.
+- The logged classes match the lab's table for the same devices (or you explain a difference with the OS and Xcode version).
+- The selected note survives when the layout changes (turn a phone to landscape after selecting).
+- You shut the simulators down and cleared the status bar override.
+</Criteria>
+
+<Hint>Put `@State private var selection` in the view that contains the `if`, and pass it as a `Binding` to both branches. A `NavigationSplitView` list takes `selection:` from the same binding.</Hint>
+
+<Solution>
+One working shape is the `RootView` of this lesson: `if hSize == .regular { NavigationSplitView {...} detail: {...} } else { TabView { NavigationStack {...} } }`, with `@State private var selection: Note.ID?` declared above the `if`. The row is the three-child `ViewThatFits`. Expect compact and regular on the iPhone 17 in portrait, regular and compact after turning the Pro Max, and regular and regular on the iPad.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Find the one-line row, let the split view collapse, and port the test">
+Do three things. (1) Make the first `ViewThatFits` arrangement appear: find a window or a layout in which a row is wide enough for title, preview, tag and date on one line, and capture it. (2) Replace the manual `if` with a bare `NavigationSplitView` and run it at a compact width; describe what the docs say it does and what you saw. (3) Port the screen to Flutter with `LayoutBuilder` inside the detail pane choosing the number of columns of cards, and write a widget test that asserts the layout for the three simulator sizes.
+
+<Criteria>
+- Your screenshot of the one-line row says in which column or window it appeared and how wide the row was.
+- You compared the collapse with the docs: all columns into a stack, showing the last useful column, and chevrons on rows with `NavigationLink`.
+- Your Flutter test fails when you move the breakpoint from 600 to 900 for the 834-point iPad.
+- You said which measurement is the window and which is the local space.
+</Criteria>
+
+<Hint>For (1), put the list in a full-width single column on the iPad (hide the sidebar or use a plain `List` as the root). For (2), remove the `hSize` check and keep `NavigationSplitView` as the root; use `preferredCompactColumn` if the wrong column shows. For (3), give each branch a distinct `Key` and call `addTearDown(tester.view.reset)`.</Hint>
+
+<Solution>
+(1) A list as the full-width root of the iPad's 834-point window gives the row far more room than a sidebar column, so the one-line arrangement can fit; note the width you measured with `GeometryReader`. (2) Apple's page says that at narrow sizes the split view collapses into a stack and shows the last column that displays useful information; report what your run showed, including whether you needed `preferredCompactColumn`. (3) `MediaQuery.sizeOf` drives the window class (one pane or sidebar); the `LayoutBuilder` in the detail pane gets only that pane's width, so its column count follows the pane. Moving the breakpoint to 900 puts the 834-point window in the compact branch, so the sidebar assertion fails, which is what a good test must do.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="How many values does each size class axis have in iOS, according to the HIG?"
+	options={['Two: compact and regular', 'Three: compact, medium and expanded', 'Five, from compact to extra large', 'One per device model']}
+	answer={0}
+	explain="The HIG says each dimension is represented by one of two size classes, compact or regular. (UIKit's enum also has an unspecified case.)"
+/>
+<Question
+	id="q2"
+	prompt="An iPhone 17 Pro Max is turned from portrait to landscape. What did the lab log?"
+	options={['Still compact width', 'Regular width and compact height, and the layout switched to the split view', 'Regular width and regular height', 'Nothing: size classes only change on iPad']}
+	answer={1}
+	explain="The lab logged h=regular v=compact at 832 by 420 points after the rotation, and the app built the split view."
+/>
+<Question
+	id="q3"
+	prompt="What does ViewThatFits do, according to Apple's page?"
+	options={['Scales its child until it fills the screen', 'Selects the first child whose ideal size fits within the proposed size, in the order you provide them', 'Chooses the child with the smallest ideal size', 'Reads the size class and picks a child by device type']}
+	answer={1}
+	explain="It evaluates the children in order and picks the first one whose ideal size on the constrained axes fits, so you list them in order of preference."
+/>
+<Question
+	id="q4"
+	prompt="In the Auto Layout lab, a label and a button are in a container too narrow for both, and the label has compression resistance 751 against the button's 750. What happened?"
+	options={['The label kept most of its width and the button collapsed to 0 points', 'The button kept its width and the label shrank to 102 points', 'Both shrank equally', 'Auto Layout reported an error and drew nothing']}
+	answer={0}
+	explain="The view with the higher compression resistance resists being made smaller, so the label took 132 points and the button was squeezed to 0."
+/>
+<Question
+	id="q5"
+	prompt="Why can GeometryReader report 778 points of height on an iPhone 17 whose screen is 874 points high?"
+	options={['It rounds down to a multiple of 6', 'It reports the space inside the safe area, and the insets (62 at the top and 34 at the bottom) are removed', 'The simulator hides part of the screen', 'It measures in pixels, not points']}
+	answer={1}
+	explain="874 − 62 − 34 = 778. SwiftUI lays out inside the safe area by default, so a reader placed there sees the smaller space."
+/>
+<Question
+	id="q6"
+	prompt="What does the HIG Layout page use as the section name for the topic that Android's guide splits into responsive and adaptive?"
+	options={['Responsive design', 'Adaptive design', 'Adaptability', 'Fluid layout']}
+	answer={2}
+	explain="The page, read on 2026-11-13, has a section called Adaptability and did not contain the words responsive or adaptive as a pair."
+/>
+</Quiz>
+
+## Further reading
+
+- [Layout (Apple Human Interface Guidelines)](https://developer.apple.com/design/human-interface-guidelines/layout)
+- [ViewThatFits (SwiftUI)](https://developer.apple.com/documentation/swiftui/viewthatfits)
+- [GeometryReader (SwiftUI)](https://developer.apple.com/documentation/swiftui/geometryreader)
+- [NavigationSplitView (SwiftUI)](https://developer.apple.com/documentation/swiftui/navigationsplitview)
+- [horizontalSizeClass (SwiftUI environment value)](https://developer.apple.com/documentation/swiftui/environmentvalues/horizontalsizeclass)
+- [verticalSizeClass (SwiftUI environment value)](https://developer.apple.com/documentation/swiftui/environmentvalues/verticalsizeclass)
+- [UIUserInterfaceSizeClass (UIKit)](https://developer.apple.com/documentation/uikit/uiuserinterfacesizeclass)
+- [UITraitCollection (UIKit)](https://developer.apple.com/documentation/uikit/uitraitcollection)
+- [NSLayoutConstraint (UIKit)](https://developer.apple.com/documentation/uikit/nslayoutconstraint)
+- [UILayoutPriority (UIKit)](https://developer.apple.com/documentation/uikit/uilayoutpriority)
+- [contentHuggingPriority(for:) (UIKit)](https://developer.apple.com/documentation/uikit/uiview/contenthuggingpriority(for:))
+- [contentCompressionResistancePriority(for:) (UIKit)](https://developer.apple.com/documentation/uikit/uiview/contentcompressionresistancepriority(for:))
+- [safeAreaInset(edge:alignment:spacing:content:) (SwiftUI)](https://developer.apple.com/documentation/swiftui/view/safeareainset(edge:alignment:spacing:content:))
+- [ignoresSafeArea(_:edges:) (SwiftUI)](https://developer.apple.com/documentation/swiftui/view/ignoressafearea(_:edges:))
+- [safeAreaPadding(_:) (SwiftUI)](https://developer.apple.com/documentation/swiftui/view/safeareapadding(_:))
+- [safeAreaInsets (UIKit)](https://developer.apple.com/documentation/uikit/uiview/safeareainsets)
+- [Adaptive and responsive design in Flutter](https://docs.flutter.dev/ui/adaptive-responsive)
+- [General approach to adaptive apps (Flutter)](https://docs.flutter.dev/ui/adaptive-responsive/general)
+- [LayoutBuilder (Flutter API)](https://api.flutter.dev/flutter/widgets/LayoutBuilder-class.html)
+- [MediaQuery.sizeOf (Flutter API)](https://api.flutter.dev/flutter/widgets/MediaQuery/sizeOf.html)
+- [SafeArea (Flutter API)](https://api.flutter.dev/flutter/widgets/SafeArea-class.html)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you build the five-tab shell. On iOS this lesson is the check you run on it: read the horizontal size class once at the top, choose a tab bar or a split view from it, and keep the selected tab in state above that choice so a rotation or a window resize never loses the user's place. Responsive and adaptive behaviour across all platforms, including input and foldables, is the subject of lesson F7 (planned); this lesson stays with size and space.
+</FeedsInto>

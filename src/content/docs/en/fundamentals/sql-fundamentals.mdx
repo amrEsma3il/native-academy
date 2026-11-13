@@ -1,0 +1,559 @@
+---
+title: "SQL fundamentals: SELECT, JOIN, indexes, transactions, migrations"
+description: "The five ideas behind every mobile database, run for real in SQLite: joins, indexes, transactions, migrations and bound parameters, and where each lives in Flutter, Room and SwiftData."
+kind: lesson
+goal: "Write SELECT and JOIN queries, read a query plan to see whether an index is used, group statements in a transaction, change a schema with a versioned migration, and keep user input out of SQL text."
+level: beginner
+timeMinutes: 40
+prerequisites: [fundamentals/persistence-kinds]
+status: stable
+appliesTo:
+  flutter: "3.29+ (sqflite and drift are SQL options; Hive is a key-value store)"
+  android: "API 24+ (SQLite built in; Room)"
+  ios: "15+ (SQLite3 C API; SwiftData needs iOS 17)"
+verified_on: 2026-11-13
+concepts: [local-database, sql-join, db-index, db-transaction, db-migration, bound-parameters]
+feedsInto: [M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+A relational database is a set of spreadsheets (tables) that point at each other by id, and SQL is the language for asking questions across them; an index is the table of contents at the back of a book, and a transaction is a sealed envelope: either everything inside is delivered or nothing is.
+
+## Why it exists, and a short history
+
+The persistence-kinds lesson said records you search and relate belong in a database or an object store. This lesson opens the box. On Android and iOS the engine under most local databases is **SQLite**: its own page describes it as self-contained, serverless and zero-configuration, with no separate server process, and the whole database is one ordinary disk file. Because it is a library inside your app, there is nothing to install and no network involved.
+
+Why learn SQL if Room, SwiftData or Drift write it for you? Because the ideas below (joins, indexes, transactions, migrations) exist whatever the wrapper, and the wrappers leak: a slow screen is an index problem, a half-saved screen is a transaction problem, and an update that crashes on old installs is a migration problem.
+
+## Step by step
+
+Define the terms first:
+- **Table, row, column**: the grid. A row is one record.
+- **Primary key**: the column that identifies a row (`id`).
+- **Foreign key**: a column that holds another table's primary key, such as `bookmark.surah_id`.
+- **Query**: a `SELECT` that reads rows. **Statement**: any SQL command.
+- **Query plan**: the engine's description of how it will answer a query.
+
+The lab uses two tables, a few Quran surahs and your bookmarks. Run it yourself with the `sqlite3` command-line tool (it ships with macOS); the output below is what it printed here (SQLite 3.43.2).
+
+```sql title="schema.sql"
+PRAGMA foreign_keys = ON;
+CREATE TABLE surah (
+  id INTEGER PRIMARY KEY,
+  name_en TEXT NOT NULL,
+  ayah_count INTEGER NOT NULL
+);
+CREATE TABLE bookmark (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  surah_id INTEGER NOT NULL REFERENCES surah(id),
+  ayah INTEGER NOT NULL,
+  note TEXT
+);
+INSERT INTO surah (id, name_en, ayah_count) VALUES
+  (1, 'Al-Fatihah', 7), (2, 'Al-Baqarah', 286), (36, 'Ya-Sin', 83), (112, 'Al-Ikhlas', 4);
+INSERT INTO bookmark (surah_id, ayah, note) VALUES
+  (2, 255, 'Ayat al-Kursi'), (36, 1, NULL), (2, 286, 'last ayah'), (112, 1, 'short');
+```
+
+### 1. SELECT and JOIN
+
+A **JOIN** pairs rows of two tables that match on a key. SQLite's SELECT page documents INNER, LEFT, CROSS and NATURAL joins. The two you need first:
+
+```sql title="joins.sql"
+-- INNER JOIN: only matching pairs.
+SELECT b.id, s.name_en, b.ayah, b.note
+FROM bookmark b JOIN surah s ON s.id = b.surah_id
+ORDER BY s.id, b.ayah;
+
+-- LEFT JOIN: every surah, even with zero bookmarks.
+SELECT s.name_en, COUNT(b.id) AS n
+FROM surah s LEFT JOIN bookmark b ON b.surah_id = s.id
+GROUP BY s.id ORDER BY s.id;
+```
+
+```text title="output (sqlite3 -header -column)"
+id  name_en     ayah  note
+--  ----------  ----  -------------
+1   Al-Baqarah  255   Ayat al-Kursi
+3   Al-Baqarah  286   last ayah
+2   Ya-Sin      1
+4   Al-Ikhlas   1     short
+
+name_en     n
+----------  -
+Al-Fatihah  0
+Al-Baqarah  2
+Ya-Sin      1
+Al-Ikhlas   1
+```
+
+Al-Fatihah has no bookmarks, so the INNER JOIN drops it and the LEFT JOIN keeps it with a count of 0. The empty note of Ya-Sin is `NULL`, meaning "unknown/absent", not an empty string. `WHERE note IS NULL` finds it (id 2); `WHERE note = NULL` returned no rows here, because comparing anything to NULL is never true.
+
+### 2. Indexes and query plans
+
+Without help, finding a row by a column means reading every row. SQLite's query-planner page says a full table scan reads the entire table, while a lookup by rowid or by an index is a binary search, proportional to log N. `EXPLAIN QUERY PLAN` shows which one the engine chose; its page says `SCAN` means a full-table scan and `SEARCH` means only a subset of rows is visited.
+
+The lab database had 200,000 bookmarks (generated with `WITH RECURSIVE`).
+
+```text title="EXPLAIN QUERY PLAN SELECT * FROM bookmark WHERE note = 'n150000'"
+without an index:   `--SCAN bookmark
+after CREATE INDEX idx_bookmark_note ON bookmark(note):
+                    `--SEARCH bookmark USING INDEX idx_bookmark_note (note=?)
+by primary key:     `--SEARCH bookmark USING INTEGER PRIMARY KEY (rowid=?)
+```
+
+With `.timer on` the same query took about 0.024 s of real time without the index and under a millisecond with it. Those timings are from one machine and one run; treat them as the shape of the effect, not a benchmark.
+
+Indexes are not free. Dropping the note index and running `VACUUM` took the lab file from 9,203,712 to 6,119,424 bytes, and re-creating it brought it back to 9,203,712, so the index cost about a third of the file here. Each write must also update the index. Index the columns you filter or join on, not everything.
+
+<Callout type="verify" title="Do not expect every LIKE to use an index">
+A prefix search such as `LIKE 'n1500%'` still showed a scan in our run. SQLite's optimizer page lists conditions for the LIKE optimization (for example, matching collation, and LIKE being case-insensitive by default); this lesson does not claim a speed-up for prefix searches.
+</Callout>
+
+### 3. Transactions
+
+A **transaction** groups statements so they all take effect or none does. SQLite's page says a statement outside a transaction starts one automatically and commits when the statement finishes; `BEGIN` starts one by hand and it lasts until `COMMIT` or `ROLLBACK`.
+
+Here the second insert breaks a foreign key (surah 999 does not exist):
+
+```sql title="tx.sql"
+PRAGMA foreign_keys = ON;
+BEGIN;
+INSERT INTO bookmark (surah_id, ayah, note) VALUES (1, 1, 'first');
+INSERT INTO bookmark (surah_id, ayah, note) VALUES (999, 1, 'bad');
+ROLLBACK;
+SELECT COUNT(*) AS rows_after_rollback FROM bookmark;
+```
+
+```text title="output"
+Runtime error near line 4: FOREIGN KEY constraint failed (19)
+4
+```
+
+The count is back at 4: the good insert was undone with the bad one. Without `BEGIN`, the first insert would have stayed (we got 5 in that variant). Two lessons:
+
+- **All-or-nothing** is how you save "a bookmark plus its tag" without a half-saved state.
+- **Speed**: a scratch measurement with Python's `sqlite3` module took 2.809 s for 2,000 inserts in autocommit mode and 0.007 s inside one transaction here. Machine-specific, but the gap is why bulk writes are wrapped in one transaction.
+
+<Callout type="gotcha" title="Foreign keys are off until you turn them on">
+SQLite's foreign-key page says enforcement is disabled by default and must be enabled separately for each database connection (`PRAGMA foreign_keys = ON`), and warns that a future release might change the default. On a fresh connection here, `PRAGMA foreign_keys` printed 0 and an insert with surah 999 succeeded silently. Libraries usually turn it on for you; check yours.
+</Callout>
+
+### 4. Migrations
+
+Your app ships updates; the database file on the user's phone stays. A **migration** converts it to the new schema. SQLite gives you one free integer in the file header for this, `PRAGMA user_version` (the pragma page says SQLite itself does not use it), and `ALTER TABLE` for common changes.
+
+```sql title="migrate.sql (v0 to v1)"
+BEGIN;
+ALTER TABLE bookmark ADD COLUMN created_at TEXT;
+UPDATE bookmark SET created_at = '2026-01-01';
+PRAGMA user_version = 1;
+COMMIT;
+```
+
+`PRAGMA user_version` printed 0 before and 1 after. Wrapping the change and the version bump in one transaction means a crash cannot leave a half-migrated file with the old version number.
+
+SQLite's `ALTER TABLE` directly supports renaming a table or column, adding a column and dropping a column (`DROP COLUMN` worked on 3.43.2). Adding `color TEXT NOT NULL` with no default failed with `Error: stepping, Cannot add a NOT NULL column with default value NULL`. That text looked like this when run with sqlite3 3.43.2; it is not a documented string and may change between versions. The documented rule is that a `NOT NULL` column needs a non-NULL default. For other changes the page documents a recipe: create `new_X`, copy the rows, drop `X`, rename `new_X`, recreate indexes, check `PRAGMA foreign_key_check`, with foreign keys off and the whole thing in a transaction.
+
+### 5. Bound parameters
+
+Never build SQL by pasting user text into a string. OWASP describes SQL injection as inserting a query through input data, and says parameterized statements need less maintenance and can offer more guarantees than allow lists. In the C API you prepare the statement with `?` placeholders and bind values with `sqlite3_bind_*`; the bind page describes binding values to prepared statements. A quote inside a bound value stays a value. The Swift program in the Tabs below stores the note `Ayat al-Kursi'; DROP TABLE surah; --` as plain text and the table survives.
+
+## See it
+
+<Mermaid
+	caption="What one transaction does. The failed second insert sends the whole group back to the state before BEGIN."
+	chart={`sequenceDiagram
+    participant App
+    participant DB as SQLite file
+    App->>DB: BEGIN
+    App->>DB: INSERT good row
+    App->>DB: INSERT bad row (FK fails)
+    DB-->>App: error 19
+    App->>DB: ROLLBACK
+    Note over DB: count is the same as before BEGIN`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['local-database', 'sql-join', 'db-index', 'db-transaction', 'db-migration', 'bound-parameters']} />
+
+The runnable part is the same on all three: join two lists by hand and compare with the SQL. The wrapper snippets are docs-only.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="join_by_hand.dart (run: dart run join_by_hand.dart)"
+// What JOIN and LEFT JOIN do, written by hand over two in-memory lists.
+class Surah {
+  const Surah(this.id, this.name);
+  final int id;
+  final String name;
+}
+
+class Bookmark {
+  const Bookmark(this.id, this.surahId, this.ayah, this.note);
+  final int id;
+  final int surahId;
+  final int ayah;
+  final String? note;
+}
+
+void main() {
+  const surahs = [Surah(1, 'Al-Fatihah'), Surah(2, 'Al-Baqarah'), Surah(36, 'Ya-Sin'), Surah(112, 'Al-Ikhlas')];
+  const bookmarks = [
+    Bookmark(1, 2, 255, 'Ayat al-Kursi'),
+    Bookmark(2, 36, 1, null),
+    Bookmark(3, 2, 286, 'last ayah'),
+    Bookmark(4, 112, 1, 'short'),
+  ];
+
+  // INNER JOIN: only pairs that match, ordered by surah id then ayah.
+  final inner = [
+    for (final b in bookmarks)
+      for (final s in surahs)
+        if (s.id == b.surahId) (b, s),
+  ]..sort((x, y) => x.$2.id != y.$2.id ? x.$2.id.compareTo(y.$2.id) : x.$1.ayah.compareTo(y.$1.ayah));
+  print('INNER JOIN');
+  for (final (b, s) in inner) {
+    print('${b.id} ${s.name} ${b.ayah} ${b.note ?? "NULL"}');
+  }
+
+  // LEFT JOIN + GROUP BY: every surah, with a count that may be 0.
+  print('LEFT JOIN count');
+  for (final s in surahs) {
+    final n = bookmarks.where((b) => b.surahId == s.id).length;
+    print('${s.name} $n');
+  }
+}
+```
+
+```text title="output (Dart 3.12.2)"
+INNER JOIN
+1 Al-Baqarah 255 Ayat al-Kursi
+3 Al-Baqarah 286 last ayah
+2 Ya-Sin 1 NULL
+4 Al-Ikhlas 1 short
+LEFT JOIN count
+Al-Fatihah 0
+Al-Baqarah 2
+Ya-Sin 1
+Al-Ikhlas 1
+```
+
+The same rows as the SQL. That nested loop is the "slow" join; a database does it with indexes. This is what your own code does when the store has no JOIN, for example with Hive, which its pub.dev page describes as a key-value database.
+
+The sqflite package page documents SQL access like this (docs-only, not run here; no SQLite package is installed):
+
+```dart title="sqflite sketch (docs-only)"
+// Placeholders (?) with whereArgs keep values out of the SQL text.
+final rows = await db.query('bookmark', where: 'surah_id = ?', whereArgs: [2]);
+
+// Use txn, not db, inside the callback (the page warns that using db deadlocks).
+await db.transaction((txn) async {
+  await txn.insert('bookmark', {'surah_id': 1, 'ayah': 1});
+});
+
+// Schema versioning: bump the version and handle it in onUpgrade.
+// openDatabase(path, version: 2, onCreate: ..., onUpgrade: ...);
+```
+
+The drift page says it can "use joins to run queries on multiple tables".
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="JoinByHand.kt (kotlinc 2.3.20; run with java -cp)"
+data class Surah(val id: Int, val name: String)
+data class Bookmark(val id: Int, val surahId: Int, val ayah: Int, val note: String?)
+
+fun main() {
+    val surahs = listOf(Surah(1, "Al-Fatihah"), Surah(2, "Al-Baqarah"), Surah(36, "Ya-Sin"), Surah(112, "Al-Ikhlas"))
+    val bookmarks = listOf(
+        Bookmark(1, 2, 255, "Ayat al-Kursi"),
+        Bookmark(2, 36, 1, null),
+        Bookmark(3, 2, 286, "last ayah"),
+        Bookmark(4, 112, 1, "short"),
+    )
+
+    // INNER JOIN, ordered by surah id then ayah.
+    println("INNER JOIN")
+    bookmarks
+        .flatMap { b -> surahs.filter { it.id == b.surahId }.map { s -> b to s } }
+        .sortedWith(compareBy({ it.second.id }, { it.first.ayah }))
+        .forEach { (b, s) -> println("${b.id} ${s.name} ${b.ayah} ${b.note ?: "NULL"}") }
+
+    // LEFT JOIN + GROUP BY: every surah, count may be 0.
+    println("LEFT JOIN count")
+    surahs.forEach { s -> println("${s.name} ${bookmarks.count { it.surahId == s.id }}") }
+}
+```
+
+The Kotlin program (2.3.20) printed the same eight lines as the Dart one.
+
+Room (docs-only; the Android page documents Room 3.0 with KSP, and its import lines changed between major versions, so imports are omitted):
+
+```kotlin title="Room sketch (docs-only)"
+@Entity(indices = [Index(value = ["surahId"])])   // an index, declared on the entity
+data class Bookmark(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val surahId: Int, val ayah: Int, val note: String?,
+)
+
+@Dao
+interface BookmarkDao {
+    // :surah is a named parameter, bound by Room, not pasted into the SQL.
+    @Query("SELECT * FROM Bookmark WHERE surahId = :surah ORDER BY ayah")
+    suspend fun forSurah(surah: Int): List<Bookmark>
+}
+
+// Transactions: roomDatabase.withWriteTransaction { ... }
+// Migrations:   @Database(version = 2, entities = [Bookmark::class],
+//                         autoMigrations = [AutoMigration(from = 1, to = 2)])
+```
+
+The Android page says Room gives compile-time verification of SQL, less boilerplate and streamlined migrations, and recommends it over the raw SQLite APIs. Automated migrations need schema export, complex changes need a manual migration, and `fallbackToDestructiveMigration()` loses data. Without Room, `SQLiteOpenHelper` has `onCreate` and `onUpgrade`; the class reference says `onUpgrade` runs in a transaction that is rolled back if it throws.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="bm.swift (swiftc -swift-version 5 and 6, -lsqlite3)"
+import Foundation
+import SQLite3
+
+func check(_ rc: Int32, _ db: OpaquePointer?, _ what: String) {
+    if rc != SQLITE_OK && rc != SQLITE_DONE && rc != SQLITE_ROW {
+        print("\(what) failed: \(String(cString: sqlite3_errmsg(db))) (code \(rc))")
+    }
+}
+
+func run(_ db: OpaquePointer?, _ sql: String) {
+    check(sqlite3_exec(db, sql, nil, nil, nil), db, sql)
+}
+
+func addBookmark(_ db: OpaquePointer?, surah: Int, ayah: Int, note: String?) -> Bool {
+    // SQLITE_TRANSIENT is a C macro that Swift does not import; this is the usual workaround.
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    var stmt: OpaquePointer?
+    sqlite3_prepare_v2(db, "INSERT INTO bookmark (surah_id, ayah, note) VALUES (?, ?, ?)", -1, &stmt, nil)
+    defer { sqlite3_finalize(stmt) }
+    sqlite3_bind_int(stmt, 1, Int32(surah))
+    sqlite3_bind_int(stmt, 2, Int32(ayah))
+    if let note { sqlite3_bind_text(stmt, 3, note, -1, transient) } else { sqlite3_bind_null(stmt, 3) }
+    let rc = sqlite3_step(stmt)
+    if rc != SQLITE_DONE { print("insert failed: \(String(cString: sqlite3_errmsg(db)))"); return false }
+    return true
+}
+
+func count(_ db: OpaquePointer?) -> Int {
+    var stmt: OpaquePointer?
+    sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM bookmark", -1, &stmt, nil)
+    defer { sqlite3_finalize(stmt) }
+    _ = sqlite3_step(stmt)
+    return Int(sqlite3_column_int(stmt, 0))
+}
+
+var db: OpaquePointer?
+sqlite3_open(":memory:", &db)
+run(db, "PRAGMA foreign_keys = ON")
+run(db, "CREATE TABLE surah (id INTEGER PRIMARY KEY, name_en TEXT NOT NULL)")
+run(db, "CREATE TABLE bookmark (id INTEGER PRIMARY KEY AUTOINCREMENT, surah_id INTEGER NOT NULL REFERENCES surah(id), ayah INTEGER NOT NULL, note TEXT)")
+run(db, "INSERT INTO surah VALUES (1, 'Al-Fatihah'), (2, 'Al-Baqarah')")
+
+// A note with a quote in it is safe because it is bound, not pasted into the SQL text.
+_ = addBookmark(db, surah: 2, ayah: 255, note: "Ayat al-Kursi'; DROP TABLE surah; --")
+print("after one insert:", count(db), "row(s)")
+
+// One transaction: the second insert breaks the foreign key, so we roll everything back.
+run(db, "BEGIN")
+let ok1 = addBookmark(db, surah: 1, ayah: 1, note: "first")
+let ok2 = addBookmark(db, surah: 999, ayah: 1, note: "bad")
+if ok1 && ok2 { run(db, "COMMIT") } else { run(db, "ROLLBACK") }
+print("after the rolled-back transaction:", count(db), "row(s)")
+
+run(db, "PRAGMA user_version = 3")
+var stmt: OpaquePointer?
+sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nil)
+_ = sqlite3_step(stmt)
+print("user_version:", sqlite3_column_int(stmt, 0))
+sqlite3_finalize(stmt)
+sqlite3_close(db)
+```
+
+```text title="output (Swift 6.2.4; identical in -swift-version 5 and 6)"
+after one insert: 1 row(s)
+insert failed: FOREIGN KEY constraint failed
+after the rolled-back transaction: 1 row(s)
+user_version: 3
+```
+
+<Callout type="verify" title="A Swift 6 error seen while writing this">
+When the `transient` constant was a top-level `let` in this single-file program, Swift 6 mode refused it. The text looked like this when run with Swift 6.2.4: `error: main actor-isolated let 'transient' can not be referenced from a nonisolated context`. That is a compiler message, not a documented string, and it may change between versions. Moving the constant inside the function, as above, builds in both modes.
+</Callout>
+
+SwiftData (docs-only; iOS 17+) hides SQL: you mark a class with `@Model`, insert it into a `ModelContext`, and fetch with a `FetchDescriptor` that holds a `#Predicate` and a sort order for one model type. `ModelContext.transaction(block:)` runs your closure and then writes pending changes; Apple's page does not describe rollback for it, so this lesson does not claim any. Migrations use a `VersionedSchema` per version and a `SchemaMigrationPlan`. Core Data is the older framework.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A folder named local_database is not a database">
+In lnastaqim, `lib/core/local_database/quran` sounds like a SQL database, but it holds Dart files whose Quran text and indexes are written as literals in code. Nothing in them is queried with SQL. Searching them means looping over lists, like the by-hand join above.
+</Callout>
+
+<Callout type="pitfall" title="No query, no index: it is your loop">
+With Hive (key-value) or Dart lists, "find all bookmarks for surah 2" is a loop you write. It is fine for hundreds of items; the lab's 200,000 rows show why a database with an index matters when the data grows or you join often.
+</Callout>
+
+<Callout type="pitfall" title="Wrappers do not remove the need for migrations">
+Room, SwiftData and sqflite all need a version number or schema version you bump on every change. A schema change without a migration crashes or wipes data on users who update; test the upgrade from the oldest version you ever shipped.
+</Callout>
+
+<Callout type="tip" title="Write down the query plan">
+When a list is slow, run `EXPLAIN QUERY PLAN` on its query (Room and sqflite let you run raw SQL in a debug build). A `SCAN` on a big table with a `WHERE` is the usual culprit.
+</Callout>
+
+What does lnastaqim use?
+
+<RepoSnapshot keys={['sql_absence', 'persistence_usage']} />
+
+## Run it yourself
+
+**Flutter**: outside the lnastaqim repo, save `join_by_hand.dart` and run `dart run join_by_hand.dart`. Install no package; the lesson does not run sqflite or drift.
+
+**Android**: with the `sqlite3` tool, save `schema.sql`, `joins.sql`, `tx.sql` and `migrate.sql`, then run `sqlite3 lab.db < schema.sql` and each following file. For the Kotlin program run `kotlinc JoinByHand.kt -d out` and then `java -cp out:<kotlin-stdlib.jar> JoinByHandKt`. In Android Studio, a Room project is the next step (docs only here).
+
+**iOS**: in Terminal, `swiftc -swift-version 6 bm.swift -lsqlite3 -o bm && ./bm` (repeat with `-swift-version 5`). No Xcode project is needed. SwiftData needs an iOS 17 app target.
+
+For the query-plan experiment, generate rows with `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 200000) INSERT INTO bookmark (surah_id, ayah, note) SELECT 1, 1, 'n' || i FROM n;`, run `EXPLAIN QUERY PLAN`, then `CREATE INDEX` and run it again.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the join">
+Using the tables above, write a query that lists every surah with its bookmark count, but only surahs with at least one bookmark. Then change one word so Al-Fatihah appears with 0.
+
+<Criteria>
+- The first query uses an INNER JOIN (or plain JOIN) with GROUP BY.
+- The second uses LEFT JOIN.
+- You can say why COUNT(b.id) is 0 for Al-Fatihah.
+</Criteria>
+<Hint>Count a column of the right-hand table, not `*`, so unmatched rows count as 0.</Hint>
+<Solution>
+`SELECT s.name_en, COUNT(b.id) FROM surah s JOIN bookmark b ON b.surah_id = s.id GROUP BY s.id;` returns three rows. Replace `JOIN` by `LEFT JOIN` and Al-Fatihah appears with 0, because `b.id` is NULL for the unmatched row and COUNT ignores NULL.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Prove an index with the plan">
+Create a table of 200,000 rows, run `EXPLAIN QUERY PLAN` on a `WHERE note = ...` query, add an index, run it again, and time both with `.timer on`. Then run the same check on a prefix `LIKE` and report what you see.
+
+<Criteria>
+- Both plans pasted, showing SCAN and then SEARCH.
+- Timings pasted, with a note that they are from your machine.
+- A statement about LIKE that matches what you observed, not what you expected.
+</Criteria>
+<Hint>`.timer on` only prints when SQL comes from a file or stdin, not from a command-line argument.</Hint>
+<Solution>
+Expected shape: `SCAN bookmark` before, `SEARCH bookmark USING INDEX idx_bookmark_note (note=?)` after, and a drop from tens of milliseconds to about zero. For prefix `LIKE` the answer depends on collation and options (see the optimizer page); report the plan you saw.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A migration that cannot lose data">
+Starting from `schema.sql`, write a v1 to v2 migration that adds a `color TEXT NOT NULL` column to `bookmark` without failing, sets `user_version` to 2, and runs inside a transaction. Then write what the same change would look like in Room (`AutoMigration` or manual) and say what you would test.
+
+<Criteria>
+- The ALTER TABLE has a non-NULL DEFAULT, or you use the create-copy-drop-rename recipe.
+- Version bump and change are in one transaction.
+- The Room answer names the version number and the old-install test.
+</Criteria>
+<Hint>The failing error text said a NOT NULL column needs a non-NULL default.</Hint>
+<Solution>
+`BEGIN; ALTER TABLE bookmark ADD COLUMN color TEXT NOT NULL DEFAULT 'none'; PRAGMA user_version = 2; COMMIT;`. In Room: raise `@Database(version = 2)` and add an `AutoMigration(from = 1, to = 2)` (a default value on the new field, or a manual `Migration`). Test by installing the old build, adding data, updating, and checking the data survives.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A LEFT JOIN from surah to bookmark returns Al-Fatihah with 0 bookmarks. What would an INNER JOIN do?"
+	options={['Also return it with 0', 'Drop it, because no bookmark matches', 'Raise an error', 'Return it with an empty string']}
+	answer={1}
+	explain="An INNER JOIN keeps only matching pairs; Al-Fatihah has no bookmark, so it disappears. The lab output shows both."
+/>
+<Question
+	id="q2"
+	prompt="In EXPLAIN QUERY PLAN output, what does SCAN mean?"
+	options={['Only a subset of rows is visited', 'A full-table scan, including iterating in index order', 'The query is cached', 'The query failed']}
+	answer={1}
+	explain="SQLite's EXPLAIN QUERY PLAN page: SCAN means a full-table scan, SEARCH means only a subset of rows is visited."
+/>
+<Question
+	id="q3"
+	prompt="What happens to the good insert if the second insert in the same transaction fails and you ROLLBACK?"
+	options={['It stays', 'It is undone too', 'It is retried', 'It becomes NULL']}
+	answer={1}
+	explain="A transaction is all-or-nothing. In the lab the count stayed at 4 after the rollback."
+/>
+<Question
+	id="q4"
+	prompt="By default, are foreign keys enforced in a new SQLite connection?"
+	options={['Yes, always', 'No, you enable them per connection with PRAGMA foreign_keys = ON', 'Only on Android', 'Only for indexed columns']}
+	answer={1}
+	explain="SQLite's foreign-key page says enforcement is disabled by default and must be enabled for each connection."
+/>
+<Question
+	id="q5"
+	prompt="Which is the safe way to put a user's note into a query?"
+	options={['Concatenate it into the SQL string', 'Bind it as a parameter on a prepared statement', 'Escape the quotes by hand', 'Store it in a file instead']}
+	answer={1}
+	explain="Bound parameters keep data apart from the SQL text, so a quote stays part of the value. OWASP recommends parameterized statements."
+/>
+<Question
+	id="q6"
+	prompt="Why put an ALTER TABLE and the PRAGMA user_version bump in one transaction?"
+	options={['It is required by SQLite', 'A crash cannot leave a half-migrated file with the old version number', 'It makes the index smaller', 'It disables foreign keys']}
+	answer={1}
+	explain="If both succeed or neither does, the version number always matches the schema."
+/>
+</Quiz>
+
+## Further reading
+
+- [About SQLite](https://sqlite.org/about.html)
+- [SQLite SELECT (joins)](https://sqlite.org/lang_select.html)
+- [SQLite query planner](https://sqlite.org/queryplanner.html)
+- [EXPLAIN QUERY PLAN](https://sqlite.org/eqp.html)
+- [SQLite transactions](https://sqlite.org/lang_transaction.html)
+- [SQLite foreign key support](https://sqlite.org/foreignkeys.html)
+- [SQLite ALTER TABLE](https://sqlite.org/lang_altertable.html)
+- [SQLite PRAGMA statements](https://sqlite.org/pragma.html)
+- [sqlite3_bind (C API)](https://sqlite.org/c3ref/bind_blob.html)
+- [Save data using Room (Android)](https://developer.android.com/training/data-storage/room)
+- [Migrate your Room database (Android)](https://developer.android.com/training/data-storage/room/migrating-db-versions)
+- [sqflite (pub.dev)](https://pub.dev/packages/sqflite)
+- [drift (pub.dev)](https://pub.dev/packages/drift)
+- [SchemaMigrationPlan (Apple)](https://developer.apple.com/documentation/swiftdata/schemamigrationplan)
+- [ModelContext (Apple)](https://developer.apple.com/documentation/swiftdata/modelcontext)
+- [SQL Injection (OWASP)](https://owasp.org/www-community/attacks/SQL_Injection)
+
+## Feeds into
+
+<FeedsInto>
+In **M5**, bookmarks, notes and favourites need a store you can query and migrate; this lesson's ideas are what you will check in whichever store you choose.
+</FeedsInto>

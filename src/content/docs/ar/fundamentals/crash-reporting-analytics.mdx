@@ -1,0 +1,595 @@
+---
+title: "تقارير الأعطال والتحليلات: آثار المكدس والرموز وCrashlytics"
+description: "ما الذي يحتويه تقرير العطل، ولماذا يطبع بناء الإصدار عناوين بدل الأسماء، وكيف تعيدها رموز Dart وملف mapping من R8 وحزمة dSYM إلى كودك، مُشغَّلًا فعلًا على المنصات الثلاث."
+kind: lesson
+goal: "أن تشرح مم يتكوّن تقرير العطل، وتلتقط خطأً لم يعالجه أحد وتسجّله في Dart وKotlin، وتحوّل أثر مكدس غير مقروء إلى أسماء دوال وأرقام أسطر على Flutter وAndroid وiOS، وتقول ما تضيفه Crashlytics وما يبقى على تطبيقك."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/anr-and-watchdog, fundamentals/packaging-signing-distribution]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the labs ran with Dart 3.12.2 and Flutter 3.44.9; firebase_crashlytics is a separate package)"
+  android: "API 24+ (R8 and retrace 9.4.14 in the lab; Crashlytics needs its Gradle plugin)"
+  ios: "15+ (the lab ran with Swift 6.2.4 on macOS 15.8.1; Crashlytics needs the dSYM upload step)"
+verified_on: 2026-11-13
+concepts: [crash-reporting, global-error-handler, non-fatal-error, symbolication, crash-context]
+feedsInto: [M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+تقرير العطل (crash report) هو الصندوق الأسود لتطبيقك: بعد أن تهبط الطائرة في مكان لا تراه، يخبرك أي دالة كانت تعمل ومن استدعاها، لكن بشرط أن تحتفظ بالمفتاح (ملف الرموز symbol file) الذي يترجم أرقام الصندوق إلى أسماء دوالك.
+
+## Why it exists, and a short history
+
+يعمل تطبيقك على آلاف الهواتف التي لن تمسكها بيدك. وحين يفشل هناك لن يخبرك أحد إلا إذا أخبرك التطبيق نفسه. كان الجواب الأول على كل منصة تقريرًا نصيًا فيه أثر المكدس (stack trace): سلسلة الاستدعاءات التي كانت نشطة لحظة الفشل. وما زال هذا لبّ كل أداة اليوم.
+
+ثم اعترض أمران. الأول أن بناء الإصدار (release) يُصغَّر ويُصعَّب قراءته عمدًا: يستطيع R8 في Android تغيير أسماء الأصناف والدوال، ويستطيع Flutter تغيير أسماء Dart، وتنزع بناءات Apple أسماء الرموز من التطبيق وتحفظها في حزمة تصحيح منفصلة. فقد يصير أثر بناء الإصدار قائمة عناوين. والثاني أن تقريرًا واحدًا حكاية، أما خدمة تجمّع آلاف التقارير بحسب السبب فتحوّل العطل إلى رقم تتصرف على أساسه. Firebase Crashlytics هي الخدمة التي يعلنها مستودع lnastaqim، ويتخذها هذا الدرس مثالًا جاريًا، لكن كل ما في قراءة الأثر ينطبق بدونها.
+
+الفكرة الكبرى: **تقرير العطل مفيد بقدر ملف الرموز المحفوظ من البناء نفسه الذي انهار.**
+
+## Step by step
+
+عرّف الكلمات أولًا:
+- **Crash (عطل)**: تنتهي العملية بسبب خطأ لم يعالجه أحد.
+- **Fatal وnon-fatal**: الخطأ القاتل ينهي التطبيق. أما غير القاتل فخطأ التقطه كودك ونجا منه، لكنك تريد عدّه.
+- **Stack trace (أثر المكدس)**: قائمة استدعاءات الدوال النشطة لحظة الخطأ، الأحدث أولًا.
+- **Symbolication (فك الرموز)**: تحويل العناوين إلى أسماء دوال وأرقام أسطر.
+- **Symbol file (ملف الرموز)**: الملف الذي يجعل ذلك ممكنًا. في Flutter هو الملف الذي يكتبه `--split-debug-info`، وفي Android ملف `mapping.txt` من R8، وفي iOS حزمة dSYM.
+- **Obfuscation (التعتيم)**: تغيير الأسماء لتصير قصيرة بلا معنى في التطبيق المُوزَّع. يجعل قراءته أصعب، لكنه ليس أمانًا.
+- **Breadcrumbs وcustom keys**: ملاحظات تُضاف إلى التقرير (ماذا فعل المستخدم قبل ذلك، وأي إعداد كان مفعّلًا) ليصير للأثر سياق.
+
+### 1. التقط الخطأ الذي لم يلتقطه أحد
+
+التطبيق الذي ينهار بصمت لا يعلّمك شيئًا، فأول مهمة معالج الملاذ الأخير: دالة تستدعيها المنصة مع كل خطأ أفلت من كل كتل `try/catch` عندك. هو شبكة أمان وليس معالجة أخطاء. عمله أن يسجّل الخطأ ثم يدع التطبيق يفشل كما كان سيفعل.
+
+في Dart يظهر الخطأ في ثلاثة أماكن: داخل إطار Flutter (`FlutterError.onError`)، وحيث يرمي كود غير متزامن دون مستمع (`PlatformDispatcher.instance.onError`)، وفي برامج Dart العادية داخل zone أُنشئت بـ `runZonedGuarded`. وفي JVM وAndroid تؤدي المهمة نفسها `Thread.setDefaultUncaughtExceptionHandler`. وتصف صفحة `Thread.UncaughtExceptionHandler` في مرجع Android الواجهة بأنها تُستدعى حين يتوقف thread بسبب استثناء لم يُلتقط.
+
+### 2. اجعل الأثر مقروءًا
+
+ثلاث آليات لفكرة واحدة. البناء الموزَّع يفقد بعض الأسماء؛ وأنت تحتفظ بملف؛ وأداة تجمع الاثنين:
+
+| المنصة | ما الذي يضيع | الملف الذي يجب أن تحتفظ به | الأداة |
+|---|---|---|---|
+| Flutter | تظهر إطارات Dart عناوين داخل صورة التطبيق | ملف الرموز من `--split-debug-info` | `flutter symbolize` |
+| Android | يغيّر R8 أسماء الأصناف والدوال | ملف `mapping.txt` من R8 | `retrace` |
+| iOS | تُنزع أسماء الدوال من الملف التنفيذي | حزمة dSYM (لها UUID الملف التنفيذي نفسه) | `atos` و`lldb` وXcode |
+
+### 3. أضف السياق ثم قرّر ما يُرسَل
+
+يقول لك أثر المكدس أين، ونادرًا ما يقول لماذا. تتيح Crashlytics إرفاق مفاتيح مخصصة custom keys (الحالة وقت العطل) وأسطر سجل مخصصة ومعرّف مستخدم مجهول بالتقرير؛ وتقول وثائقها إن الأحداث غير القاتلة تُسجَّل على الجهاز وتُرسَل مع التقرير القاتل التالي أو عند التشغيل التالي للتطبيق. الجمع مفعّل افتراضيًا ويمكن جعله بموافقة صريحة (opt-in). وكل ما ترفقه هو بيانات عن جهاز شخص: أرسل معرّفات لا تعني شيئًا لأحد خارج نظامك، ولا ترسل أسماء ولا بريدًا ولا نص رسائل.
+
+### 4. أين تقع التحليلات
+
+التحليلات (عدّ الشاشات والأحداث) وتقارير الأعطال أداتان مختلفتان تتعاونان. تقول صفحة Crashlytics الخاصة بـ Flutter أن تفعّل Google Analytics للحصول على سجلات breadcrumbs، أي أثر الأحداث قبل العطل. وفي lnastaqim يعلن pubspec حزمة Crashlytics ولا يعلن أي حزمة تحليلات (انظر اللقطة أدناه)، فلن يكون هناك أثر أحداث.
+
+## See it
+
+<Mermaid
+	caption="من عطل على هاتف المستخدم إلى سطر مقروء في محررك. ملف الرموز يسلك طريقًا غير طريق العطل، ويلتقيان في النهاية."
+	chart={`flowchart LR
+    B[Release build] -->|ships to users| U[User's phone]
+    B -->|saved at build time| S[Symbol file: Dart symbols, mapping.txt, dSYM]
+    U -->|crash| R[Report: addresses or renamed frames]
+    R --> T[Symbolication tool]
+    S --> T
+    T --> L[Function name and line]
+    S -.->|lost or from another build| X[Trace stays unreadable]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['crash-reporting', 'global-error-handler', 'non-fatal-error', 'symbolication', 'crash-context']} />
+
+كل مقطع أدناه غير المُعلَّم «من الوثائق فقط» شُغِّل فعلًا لهذا الدرس. تستعمل المختبرات أصنافًا بديلة صغيرة (`ReciterRepository` و`AdhanScheduler`) وليست كودًا من التطبيق. والمسارات في المخرجات مختصرة بـ `…`.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+أولًا، خطأ يُرمى على عمق استدعاءين داخل كود غير متزامن:
+
+```dart title="crash.dart"
+class ReciterRepository {
+  Future<void> loadReciter(int id) async {
+    await Future<void>.delayed(Duration.zero);
+    _parse(id);
+  }
+
+  void _parse(int id) {
+    if (id < 0) throw StateError('bad reciter id: $id');
+  }
+}
+
+Future<void> main() async {
+  try {
+    await ReciterRepository().loadReciter(-1);
+  } catch (e, st) {
+    print('error: $e');
+    print(st);
+  }
+}
+```
+
+إذا بُني البرنامج عاديًا كان في الأثر أسماء وأسطر. وإذا بُني بـ `-S`، الذي يحفظ معلومات التصحيح في ملف وينزعها من الملف التنفيذي، طبع البرنامج نفسه عناوين:
+
+```text title="dart compile exe -S crash.symbols -o crash_s crash.dart, then ./crash_s"
+error: Bad state: bad reciter id: -1
+*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+pid: 29279, tid: 123145407414272, name DartWorker
+os: macos arch: x64 comp: no sim: no
+build_id: 'b18515451efde9867f4b0c65559d92dd'
+isolate_dso_base: 108f21000, vm_dso_base: 108f21000
+isolate_instructions: 108f29000, vm_instructions: 108f22000
+    #00 abs 0000000108f5e8d9 virt 000000000003d8d9 _kDartIsolateSnapshotInstructions+0x358d9
+    #01 abs 0000000108f6a72a virt 000000000004972a _kDartIsolateSnapshotInstructions+0x4172a
+<asynchronous suspension>
+    #02 abs 0000000108f6a65c virt 000000000004965c _kDartIsolateSnapshotInstructions+0x4165c
+<asynchronous suspension>
+```
+
+هكذا يبدو أثر الإصدار دون مساعدة. احفظ المخرجات في `run.txt` ومرّرها مع ملف الرموز:
+
+```text title="flutter symbolize -i run.txt -d crash.symbols"
+#0      ReciterRepository._parse (file:///…/crash.dart:8:17)
+#1      ReciterRepository.loadReciter (file:///…/crash.dart:4:5)
+<asynchronous suspension>
+#2      main (file:///…/crash.dart:14:5)
+<asynchronous suspension>
+```
+
+ثلاثة إطارات بأسمائك أنت وبالأسطر 8 و4 و14. في تطبيق Flutter الأعلام المقابلة هي `flutter build <target> --split-debug-info=<dir>` (المجلد يضم ملف الرموز)، وإن أردت تغيير الأسماء أيضًا فـ `--obfuscate`. تقول وثائق Flutter إن التعتيم يعمل في بناءات الإصدار فقط، وإنه لا يشفّر الموارد، وإنه ليس حماية من الهندسة العكسية. أما أمر `dart compile exe` أعلاه فهو Dart عادي استُعمل لأنه سهل التشغيل في أي مكان؛ وصياغة المخرجات (`*** *** ***` و`build_id` و`_kDartIsolateSnapshotInstructions`) بدت هكذا عند التشغيل بـ Dart 3.12.2؛ ليست صيغة موثّقة ثابتة وقد تتغير بين الإصدارات.
+
+يغيّر التعتيم أسماء الأنواع أيضًا. هذا البرنامج يطبع اسم نوعه:
+
+```dart title="names.dart"
+class ReciterRepository {}
+
+void main() {
+  print('runtimeType: ${ReciterRepository().runtimeType}');
+}
+```
+
+```text title="a normal build, then a build with --obfuscate (Dart 3.12.2)"
+runtimeType: ReciterRepository
+runtimeType: Ii
+```
+
+بُني الإصدار المعتّم بـ `dart compile exe --extra-gen-snapshot-options=--obfuscate,--save-obfuscation-map=names.json -o names_obf names.dart`. هذا العلم مخفي في `dart compile exe -h` وغير موثّق هناك، فاعتبره اختصارًا للمختبر؛ وفي تطبيق حقيقي استعمل أعلام Flutter أعلاه. يسرد ملف الخريطة الأسماء الأصلية والجديدة أزواجًا، وقد اقترن `ReciterRepository` بـ `Ii` في هذا التشغيل. والاسم القصير نفسه سيختلف بين البناءات. ويتبع ذلك درسان: لا تستعمل `runtimeType.toString()` مفتاحًا ثابتًا في التخزين أو التحليلات، واحتفظ بملف الرموز لكل إصدار.
+
+والآن معالج الملاذ الأخير في Dart العادي. يسجّل في ملف محلي خطأً واحدًا غير قاتل التقطه الكود بنفسه، وآخر قاتلًا أفلت:
+
+```dart title="zone_lab.dart (run: dart run zone_lab.dart)"
+import 'dart:async';
+import 'dart:io';
+
+// A tiny crash logger: fatal and non-fatal errors go to a local file.
+final log = File('errors.log');
+
+void record(Object error, StackTrace stack, {required bool fatal}) {
+  final first = stack.toString().split('\n').first;
+  final message = error.toString().split('\n').first;
+  log.writeAsStringSync('${fatal ? "FATAL" : "NON-FATAL"} | $message | $first\n', mode: FileMode.append);
+}
+
+Future<void> main() async {
+  if (log.existsSync()) log.deleteSync();
+
+  // Fatal path: anything that escapes every try/catch inside this zone.
+  await runZonedGuarded(() async {
+    // Non-fatal path: the code handles the error but still reports it.
+    try {
+      int.parse('12x');
+    } catch (e, st) {
+      record(e, st, fatal: false);
+    }
+
+    // An async error nobody catches.
+    Future<void>.delayed(const Duration(milliseconds: 10), () => throw StateError('unhandled in a timer'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    print('app kept running after the uncaught error');
+  }, (error, stack) => record(error, stack, fatal: true));
+
+  print(log.readAsStringSync());
+}
+```
+
+```text title="dart run zone_lab.dart (the second line is shortened)"
+app kept running after the uncaught error
+NON-FATAL | FormatException: Invalid radix-10 number (at character 1) | #0      int._handleFormatError (dart:core-patch/integers_patch.dart:150:5)
+FATAL | Bad state: unhandled in a timer | #0      main.<anonymous closure>.<anonymous closure> (file:///…/zone_lab.dart:26:66)
+```
+
+أبلغ `dart analyze` أنه لا مشكلات. لاحظ أن الخطأ «القاتل» لم يوقف هذا البرنامج: معالج الـ zone يستلم الخطأ ويواصل البرنامج، فكلمة «قاتل» هنا اسم أطلقناه نحن لا قرارًا اتخذته المنصة. وفي تطبيق Flutter الخطافان المقابلان هما `FlutterError.onError` و`PlatformDispatcher.instance.onError`.
+
+أما الربط الذي تعرضه صفحة Firebase Crashlytics الخاصة بـ Flutter فهو أدناه، وهو **من الوثائق فقط**: لم يُشغَّل منه شيء لأنه يحتاج مشروع Firebase.
+
+```dart title="Crashlytics wiring (docs-only, from the Firebase Flutter get-started page)"
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+
+  // Pass all uncaught "fatal" errors from the framework to Crashlytics
+  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+
+  // Pass uncaught asynchronous errors that the framework does not handle
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    return true;
+  };
+
+  runApp(MyApp());
+}
+```
+
+وفي بناء Android معتّم أو يستعمل split-debug-info تقول الصفحة أن ترفع الرموز بـ `firebase crashlytics:symbols:upload --app=<Firebase app id> <symbols dir>`، بالمجلد نفسه الذي مررته إلى `--split-debug-info` (وتطلب Firebase CLI بالإصدار 11.9.0 أو أحدث). وعلى منصات Apple تطلب الصفحة Flutter بالإصدار 3.12.0 أو أحدث والإضافة 3.3.4 أو أحدث.
+
+</TabItem>
+<TabItem label="Android">
+
+يغيّر Android الأسماء بواسطة R8، الأداة التي تصغّر وتحسّن وتعتّم الكود المترجم لبناء الإصدار. تستطيع تشغيل الأداة نفسها بيدك على برنامج صغير، فترى بالضبط ما يفعله البناء. للبرنامج شكل برنامج Dart نفسه: فشل على عمق استدعاءين.
+
+```java title="ReciterRepository.java and Main.java (the lab uses Java: R8 reads bytecode, and Kotlin compiles to the same)"
+public class ReciterRepository {
+    public String load(int id) {
+        return parse(id);
+    }
+
+    private String parse(int id) {
+        if (id < 0) {
+            throw new IllegalStateException("bad reciter id: " + id);
+        }
+        return "reciter-" + id;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(new ReciterRepository().load(-1));
+    }
+}
+```
+
+```text title="rules.pro: keep the entry point, keep line numbers"
+-keep class Main { public static void main(java.lang.String[]); }
+-keepattributes SourceFile,LineNumberTable
+```
+
+```text title="javac -g, jar, then R8 9.4.14 (JAVA_HOME points at a JDK 21)"
+$ r8 --classfile --release --output out.jar --pg-conf rules.pro --pg-map-output mapping.txt --lib $JAVA_HOME app.jar
+```
+
+شغّل الـ jar غير المعالج ثم ناتج R8:
+
+```text title="java -cp app.jar Main, then java -cp out.jar Main"
+Exception in thread "main" java.lang.IllegalStateException: bad reciter id: -1
+	at ReciterRepository.parse(ReciterRepository.java:8)
+	at ReciterRepository.load(ReciterRepository.java:3)
+	at Main.main(Main.java:3)
+
+Exception in thread "main" java.lang.IllegalStateException: bad reciter id: -1
+	at a.a(r8-map-id-ff45694b…:1)
+	at Main.main(r8-map-id-ff45694b…:1)
+```
+
+صار الصنف `ReciterRepository` هو `a`، وصارت الدالة `a`، واستُبدل اسم الملف وأرقام الأسطر بمعرّف لملف الـ mapping، ودمج R8 الدالة `load` داخل `main` فاختفى إطار. أما ملف `mapping.txt` الذي كتبه R8 فيحمل المفتاح:
+
+```text title="mapping.txt (comment lines shortened)"
+Main -> Main:
+    1:1:java.lang.String ReciterRepository.load(int):3:3 -> main
+    1:1:void main(java.lang.String[]):3 -> main
+ReciterRepository -> a:
+    1:1:java.lang.String parse(int):8:8 -> a
+```
+
+الأداة التي تقرأه هي `retrace`. تقول وثائق Android إنها تأتي في مجلد `bin` من أدوات سطر الأوامر. احفظ السطرين المعتّمين في `trace.txt`:
+
+```text title="retrace mapping.txt trace.txt"
+Exception in thread "main" java.lang.IllegalStateException: bad reciter id: -1
+	at ReciterRepository.parse(ReciterRepository.java:8)
+	at ReciterRepository.load(ReciterRepository.java:3)
+	at Main.main(Main.java:3)
+```
+
+عادت الإطارات الأصلية الثلاثة كلها، ومنها الذي أزاله R8 بالدمج. نص الإطارات المعاد تسميتها (`r8-map-id-…`) وتخطيط ملف الـ mapping هما ما أنتجه R8 9.4.14؛ ليسا صيغة موثّقة وقد يتغيران بين الإصدارات. وفي تطبيق حقيقي يشغّل Android Gradle Plugin أداة R8 عنك حين يكون التصغير مفعّلًا، والـ mapping الذي يكتبه يخص ذلك البناء وحده: احتفظ به لكل إصدار تنشره، لأن mapping من بناء آخر يعطي أسماء خاطئة.
+
+ومعالج الملاذ الأخير في JVM هو `Thread.setDefaultUncaughtExceptionHandler`. جرى هذا المختبر على JVM مكتبية مع Kotlin 2.3.20 وليس على جهاز Android، حيث يركّب الـ runtime معالجه الخاص أولًا؛ والمعالج أدناه يستدعي السابق ليبقى السلوك الافتراضي للمنصة:
+
+```kotlin title="CrashHandler.kt"
+// A tiny crash logger on the JVM: the default handler records the error, then the process ends as usual.
+import java.io.File
+import kotlin.concurrent.thread
+
+val log = File("errors.log")
+
+fun record(error: Throwable, fatal: Boolean) {
+    val top = error.stackTrace.firstOrNull()
+    log.appendText("${if (fatal) "FATAL" else "NON-FATAL"} | ${error.javaClass.simpleName}: ${error.message} | $top\n")
+}
+
+fun main() {
+    log.delete()
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { t, e ->
+        record(e, fatal = true)
+        println("handler ran on thread '${t.name}'")
+        previous?.uncaughtException(t, e) // keep the platform's default behaviour
+    }
+    try {
+        "12x".toInt()
+    } catch (e: NumberFormatException) {
+        record(e, fatal = false)
+    }
+    val worker = thread(name = "worker") { error("unhandled in a worker") }
+    worker.join()
+    println("main thread kept running after the worker died")
+    println(log.readText())
+}
+```
+
+```text title="kotlinc CrashHandler.kt -d out, then java -cp out:kotlin-stdlib.jar CrashHandlerKt"
+handler ran on thread 'worker'
+main thread kept running after the worker died
+NON-FATAL | NumberFormatException: For input string: "12x" | java.base/java.lang.NumberFormatException.forInputString(NumberFormatException.java:67)
+FATAL | IllegalStateException: unhandled in a worker | CrashHandlerKt.main$lambda$1(CrashHandler.kt:25)
+```
+
+في JVM العادية يكون المعالج السابق `null`، فلم يُطبع أثر المكدس الافتراضي هنا. مات thread العامل وواصل الـ thread الرئيسي. أبقِ المعالج قصيرًا: الـ thread يفشل أصلًا، فاستدعاء شبكة بطيء أو تفريغ قرص داخله فكرة سيئة.
+
+وCrashlytics على Android **من الوثائق فقط** هنا. تسرد صفحة Firebase الخاصة بـ Android مكتبتي Crashlytics وAnalytics وإضافة Gradle باسم `com.google.firebase.crashlytics`؛ أما ما تفعله الإضافة بملفات الـ mapping فلم يُتحقق منه لهذا الدرس، فراجع الصفحة قبل أن تعتمد عليه. وتعرض Android vitals في Play Console معدلات الأعطال وANR للتطبيقات الموزَّعة عبر Google Play دون أي مكتبة في تطبيقك؛ ولم يتحقق هذا الدرس من أي عتبات لهذه المعدلات، فلا يذكر أيًا منها.
+
+</TabItem>
+<TabItem label="iOS">
+
+على منصات Apple يحفظ البناء أسماء الدوال في حزمة تصحيح منفصلة هي **dSYM**، وينزعها من التطبيق. وللـ dSYM والملف التنفيذي الذي يخصه UUID واحد؛ أما dSYM من بناء آخر فلا يطابق. المختبر أداة سطر أوامر وليس تطبيق iOS، لكنه يستعمل صيغة Mach-O نفسها ومعلومات DWARF نفسها التي تصفها وثائق Apple للتطبيقات. يطبع عناوين العودة الخام لمكدس استدعاءاته، وهذا ما يحتويه تقرير العطل.
+
+```swift title="crashlab.swift"
+import Foundation
+
+struct AdhanScheduler {
+    func nextPrayer(index: Int) -> String {
+        let names = ["fajr", "dhuhr", "asr"]
+        return pick(names, at: index)
+    }
+
+    func pick(_ names: [String], at index: Int) -> String {
+        // A real app would crash here with an out-of-range index.
+        // The lab prints the raw call stack instead, so the output is stable.
+        printStack()
+        return names[min(index, names.count - 1)]
+    }
+
+    func printStack() {
+        let load = unsafeBitCast(_dyld_get_image_header(0), to: Int.self)
+        print(String(format: "load address: 0x%lx", load))
+        for address in Thread.callStackReturnAddresses.prefix(4) {
+            print(String(format: "frame: 0x%lx", address.uintValue))
+        }
+    }
+}
+
+_ = AdhanScheduler().nextPrayer(index: 7)
+```
+
+ترجم دون أخطاء بـ `-swift-version 5` وبـ `-swift-version 6`. ابنه بمعلومات التصحيح على خطوتين (ترجمة ثم ربط)، واستخرج الـ dSYM، ثم انزع الرموز من الملف التنفيذي كما يفعل بناء الإصدار. الخطوتان مهمتان: انظر التنبيه أدناه.
+
+```text title="build, extract the dSYM, strip"
+$ swiftc -g -Onone -c crashlab.swift -o crashlab.o
+$ swiftc crashlab.o -o crashlab
+$ dsymutil crashlab -o crashlab.dSYM
+$ strip -x crashlab
+$ dwarfdump --uuid crashlab crashlab.dSYM
+UUID: FBCC4F8D-390D-316F-A966-5AC8DFEC0BAF (x86_64) crashlab
+UUID: FBCC4F8D-390D-316F-A966-5AC8DFEC0BAF (x86_64) crashlab.dSYM/Contents/Resources/DWARF/crashlab
+```
+
+الـ UUID متساويان: هكذا تعرف الأداة أن الـ dSYM يخص هذا الملف التنفيذي. وتشغيل البرنامج المنزوع الرموز يعطي عناوين فقط (يتغير عنوان التحميل في كل تشغيل لأن النظام يضع البرنامج في عنوان عشوائي):
+
+```text title="./crashlab"
+load address: 0x107de4000
+frame: 0x107de4f3a
+frame: 0x107de4cd5
+frame: 0x107de4c27
+frame: 0x107de4b33
+```
+
+اطرح عنوان التحميل فتحصل على الإزاحات `0xf3a` و`0xcd5` و`0xc27` و`0xb33`. تحوّل `atos` العناوين إلى أسماء حين تعطيها عنوان تحميل الملف التنفيذي بالعلم `-l`:
+
+```text title="atos -o crashlab.dSYM/Contents/Resources/DWARF/crashlab -arch x86_64 -l 0x107de4000 0x107de4f3a 0x107de4cd5 0x107de4c27 0x107de4b33"
+AdhanScheduler.printStack() (in crashlab) (crashlab.swift:19)
+AdhanScheduler.pick(_:at:) (in crashlab) (crashlab.swift:12)
+AdhanScheduler.nextPrayer(index:) (in crashlab) (crashlab.swift:6)
+main (in crashlab) (crashlab.swift:25)
+```
+
+أربعة إطارات بأسماء دوالك وأسطرها. وحدّ واحد يجب قوله بصدق: وجدت `atos` الأسماء أيضًا حين أعطيناها الملف التنفيذي وحده، على الأرجح لأن macOS عثر على الـ dSYM بالـ UUID من تلقاء نفسه. لاحظنا ذلك ولم نثبته، فلا يزعم الدرس أن `atos` تفشل دون dSYM بجانبها. وللمقارنة النظيفة قبل وبعد، يبيّن `lldb` مع إيقاف البحث الخارجي عن الرموز، على نسخة منزوعة الرموز من الملف التنفيذي وحده، الفرق:
+
+```text title="lldb -b -o 'settings set symbols.enable-external-lookup false' -o 'target create crashlab' -o 'image lookup -a 0x100000f3a' -o 'target symbols add ../crashlab.dSYM' -o 'image lookup -a 0x100000f3a'"
+(first lookup, no dSYM)  Summary: crashlab`___lldb_unnamed_symbol53 + 490
+(second lookup, dSYM added)  Summary: crashlab`crashlab.AdhanScheduler.printStack() -> () + 490 at crashlab.swift:19:31
+```
+
+العنوان نفسه (عنوان الملف `0x100000f3a`، أي الإزاحة `0xf3a` مع القاعدة الافتراضية)، وجوابان: اسم مختلَق قبل إضافة الـ dSYM، ودالتك وسطرها بعدها. وصياغة مخرجات الأدوات هذه بدت هكذا مع Apple Swift 6.2.4 وأداتي `atos` و`lldb` كما تأتيان مع هذه الحزمة على macOS 15.8.1؛ غير مضمونة وقد تتغير بين الإصدارات. وسيكون المختبر نفسه على iPhone بمعمارية `arm64` لا `x86_64`.
+
+تقول وثائق Apple إن فك الرموز يستبدل العناوين السداسية في تقرير العطل بأسماء دوال وأرقام أسطر، وإن منظّم Crashes في Xcode يفك الرموز تلقائيًا حين تكون رموز التصحيح قد رُفعت. أما في جانب Crashlytics فتطلب صفحة Firebase الخاصة بـ iOS الصيغة `DWARF with dSYM File` ومرحلة Run Script في البناء توضع أخيرة؛ وفي مشروع iOS لدى lnastaqim مرحلة كهذه (انظر اللقطة). لم يُشغَّل إعدادها لهذا الدرس، فهو **من الوثائق فقط**.
+
+ليس في Swift عطل يمكن التقاطه عند حالة الفخ (trap) كفهرس خارج الحدود: تتوقف العملية. وتركّب حزمة الإبلاغ معالجات منخفضة المستوى لهذه الحالة، وبدون حزمة فمصدر التشخيص هو ما يوفره النظام: تصف وثائق MetricKit من Apple تسليم تقارير تشخيص من مستخدمين حقيقيين، و`MXCrashDiagnostic` هو كائنها لتقرير تشخيصي عن عطل تطبيق. أما متى وكيف تصل هذه التقارير إلى تطبيقك فلم يُتحقق منه، والواجهة لم تُشغَّل هنا، فاعتبرها من الوثائق فقط وراجع ملاحظات التوفر في الصفحة لأدنى إصدار iOS عندك.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="أثر الإصدار عناوين حتى تفك رموزه">
+عطل يقرأ `_kDartIsolateSnapshotInstructions+0x358d9` ليس تقريرًا معطوبًا؛ إنه بناء نُقلت أسماؤه إلى ملف. احتفظ بذلك الملف. تحوّل أثر المختبر إلى ثلاثة إطارات مسمّاة فقط لأن `crash.symbols` جاء من البناء نفسه.
+</Callout>
+
+<Callout type="pitfall" title="رموز من بناء آخر تعطي جوابًا خاطئًا لا غياب جواب">
+يجب أن يأتي الـ mapping والرموز من البناء الذي شُحن بالضبط. يطبع أثر Dart قيمة `build_id`، ويشترك الملف التنفيذي في iOS مع الـ dSYM في UUID: استعملها لتجد الملف المطابق. إعادة بناء «الكود نفسه» لاحقًا لا تضمن الملف نفسه.
+</Callout>
+
+<Callout type="pitfall" title="التعتيم ليس أمانًا">
+تقول وثائق Flutter إن التعتيم لا يشفّر الموارد ولا يحمي من الهندسة العكسية. هو يغيّر الأسماء فقط. لا تخبئ سرًا في نص Dart وتسميه محميًا.
+</Callout>
+
+<Callout type="gotcha" title="الـ dSYM نفسه قد يخرج بأرقام أسطر وبدونها">
+في هذا المختبر، أعطى البناء في خطوة واحدة (`swiftc -g -Onone crashlab.swift -o crashlab`، وقد طبع تحذيرًا عن ملف `.swiftmodule` مفقود في مجلد مؤقت) ملف dSYM طبعت معه `atos` الصيغة `printStack() (in crashlab) + 490` دون ملف وسطر. أما الترجمة إلى ملف كائني أولًا ثم الربط ثانيًا فأعطت `crashlab.swift:19`. بدا الأمر هكذا مع Swift 6.2.4 على macOS 15.8.1؛ غير موثّق وقد يتغير بين الإصدارات. والدرس في مشروع حقيقي: بعد كل بناء إصدار، فُك رمز عنوان واحد معروف بنفسك قبل أن تثق بالـ dSYM.
+</Callout>
+
+<Callout type="gotcha" title="المعالجات تسجّل ولا تتعافى">
+رأى معالجا Dart وKotlin خطأً لم يلتقطه أحد، وكتبا سطرًا ودعا البرنامج يواصل أو يفشل كما كان. والمعالج العام الذي يبتلع كل شيء يخفي العيوب. سجّل أولًا ثم دع الفشل العادي يحدث.
+</Callout>
+
+<Callout type="tip" title="الخصوصية افتراضيًا">
+تذهب المفاتيح المخصصة وأسطر السجل ومعرّفات المستخدم إلى خادم. أرسل معرّفًا مجهولًا، لا اسمًا ولا بريدًا ولا نصًا كتبه المستخدم، وأخبر المستخدمين بما تجمعه. تصف وثائق Firebase وضع opt-in لا يُرسل فيه شيء حتى تفعّل الجمع.
+</Callout>
+
+<Callout type="verify" title="نصوص من تشغيل واحد">
+أسطر الترويسة `*** *** ***` و`_kDartIsolateSnapshotInstructions` وإطارات `r8-map-id-…` و`___lldb_unnamed_symbol53` والاسم القصير `Ii` وصياغة `atos` و`lldb` بالضبط هي ما طبعته إصدارات الأدوات هذه. ليست صيغًا موثّقة. أما كود Crashlytics وخطواتها فمن الوثائق فقط: لم يُشغَّل شيء على مشروع Firebase.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-13، والأعداد تتغير. في المستودع قطع Crashlytics الجاهزة، ولا كود Dart يرسل شيئًا.
+
+<RepoSnapshot keys={['crash_reporting_setup']} />
+
+ملاحظتا قراءة، لا تقارير أخطاء. الأولى: مع إعلان الحزمة والإضافة وغياب أي معالج `FlutterError.onError` أو `PlatformDispatcher.instance.onError` في `lib`، فأخطاء Dart التي تربطها الخطوة 2 في الصفحة لا تُحال، بحسب قراءتنا؛ ولم يُفحص هل تصل الأعطال الأصلية إلى اللوحة رغم ذلك. والثانية: لا شيء في المستودع يمرر `--split-debug-info` أو `--obfuscate`، فآثار Dart من بناءات الإصدار يفترض أن تحمل أسماء أصلًا؛ ولو تغير ذلك يوجب رفع الرموز لكل إصدار.
+
+## Run it yourself
+
+**Flutter**: احفظ `crash.dart`، وشغّل `dart compile exe -S crash.symbols -o crash_s crash.dart`، ثم `./crash_s > run.txt 2>&1` و`flutter symbolize -i run.txt -d crash.symbols`. وشغّل ملف `zone_lab.dart` بـ `dart run zone_lab.dart`. افعل ذلك خارج مستودع lnastaqim.
+
+**Android**: احفظ ملفي Java و`rules.pro`. شغّل `javac -g *.java` ثم `jar cfe app.jar Main *.class` ثم أمر `r8` أعلاه (موجود في `cmdline-tools/latest/bin` من Android SDK، ويحتاج مسار JDK في `--lib`). قارن `java -cp app.jar Main` مع `java -cp out.jar Main`، ثم شغّل `retrace mapping.txt trace.txt`. وللمعالج: `kotlinc CrashHandler.kt -d out` ثم `java -cp out:<kotlinc>/lib/kotlin-stdlib.jar CrashHandlerKt`. لا حاجة لمشروع Android.
+
+**iOS**: على Mac فيه أدوات سطر أوامر Xcode، ابنِ `crashlab.swift` كما هو موضح، وشغّل `dsymutil` و`strip -x`، وشغّل الملف، واستدعِ `atos` بعنوان التحميل والإطارات عندك. كرّر البناء بـ `-swift-version 5` و`-swift-version 6`. لا تستعمل جهازًا حقيقيًا.
+
+**الخدمات الحقيقية**: إعداد Crashlytics في مشروع Firebase خاص بك خطوة منفصلة اختيارية تحتاج حسابًا؛ افعله فقط في تطبيق تملكه.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="اقرأ أثر Dart غير مفكوك الرموز">
+شغّل مختبر `crash.dart` بالعلم `-S`. قل بكلماتك أي جزء من كل سطر `#0x` يخبرك أين في صورة التطبيق يقع الإطار، ولماذا لا يحمل السطر الأول اسم دالة. ثم فُك رموزه.
+
+<Criteria>
+- لصقت الأثر الحقيقي ذا العناوين فقط والأثر المفكوك من جهازك.
+- تقول إن الإزاحة بعد `_kDartIsolateSnapshotInstructions+` موضع في الكود المترجم وليست رقم سطر مصدر.
+- تبيّن أن المخرج المفكوك فيه ثلاثة إطارات تسمّي `_parse` و`loadReciter` و`main`.
+</Criteria>
+
+<Hint>احفظ مخرجات البرنامج في ملف أولًا ثم مرّر الملف إلى `flutter symbolize -i`.</Hint>
+
+<Solution>
+الشكل المتوقع: التشغيل منزوع الرموز يطبع ثلاثة أسطر من `#00` إلى `#02` فيها `abs` و`virt` وإزاحة داخل الـ snapshot؛ وفك الرموز بملف الرموز يطبع `ReciterRepository._parse` و`ReciterRepository.loadReciter` و`main` مع أسطرها. تختلف العناوين من جهاز إلى جهاز ومن تشغيل إلى آخر؛ أما الأسماء والأسطر فلا.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اكسر التطابق عمدًا">
+ابنِ مختبر iOS مرتين مع تغيير حرف واحد في المصدر بين البناءين. احتفظ بالـ dSYM الأول، وشغّل الملف التنفيذي الثاني، وحاول فك رموز عناوينه بالـ dSYM الأول باستعمال `dwarfdump --uuid` ثم `atos`. وافعل المثل في Android: شغّل R8 على نسختين مختلفتين من الكود، وأعد تتبع أثر واحد بـ mapping البناء الآخر.
+
+<Criteria>
+- تعرض UUID مختلفين (iOS) أو قيمتي `pg_map_id` مختلفتين (Android).
+- تعرض ما أنتجه الملف الخاطئ: أسماء خاطئة أو أسطرًا خاطئة أو لا جواب.
+- تكتب جملة عن كيف تخزّن ملفات الرموز لتجد الصحيح دائمًا.
+</Criteria>
+
+<Hint>يطبع `dwarfdump --uuid` الـ UUID للملف التنفيذي أو الـ dSYM. وفي ملف R8 mapping سطر تعليق `pg_map_id` قرب الأعلى.</Hint>
+
+<Solution>
+يختلف الـ UUID (ومعرّفات الخريطة) بين البناءين حتى لتغيير حرف واحد. وقد ينتج الملف الخاطئ بعض الأسماء مع ذلك، ولهذا فعدم التطابق أسوأ من غياب الملف. قاعدة تخزين سليمة: احفظ ملف الرموز في المهمة نفسها التي تصنع الإصدار، وسمِّه بالإصدار ومعرّف البناء، ولا تحذفه ما دام ذلك البناء قابلًا للتثبيت.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="خطة تقارير أعطال لـ lnastaqim">
+اقرأ اللقطة أعلاه و`AppInitializer.initFirebase` في مستودع lnastaqim (قراءة فقط؛ لا تعدّل التطبيق). اكتب خطة من صفحة واحدة، مع نموذج Dart صغير خارج المستودع، تغطي: أين تُركَّب المعالجات الثلاثة، وماذا يحمل سجل غير قاتل، وأي ثلاثة مفاتيح مخصصة تفيد (بلا بيانات شخصية)، وماذا يحدث للرموز لو فعّلت يومًا `--obfuscate`.
+
+<Criteria>
+- تذكر الخطة الترتيب: تهيئة Firebase ثم تركيب المعالجات ثم تشغيل التطبيق.
+- يسجّل النموذج خطأً قاتلًا وآخر غير قاتل في ملف، مثل `zone_lab.dart`.
+- كل مفتاح مخصص مبرَّر بسؤال يجيب عنه، ولا واحد منها بيانات شخصية.
+- تقول الخطة أي ملف يجب حفظه لكل إصدار ولكم من الوقت.
+</Criteria>
+
+<Hint>ابدأ من `zone_lab.dart`. واستبدل كتابة الملف بدالة تستطيع لاحقًا استبدالها باستدعاء Crashlytics.</Hint>
+
+<Solution>
+الخطة السليمة تركّب المعالجات مباشرة بعد `Firebase.initializeApp` وقبل `runApp`، وتسجّل الإخفاقات المعالَجة المهمة بوصفها غير قاتلة، وتستعمل مفاتيح مثل اسم الشاشة وطريقة الحساب المختارة وهل كان الجهاز دون اتصال، وتنص على أن ملف الرموز (أو dSYM مع الـ mapping) يُحفظ لكل إصدار ما دام ذلك الإصدار قيد الاستعمال.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أثر عطل إصدار لا يظهر فيه إلا `_kDartIsolateSnapshotInstructions+0x358d9`. ما الناقص؟"
+	options={['خطأ في المترجم داخل التطبيق', 'ملف الرموز من البناء نفسه', 'إصدار Flutter أحدث', 'اتصال بالإنترنت']}
+	answer={1}
+	explain="نُقلت الأسماء من الملف التنفيذي إلى ملف رموز؛ ويحتاج flutter symbolize إلى ذلك الملف ليعيدها."
+/>
+<Question
+	id="q2"
+	prompt="في مختبر R8، لماذا أظهر الأثر المُعاد تتبعه إطارًا (load) لم يظهر في الأثر المعتّم؟"
+	options={['retrace يخترع إطارات', 'دمج R8 الدالة load داخل main ويسجّل ملف الـ mapping ذلك', 'Java تطبع إطارات أقل في وضع الإصدار', 'أرقام الأسطر كانت خاطئة']}
+	answer={1}
+	explain="في الـ mapping سطر للدالة load مقابل main. يستعمله retrace لإعادة بناء سلسلة الاستدعاء الأصلية."
+/>
+<Question
+	id="q3"
+	prompt="كيف تعرف الأداة أن ملف dSYM يخص ملفًا تنفيذيًا معيّنًا؟"
+	options={['لهما اسم الملف نفسه', 'يشتركان في UUID نفسه', 'بُنيا في اليوم نفسه', 'الـ dSYM داخل حزمة التطبيق']}
+	answer={1}
+	explain="طبع dwarfdump --uuid الـ UUID نفسه للملف التنفيذي وللـ dSYM في المختبر."
+/>
+<Question
+	id="q4"
+	prompt="ما عمل معالج أخطاء عام مثل PlatformDispatcher.instance.onError؟"
+	options={['إصلاح الخطأ والمتابعة بصمت', 'تسجيل الخطأ الذي لم يلتقطه شيء آخر', 'جعل التطبيق أسرع', 'استبدال try/catch في كل مكان']}
+	answer={1}
+	explain="هو شبكة أخيرة. يسجّل ثم يحدث الفشل العادي. ولا يغني عن معالجة الأخطاء حيث تستطيع التعافي."
+/>
+<Question
+	id="q5"
+	prompt="أي عبارة عن التعتيم تسندها وثائق Flutter؟"
+	options={['يشفّر الموارد', 'يحمي التطبيق من الهندسة العكسية', 'يغيّر الأسماء ويعمل في بناءات الإصدار فقط', 'متاح على الويب']}
+	answer={2}
+	explain="تقول الصفحة إنه يعمل في بناءات الإصدار فقط، ولا يشفّر الموارد، ولا يحمي من الهندسة العكسية، ولا تعتيم على الويب."
+/>
+<Question
+	id="q6"
+	prompt="في lnastaqim، بحسب اللقطة، أي مما يلي صحيح؟"
+	options={['firebase_analytics معلنة', 'كود Dart يركّب FlutterError.onError', 'حزمة Crashlytics وإضافة Gradle موجودتان ولا كود Dart يرسل شيئًا', 'بناءات الإصدار معتّمة']}
+	answer={2}
+	explain="تسرد اللقطة الحزمة والإضافة وخطوة الرفع في iOS، ولا معالج Dart ولا استدعاء Crashlytics."
+/>
+</Quiz>
+
+## Further reading
+
+- [Firebase Crashlytics: get started (Flutter)](https://firebase.google.com/docs/crashlytics/flutter/get-started)
+- [Firebase Crashlytics: get started (Android)](https://firebase.google.com/docs/crashlytics/android/get-started)
+- [Firebase Crashlytics: get started (Apple)](https://firebase.google.com/docs/crashlytics/ios/get-started)
+- [Customize your Crashlytics crash reports](https://firebase.google.com/docs/crashlytics/customize-crash-reports?platform=flutter)
+- [Obfuscate Dart code (Flutter)](https://docs.flutter.dev/deployment/obfuscate)
+- [Retrace (Android)](https://developer.android.com/tools/retrace)
+- [Thread.UncaughtExceptionHandler (Android)](https://developer.android.com/reference/java/lang/Thread.UncaughtExceptionHandler)
+- [Diagnosing issues using crash reports and device logs (Apple)](https://developer.apple.com/documentation/xcode/diagnosing-issues-using-crash-reports-and-device-logs)
+- [Adding identifiable symbol names to a crash report (Apple)](https://developer.apple.com/documentation/xcode/adding-identifiable-symbol-names-to-a-crash-report)
+- [MXCrashDiagnostic (Apple)](https://developer.apple.com/documentation/metrickit/mxcrashdiagnostic)
+
+## Feeds into
+
+<FeedsInto>
+في **M11**، مرحلة الجودة والنشر، تقرر ما يجب أن يحتويه تقرير العطل قبل أن تشحن: أي معالجات مركّبة، وأي ملفات رموز تُحفظ لكل إصدار، وما الذي يُرسَل وما الذي لا يُرسَل أبدًا؛ وآثار هذا الدرس وخطوات فك الرموز فيه هي قائمة التحقق لذلك القرار.
+</FeedsInto>

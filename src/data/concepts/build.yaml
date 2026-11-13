@@ -172,14 +172,14 @@
   flutter: "firebase_crashlytics: hook FlutterError.onError and PlatformDispatcher.onError; upload debug symbols for obfuscated builds"
   android: "Firebase Crashlytics via the Gradle plugin com.google.firebase.crashlytics; mapping files make obfuscated traces readable; Android vitals in Play Console shows crash and ANR rates without any SDK"
   ios: "Firebase Crashlytics: set Debug Information Format to DWARF with dSYM File and add the upload run script; Xcode Organizer and MetricKit give metrics without a third-party SDK"
-  notes_en: "Symbol files (dSYM, R8 mapping) are what make traces readable. In lnastaqim the plugin is declared, but no Dart code and no Gradle plugin line uses it; whether native crashes still reach the console was not checked."
-  notes_ar: "ملفات الرموز (dSYM وخريطة R8) هي التي تجعل الآثار مقروءة. وفي lnastaqim الإضافة معلنة، لكن لا يستعملها أي كود Dart ولا سطر Gradle؛ ولم يُفحص هل تصل الأعطال الأصلية إلى اللوحة رغم ذلك."
+  notes_en: "Symbol files (Dart symbols, dSYM, R8 mapping) are what make traces readable. In lnastaqim the Crashlytics package, the Gradle plugin and the Xcode symbol-upload script are all present, but no Dart code calls Crashlytics or sets an error handler; whether native crashes reach the console was not checked."
+  notes_ar: "ملفات الرموز (رموز Dart وdSYM وخريطة R8) هي التي تجعل الآثار مقروءة. وفي lnastaqim توجد حزمة Crashlytics وإضافة Gradle وسكربت رفع الرموز في Xcode، لكن لا يستدعي أي كود Dart خدمة Crashlytics ولا يضبط معالج أخطاء؛ ولم يُفحص هل تصل الأعطال الأصلية إلى اللوحة."
   since: { ios: "MXMetricManager: iOS 13 (Apple marks it deprecated in favour of MetricManager)" }
   status: stable
   lessonSlug: fundamentals/crash-reporting-analytics
-  repo: "pubspec.yaml (firebase_crashlytics is declared and unused)"
+  repo: "pubspec.yaml (firebase_crashlytics); android/app/build.gradle.kts (Gradle plugin applied); ios/Runner.xcodeproj/project.pbxproj (symbol-upload Run Script phase)"
   verify: [notes]
-  verified_on: 2026-11-07
+  verified_on: 2026-11-13
   sources:
     - https://firebase.google.com/docs/crashlytics/flutter/get-started
     - https://firebase.google.com/docs/crashlytics/android/get-started
@@ -206,3 +206,69 @@
     - https://developer.android.com/privacy-and-security/security-config
     - https://developer.apple.com/documentation/security/sectrustevaluatewitherror(_:_:)
     - https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nspinneddomains
+
+- id: symbolication
+  area: build
+  flutter: "A release build made with --split-debug-info (and optionally --obfuscate) prints addresses; flutter symbolize -i <trace> -d <symbols file> turns them back into names and lines. Looked like this with Dart 3.12.2 / Flutter 3.44.9"
+  android: "R8 writes mapping.txt when it shrinks or renames; retrace mapping.txt trace.txt (cmdline-tools) restores class, method and line. Keep one mapping file per released build"
+  ios: "The dSYM bundle carries the DWARF debug info; its UUID must equal the binary's UUID; atos or lldb turn an address into a function and line; Xcode and Crashlytics symbolicate when the dSYM is uploaded"
+  notes_en: "Symbolication needs three things that must match: the crashing binary, the stripped/renamed names, and the symbol file saved from that exact build. Lose the file and the trace stays as addresses."
+  notes_ar: "فكّ الرموز يحتاج ثلاثة أشياء يجب أن تتطابق: الملف التنفيذي الذي انهار، والأسماء التي حُذفت أو غُيّرت، وملف الرموز المحفوظ من هذا البناء نفسه. إن ضاع الملف بقي الأثر أرقام عناوين."
+  status: stable
+  lessonSlug: fundamentals/crash-reporting-analytics
+  repo: "ios/Runner.xcodeproj/project.pbxproj"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://docs.flutter.dev/deployment/obfuscate
+    - https://developer.android.com/tools/retrace
+    - https://developer.apple.com/documentation/xcode/adding-identifiable-symbol-names-to-a-crash-report
+    - https://firebase.google.com/docs/crashlytics/flutter/get-started
+
+- id: global-error-handler
+  area: build
+  flutter: "FlutterError.onError for framework errors; PlatformDispatcher.instance.onError for uncaught async errors; runZonedGuarded in plain Dart"
+  android: "Thread.setDefaultUncaughtExceptionHandler: runs when a thread dies from an uncaught exception; call the previous handler afterwards so the platform default still happens"
+  ios: "Swift has no catchable crash for a trap (for example an out-of-range index); a crash reporter installs signal and exception handlers, or you read MetricKit diagnostics on the next launch"
+  notes_en: "A global handler is the last net, not error handling: record the error, then let the app fail as it would have. The Dart and Kotlin lab runs show the handler seeing an error nobody caught."
+  notes_ar: "المعالج العام هو الشبكة الأخيرة وليس معالجة للأخطاء: سجّل الخطأ ثم دع التطبيق يفشل كما كان سيفعل. تُظهر تجارب Dart وKotlin أن المعالج يرى خطأً لم يلتقطه أحد."
+  status: stable
+  lessonSlug: fundamentals/crash-reporting-analytics
+  repo: "lib/core/bootstrap/app_initializer.dart"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://firebase.google.com/docs/crashlytics/flutter/get-started
+    - https://developer.android.com/reference/java/lang/Thread.UncaughtExceptionHandler
+    - https://developer.apple.com/documentation/metrickit/mxcrashdiagnostic
+
+- id: non-fatal-error
+  area: build
+  flutter: "FirebaseCrashlytics.instance.recordError(error, stack, fatal: ...): the get-started page shows fatal: true for unhandled errors; reporting a handled error as non-fatal uses the same call with fatal: false (not shown on the pages opened)"
+  android: "The Crashlytics Android SDK can log a caught exception as a non-fatal event (the method name was not on a page opened for this lesson)"
+  ios: "The Crashlytics Apple SDK can log a caught error as a non-fatal event (the method name was not on a page opened for this lesson)"
+  notes_en: "A non-fatal is an error your code caught and survived. Crashlytics keeps it on the device and sends it with the next fatal report or the next app start, so it is not instant."
+  notes_ar: "الخطأ غير القاتل هو خطأ التقطه كودك ونجا منه. تحفظه Crashlytics على الجهاز وترسله مع التقرير القاتل التالي أو عند التشغيل التالي للتطبيق، فليس فوريًا."
+  status: stable
+  lessonSlug: fundamentals/crash-reporting-analytics
+  repo: "pubspec.yaml"
+  verify: [android, ios, flutter]
+  verified_on: 2026-11-13
+  sources:
+    - https://firebase.google.com/docs/crashlytics/customize-crash-reports?platform=flutter
+
+- id: crash-context
+  area: build
+  flutter: "Custom keys, custom log messages and an anonymous user identifier added to a Crashlytics report; breadcrumbs from Google Analytics events need Analytics enabled"
+  android: "The same Crashlytics features; breadcrumb logs need the firebase-analytics library"
+  ios: "The same Crashlytics features; breadcrumb logs need Google Analytics enabled for the app"
+  notes_en: "Context turns a stack trace into a story: which screen, which setting, which step came before. Collection is on by default and can be switched to opt-in. Never put names, emails or other personal data in keys or logs."
+  notes_ar: "السياق يحوّل أثر المكدس إلى قصة: أي شاشة وأي إعداد وأي خطوة سبقت. الجمع مفعّل افتراضيًا ويمكن جعله بموافقة صريحة. لا تضع أسماء أو بريدًا أو بيانات شخصية في المفاتيح أو السجلات."
+  status: stable
+  lessonSlug: fundamentals/crash-reporting-analytics
+  repo: "pubspec.yaml"
+  verify: [android, ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://firebase.google.com/docs/crashlytics/customize-crash-reports?platform=flutter
+    - https://firebase.google.com/docs/crashlytics/flutter/get-started

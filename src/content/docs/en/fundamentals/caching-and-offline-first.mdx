@@ -1,0 +1,680 @@
+---
+title: "Caching and offline-first: HTTP cache, ETag, TTL, single source of truth"
+description: "How a response is kept, when it may be reused, how a client asks 'is my copy still current?', and how to build a screen that works without a network, run for real against a local server in Dart, Kotlin and Swift."
+kind: lesson
+goal: "Read Cache-Control and ETag headers, explain fresh versus stale and 200 versus 304, write a cache-then-network client that survives an offline start, and design a screen whose only source of truth is local storage."
+level: intermediate
+timeMinutes: 40
+prerequisites: [fundamentals/networking-http-json, fundamentals/sql-fundamentals]
+status: stable
+appliesTo:
+  flutter: "3.29+ (Dio 5; dio_cache_interceptor is a separate, optional package)"
+  android: "API 24+ (OkHttp's Cache is optional and off by default; Room)"
+  ios: "15+ (URLCache and URLRequest.CachePolicy; the lab ran with Swift 6.2.4)"
+verified_on: 2026-11-13
+concepts: [http-cache, cache-freshness, cache-validation, cache-then-network, single-source-of-truth]
+feedsInto: [M6]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A cache is a photocopy of an answer you already got: free and instant to read, but it may be out of date, so you need a rule for when to trust it (freshness, the "best before" date) and a way to ask the server "is my copy still current?" (validation, showing the ticket number of your copy).
+
+## Why it exists, and a short history
+
+A phone network is slow, metered and sometimes absent. Fetching the same unchanged settings file on every launch wastes time and data, and an app that shows a spinner whenever the network drops feels broken. Caching answers both: keep what you fetched and reuse it.
+
+HTTP caching has a written standard. RFC 9111, titled "HTTP Caching" and published in June 2022, says it defines HTTP caches and the header fields that control cache behaviour, and that it obsoletes RFC 7234. A companion standard, RFC 9110 ("HTTP Semantics"), defines the status codes and validators used below. MDN's caching guide describes the same model in friendlier words: a stored response is either fresh (can be reused) or stale (has expired), the criterion is its age, and "this is similar to the TTL in other caching mechanisms".
+
+"Offline-first" is the app-level idea built on top. The Android architecture guide defines an offline-first app as one that can perform all, or a critical subset, of its core functionality without access to the internet, and says its local data source is "the canonical source of truth" that should be "the exclusive source of any data that higher layers of the app read". Apple and Flutter have no page with that exact phrase, but the same design works on all three platforms and this lesson shows it in Dart.
+
+## Step by step
+
+Define the words first:
+- **Cache**: a stored copy of a response, reused instead of asking the server again.
+- **Hit and miss**: a hit is a request answered from the cache; a miss goes to the network.
+- **Fresh and stale**: fresh means the copy may be reused without asking; stale means it has expired and must be checked or replaced.
+- **TTL (time to live)**: how long a copy counts as fresh. In HTTP it is written `max-age`, in seconds.
+- **Age**: the time since the response was generated.
+- **Validator**: a value that identifies a version of a resource. The common one is the **ETag**.
+- **Conditional request**: a request that carries a validator (`If-None-Match`) so the server can answer "no change".
+- **304 Not Modified**: the answer that says "your copy is still valid" and sends no body.
+- **Cache-then-network**: show the cached copy immediately, then ask the network and update the screen if something changed.
+- **Single source of truth**: one place the screen reads from, so it never shows two versions of the same data.
+
+The lab uses a small server (about 40 lines of Python, `server.py`) with one endpoint, `/settings`. It answers with a JSON body, an `ETag` and `Cache-Control: max-age=5`, answers `304` with no body when the request's `If-None-Match` matches, and has a `/bump` endpoint that changes the data. Start it with `python3 server.py`; every client below talks to `http://127.0.0.1:8088`.
+
+```python title="server.py (the important part)"
+# Tiny lab server: /settings with ETag and Cache-Control, /bump changes the data.
+state = {"version": 1}
+
+def do_GET(self):
+    if self.path == "/bump":
+        state["version"] += 1                      # the data changed
+        ...                                        # answer 200 with no body
+    etag = '"v%d"' % state["version"]
+    if self.headers.get("If-None-Match") == etag:  # the client's copy is current
+        self.send_response(304)                    # no body is sent
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "max-age=5")
+        self.end_headers()
+        return
+    self.send_response(200)
+    self.send_header("ETag", etag)
+    self.send_header("Cache-Control", "max-age=5")
+    ...                                            # then the JSON body, 247 bytes here
+```
+
+### 1. Freshness: the TTL
+
+`Cache-Control: max-age=5` is the server telling the cache how long to trust the response. RFC 9111 says the `max-age` response directive "indicates that the response is to be considered stale after its age is greater than the specified number of seconds". Within those seconds a cache may answer without contacting the server at all; after them the copy is stale and has to be validated or replaced.
+
+Two directives are often confused. `no-store` means the cache must not store any part of the request or response. `no-cache` does not mean "do not store": the RFC says an unqualified `no-cache` response must not be used to satisfy another request "without forwarding it for validation and receiving a successful response". So `no-cache` means "always ask first", and `no-store` means "never keep it".
+
+### 2. Validation: ETag, If-None-Match and 304
+
+A stale copy is not thrown away. MDN says HTTP has a mechanism to turn a stale response into a fresh one by asking the origin server, called validation, done with a conditional request that carries `If-Modified-Since` or `If-None-Match`. RFC 9110 defines the `ETag` response field as an opaque validator for telling versions of a representation apart; the server decides how to compute it (MDN: a hash of the body or a version number are examples). RFC 9110 also defines `304 (Not Modified)`: the server tells the client it "already has a valid representation" and does not send one.
+
+Here is the same flow with `curl` against the lab server (output trimmed; the `Date` and `Server` lines are left out):
+
+```text title="curl: the first request, then a conditional one"
+$ curl -i http://127.0.0.1:8088/settings
+HTTP/1.0 200 OK
+Content-Type: application/json
+ETag: "v1"
+Cache-Control: max-age=5
+Content-Length: 247
+
+{"theme": "green", "version": 1, "padding": "xxxx...
+$ curl -s -o /dev/null -w "status=%{http_code} bytes=%{size_download}\n" http://127.0.0.1:8088/settings
+status=200 bytes=247
+$ curl -i -H 'If-None-Match: "v1"' http://127.0.0.1:8088/settings
+HTTP/1.0 304 Not Modified
+ETag: "v1"
+Cache-Control: max-age=5
+
+$ curl -s -o /dev/null -w "status=%{http_code} bytes=%{size_download}\n" -H 'If-None-Match: "v1"' http://127.0.0.1:8088/settings
+status=304 bytes=0
+```
+
+The body is 247 bytes on a 200 and 0 bytes on a 304: that is what validation saves. Now change the data on the server (`/bump`) and ask again with the old ETag:
+
+```text title="curl: the data changed, the old ETag no longer matches"
+$ curl -s http://127.0.0.1:8088/bump
+$ curl -s -o /dev/null -w "status=%{http_code} bytes=%{size_download}\n" -H 'If-None-Match: "v1"' http://127.0.0.1:8088/settings
+status=200 bytes=247
+$ curl -s -o /dev/null -D - -H 'If-None-Match: "v1"' http://127.0.0.1:8088/settings | grep -i etag
+ETag: "v2"
+```
+
+The exact header lines and byte counts above are what this server printed with curl 8.7.1 and Python 3.9.6; they are not a guaranteed format.
+
+### 3. Cache-then-network in your own code
+
+The clients below all do the same six steps, so you can compare the three languages line by line:
+
+1. Look in the local cache. If there is a copy, show it now.
+2. If the copy's age is below the TTL you passed in, stop: no request.
+3. Otherwise send a request, adding `If-None-Match` when you hold an ETag.
+4. On `304`, keep the cached body and refresh its timestamp.
+5. On `200`, show the new body and replace the cache (body, ETag, time).
+6. If the network fails, keep showing the cached copy; with an empty cache, show an error state.
+
+We wrote the cache ourselves on purpose. It makes each step visible, and it works the same way whether the platform has a built-in HTTP cache or not.
+
+### 4. One source of truth
+
+Cache-then-network has a trap: the screen shows the cached copy, and later the network result arrives and something has to update the screen. If the network layer pushes data straight to the UI, there are two paths and they disagree after an error. The cure is to give the UI one path. The UI only listens to the local store; the network refresh only writes into the store. The Dart lab at the end of the next section shows it: the refresh fails when offline, nothing is written, and the screen keeps the last good data.
+
+## See it
+
+<Mermaid
+	caption="One run of the client with a stale copy. The cache answers first; the server then either confirms it with 304 (no body) or replaces it with 200."
+	chart={`sequenceDiagram
+    participant UI as Screen
+    participant C as Local cache
+    participant S as Server
+    UI->>C: read
+    C-->>UI: copy (etag v1)
+    Note over UI: shown at once
+    UI->>S: GET /settings, If-None-Match: v1
+    alt data unchanged
+        S-->>UI: 304 Not Modified, no body
+        UI->>C: refresh the timestamp
+    else data changed
+        S-->>UI: 200 + new body, etag v2
+        UI->>C: store body and etag
+        C-->>UI: new copy
+    else no network
+        S--xUI: connection refused
+        Note over UI: keep showing the v1 copy
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['http-cache', 'cache-freshness', 'cache-validation', 'cache-then-network', 'single-source-of-truth']} />
+
+The runnable part is the same on all three: the six-step client above, run against the lab server. The packaged HTTP caches (Dio's cache interceptor, OkHttp's `Cache`, `URLCache`) are docs-only here and labelled as such.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="client.dart (run: dart run client.dart cache-dir 60)"
+// Cache-then-network in Dart (dart:io only). Usage: dart run client.dart <cacheDir> <ttlSeconds>
+import 'dart:convert';
+import 'dart:io';
+
+Future<void> main(List<String> args) async {
+  final dir = Directory(args[0])..createSync(recursive: true);
+  final ttl = int.parse(args[1]);
+  final file = File('${dir.path}/settings.json');
+
+  // 1. Cache first: show whatever we stored last time.
+  Map<String, dynamic>? cached;
+  if (file.existsSync()) {
+    cached = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    print('show cached: etag=${cached['etag']} version=${jsonDecode(cached['body'] as String)['version']}');
+    final age = DateTime.now().millisecondsSinceEpoch ~/ 1000 - (cached['savedAt'] as int);
+    if (age < ttl) {
+      print('fresh (age ${age}s < ttl ${ttl}s): no request');
+      return;
+    }
+  } else {
+    print('cache empty: show a loading state');
+  }
+
+  // 2. Network: conditional GET when we hold an ETag.
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+  try {
+    final req = await client.getUrl(Uri.parse('http://127.0.0.1:8088/settings'));
+    if (cached != null) req.headers.set('If-None-Match', cached['etag'] as String);
+    final res = await req.close();
+    final data = await res.fold<List<int>>(<int>[], (all, chunk) => all..addAll(chunk));
+    final bytes = data.length;
+    if (res.statusCode == 304) {
+      print('network 304 (bytes=$bytes): cache still valid');
+      cached!['savedAt'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      file.writeAsStringSync(jsonEncode(cached));
+    } else if (res.statusCode == 200) {
+      final body = utf8.decode(data);
+      final etag = res.headers.value('etag')!;
+      print('network 200 (bytes=$bytes) etag=$etag: update screen, version=${jsonDecode(body)['version']}');
+      file.writeAsStringSync(jsonEncode({'etag': etag, 'body': body, 'savedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000}));
+    } else {
+      print('network ${res.statusCode}: keep the cache');
+    }
+  } on SocketException catch (e) {
+    print('network failed (${e.runtimeType}): ${cached == null ? 'nothing to show: error state' : 'keep showing the cached copy'}');
+  } finally {
+    client.close();
+  }
+}
+```
+
+The scenario script runs it six times (`scenario.sh`, shown under "Run it yourself"). The output with Dart 3.12.2:
+
+```text title="dart run client.dart, six runs against the lab server"
+1) cold start, empty cache
+cache empty: show a loading state
+network 200 (bytes=247) etag="v1": update screen, version=1
+2) again, inside the TTL (60 s)
+show cached: etag="v1" version=1
+fresh (age 1s < ttl 60s): no request
+3) TTL expired (ttl 0), data unchanged
+show cached: etag="v1" version=1
+network 304 (bytes=0): cache still valid
+4) TTL expired, server data changed
+show cached: etag="v1" version=1
+network 200 (bytes=247) etag="v2": update screen, version=2
+5) server stopped (offline), cache present
+show cached: etag="v2" version=2
+network failed (SocketException): keep showing the cached copy
+6) server stopped, cache empty
+cache empty: show a loading state
+network failed (SocketException): nothing to show: error state
+--- server saw:
+"GET /settings HTTP/1.1" 200 -
+"GET /settings HTTP/1.1" 304 -
+"GET /bump HTTP/1.1" 200 -
+"GET /settings HTTP/1.1" 200 -
+```
+
+Read the last four lines: across six runs the server saw only three `/settings` requests, plus the `/bump` we sent. Run 2 made no request, runs 5 and 6 could not reach the server. The age number in run 2 (`1s`) depends on timing, and the error name (`SocketException`) is what Dart 3.12.2 printed; neither is a guaranteed string.
+
+The single-source-of-truth idea in Dart, with a fake fetch so it runs without a server:
+
+```dart title="sot.dart (run: dart run sot.dart)"
+// Single source of truth in Dart: the UI only listens to the local store.
+// The network writes INTO the store; it never talks to the UI directly.
+import 'dart:async';
+
+class LocalStore {
+  final _controller = StreamController<Map<String, String>>.broadcast();
+  Map<String, String> _data = {};
+  Stream<Map<String, String>> watch() async* {
+    yield _data; // current value first, then every change
+    yield* _controller.stream;
+  }
+
+  void write(Map<String, String> next) {
+    _data = next;
+    _controller.add(next);
+  }
+}
+
+class Repository {
+  Repository(this.store, this.fetch);
+  final LocalStore store;
+  final Future<Map<String, String>> Function() fetch;
+  Stream<Map<String, String>> watch() => store.watch();
+
+  /// Returns an error text instead of throwing, so the screen keeps its data.
+  Future<String?> refresh() async {
+    try {
+      store.write(await fetch());
+      return null;
+    } catch (e) {
+      return 'refresh failed: $e';
+    }
+  }
+}
+
+Future<void> main() async {
+  var online = true;
+  var version = 1;
+  final repo = Repository(LocalStore(), () async {
+    if (!online) throw 'offline';
+    return {'theme': 'green', 'version': '${version++}'};
+  });
+
+  repo.watch().listen((d) => print('screen shows: $d'));
+  await Future<void>.delayed(Duration.zero);
+  print('refresh -> ${await repo.refresh()}');
+  print('refresh -> ${await repo.refresh()}');
+  online = false;
+  print('refresh -> ${await repo.refresh()}');
+  await Future<void>.delayed(Duration.zero);
+  print('screen still holds the last good data after the failure');
+}
+```
+
+```text title="dart run sot.dart"
+screen shows: {}
+refresh -> null
+screen shows: {theme: green, version: 1}
+refresh -> null
+screen shows: {theme: green, version: 2}
+refresh -> refresh failed: offline
+screen still holds the last good data after the failure
+```
+
+Stream events are delivered asynchronously, which is why a `refresh -> null` line can appear just before the `screen shows` line it caused. The failed refresh wrote nothing, so the screen never went empty.
+
+Packaged caches for Dio (docs-only; nothing below was run). The Dio page on pub.dev says it caches nothing by itself and points to a "custom cache interceptor" example. The separate `dio_cache_interceptor` package lists ETag and Last-Modified as cache triggers and `max-age`, `must-revalidate`, `no-cache` and `no-store` among the directives it handles. Its README sketch:
+
+```dart title="dio_cache_interceptor (docs-only, from the package README)"
+final options = const CacheOptions(
+  store: MemCacheStore(),                 // a store is required
+  policy: CachePolicy.request,            // the default
+  hitCacheOnNetworkFailure: true,         // return a cached response when offline
+  maxStale: Duration(days: 7),            // drop entries older than this
+);
+final dio = Dio()..interceptors.add(DioCacheInterceptor(options: options));
+```
+
+</TabItem>
+<TabItem label="Android">
+
+The same client in Kotlin, using only the JDK's `java.net.http` (compiled with kotlinc 2.3.20 and run on Java 21). On Android you would use OkHttp or Retrofit instead; the logic is the same.
+
+```kotlin title="Client.kt (run: kotlinc Client.kt -d out, then java -cp out:kotlin-stdlib.jar ClientKt cache-dir 60)"
+// Cache-then-network in Kotlin (JDK java.net.http only). Usage: java ClientKt <cacheDir> <ttlSeconds>
+import java.io.File
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
+fun main(args: Array<String>) {
+    val dir = File(args[0]).apply { mkdirs() }
+    val ttl = args[1].toLong()
+    val etagFile = File(dir, "etag.txt")
+    val bodyFile = File(dir, "body.json")
+    val savedFile = File(dir, "saved.txt")
+
+    // 1. Cache first: show whatever we stored last time.
+    val hasCache = etagFile.exists() && bodyFile.exists() && savedFile.exists()
+    val cachedEtag = if (hasCache) etagFile.readText() else null
+    if (hasCache) {
+        val version = Regex("\"version\": (\\d+)").find(bodyFile.readText())!!.groupValues[1]
+        println("show cached: etag=$cachedEtag version=$version")
+        val age = System.currentTimeMillis() / 1000 - savedFile.readText().trim().toLong()
+        if (age < ttl) {
+            println("fresh (age ${age}s < ttl ${ttl}s): no request")
+            return
+        }
+    } else {
+        println("cache empty: show a loading state")
+    }
+
+    // 2. Network: conditional GET when we hold an ETag.
+    val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
+    val builder = HttpRequest.newBuilder(URI("http://127.0.0.1:8088/settings")).GET()
+    if (cachedEtag != null) builder.header("If-None-Match", cachedEtag)
+    try {
+        val res = client.send(builder.build(), HttpResponse.BodyHandlers.ofByteArray())
+        val bytes = res.body().size
+        when (res.statusCode()) {
+            304 -> {
+                println("network 304 (bytes=$bytes): cache still valid")
+                savedFile.writeText((System.currentTimeMillis() / 1000).toString())
+            }
+            200 -> {
+                val body = String(res.body(), Charsets.UTF_8)
+                val etag = res.headers().firstValue("etag").get()
+                val version = Regex("\"version\": (\\d+)").find(body)!!.groupValues[1]
+                println("network 200 (bytes=$bytes) etag=$etag: update screen, version=$version")
+                etagFile.writeText(etag); bodyFile.writeText(body)
+                savedFile.writeText((System.currentTimeMillis() / 1000).toString())
+            }
+            else -> println("network ${res.statusCode()}: keep the cache")
+        }
+    } catch (e: java.io.IOException) {
+        println("network failed (${e.javaClass.simpleName}): " + if (hasCache) "keep showing the cached copy" else "nothing to show: error state")
+    }
+}
+```
+
+The scenario printed the same lines as the Dart run, with two small differences: the `age` number in run 2 was `1s` here too (timing, not a guarantee), and the offline lines read `network failed (ConnectException)` because that is the class the JDK threw. The server saw the same three `/settings` requests.
+
+OkHttp's cache (docs-only; not run here). The OkHttp caching page says it implements "an optional, off by default, Cache" that aims to be RFC correct. You turn it on when you build the client:
+
+```kotlin title="OkHttp Cache (docs-only, from the OkHttp caching page)"
+private val client: OkHttpClient = OkHttpClient.Builder()
+    .cache(Cache(
+        directory = File(application.cacheDir, "http_cache"),
+        maxSize = 50L * 1024L * 1024L // 50 MiB
+    ))
+    .build()
+```
+
+The same page describes the conditional flow: a `CacheConditionalHit` event where the cached response "will be used as the top level response only if the response code is HTTP/1.1 304 Not Modified". On the offline-first side, the Android architecture guide says a repository can return `Flow`s for all its read APIs so readers update when the local data source changes, and the Room guide says Room "directly supports Kotlin's Flow to write observable queries". Those are the Android form of the `watch()` in `sot.dart` (docs-only; the lab did not run Room).
+
+</TabItem>
+<TabItem label="iOS">
+
+The same client in Swift using only Foundation's `URLSession` (compiled with swiftc 6.2.4 in both `-swift-version 5` and `6`, and run).
+
+```swift title="main.swift (run: swiftc -swift-version 6 main.swift -o client && ./client cache-dir 60)"
+// Cache-then-network in Swift (Foundation only). Usage: ./client <cacheDir> <ttlSeconds>
+import Foundation
+
+let args = CommandLine.arguments
+let dir = URL(fileURLWithPath: args[1], isDirectory: true)
+let ttl = Int(args[2])!
+try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+let etagURL = dir.appendingPathComponent("etag.txt")
+let bodyURL = dir.appendingPathComponent("body.json")
+let savedURL = dir.appendingPathComponent("saved.txt")
+
+func version(in body: String) -> String {
+    let range = body.range(of: "\"version\": ")!
+    return String(body[range.upperBound...].prefix { $0.isNumber })
+}
+func now() -> Int { Int(Date().timeIntervalSince1970) }
+
+// 1. Cache first: show whatever we stored last time.
+let cachedEtag = try? String(contentsOf: etagURL, encoding: .utf8)
+let cachedBody = try? String(contentsOf: bodyURL, encoding: .utf8)
+let cachedSaved = (try? String(contentsOf: savedURL, encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+let hasCache = cachedEtag != nil && cachedBody != nil && cachedSaved != nil
+if hasCache {
+    print("show cached: etag=\(cachedEtag!) version=\(version(in: cachedBody!))")
+    let age = now() - cachedSaved!
+    if age < ttl {
+        print("fresh (age \(age)s < ttl \(ttl)s): no request")
+        exit(0)
+    }
+} else {
+    print("cache empty: show a loading state")
+}
+
+// 2. Network: conditional GET when we hold an ETag.
+var request = URLRequest(url: URL(string: "http://127.0.0.1:8088/settings")!)
+request.timeoutInterval = 2
+// Our own cache is the one on show, so keep URLSession's cache out of the way.
+request.cachePolicy = .reloadIgnoringLocalCacheData
+if hasCache { request.setValue(cachedEtag!, forHTTPHeaderField: "If-None-Match") }
+do {
+    let (data, response) = try await URLSession.shared.data(for: request)
+    let http = response as! HTTPURLResponse
+    switch http.statusCode {
+    case 304:
+        print("network 304 (bytes=\(data.count)): cache still valid")
+        try String(now()).write(to: savedURL, atomically: true, encoding: .utf8)
+    case 200:
+        let body = String(decoding: data, as: UTF8.self)
+        let etag = http.value(forHTTPHeaderField: "ETag")!
+        print("network 200 (bytes=\(data.count)) etag=\(etag): update screen, version=\(version(in: body))")
+        try etag.write(to: etagURL, atomically: true, encoding: .utf8)
+        try body.write(to: bodyURL, atomically: true, encoding: .utf8)
+        try String(now()).write(to: savedURL, atomically: true, encoding: .utf8)
+    default:
+        print("network \(http.statusCode): keep the cache")
+    }
+} catch let error as URLError {
+    print("network failed (URLError \(error.code.rawValue)): " + (hasCache ? "keep showing the cached copy" : "nothing to show: error state"))
+}
+```
+
+Both language modes printed the same lines as the Dart run, and the server saw the same three `/settings` requests. The offline lines read `network failed (URLError -1004)`; a separate check showed that `-1004` is `URLError.cannotConnectToHost`, which Apple's page describes as "An attempt to connect to a host failed". The raw number is what this run printed and may differ on another OS version.
+
+The program is a command-line tool, so App Transport Security (the rule that apps use encrypted connections by default) did not block `http://127.0.0.1`. ATS applies to apps; we did not test an app bundle. Apple's ATS key page lists `NSAllowsLocalNetworking` ("whether to allow local resources to load") for local servers, but we did not run it <Verify note="ATS behaviour in an app bundle was not tested" />.
+
+URLCache and cache policies (docs-only; the lab set the policy only to switch URLSession's own cache off). Apple's `URLCache` page says it implements the caching of responses to URL load requests with "a composite in-memory and on-disk cache" whose sizes and location you can set, and that on iOS the on-disk cache may be purged when the system runs low on disk space, only while your app is not running. `URLRequest.CachePolicy` decides how one request treats cached data. From Apple's page:
+
+| Policy | What Apple's page says |
+|---|---|
+| `useProtocolCachePolicy` | Use the caching logic defined in the protocol implementation, if any. |
+| `reloadIgnoringLocalCacheData` | Load only from the originating source. |
+| `reloadRevalidatingCacheData` | Use cache data if the origin source can validate it; otherwise load from the origin. |
+| `returnCacheDataElseLoad` | Use existing cache data regardless of age or expiration date; load from the origin only if there is none. |
+| `returnCacheDataDontLoad` | Use existing cache data regardless of age or expiration date, and fail if there is none. |
+
+```swift title="URLCache (docs-only, from Apple's URLCache and CachePolicy pages)"
+var request = URLRequest(url: url)
+request.cachePolicy = .returnCacheDataElseLoad          // one of the policies above
+// A cache with chosen capacities and directory:
+let cache = URLCache(memoryCapacity: 20_000_000, diskCapacity: 100_000_000, directory: nil)
+```
+
+The offline-first side on iOS: SwiftData's `@Query` is described by Apple as a type that "fetches models using the specified criteria, and manages those models so they remain in sync with the underlying data". That is the iOS form of `watch()` (docs-only; the lab did not run SwiftData, which needs an iOS 17 app).
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A 304 has no body: keep the old one">
+On a `304` the server sends no body, so the new response object is empty. Your code must keep serving the cached body, and only refresh the timestamp. In the lab the 304 had `bytes=0`, and the client printed `cache still valid` without touching the stored body. Overwriting the cache with the empty 304 body is the classic bug.
+</Callout>
+
+<Callout type="pitfall" title="no-cache means 'ask first', not 'do not store'">
+RFC 9111 defines an unqualified `no-cache` response as one that must not be reused without a successful validation. The directive that forbids keeping a copy is `no-store`. Mixing them up either defeats the cache or stores something you meant to keep private.
+</Callout>
+
+<Callout type="gotcha" title="A cache needs a clock, or it has no TTL">
+Freshness is about age. The lab's cache stores a timestamp next to the body, and the "inside the TTL" run depends on it. A cache with no stored time can only be "present" or "absent", never "fresh" or "stale".
+</Callout>
+
+<Callout type="pitfall" title="Not every local box is a cache">
+User-created data, such as a saved note, must never be thrown away like a cache. A cache can be deleted and refetched; user data cannot. Name the two differently and store them in different places.
+</Callout>
+
+<Callout type="verify" title="Strings and timings that came from one run">
+The `age 1s` in run 2, the error class names (`SocketException`, `ConnectException`, `URLError -1004`), the curl and server header lines, and the order of the stream lines in `sot.dart` are what these tools printed on this machine (Dart 3.12.2, kotlinc 2.3.20 on Java 21, Swift 6.2.4, curl 8.7.1, Python 3.9.6). They are not documented, not guaranteed strings, and may change between versions.
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-13, and counts drift. The repo caches in three places and uses no HTTP validators at all.
+
+<RepoSnapshot keys={['cache_usage', 'network_setup', 'persistence_usage']} />
+
+Three design observations, offered as reading notes and not as bug reports. First, `AppConfigService.init` shows the cached settings first and then awaits the network fetch before `runApp`, so a slow server delays startup by up to the fetch timeout; the cache gives the app something to show if the fetch fails, which is the cache-then-network idea, but the cache has no stored time, so the app cannot tell a one-hour-old copy from a six-month-old one. Second, `TafseerCubit.fetchBooks` loads the cached books list first, then fetches, then saves the new body, and ignores any fetch error, which means a failed refresh is invisible to the user and to the logs. Third, no code sends `If-None-Match` or reads `Cache-Control`, so every refresh downloads the full body even when nothing changed.
+
+## Run it yourself
+
+**Server** (any platform with Python 3, outside the lnastaqim repo): save `server.py` and run `python3 server.py`. Check it with `curl -i http://127.0.0.1:8088/settings`. Stop it with Ctrl+C when you are done.
+
+**Flutter**: save `client.dart` and run `dart run client.dart my-cache 60`, then `dart run client.dart my-cache 0`. Call `curl http://127.0.0.1:8088/bump` between runs, and stop the server to see the offline lines. Install no package.
+
+**Android**: `kotlinc Client.kt -d out`, then `java -cp out:kotlin-stdlib.jar ClientKt my-cache 60` (the standard-library jar is in your kotlinc `lib` folder). No Android project is needed. OkHttp needs an app or a Gradle project and is docs-only here.
+
+**iOS**: `swiftc -swift-version 6 main.swift -o client && ./client my-cache 60`, and repeat with `-swift-version 5`. No Xcode project is needed. `URLCache` experiments need an app or a playground.
+
+**All three at once**: this `scenario.sh` restarts the server, runs the six steps with the command you pass, and prints what the server saw:
+
+```sh title="scenario.sh (usage: ./scenario.sh name command...)"
+name=$1; shift
+python3 server.py & echo $! > server.pid     # fresh server at version 1
+rm -rf cache-$name
+echo "1) cold start, empty cache";                 "$@" cache-$name 60
+echo "2) again, inside the TTL (60 s)";            "$@" cache-$name 60
+echo "3) TTL expired (ttl 0), data unchanged";     "$@" cache-$name 0
+curl -s http://127.0.0.1:8088/bump
+echo "4) TTL expired, server data changed";        "$@" cache-$name 0
+kill $(cat server.pid)
+echo "5) server stopped (offline), cache present"; "$@" cache-$name 0
+rm -rf cache-$name
+echo "6) server stopped, cache empty";             "$@" cache-$name 0
+```
+
+(The lab version also waits until the server answers before step 1; add a short wait loop with `curl` if your first run fails with a connection error.) Run the whole thing with `./scenario.sh dart dart run client.dart`, then with the Kotlin and Swift commands. The output should match the Dart run except for the timing and error names noted above.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read a conditional GET">
+Start the lab server. With curl, fetch `/settings`, note the `ETag`, then repeat with `-H 'If-None-Match: "v1"'`. Call `/bump` and repeat the conditional request. Fill in a three-row table: request, status, bytes.
+
+<Criteria>
+- Three rows: 200 with a body, 304 with 0 bytes, 200 with a body again after `/bump`.
+- You can say in one sentence why the third request is a 200.
+- You pasted the real output from your machine.
+</Criteria>
+<Hint>The ETag value is inside the quotes, and the quotes are part of the value you send back.</Hint>
+<Solution>
+Expected shape: `status=200 bytes=247`, `status=304 bytes=0`, then after `/bump` `status=200 bytes=247` with `ETag: "v2"`. The third is a 200 because the server's current ETag (`"v2"`) no longer equals the one the client sent (`"v1"`), so the client's copy is not valid and the server sends the new representation.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Show a stale copy when offline">
+Change one of the three clients so that, when the network fails and the cached copy is older than the TTL, it prints `showing STALE copy (age Ns)` instead of `keep showing the cached copy`; inside the TTL it keeps the old line. Run runs 3 to 6 of the scenario and paste the output.
+
+<Criteria>
+- The offline run with ttl 0 prints the stale line with a real age.
+- The offline run with a large ttl does not print it (the cache is fresh; the client does not even try the network).
+- You explain why the second case never reaches the network.
+</Criteria>
+<Hint>You already compute `age` before the network call. Keep it in a variable the `catch` block can read.</Hint>
+<Solution>
+Move the `age` computation out of the `if (cache exists)` block so it is visible in the error handler, then print it there. With ttl 0 the age is at least 0 and not below 0, so the client goes to the network, fails, and prints the stale line. With ttl 60 and a copy younger than a minute, step 2 returns early with `fresh ... no request`, so there is no network call and nothing to fail.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Make the tafseer list offline-first">
+Read `TafseerCubit.fetchBooks` and `TafseerBooksCacheRepository` in the lnastaqim repo (read only; do not edit the app). Write a one-page design, with a small Dart or Kotlin or Swift prototype run outside the repo, that gives the books list (a) a stored time and a TTL, (b) an `ETag`-based refresh, (c) a visible "could not refresh" state that keeps the old list, and (d) a single stream the screen listens to.
+
+<Criteria>
+- The design says what is stored (body, ETag, time) and where.
+- A prototype run against the lab server prints the 200, 304 and offline lines for the books list.
+- Failure is reported to the screen as a state, not swallowed.
+- You list one thing the server must do for the ETag part to work.
+</Criteria>
+<Hint>Start from `sot.dart`: let `refresh()` return an error value and make the store hold `{data, savedAt, error}` instead of only `data`.</Hint>
+<Solution>
+A sound answer stores `{body, etag, savedAt}` in the existing box, emits the stored list first, sends `If-None-Match` on refresh, writes only on a 200, updates `savedAt` on a 304, and emits an `error` field on failure while keeping `data`. The server must send an `ETag` (or `Last-Modified`) validator and answer a matching conditional request with 304; if it does not, every refresh is a full download and the ETag code does nothing.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A response has Cache-Control: max-age=5 and is 2 seconds old. What may a cache do?"
+	options={['It must ask the server first', 'It may reuse the response without contacting the server', 'It must delete it', 'It may only reuse it after a 304']}
+	answer={1}
+	explain="max-age says the response is stale only after its age exceeds the given seconds, so at 2 s it is fresh and can be reused. The lab's run 2 made no request."
+/>
+<Question
+	id="q2"
+	prompt="What does the server send with a 304 Not Modified, and what must the client do?"
+	options={['The full body again; replace the cache', 'No body; keep the cached body and refresh its timestamp', 'An empty body; clear the cache', 'The new ETag only; ignore the cache']}
+	answer={1}
+	explain="RFC 9110 says the client already has a valid representation, so the server sends none. The lab showed bytes=0 and the client kept its stored body."
+/>
+<Question
+	id="q3"
+	prompt="Which directive means the response may be stored but must be validated before reuse?"
+	options={['no-store', 'no-cache', 'max-age=0 is the only way', 'private']}
+	answer={1}
+	explain="RFC 9111: an unqualified no-cache response must not be used for another request without validation. no-store forbids keeping it at all."
+/>
+<Question
+	id="q4"
+	prompt="In the lab's run 5 the server is stopped and the cache has a copy. What should the screen do?"
+	options={['Show an error and clear the screen', 'Keep showing the cached copy and report that the refresh failed', 'Retry forever without showing anything', 'Show the copy but delete it']}
+	answer={1}
+	explain="Cache-then-network keeps the last good data. In run 6, with an empty cache, there is nothing to show and an error state is the right answer."
+/>
+<Question
+	id="q5"
+	prompt="Why does 'single source of truth' mean the network should write to the store instead of to the screen?"
+	options={['It is faster', 'The screen then has one path, so a failed refresh cannot leave it with two versions', 'Streams cannot carry network data', 'The store is always newer than the server']}
+	answer={1}
+	explain="With one path, a failed refresh writes nothing and the screen keeps the last good data, as sot.dart showed."
+/>
+<Question
+	id="q6"
+	prompt="In lnastaqim, what does the stored settings copy lack, according to the lesson's reading of the code?"
+	options={['A fallback value', 'A stored time, so it cannot tell how old the copy is', 'A network call', 'Any use at all']}
+	answer={1}
+	explain="AppConfigService stores the JSON under one key and nothing about when it was saved, so the app cannot apply a TTL."
+/>
+</Quiz>
+
+## Further reading
+
+- [RFC 9111: HTTP Caching](https://www.rfc-editor.org/rfc/rfc9111.html)
+- [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)
+- [HTTP caching (MDN)](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching)
+- [Build an offline-first app (Android)](https://developer.android.com/topic/architecture/data-layer/offline-first)
+- [Write asynchronous DAO queries with Room (Android)](https://developer.android.com/training/data-storage/room/async-queries)
+- [OkHttp caching (GitHub)](https://github.com/square/okhttp/blob/master/docs/features/caching.md)
+- [URLCache (Apple)](https://developer.apple.com/documentation/foundation/urlcache)
+- [URLRequest.CachePolicy (Apple)](https://developer.apple.com/documentation/foundation/nsurlrequest/cachepolicy-swift.enum)
+- [URLError.cannotConnectToHost (Apple)](https://developer.apple.com/documentation/foundation/urlerror/code/cannotconnecttohost)
+- [Query (SwiftData, Apple)](https://developer.apple.com/documentation/swiftdata/query)
+- [dio (pub.dev)](https://pub.dev/packages/dio)
+- [dio_cache_interceptor (pub.dev)](https://pub.dev/packages/dio_cache_interceptor)
+
+## Feeds into
+
+<FeedsInto>
+In **M6**, the networking and caching milestone, you decide how each remote list is kept, when it expires and what the screen shows when the refresh fails; this lesson's cache-then-network client and single store are the shape of that work.
+</FeedsInto>

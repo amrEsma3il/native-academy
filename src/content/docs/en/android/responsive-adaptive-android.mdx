@@ -1,0 +1,538 @@
+---
+title: "Responsive and adaptive layouts on Android: window size classes, ConstraintLayout, qualifiers vs Compose"
+description: "How one Android app fills a phone, a tablet and a desktop window: the official meaning of responsive and adaptive, window size classes, ConstraintLayout, layout-sw600dp folders and why Compose does it in code, with a lab app captured at three real window sizes and the same breakpoint written in Flutter."
+kind: lesson
+goal: "Decide the layout of an Android screen from the window size class instead of the device type, build a screen that reflows at three window sizes in Compose, say when ConstraintLayout, resource qualifiers or BoxWithConstraints are the right tool, and write the same breakpoint in Flutter."
+level: intermediate
+timeMinutes: 50
+prerequisites: [android/compose-modifiers-layouts, fundamentals/screen-density-and-scaling]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab ran with Flutter 3.44.9)"
+  android: "API 24+ (the lab ran on a physical phone with Android 12, API 31, and on an emulator with Android 17, API 37; AGP 8.13.2, compileSdk 36, Compose BOM 2025.12.01, material3-adaptive 1.2.0, WindowManager 1.5.0)"
+verified_on: 2026-11-13
+concepts: [window-size-class, adaptive-breakpoints, size-qualified-resources, constraint-layout, fold-posture, canonical-layouts]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import phoneShot from '../../../../assets/lessons/adaptive-android-phone.png';
+import mediumShot from '../../../../assets/lessons/adaptive-android-medium.png';
+import expandedShot from '../../../../assets/lessons/adaptive-android-expanded.png';
+
+## In one sentence
+
+A good layout is like water in a container: it takes the shape of the space it is given, and when the container is very different (a mug against a bathtub) you do not pour the same water the same way, you change how it is served.
+
+## Why it exists, and a short history
+
+For a long time "the screen" meant a phone held upright. Then tablets, foldables, split-screen, ChromeOS windows and desktop windows arrived, and the same app could be given a window of 400 dp or 1400 dp. A layout built for one width stretches badly on the other: a single column of cards 1000 dp wide, or a list squeezed beside a detail pane that does not fit.
+
+Android's documentation now splits the answer in two. It says to design layouts "to be responsive and adaptive", and describes the range this way: "Changes range from small layout adjustments that fill up space (responsive design) to completely replacing one layout with another so your app can best accommodate different display sizes (adaptive design)." (Support different display sizes, opened 2026-11-13.) Flutter's documentation words the same split differently: responsive is about fitting the UI into the space, adaptive is about the UI being usable in the space (Adaptive and responsive design in Flutter, opened 2026-11-13). Both pages add that people often use "adaptive" for both.
+
+The tools changed with the toolkits. In the View system the answer was ConstraintLayout for the responsive half and alternative layout folders such as `layout-sw600dp` for the adaptive half. Compose moved both into code: you read the size of the window and branch. The next sections show each tool and what the documentation says about it.
+
+<Callout type="verify" title="Which documentation page is the canonical one now">
+The page `developer.android.com/guide/practices/screens_support` still loads (HTTP 200, no redirect, its own canonical link) and is not marked deprecated, but it is now titled "Screen compatibility overview" and mostly points to two other pages: "Support different screen sizes" and "Support different pixel densities". Two other old addresses redirect: `/training/multiscreen/screensizes` goes to the Compose page `/develop/ui/compose/layouts/adaptive/support-different-display-sizes`, and `/guide/topics/large-screens/get-started-with-large-screens` goes to `/guide/topics/large-screens`. This is what the pages did on 2026-11-13; addresses can move again.
+</Callout>
+
+## Step by step
+
+### 1. Measure the window, not the device
+
+The Android guide says: "Avoid using physical hardware values for making layout decisions." A tablet may be split in half by another app, a desktop window may be any size, and a foldable has two screens. So "is this a tablet?" is the wrong question. The right question is how much space the app window was given, which the guide says to read from the window metrics (it names the Jetpack WindowManager library for that).
+
+Lesson A26 ([Screen size, pixel density and scaling](/en/fundamentals/screen-density-and-scaling/)) gave the unit: everything below is in dp, so a window of 1080 pixels at 420 dpi is 411.43 dp wide.
+
+### 2. Window size classes
+
+A window size class is a named breakpoint on the width or the height of the window. The guide lists these (read on 2026-11-13):
+
+| Class | Width | Typical device (from the guide) |
+|---|---|---|
+| Compact | under 600 dp | phones in portrait |
+| Medium | 600 dp up to 840 dp | tablets in portrait, large unfolded inner displays in portrait |
+| Expanded | 840 dp up to 1200 dp | tablets in landscape |
+| Large | 1200 dp up to 1600 dp | large tablet displays |
+| Extra large | 1600 dp and more | desktop displays |
+
+Height has three classes: compact under 480 dp, medium 480 up to 900 dp, expanded 900 dp and more. The guide says most apps can adapt by looking at the width class only, but a phone in landscape has a medium width and a compact height, where two panes do not fit. The guide also says size classes are "explicitly not determined by the size of the device screen" and "are not intended for isTablet-type logic", and that the class changes while the app runs (rotation, split-screen, folding).
+
+The five width classes are newer than the three of the first Material guidance: the guide says the compact, medium and expanded classes map to the Material Design breakpoints, and that large and extra large "have been added to better target desktop and connected displays".
+
+<Callout type="verify" title="The call that reports large and extra large">
+The guide's example calls `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`. The lab used `material3-adaptive` 1.2.0, and the compiled function there takes no such parameter (read with `javap`; the 1.3.0 file printed the same signature). The release page listed 1.3.0 as the stable version and `1.4.0-alpha03` as the newest alpha on 2026-11-13. Which release added the parameter was not checked, so this lesson uses only the three classes that the lab's version reports and the breakpoint constants `WIDTH_DP_MEDIUM_LOWER_BOUND` and `WIDTH_DP_EXPANDED_LOWER_BOUND`. <Verify />
+</Callout>
+
+### 3. Reading the class in Compose
+
+`currentWindowAdaptiveInfo()` (package `androidx.compose.material3.adaptive`) returns a `WindowAdaptiveInfo` that holds `windowSizeClass` and `windowPosture` (read with `javap` on 1.2.0). The class `WindowSizeClass` comes from `androidx.window.core.layout`, and the methods `isWidthAtLeastBreakpoint` and `isHeightAtLeastBreakpoint` take the constants of that class. The lab turned them into the three layouts the app knows:
+
+```kotlin title="MainActivity.kt (excerpt)"
+enum class WidthClass { Compact, Medium, Expanded }
+
+// Turn the raw window size class into the three layouts this app knows.
+@Composable
+fun rememberWidthClass(): WidthClass {
+    val sizeClass = currentWindowAdaptiveInfo().windowSizeClass
+    return when {
+        sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) -> WidthClass.Expanded
+        sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) -> WidthClass.Medium
+        else -> WidthClass.Compact
+    }
+}
+```
+
+The guide's advice on structure: pass the class down as state, like any other state, and make big layout changes only in the app-level and content-level composables, not in small ones. The lab's screen does that. One `when` at the top chooses between three arrangements of the same building blocks:
+
+```kotlin title="MainActivity.kt (excerpt)"
+when (widthClass) {
+    WidthClass.Compact -> Column(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f)) { ListOrDetail(selected) { selectedId = it } }
+        BottomBar()
+    }
+    WidthClass.Medium -> Row(Modifier.weight(1f)) {
+        Rail()
+        Box(Modifier.weight(1f)) { ListOrDetail(selected) { selectedId = it } }
+    }
+    WidthClass.Expanded -> Row(Modifier.weight(1f)) {
+        Rail()
+        NoteList(selected?.id, Modifier.width(320.dp)) { selectedId = it }
+        Detail(selected, null, Modifier.weight(1f))
+    }
+}
+```
+
+The selected note lives in `rememberSaveable` above the `when`, so the same selection survives when the window changes class. The guide's list-detail description asks for exactly that: when a window widens to expanded, the list and the detail show together and the list marks the selected item.
+
+### 4. ConstraintLayout, qualifier folders and Compose
+
+**ConstraintLayout in the View system.** The View guide calls it "the best way to create a responsive layout": each view is positioned by relations to its neighbours or to the parent, and all views move and resize together. The Layout Editor has guidelines (a dp or percentage line), barriers, and chains (a group of views linked in both directions, which can replace weighted `LinearLayout`s). The same page says to use `0dp` ("match constraint") instead of `match_parent` inside a ConstraintLayout.
+
+**Qualifier folders.** For the adaptive half, the View guide says to "use alternative layouts identified by resource qualifiers": extra `res/layout/` directories whose names end with a qualifier, for example `layout-w600dp` for 600 dp of available width. It describes the smallest-width qualifier like this: `res/layout/main_activity.xml` for phones under 600 dp smallest width and `res/layout-sw600dp/main_activity.xml` for 600 dp and wider. The smallest width is the smaller side of the display, regardless of the current orientation.
+
+```text title="res/ (View system)"
+res/layout/main_activity.xml          # phones: smaller than 600 dp smallest width
+res/layout-sw600dp/main_activity.xml  # 600 dp smallest width and wider
+res/layout-w840dp/main_activity.xml   # 840 dp of available width and wider (our example)
+```
+
+**Compose.** The ConstraintLayout page for Compose starts with a warning: "It is recommended to use other layouts to achieve the same concepts." and gives the documentation's own reason: in the View system a flat hierarchy was better for performance than nested views, "However, this is not a concern in Compose, which is able to efficiently handle deep layout hierarchies, so ConstraintLayout is not as beneficial." That explains ConstraintLayout. The Compose version still exists (a DSL with `createRefs()`, `constrainAs`, guidelines, barriers, chains, and a decoupled `ConstraintSet` API that the page suggests for changing constraints by screen configuration):
+
+```kotlin title="From the Android documentation (not compiled in the lab)"
+@Composable
+fun ConstraintLayoutContent() {
+    ConstraintLayout {
+        // Create references for the composables to constrain
+        val (button, text) = createRefs()
+
+        Button(
+            onClick = { /* Do something */ },
+            // Assign reference "button" to the Button composable
+            // and constrain it to the top of the ConstraintLayout
+            modifier = Modifier.constrainAs(button) {
+                top.linkTo(parent.top, margin = 16.dp)
+            }
+        ) {
+            Text("Button")
+        }
+
+        // Assign reference "text" to the Text composable
+        // and constrain it to the bottom of the Button composable
+        Text("Text", Modifier.constrainAs(text) {
+            top.linkTo(button.bottom, margin = 16.dp)
+        })
+    }
+}
+```
+
+For the folders, the Compose pages do not mention qualifiers at all (the pages for "Support different display sizes" and "Use window size classes" contain no `sw600dp` and no "resource qualifier"), and the View page for them opens with a banner "Try the Compose way". The documentation gives no stated reason for the move away from qualifier folders. The reason below is this lesson's own reading, not Android's:
+
+- A folder picks a whole file at install or configuration time. Compose picks inside the code, with the same state, so the selection, scroll position and `ViewModel` data are already shared by both layouts.
+- A qualifier names a threshold on the screen, such as `sw600dp`, which does not move when you rotate. A window size class is computed from the window and updates when the window is resized or folded.
+- With folders you keep one XML file per class in sync; with `when` you keep one set of composables and rearrange them.
+
+Qualifier folders are still how Android picks resources (strings, drawables, dimensions) in Compose apps too. The change is only that layout structure is chosen in code.
+
+### 5. BoxWithConstraints or a window size class?
+
+Both measure, but of different things. The size class describes the whole window. `BoxWithConstraints` describes the space that one composable was given. The guide says to use the width a composable is "actually given" for small composables. To change where or how content is shown, use modifiers or a custom layout. To change what is shown, `BoxWithConstraints` is "a more powerful alternative", with a cost: it "defers composition until the layout phase", causing more work during layout. The lab's header line prints both numbers, the class and the box width, so you can see they agree when the box fills the window.
+
+| Question | Tool |
+|---|---|
+| Show a rail or a bottom bar? One pane or two? | window size class, at the top |
+| Should this card show its picture beside the title or above it? | modifiers, or `BoxWithConstraints` for that card |
+| Is the device a tablet? | wrong question; ask for the window size |
+
+### 6. Canonical layouts
+
+Android's "Canonical layouts" page names three proven layouts: **list-detail** (two panes side by side on expanded width, one pane at a time on medium and compact), **supporting pane** (a main area of about two thirds and a secondary area that only makes sense with the main content, for example comments on a document), and **feed** (equal elements in a configurable grid). For the first two, Compose has `ListDetailPaneScaffold` and `SupportingPaneScaffold` (both names appear on the page). The lab did not use them: it wrote the list-detail by hand with a `when` so you can see what they do for you. The scaffolds also handle the back navigation and the state restoration that the page describes, which the hand-written lab screen does only in part. <Verify note="the scaffolds were not compiled or run in the lab" />
+
+### 7. Foldables and posture
+
+A folding device adds one more input: the hinge. WindowManager reports it as a `FoldingFeature` with a `state` (`FLAT` or `HALF_OPENED`), an `orientation` (`HORIZONTAL` or `VERTICAL`), an `occlusionType` (`NONE` or `FULL`) and `isSeparating`. The "tabletop" posture is a half-opened fold with a horizontal hinge. In Compose, `collectFoldingFeaturesAsState()` returns a `State` of the folding features, and `WindowAdaptiveInfo.windowPosture.isTabletop` answers the tabletop question directly (the property exists in the 1.2.0 classes). Both compile in the lab app:
+
+```kotlin title="FoldAware.kt"
+// Compile-checked only: the lab had no foldable emulator running a fold event.
+@Composable
+fun isTableTopPosture(): Boolean {
+    val features = collectFoldingFeaturesAsState().value
+    val fold = features.filterIsInstance<FoldingFeature>().firstOrNull()
+    return fold != null &&
+        fold.state == FoldingFeature.State.HALF_OPENED &&
+        fold.orientation == FoldingFeature.Orientation.HORIZONTAL
+}
+
+@Composable
+fun isTableTopFromAdaptiveInfo(): Boolean = currentWindowAdaptiveInfo().windowPosture.isTabletop
+```
+
+This lesson did not fold a device, so the behaviour is docs-only. How to design for postures, input and capabilities across all platforms is the subject of lesson F7 (planned); this lesson stays with size.
+
+### 8. Android 16 changes the rules on large screens
+
+On the page "App orientation, aspect ratio, and resizability", Android says: for apps that target API 36, on displays whose smallest width is at least 600 dp (tablets, the inner screens of large foldables, desktop windowing) the system ignores `screenOrientation`, `resizeableActivity`, `minAspectRatio`, `maxAspectRatio` and calls to `setRequestedOrientation()` that ask for a fixed orientation. Exceptions are displays under 600 dp, games (by the `android:appCategory` flag) and a user opt-in. An opt-out property exists for API 36, and the page warns that the framework will remove the opt-out for apps that target API 37. In short: on a large screen you can no longer lock the app to portrait. Design for the whole window.
+
+## See it
+
+<Mermaid
+	caption="Where each decision lives in a Compose app: the size class is read once, near the top; small composables only look at the space they were given."
+	chart={`flowchart TD
+    W[Window of the app: any size, changes while it runs] --> I[currentWindowAdaptiveInfo]
+    I --> C{width class}
+    C -->|Compact| A[bottom bar + one pane]
+    C -->|Medium| B[rail + one pane]
+    C -->|Expanded| D[rail + list + detail]
+    A --> S[Small composables]
+    B --> S
+    D --> S
+    S --> M[modifiers or BoxWithConstraints for the space they got]`}
+/>
+
+The lab app is a notes list. The compact screenshot comes from a real physical phone (Android 12, API 31) at its own native size. The medium and expanded screenshots come from an emulator (a "Resizable" device definition) whose window was set with `wm size` and `wm density`. The screenshots are real; the header line is printed by the app itself. The top status bar of the phone screenshot was cropped away.
+
+<figure>
+	<img src={phoneShot.src} width={phoneShot.width} height={phoneShot.height} alt="The lab app on a physical phone: a single list of notes with a bottom navigation bar, and a header line that reads class equals Compact, box equals 392 dp." loading="lazy" />
+	<figcaption>Compact, 392 dp wide, on the physical phone: one pane and a bottom bar.</figcaption>
+</figure>
+
+<figure>
+	<img src={mediumShot.src} width={mediumShot.width} height={mediumShot.height} alt="The lab app in a tablet-portrait-sized window: a navigation rail on the left and one wide list of notes, with a header line that reads class equals Medium, box equals 700 dp." loading="lazy" />
+	<figcaption>Medium, 700 dp wide, on the emulator: the bottom bar became a rail on the side, still one pane.</figcaption>
+</figure>
+
+<figure>
+	<img src={expandedShot.src} width={expandedShot.width} height={expandedShot.height} alt="The lab app in a landscape-tablet-sized window: a navigation rail, a narrow list of notes and a large empty detail pane that says Pick a note, with a header line that reads class equals Expanded, box equals 1097 dp." loading="lazy" />
+	<figcaption>Expanded, 1097 dp wide, on the emulator: rail, list and detail pane at the same time.</figcaption>
+</figure>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['window-size-class', 'adaptive-breakpoints', 'size-qualified-resources', 'constraint-layout', 'fold-posture', 'canonical-layouts']} />
+
+Every value below that is not marked "docs-only" was read or run for this lesson. Observed outputs are what these tool versions printed; they are not guaranteed and may change between versions.
+
+### Real values from the lab
+
+The first row is a physical phone, read with read-only commands and run at its own native size (no override). The other three rows are one emulator whose physical screen is 1080 × 2400 at 420 dpi, with `wm size` and `wm density` overrides (they print the override next to the physical value). The class column is what the app logged with `Log.i` (read with `adb logcat -d`), and the dp column is computed (pixels ÷ scale):
+
+| Window | `wm size` | `wm density` | Scale | dp | Width class logged | `BoxWithConstraints` |
+|---|---|---|---|---|---|---|
+| Compact, physical phone (Android 12, API 31) | 1080 × 2400 | 440 | 2.75 | 392.73 × 872.73 | Compact | 392.72726 dp |
+| Compact, emulator | 1080 × 2400 | 420 | 2.625 | 411.43 × 914.29 | Compact | 411.42856 dp |
+| Medium, emulator | 1400 × 2100 | 320 | 2.0 | 700 × 1050 | Medium | 700.0 dp |
+| Expanded, emulator | 1920 × 1200 | 280 | 1.75 | 1097.14 × 685.71 | Expanded | 1097.1428 dp |
+
+Note the heights: 914 dp and 1050 dp are both "expanded height" (900 dp and more), while the phone's 873 dp and the expanded window's 686 dp are "medium height" (480 up to 900), so a wide window is not automatically a tall one. A `wm size` override changes the whole display, which makes the system treat the screen as that size. It is a stand-in for a real tablet or a resized window, not the same thing; the emulator was not a tablet. The emulator overrides were reset at the end (`wm size reset`, `wm density reset`). On the phone the lab only read values, installed its own scratch app, launched it, took a screenshot and uninstalled the app; it set no override and changed no setting. The app logged Compact on the phone, which is what the 392.73 dp width predicts.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+Flutter has no built-in window size class. The pattern is the one the Flutter guide describes in three steps (abstract the choices, measure, branch): you write the breakpoints yourself. `MediaQuery.sizeOf(context)` is the size of the whole app window, like the window size class. `LayoutBuilder` is the space given to one subtree, like `BoxWithConstraints`.
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: AdaptiveApp()));
+
+enum WidthClass { compact, medium, expanded }
+
+// Breakpoints are a pattern you write yourself: Flutter has no built-in WindowSizeClass.
+WidthClass widthClassOf(double widthDp) {
+  if (widthDp >= 840) return WidthClass.expanded;
+  if (widthDp >= 600) return WidthClass.medium;
+  return WidthClass.compact;
+}
+
+class AdaptiveApp extends StatelessWidget {
+  const AdaptiveApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // MediaQuery.sizeOf: the size of the whole app window (like the window size class).
+    final windowWidth = MediaQuery.sizeOf(context).width;
+    final widthClass = widthClassOf(windowWidth);
+    debugPrint('MediaQuery.sizeOf -> $windowWidth dp -> $widthClass');
+    return Scaffold(
+      // LayoutBuilder: the space given to THIS subtree (like BoxWithConstraints).
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          debugPrint('LayoutBuilder   -> ${constraints.maxWidth} dp');
+          return switch (widthClass) {
+            WidthClass.compact => const Center(child: Text('bottom bar + one pane')),
+            WidthClass.medium => const Center(child: Text('rail + one pane')),
+            WidthClass.expanded => const Center(child: Text('rail + list + detail')),
+          };
+        },
+      ),
+    );
+  }
+}
+```
+
+The widget test below sets the same three windows by physical size and ratio, as in lesson A26:
+
+```dart title="test/adaptive_test.dart"
+import 'package:adaptive_flutter_lab/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  // The same three windows as the Android lab: physical pixels and density.
+  final windows = <String, (Size, double)>{
+    'compact  1080x2400 @2.625': (const Size(1080, 2400), 2.625),
+    'medium   1400x2100 @2.0': (const Size(1400, 2100), 2.0),
+    'expanded 1920x1200 @1.75': (const Size(1920, 1200), 1.75),
+  };
+  for (final entry in windows.entries) {
+    testWidgets(entry.key, (tester) async {
+      tester.view.physicalSize = entry.value.$1;
+      tester.view.devicePixelRatio = entry.value.$2;
+      addTearDown(tester.view.reset);
+      debugPrint('--- ${entry.key}');
+      await tester.pumpWidget(const MaterialApp(home: AdaptiveApp()));
+      final expected = widthClassOf(entry.value.$1.width / entry.value.$2);
+      expect(find.byType(AdaptiveApp), findsOneWidget);
+      debugPrint('expected class: $expected');
+    });
+  }
+}
+```
+
+It printed this with Flutter 3.44.9 and Dart 3.12.2 (not guaranteed; may change between versions):
+
+```text title="flutter test output"
+--- compact  1080x2400 @2.625
+MediaQuery.sizeOf -> 411.42857142857144 dp -> WidthClass.compact
+LayoutBuilder   -> 411.42857142857144 dp
+expected class: WidthClass.compact
+--- medium   1400x2100 @2.0
+MediaQuery.sizeOf -> 700.0 dp -> WidthClass.medium
+LayoutBuilder   -> 700.0 dp
+expected class: WidthClass.medium
+--- expanded 1920x1200 @1.75
+MediaQuery.sizeOf -> 1097.142857142857 dp -> WidthClass.expanded
+LayoutBuilder   -> 1097.142857142857 dp
+expected class: WidthClass.expanded
+```
+
+The numbers equal the Android lab's, which is the point of working in dp. The test does not assert which layout is built (it prints the class); the Task below asks you to add that.
+
+The package `flutter_adaptive_scaffold` (a ready-made adaptive navigation scaffold from the Flutter team's `packages` repository) is marked **discontinued** on pub.dev, with no replacement named (read from the pub.dev API on 2026-11-13; the last version, 0.3.3+1, was published 2025-05-06). Do not start new code on it; the pattern above (a `switch` on your own breakpoint) is what the Flutter guide teaches. <Verify note="why it was discontinued was not found" />
+
+</TabItem>
+<TabItem label="Android (Compose)">
+
+The lab app is a scratch project outside the lnastaqim repository. Versions are exact pins, read from Google's Maven repository on 2026-11-13:
+
+```kotlin title="app/build.gradle.kts (excerpt)"
+dependencies {
+    val bom = platform("androidx.compose:compose-bom:2025.12.01")
+    implementation(bom)
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material3.adaptive:adaptive:1.2.0")
+    implementation("androidx.window:window:1.5.0")
+    implementation("androidx.activity:activity-compose:1.12.0")
+}
+```
+
+The excerpts in the steps above are the heart of the app: `rememberWidthClass()` and the `when`. The header line that prints the class and the box width is:
+
+```kotlin title="MainActivity.kt (excerpt)"
+BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    // BoxWithConstraints gives the space of THIS box; the size class describes the whole window.
+    val boxWidthDp = maxWidth.value
+    Log.i("AdaptiveLab", "widthClass=$widthClass boxMaxWidth=${boxWidthDp}dp")
+```
+
+<Callout type="gotcha" title="The newest libraries did not build with the repository's toolchain">
+The first lab attempt used the newest stable Compose BOM (2026.09.00). The build failed: the Compose 1.12.1 libraries "require Android Gradle plugin 9.1.0 or higher" and the build reported that the maximum recommended compileSdk for AGP 8.13.2 is 36. The lab then used the older BOM 2025.12.01 (Compose UI 1.10.0, Material 3 1.4.0) with the same AGP 8.13.2, Kotlin 2.3.20, Gradle 8.14.6 and compileSdk 36, and it built. If you copy this lab into a project, look at which AGP and compileSdk each library release asks for before you bump anything.
+</Callout>
+
+</TabItem>
+<TabItem label="iOS">
+
+This lesson did not run any iOS code. The iOS equivalents (Auto Layout constraints and priorities, size classes through `UITraitCollection` and the SwiftUI `horizontalSizeClass` environment value, `ViewThatFits`, `GeometryReader`, `NavigationSplitView`, the safe area) are the subject of lesson D12 (planned), where each name and its iOS version is checked and run on the simulator. The names here are from memory and are unverified. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="MediaQuery.of(context).size is the old way">
+The Flutter guide says `MediaQuery.of` can be misleading because the app may be in a small window on a large screen, and recommends `MediaQuery.sizeOf` (which also rebuilds only when the size changes, not when other `MediaQuery` data changes; that second part is our understanding of the API and was not run). Neither one is the device size. Both give the app's window, which is what you want.
+</Callout>
+
+<Callout type="pitfall" title="A scaling package is not a layout strategy">
+`flutter_screenutil` scales every number by the window width divided by a design width. On a 1097 dp window with a 411.5 design width the factor is 2.67, so a 16 dp padding becomes about 43 dp and a card keeps its phone proportions at tablet width (arithmetic from the package's description in lesson A26; not run on a tablet). It makes one phone design bigger or smaller; it does not choose between a bottom bar and a rail. That choice is the adaptive half.
+</Callout>
+
+<Callout type="gotcha" title="Compose recomposes on a size class change, Flutter rebuilds">
+In both toolkits a window resize makes the code run again with the new size, so no restart is needed. On Android that only works because the activity is not recreated: Compose apps usually keep the default (the system recreates the activity, and `rememberSaveable` restores the state), while Flutter's template declares `configChanges` so the activity is kept. The two choices are in the snapshot below.
+</Callout>
+
+<RepoSnapshot keys={['size_handling_usage']} />
+
+Two reading notes, not bug reports. First, the app locks to portrait from Dart. In the local Flutter 3.44.9 source, the engine's `PlatformPlugin` implements that with `activity.setRequestedOrientation(...)`, and Flutter's default `targetSdkVersion` in that SDK is 36. Combined with the Android 16 page (step 8), our reading is that on a tablet, a large foldable's inner screen or a desktop window, the portrait lock would be ignored and the app would be given a wide window. Nothing here ran on a tablet; the reading comes from two verified facts, not from a test. Second, the app has no breakpoints: the sizes follow the window width through `flutter_screenutil`, and there is no branch that picks another layout.
+
+## Run it yourself
+
+**Flutter**: create a scratch project outside the repository (`flutter create --empty --platforms=android --project-name adaptive_flutter_lab adaptive_flutter_lab`), put the two files above into `lib/main.dart` and `test/adaptive_test.dart`, then run `flutter analyze` and `flutter test`. Change the sizes to a window of your own.
+
+**Android**: create a scratch Compose project (not lnastaqim), add the dependencies above, and write `rememberWidthClass()` and the `when`. In Android Studio, pick the "Resizable (Experimental)" device definition (the lab found it in `avdmanager list device`) and install a system image. With the command line, `adb shell wm size 1400x2100` and `adb shell wm density 320` change the window of an emulator; `adb logcat -d -s AdaptiveLab` prints your log; `adb exec-out screencap -p` captures a screenshot (on this emulator `-d <display id>` was needed, because it has two displays). Run `adb shell wm size reset` and `adb shell wm density reset` at the end. Do not run `wm size` with a number on a phone you use.
+
+**iOS**: lesson D12 (planned).
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Name the class">
+Compute the width in dp and the width class for three windows: 1080 pixels at 420 dpi, 1600 pixels at 240 dpi, and 2560 pixels at 320 dpi.
+
+<Criteria>
+- You used dp = px × 160 ÷ dpi for each window.
+- You named Compact, Medium or Expanded using the breakpoints 600 dp and 840 dp, and said what the "large" class would be if you used the five-class table.
+- You said in one sentence why the device type is not part of the answer.
+</Criteria>
+
+<Hint>1080 × 160 ÷ 420 = 411.43. Divide the result by 160 to get the scale, or just apply the formula again.</Hint>
+
+<Solution>
+1080 px at 420 dpi is 411.43 dp, Compact. 1600 px at 240 dpi is 1600 × 160 ÷ 240 = 1066.67 dp, Expanded (840 up to 1200). 2560 px at 320 dpi is 1280 dp, Expanded in the three-class code, and Large in the five-class table (1200 up to 1600). The class depends on the window the app was given, not on the kind of device: the same tablet in split-screen could be Medium.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="A fourth arrangement for tall medium windows">
+In your own scratch Compose project, build the notes screen from this lesson, then add a fourth arrangement: when the width class is Medium and the height class is Expanded (use `isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_EXPANDED_LOWER_BOUND)`), show the list above a detail area. Capture three screenshots.
+
+<Criteria>
+- The three screenshots show the three widths from the lab (or three you chose), each with the class printed.
+- The selected note survives a change of window size without a tap.
+- You logged the class and read it with `adb logcat -d`.
+- You reset `wm size` and `wm density`.
+</Criteria>
+
+<Hint>Put the new case before the Medium case in the `when`, or test the height inside the Medium branch. Keep `selectedId` in `rememberSaveable` above the `when`.</Hint>
+
+<Solution>
+One working shape: inside the Medium branch, `if (sizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_EXPANDED_LOWER_BOUND)) Column { NoteList(...Modifier.weight(1f)); Detail(...Modifier.weight(1f)) } else ListOrDetail(...)`. At 700 × 1050 dp the height is Expanded, so the split shows; at 700 × 500 dp it does not. The state survives because it is hoisted above the branch.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="The same breakpoint in Flutter, with an assertion">
+Port the three-way layout to Flutter in a scratch project. Use `MediaQuery.sizeOf` for the class and a `LayoutBuilder` inside the detail pane to decide how many columns of cards it shows. Write the widget test so it asserts which layout was built, for the three windows of this lesson.
+
+<Criteria>
+- Your test sets `tester.view.physicalSize` and `devicePixelRatio` and uses `find.text` (or keys) to assert the layout of each window.
+- The test fails when you change a breakpoint from 840 to 1200.
+- You explain which of the two measurements is the window and which is the local space.
+</Criteria>
+
+<Hint>Give each branch a distinct `Key`. Call `addTearDown(tester.view.reset)` so the view settings do not leak into the next test.</Hint>
+
+<Solution>
+`MediaQuery.sizeOf` is the whole window and drives the class (the rail or the bottom bar). The `LayoutBuilder` inside the detail pane receives only the width of that pane, so the number of columns follows the pane, not the window. Changing 840 to 1200 moves the 1097 dp window to Medium, so the assertion for the expanded layout fails, which is what a good test must do.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A window is 1080 pixels wide at 420 dpi. Which width class is it, using the three breakpoints of the lab?"
+	options={['Compact', 'Medium', 'Expanded', 'It depends on whether the device is a tablet']}
+	answer={0}
+	explain="1080 × 160 ÷ 420 = 411.43 dp, under 600 dp. The class never depends on the device type."
+/>
+<Question
+	id="q2"
+	prompt="According to the Android guide, what is the difference between responsive and adaptive design?"
+	options={['Responsive is for phones and adaptive is for tablets', 'Responsive makes small adjustments that fill the space; adaptive replaces one layout with another', 'Responsive uses ConstraintLayout and adaptive uses Compose', 'There is no difference in any guide']}
+	answer={1}
+	explain="The guide says the changes range from small layout adjustments that fill up space (responsive) to completely replacing one layout with another (adaptive)."
+/>
+<Question
+	id="q3"
+	prompt="Why does the Compose ConstraintLayout page recommend other layouts for the same concepts?"
+	options={['ConstraintLayout was removed from Android', 'A flat hierarchy was a performance win in Views, but Compose handles deep hierarchies efficiently', 'ConstraintLayout cannot run inside Compose', 'It only works on tablets']}
+	answer={1}
+	explain="The page says the flat-hierarchy benefit is not a concern in Compose, so ConstraintLayout is not as beneficial."
+/>
+<Question
+	id="q4"
+	prompt="Which tool describes the space given to one composable rather than to the whole window?"
+	options={['WindowSizeClass', 'BoxWithConstraints', 'resource qualifier layout-sw600dp', 'WindowInfoTracker']}
+	answer={1}
+	explain="BoxWithConstraints exposes the constraints of its own box. The guide notes its cost: it defers composition until the layout phase."
+/>
+<Question
+	id="q5"
+	prompt="In Flutter, what plays the role of a window size class?"
+	options={['A built-in WindowSizeClass type', 'Breakpoints you write yourself and apply to MediaQuery.sizeOf', 'The package flutter_adaptive_scaffold, which is the recommended way', 'devicePixelRatio']}
+	answer={1}
+	explain="Flutter has no built-in class. The Flutter guide shows the measure-and-branch pattern, and flutter_adaptive_scaffold is marked discontinued on pub.dev."
+/>
+<Question
+	id="q6"
+	prompt="An app targets API 36 and locks to portrait. What does the Android 16 page say happens on a display of 600 dp smallest width or more?"
+	options={['The lock is honoured', 'The system ignores the orientation, aspect-ratio and resizability restrictions', 'The app is blocked from install', 'Only games are affected']}
+	answer={1}
+	explain="The page lists screenOrientation, resizeableActivity, the aspect ratios and setRequestedOrientation() as ignored on those displays, with exceptions such as games and displays under 600 dp."
+/>
+</Quiz>
+
+## Further reading
+
+- [Screen compatibility overview (Android)](https://developer.android.com/guide/practices/screens_support)
+- [Support different display sizes (Android, Compose)](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
+- [Use window size classes (Android, Compose)](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes)
+- [Canonical layouts (Android, Compose)](https://developer.android.com/develop/ui/compose/layouts/adaptive/canonical-layouts)
+- [Make your app fold aware (Android)](https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware)
+- [App orientation, aspect ratio, and resizability (Android)](https://developer.android.com/develop/ui/compose/layouts/adaptive/app-orientation-aspect-ratio-resizability)
+- [Responsive/adaptive design with views (Android)](https://developer.android.com/develop/ui/views/layout/responsive-adaptive-design-with-views)
+- [Build a responsive UI with ConstraintLayout (Android)](https://developer.android.com/develop/ui/views/layout/constraint-layout)
+- [ConstraintLayout in Compose (Android)](https://developer.android.com/develop/ui/compose/layouts/constraintlayout)
+- [Jetpack WindowManager releases (Android)](https://developer.android.com/jetpack/androidx/releases/window)
+- [Compose Material 3 Adaptive releases (Android)](https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive)
+- [Adaptive and responsive design in Flutter](https://docs.flutter.dev/ui/adaptive-responsive)
+- [General approach to adaptive apps (Flutter)](https://docs.flutter.dev/ui/adaptive-responsive/general)
+- [flutter_adaptive_scaffold (pub.dev)](https://pub.dev/packages/flutter_adaptive_scaffold)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you build the five-tab shell. This lesson is the check you run on it: read the window size class once at the top, choose a bottom bar or a rail from it, and keep the selected tab in state above that choice so a resize, a rotation or a fold never loses the user's place. It is also the reason not to lock the Android app to portrait and hope: on a large screen at API 36 the system will not let you.
+</FeedsInto>

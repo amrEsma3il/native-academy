@@ -1,0 +1,595 @@
+---
+title: "Crash reporting and analytics: stack traces, symbols, Crashlytics"
+description: "What a crash report contains, why a release build prints addresses instead of names, and how Dart symbols, an R8 mapping file and a dSYM turn them back into your code, run for real on all three platforms."
+kind: lesson
+goal: "Explain what a crash report is made of, catch and record an uncaught error in Dart and Kotlin, turn an unreadable stack trace into function names and lines on Flutter, Android and iOS, and say what Crashlytics adds and what your app must still do itself."
+level: beginner
+timeMinutes: 30
+prerequisites: [fundamentals/anr-and-watchdog, fundamentals/packaging-signing-distribution]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the labs ran with Dart 3.12.2 and Flutter 3.44.9; firebase_crashlytics is a separate package)"
+  android: "API 24+ (R8 and retrace 9.4.14 in the lab; Crashlytics needs its Gradle plugin)"
+  ios: "15+ (the lab ran with Swift 6.2.4 on macOS 15.8.1; Crashlytics needs the dSYM upload step)"
+verified_on: 2026-11-13
+concepts: [crash-reporting, global-error-handler, non-fatal-error, symbolication, crash-context]
+feedsInto: [M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A crash report is the black-box recorder of your app: after the plane has landed somewhere you cannot see, it tells you which function was running and what it was called by, but only if you kept the key (the symbol file) that translates the recorder's numbers back into your own function names.
+
+## Why it exists, and a short history
+
+Your users run your app on thousands of phones you will never hold. When it fails there, nobody tells you unless the app tells you. The first answer on every platform was a plain text report with a stack trace: the chain of calls that were active at the moment of failure. That is still the core of every tool today.
+
+Two things then got in the way. First, release builds are made smaller and harder to read on purpose: Android's R8 can rename classes and methods, Flutter can rename Dart names, and Apple builds strip the symbol names out of the app and keep them in a separate debug bundle. The trace of a release build can therefore be a list of addresses. Second, one report is anecdote; a service that groups thousands of reports by cause is what turns a crash into a number you can act on. Firebase Crashlytics is the service the lnastaqim repo declares, and this lesson uses it as the running example, but everything about reading a trace applies without it.
+
+The big idea to carry away: **a crash report is only as useful as the symbol file saved from the exact build that crashed.**
+
+## Step by step
+
+Define the words first:
+- **Crash**: the process ends because of an error nothing handled.
+- **Fatal and non-fatal**: a fatal error ends the app. A non-fatal is an error your code caught and survived, but that you still want to count.
+- **Stack trace**: the list of function calls that were active when the error happened, newest first.
+- **Symbolication**: turning addresses back into function names and line numbers.
+- **Symbol file**: the file that makes that possible. In Flutter it is the file written by `--split-debug-info`, on Android R8's `mapping.txt`, on iOS the dSYM bundle.
+- **Obfuscation**: renaming things so the names in the shipped app are short and meaningless. It makes the app smaller to read, not secure.
+- **Breadcrumbs and custom keys**: notes added to a report (what the user did before, which setting was on) so a trace has context.
+
+### 1. Catch the error that nobody caught
+
+An app that crashes silently teaches you nothing, so the first job is a last-chance handler: a function the platform calls with every error that escaped all your `try/catch` blocks. It is a net, not error handling. Its job is to record the error and let the app fail as it would have.
+
+In Dart there are three places an error can surface: inside the Flutter framework (`FlutterError.onError`), anywhere asynchronous code throws with nobody listening (`PlatformDispatcher.instance.onError`), and, in plain Dart programs, inside a zone created with `runZonedGuarded`. On the JVM and in Android the same job is done by `Thread.setDefaultUncaughtExceptionHandler`. The Android reference page for `Thread.UncaughtExceptionHandler` describes it as the interface invoked when a thread stops because of an uncaught exception.
+
+### 2. Make the trace readable
+
+Three different mechanisms, one idea. The shipped build loses some names; you keep a file; a tool combines the two:
+
+| Platform | What is lost | The file you must keep | The tool |
+|---|---|---|---|
+| Flutter | the Dart frames show as addresses in the app image | the symbols file from `--split-debug-info` | `flutter symbolize` |
+| Android | class and method names are renamed by R8 | R8's `mapping.txt` | `retrace` |
+| iOS | function names are stripped from the binary | the dSYM bundle (same UUID as the binary) | `atos`, `lldb`, Xcode |
+
+### 3. Add context, then decide what to send
+
+A stack trace says where. It rarely says why. Crashlytics lets you attach custom keys (state at the time), custom log lines, and an anonymous user identifier to a report; its documentation says non-fatal events are logged on the device and sent with the next fatal report or the next app start. Collection is on by default and can be turned into opt-in. Whatever you attach is data about a person's device: send identifiers that mean nothing to anyone outside your system, never names, emails or message text.
+
+### 4. Where analytics fits
+
+Analytics (counting screens and events) and crash reporting are different tools that cooperate. The Crashlytics Flutter page says to enable Google Analytics to get breadcrumb logs, the trail of events before a crash. In lnastaqim the pubspec declares Crashlytics and no analytics package (see the snapshot below), so there would be no event trail.
+
+## See it
+
+<Mermaid
+	caption="From a crash on a user's phone to a readable line in your editor. The symbol file travels a different road from the crash, and the two meet at the end."
+	chart={`flowchart LR
+    B[Release build] -->|ships to users| U[User's phone]
+    B -->|saved at build time| S[Symbol file: Dart symbols, mapping.txt, dSYM]
+    U -->|crash| R[Report: addresses or renamed frames]
+    R --> T[Symbolication tool]
+    S --> T
+    T --> L[Function name and line]
+    S -.->|lost or from another build| X[Trace stays unreadable]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['crash-reporting', 'global-error-handler', 'non-fatal-error', 'symbolication', 'crash-context']} />
+
+Every snippet below that is not marked "docs-only" was run for this lesson. The labs use small stand-in classes (`ReciterRepository`, `AdhanScheduler`), not code from the app. Paths in the output are shortened with `…`.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+First, an error thrown two calls deep, inside async code:
+
+```dart title="crash.dart"
+class ReciterRepository {
+  Future<void> loadReciter(int id) async {
+    await Future<void>.delayed(Duration.zero);
+    _parse(id);
+  }
+
+  void _parse(int id) {
+    if (id < 0) throw StateError('bad reciter id: $id');
+  }
+}
+
+Future<void> main() async {
+  try {
+    await ReciterRepository().loadReciter(-1);
+  } catch (e, st) {
+    print('error: $e');
+    print(st);
+  }
+}
+```
+
+Compiled normally the trace has names and lines. Compiled with `-S`, which saves the debugging information to a file and strips it from the executable, the same program prints addresses:
+
+```text title="dart compile exe -S crash.symbols -o crash_s crash.dart, then ./crash_s"
+error: Bad state: bad reciter id: -1
+*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+pid: 29279, tid: 123145407414272, name DartWorker
+os: macos arch: x64 comp: no sim: no
+build_id: 'b18515451efde9867f4b0c65559d92dd'
+isolate_dso_base: 108f21000, vm_dso_base: 108f21000
+isolate_instructions: 108f29000, vm_instructions: 108f22000
+    #00 abs 0000000108f5e8d9 virt 000000000003d8d9 _kDartIsolateSnapshotInstructions+0x358d9
+    #01 abs 0000000108f6a72a virt 000000000004972a _kDartIsolateSnapshotInstructions+0x4172a
+<asynchronous suspension>
+    #02 abs 0000000108f6a65c virt 000000000004965c _kDartIsolateSnapshotInstructions+0x4165c
+<asynchronous suspension>
+```
+
+That is what a release trace looks like without help. Save the output to `run.txt` and feed it to the symbols file:
+
+```text title="flutter symbolize -i run.txt -d crash.symbols"
+#0      ReciterRepository._parse (file:///…/crash.dart:8:17)
+#1      ReciterRepository.loadReciter (file:///…/crash.dart:4:5)
+<asynchronous suspension>
+#2      main (file:///…/crash.dart:14:5)
+<asynchronous suspension>
+```
+
+Three frames, your own names, lines 8, 4 and 14. In a Flutter app the equivalent flags are `flutter build <target> --split-debug-info=<dir>` (the directory holds the symbols file) and, if you also want names renamed, `--obfuscate`. The Flutter documentation says obfuscation only works on release builds, that it does not encrypt resources, and that it is not protection against reverse engineering. The `dart compile exe` command above is plain Dart, used here because it is easy to run anywhere; the output wording (`*** *** ***`, `build_id`, `_kDartIsolateSnapshotInstructions`) looked like this when run with Dart 3.12.2; it is not documented as a stable format and may change between versions.
+
+Obfuscation also renames types. This program prints its own type name:
+
+```dart title="names.dart"
+class ReciterRepository {}
+
+void main() {
+  print('runtimeType: ${ReciterRepository().runtimeType}');
+}
+```
+
+```text title="a normal build, then a build with --obfuscate (Dart 3.12.2)"
+runtimeType: ReciterRepository
+runtimeType: Ii
+```
+
+The obfuscated build was made with `dart compile exe --extra-gen-snapshot-options=--obfuscate,--save-obfuscation-map=names.json -o names_obf names.dart`. That flag is hidden in `dart compile exe -h` and not documented there, so treat it as a lab shortcut; in a real app use the Flutter flags above. The map file lists original and renamed names as pairs, and `ReciterRepository` was paired with `Ii` in this run. The short name itself will differ between builds. Two lessons follow: never use `runtimeType.toString()` as a stable key in storage or analytics, and keep the symbols file for every release.
+
+Now the last-chance handler, in plain Dart. It records one non-fatal error that the code caught itself, and one fatal error that escaped, to a local file:
+
+```dart title="zone_lab.dart (run: dart run zone_lab.dart)"
+import 'dart:async';
+import 'dart:io';
+
+// A tiny crash logger: fatal and non-fatal errors go to a local file.
+final log = File('errors.log');
+
+void record(Object error, StackTrace stack, {required bool fatal}) {
+  final first = stack.toString().split('\n').first;
+  final message = error.toString().split('\n').first;
+  log.writeAsStringSync('${fatal ? "FATAL" : "NON-FATAL"} | $message | $first\n', mode: FileMode.append);
+}
+
+Future<void> main() async {
+  if (log.existsSync()) log.deleteSync();
+
+  // Fatal path: anything that escapes every try/catch inside this zone.
+  await runZonedGuarded(() async {
+    // Non-fatal path: the code handles the error but still reports it.
+    try {
+      int.parse('12x');
+    } catch (e, st) {
+      record(e, st, fatal: false);
+    }
+
+    // An async error nobody catches.
+    Future<void>.delayed(const Duration(milliseconds: 10), () => throw StateError('unhandled in a timer'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    print('app kept running after the uncaught error');
+  }, (error, stack) => record(error, stack, fatal: true));
+
+  print(log.readAsStringSync());
+}
+```
+
+```text title="dart run zone_lab.dart (the second line is shortened)"
+app kept running after the uncaught error
+NON-FATAL | FormatException: Invalid radix-10 number (at character 1) | #0      int._handleFormatError (dart:core-patch/integers_patch.dart:150:5)
+FATAL | Bad state: unhandled in a timer | #0      main.<anonymous closure>.<anonymous closure> (file:///…/zone_lab.dart:26:66)
+```
+
+`dart analyze` reported no issues. Notice that the "fatal" error did not stop this program: a zone handler receives the error and the program carries on, so "fatal" here is the name we gave it, not something the platform decided. In a Flutter app the matching hooks are `FlutterError.onError` and `PlatformDispatcher.instance.onError`.
+
+The wiring that the Firebase Crashlytics Flutter page shows is below. It is **docs-only**: nothing in it was run, because it needs a Firebase project.
+
+```dart title="Crashlytics wiring (docs-only, from the Firebase Flutter get-started page)"
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+
+  // Pass all uncaught "fatal" errors from the framework to Crashlytics
+  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+
+  // Pass uncaught asynchronous errors that the framework does not handle
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    return true;
+  };
+
+  runApp(MyApp());
+}
+```
+
+For an obfuscated or split-debug-info Android build the page says to upload the symbols with `firebase crashlytics:symbols:upload --app=<Firebase app id> <symbols dir>`, using the same directory you passed to `--split-debug-info` (it asks for Firebase CLI 11.9.0 or newer). On Apple platforms the page asks for Flutter 3.12.0 or newer and plugin 3.3.4 or newer.
+
+</TabItem>
+<TabItem label="Android">
+
+Android renames code with R8, the tool that shrinks, optimizes and obfuscates the compiled code of a release build. You can run the same tool by hand on a tiny program, which shows exactly what the build does. The program has the same shape as the Dart one: a failure two calls deep.
+
+```java title="ReciterRepository.java and Main.java (the lab uses Java: R8 reads bytecode, and Kotlin compiles to the same)"
+public class ReciterRepository {
+    public String load(int id) {
+        return parse(id);
+    }
+
+    private String parse(int id) {
+        if (id < 0) {
+            throw new IllegalStateException("bad reciter id: " + id);
+        }
+        return "reciter-" + id;
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println(new ReciterRepository().load(-1));
+    }
+}
+```
+
+```text title="rules.pro: keep the entry point, keep line numbers"
+-keep class Main { public static void main(java.lang.String[]); }
+-keepattributes SourceFile,LineNumberTable
+```
+
+```text title="javac -g, jar, then R8 9.4.14 (JAVA_HOME points at a JDK 21)"
+$ r8 --classfile --release --output out.jar --pg-conf rules.pro --pg-map-output mapping.txt --lib $JAVA_HOME app.jar
+```
+
+Run the unprocessed jar and the R8 output:
+
+```text title="java -cp app.jar Main, then java -cp out.jar Main"
+Exception in thread "main" java.lang.IllegalStateException: bad reciter id: -1
+	at ReciterRepository.parse(ReciterRepository.java:8)
+	at ReciterRepository.load(ReciterRepository.java:3)
+	at Main.main(Main.java:3)
+
+Exception in thread "main" java.lang.IllegalStateException: bad reciter id: -1
+	at a.a(r8-map-id-ff45694b…:1)
+	at Main.main(r8-map-id-ff45694b…:1)
+```
+
+The class `ReciterRepository` became `a`, the method became `a`, the file name and line numbers were replaced by an id of the mapping file, and R8 inlined `load` into `main`, so a frame disappeared. The `mapping.txt` that R8 wrote holds the key:
+
+```text title="mapping.txt (comment lines shortened)"
+Main -> Main:
+    1:1:java.lang.String ReciterRepository.load(int):3:3 -> main
+    1:1:void main(java.lang.String[]):3 -> main
+ReciterRepository -> a:
+    1:1:java.lang.String parse(int):8:8 -> a
+```
+
+`retrace` is the tool that reads it. The Android documentation says it ships in the command-line tools `bin` folder. Save the two obfuscated lines to `trace.txt`:
+
+```text title="retrace mapping.txt trace.txt"
+Exception in thread "main" java.lang.IllegalStateException: bad reciter id: -1
+	at ReciterRepository.parse(ReciterRepository.java:8)
+	at ReciterRepository.load(ReciterRepository.java:3)
+	at Main.main(Main.java:3)
+```
+
+All three original frames came back, including the one R8 had inlined away. The exact text of the renamed frames (`r8-map-id-…`) and the mapping layout are what R8 9.4.14 produced; they are not a documented format and may change between versions. In a real app the Android Gradle Plugin runs R8 for you when minification is enabled, and the mapping file it writes belongs to that one build: keep it for every release you publish, because a mapping from another build gives wrong names.
+
+The last-chance handler on the JVM is `Thread.setDefaultUncaughtExceptionHandler`. This lab ran on a desktop JVM with Kotlin 2.3.20, not on an Android device, where the runtime installs its own handler first; the handler below calls the previous one so the platform's default behaviour is kept:
+
+```kotlin title="CrashHandler.kt"
+// A tiny crash logger on the JVM: the default handler records the error, then the process ends as usual.
+import java.io.File
+import kotlin.concurrent.thread
+
+val log = File("errors.log")
+
+fun record(error: Throwable, fatal: Boolean) {
+    val top = error.stackTrace.firstOrNull()
+    log.appendText("${if (fatal) "FATAL" else "NON-FATAL"} | ${error.javaClass.simpleName}: ${error.message} | $top\n")
+}
+
+fun main() {
+    log.delete()
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { t, e ->
+        record(e, fatal = true)
+        println("handler ran on thread '${t.name}'")
+        previous?.uncaughtException(t, e) // keep the platform's default behaviour
+    }
+    try {
+        "12x".toInt()
+    } catch (e: NumberFormatException) {
+        record(e, fatal = false)
+    }
+    val worker = thread(name = "worker") { error("unhandled in a worker") }
+    worker.join()
+    println("main thread kept running after the worker died")
+    println(log.readText())
+}
+```
+
+```text title="kotlinc CrashHandler.kt -d out, then java -cp out:kotlin-stdlib.jar CrashHandlerKt"
+handler ran on thread 'worker'
+main thread kept running after the worker died
+NON-FATAL | NumberFormatException: For input string: "12x" | java.base/java.lang.NumberFormatException.forInputString(NumberFormatException.java:67)
+FATAL | IllegalStateException: unhandled in a worker | CrashHandlerKt.main$lambda$1(CrashHandler.kt:25)
+```
+
+On a plain JVM the previous handler is `null`, so the default stack trace was not printed here. The worker thread died and the main thread went on. Keep the handler short: the thread is already failing, so a slow network call or disk flush inside it is a bad idea.
+
+Crashlytics on Android is **docs-only** here. The Firebase Android page lists the Crashlytics and Analytics libraries and the Gradle plugin `com.google.firebase.crashlytics`; what the plugin does with mapping files was not verified for this lesson, so check the page before you rely on it. Android vitals in Play Console reports crash and ANR rates for apps distributed through Google Play without any library in your app; this lesson did not verify any rate thresholds, so it quotes none.
+
+</TabItem>
+<TabItem label="iOS">
+
+On Apple platforms the build keeps function names in a separate debug bundle, the **dSYM**, and strips them from the app. A dSYM and the binary it belongs to share a UUID; a dSYM from another build does not match. The lab is a command-line tool, not an iOS app, but it uses the same Mach-O format and the same DWARF debug info the Apple documentation describes for apps. It prints the raw return addresses of its own call stack, which is what a crash report contains.
+
+```swift title="crashlab.swift"
+import Foundation
+
+struct AdhanScheduler {
+    func nextPrayer(index: Int) -> String {
+        let names = ["fajr", "dhuhr", "asr"]
+        return pick(names, at: index)
+    }
+
+    func pick(_ names: [String], at index: Int) -> String {
+        // A real app would crash here with an out-of-range index.
+        // The lab prints the raw call stack instead, so the output is stable.
+        printStack()
+        return names[min(index, names.count - 1)]
+    }
+
+    func printStack() {
+        let load = unsafeBitCast(_dyld_get_image_header(0), to: Int.self)
+        print(String(format: "load address: 0x%lx", load))
+        for address in Thread.callStackReturnAddresses.prefix(4) {
+            print(String(format: "frame: 0x%lx", address.uintValue))
+        }
+    }
+}
+
+_ = AdhanScheduler().nextPrayer(index: 7)
+```
+
+It compiled without errors with `-swift-version 5` and with `-swift-version 6`. Build it with debug info in two steps (compile, then link), extract the dSYM, then strip the binary the way a release build does. The two steps matter: see the gotcha below.
+
+```text title="build, extract the dSYM, strip"
+$ swiftc -g -Onone -c crashlab.swift -o crashlab.o
+$ swiftc crashlab.o -o crashlab
+$ dsymutil crashlab -o crashlab.dSYM
+$ strip -x crashlab
+$ dwarfdump --uuid crashlab crashlab.dSYM
+UUID: FBCC4F8D-390D-316F-A966-5AC8DFEC0BAF (x86_64) crashlab
+UUID: FBCC4F8D-390D-316F-A966-5AC8DFEC0BAF (x86_64) crashlab.dSYM/Contents/Resources/DWARF/crashlab
+```
+
+The two UUIDs are equal: that is how a tool knows the dSYM belongs to this binary. Running the stripped program gives addresses only (the load address changes each run because the system places the program at a random address):
+
+```text title="./crashlab"
+load address: 0x107de4000
+frame: 0x107de4f3a
+frame: 0x107de4cd5
+frame: 0x107de4c27
+frame: 0x107de4b33
+```
+
+Subtract the load address and you get offsets `0xf3a`, `0xcd5`, `0xc27`, `0xb33`. `atos` turns addresses into names when it is told the binary's load address with `-l`:
+
+```text title="atos -o crashlab.dSYM/Contents/Resources/DWARF/crashlab -arch x86_64 -l 0x107de4000 0x107de4f3a 0x107de4cd5 0x107de4c27 0x107de4b33"
+AdhanScheduler.printStack() (in crashlab) (crashlab.swift:19)
+AdhanScheduler.pick(_:at:) (in crashlab) (crashlab.swift:12)
+AdhanScheduler.nextPrayer(index:) (in crashlab) (crashlab.swift:6)
+main (in crashlab) (crashlab.swift:25)
+```
+
+Four frames, your own function names, and the lines. One honest limit: `atos` also found the names when it was given only the binary, probably because macOS located the dSYM by its UUID on its own. We observed that and did not prove it, so this lesson does not claim that `atos` fails without the dSYM next to it. For a clean before-and-after, `lldb` with external symbol lookup turned off, on a stripped copy of the binary alone, shows the difference:
+
+```text title="lldb -b -o 'settings set symbols.enable-external-lookup false' -o 'target create crashlab' -o 'image lookup -a 0x100000f3a' -o 'target symbols add ../crashlab.dSYM' -o 'image lookup -a 0x100000f3a'"
+(first lookup, no dSYM)  Summary: crashlab`___lldb_unnamed_symbol53 + 490
+(second lookup, dSYM added)  Summary: crashlab`crashlab.AdhanScheduler.printStack() -> () + 490 at crashlab.swift:19:31
+```
+
+Same address (the file address `0x100000f3a`, the offset `0xf3a` plus the default base), two answers: a made-up name before the dSYM was added, your function and line after. The wording of these tool outputs looked like this with Apple Swift 6.2.4, `atos` and `lldb` as shipped with that toolchain on macOS 15.8.1; it is not guaranteed and may change between versions. The same lab on an iPhone would be `arm64`, not `x86_64`.
+
+Apple's documentation says symbolication replaces hexadecimal addresses in a crash report with function names and line numbers, and that Xcode's Crashes organizer symbolicates automatically when debug symbols were uploaded. On the `Crashlytics` side the Firebase iOS page asks for the Debug Information Format `DWARF with dSYM File` and a Run Script build phase placed last; the lnastaqim iOS project has such a phase (see the snapshot). Setting it up was not run for this lesson, so it is **docs-only**.
+
+Swift code has no catchable crash for a trap such as an out-of-range index: the process stops. A reporting SDK installs low-level handlers for that case, and without an SDK the system's own diagnostics are the source: Apple's MetricKit documentation describes delivering diagnostic reports from real users, and `MXCrashDiagnostic` is its object for a diagnostic report of an app crash. When and how those reports reach your app was not verified, and the API was not run here, so treat it as docs-only and check the availability notes on the page for your minimum iOS version.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A release trace is addresses until you symbolicate it">
+A crash that reads `_kDartIsolateSnapshotInstructions+0x358d9` is not a broken report; it is a build whose names were moved to a file. Keep that file. The lab trace turned into three named frames only because `crash.symbols` came from the same build.
+</Callout>
+
+<Callout type="pitfall" title="Symbols from a different build give wrong answers, not no answer">
+The mapping and the symbols must come from the exact build that shipped. The Dart trace prints a `build_id`, and the iOS binary and dSYM share a UUID: use them to find the matching file. Rebuilding "the same code" later does not guarantee the same file.
+</Callout>
+
+<Callout type="pitfall" title="Obfuscation is not security">
+The Flutter documentation says obfuscation does not encrypt resources and does not protect against reverse engineering. It renames things. Do not hide a secret in a Dart string and call it protected.
+</Callout>
+
+<Callout type="gotcha" title="The same source can give a dSYM with and without line numbers">
+In this lab, building in one step (`swiftc -g -Onone crashlab.swift -o crashlab`, which printed a warning about a missing `.swiftmodule` in a temporary directory) gave a dSYM for which `atos` printed `printStack() (in crashlab) + 490`, with no file and line. Compiling to an object file first and linking second gave `crashlab.swift:19`. That looked like this with Swift 6.2.4 on macOS 15.8.1; it is not documented and may change between versions. The lesson for a real project: after every release build, symbolicate one known address yourself before you trust the dSYM.
+</Callout>
+
+<Callout type="gotcha" title="Handlers record; they do not recover">
+The Dart and Kotlin handlers saw an error nobody caught, wrote one line and let the program carry on or fail as before. A global handler that swallows everything hides bugs. Record first, then let the normal failure happen.
+</Callout>
+
+<Callout type="tip" title="Privacy by default">
+Custom keys, log lines and user identifiers go to a server. Send an anonymous id, never a name, email or text the user typed, and tell users what you collect. The Firebase documentation describes an opt-in mode where nothing is sent until you enable collection.
+</Callout>
+
+<Callout type="verify" title="Strings from one run">
+The `*** *** ***` header lines, `_kDartIsolateSnapshotInstructions`, the `r8-map-id-…` frames, `___lldb_unnamed_symbol53`, the short name `Ii` and the exact `atos` and `lldb` wording are what these tool versions printed. They are not documented formats. The Crashlytics code and steps are docs-only: nothing was run against a Firebase project.
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-13, and counts drift. The repo has the pieces in place for Crashlytics and no Dart code that sends anything.
+
+<RepoSnapshot keys={['crash_reporting_setup']} />
+
+Two reading notes, not bug reports. First, with the package and the plugin declared but no `FlutterError.onError` or `PlatformDispatcher.instance.onError` handler in `lib`, the Dart errors that the page's step 2 wires up are, by our reading, not forwarded; whether native crashes still reach the console was not checked. Second, nothing in the repo passes `--split-debug-info` or `--obfuscate`, so Dart traces from release builds should already carry names; if that ever changes, the symbols must be uploaded for every release.
+
+## Run it yourself
+
+**Flutter**: save `crash.dart`, run `dart compile exe -S crash.symbols -o crash_s crash.dart`, then `./crash_s > run.txt 2>&1` and `flutter symbolize -i run.txt -d crash.symbols`. Run the `zone_lab.dart` file with `dart run zone_lab.dart`. Do this outside the lnastaqim repo.
+
+**Android**: save the two Java files and `rules.pro`. Run `javac -g *.java`, `jar cfe app.jar Main *.class`, then the `r8` command above (it is in your Android SDK `cmdline-tools/latest/bin`, and needs a JDK path in `--lib`). Compare `java -cp app.jar Main` with `java -cp out.jar Main`, then run `retrace mapping.txt trace.txt`. For the handler: `kotlinc CrashHandler.kt -d out` and `java -cp out:<kotlinc>/lib/kotlin-stdlib.jar CrashHandlerKt`. No Android project is needed.
+
+**iOS**: on a Mac with the Xcode command-line tools, build `crashlab.swift` as shown, run `dsymutil`, `strip -x`, run the binary, and call `atos` with your own load address and frames. Repeat the build with `-swift-version 5` and `-swift-version 6`. Do not use a device.
+
+**The real services**: setting up Crashlytics in your own Firebase project is a separate, optional step that needs an account; do it only in an app you own.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read an unsymbolicated Dart trace">
+Run the `crash.dart` lab with `-S`. In your own words, say which part of each `#0x` line tells you where in the app image the frame is, and why the first line has no function name. Then symbolicate it.
+
+<Criteria>
+- You pasted the real address-only trace and the symbolicated one from your machine.
+- You say the offset after `_kDartIsolateSnapshotInstructions+` is a position in the compiled code, not a source line.
+- You show that the symbolicated output has three frames and names `_parse`, `loadReciter` and `main`.
+</Criteria>
+
+<Hint>Save the program's output to a file first, then pass that file to `flutter symbolize -i`.</Hint>
+
+<Solution>
+Expected shape: the stripped run prints three `#00` to `#02` lines with `abs`, `virt` and an offset into the snapshot; symbolizing with the symbols file prints `ReciterRepository._parse`, `ReciterRepository.loadReciter` and `main` with their lines. The addresses differ per machine and per run; the names and lines do not.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Break the match on purpose">
+Build the iOS lab twice, with a one-character change in the source between builds. Keep the dSYM of the first, run the binary of the second, and try to symbolicate its addresses with the first dSYM using `dwarfdump --uuid` and then `atos`. Do the same on Android: run R8 on two different versions of the code and retrace one trace with the other build's mapping.
+
+<Criteria>
+- You show two different UUIDs (iOS) or two different `pg_map_id` values (Android).
+- You show what the wrong file produced: wrong names, wrong lines, or no answer.
+- You write one sentence on how you would store symbol files so you always find the right one.
+</Criteria>
+
+<Hint>`dwarfdump --uuid` prints the UUID of a binary or a dSYM. The R8 mapping file has a `pg_map_id` comment line near the top.</Hint>
+
+<Solution>
+The UUIDs (and the map ids) differ between builds even for a one-character change. A wrong file may still produce some names, which is why a mismatch is worse than a missing file. A sound storage rule: save the symbol file in the same job that makes the release, name it by version and build id, and never delete it while that build can still be installed.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A crash-reporting plan for lnastaqim">
+Read the snapshot above and `AppInitializer.initFirebase` in the lnastaqim repo (read only; do not edit the app). Write a one-page plan, with a small Dart prototype outside the repo, covering: where the three handlers would be installed, what a non-fatal record would carry, which three custom keys would help (no personal data), and what happens to symbols if you ever turn on `--obfuscate`.
+
+<Criteria>
+- The plan names the order: initialise Firebase, then install the handlers, then run the app.
+- The prototype logs one fatal and one non-fatal error to a file, like `zone_lab.dart`.
+- Each custom key is justified by a question it answers, and none is personal data.
+- The plan says which file must be saved per release and for how long.
+</Criteria>
+
+<Hint>Start from `zone_lab.dart`. Replace the file write with a function you could later swap for a Crashlytics call.</Hint>
+
+<Solution>
+A sound plan installs the handlers right after `Firebase.initializeApp` and before `runApp`, records handled-but-important failures as non-fatal, uses keys such as the screen name, the selected calculation method and whether the device was offline, and states that the symbols file (or the dSYM and mapping) is saved for every release for as long as that version is in use.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A release crash trace shows only `_kDartIsolateSnapshotInstructions+0x358d9`. What is missing?"
+	options={['The app has a bug in the compiler', 'The symbols file from the same build', 'A newer Flutter version', 'An internet connection']}
+	answer={1}
+	explain="The names were moved out of the executable into a symbols file; flutter symbolize needs that file to put them back."
+/>
+<Question
+	id="q2"
+	prompt="In the R8 lab, why did the retraced trace show a frame (load) that the obfuscated trace did not?"
+	options={['retrace invents frames', 'R8 inlined load into main, and the mapping file records it', 'Java prints fewer frames in release mode', 'The line numbers were wrong']}
+	answer={1}
+	explain="The mapping has a line for load mapped to main. retrace uses it to rebuild the original call chain."
+/>
+<Question
+	id="q3"
+	prompt="How does a tool know that a dSYM belongs to a given binary?"
+	options={['They have the same file name', 'They share the same UUID', 'They were built on the same day', 'The dSYM is inside the app bundle']}
+	answer={1}
+	explain="dwarfdump --uuid printed the same UUID for the binary and the dSYM in the lab."
+/>
+<Question
+	id="q4"
+	prompt="What is the job of a global error handler such as PlatformDispatcher.instance.onError?"
+	options={['To fix the error and continue silently', 'To record the error that nothing else caught', 'To make the app faster', 'To replace try/catch everywhere']}
+	answer={1}
+	explain="It is a last net. It records, then the normal failure happens. It does not replace handling errors where you can recover."
+/>
+<Question
+	id="q5"
+	prompt="Which statement about obfuscation is supported by the Flutter documentation?"
+	options={['It encrypts resources', 'It protects the app against reverse engineering', 'It renames names and works only on release builds', 'It is available on the web']}
+	answer={2}
+	explain="The page says it works on release builds only, does not encrypt resources, does not protect against reverse engineering, and web has none."
+/>
+<Question
+	id="q6"
+	prompt="In lnastaqim, according to the snapshot, which of these is true?"
+	options={['firebase_analytics is declared', 'Dart code installs FlutterError.onError', 'The Crashlytics package and Gradle plugin are present but no Dart code sends anything', 'Release builds are obfuscated']}
+	answer={2}
+	explain="The snapshot lists the package, the plugin and the iOS upload step, and no Dart handler or Crashlytics call."
+/>
+</Quiz>
+
+## Further reading
+
+- [Firebase Crashlytics: get started (Flutter)](https://firebase.google.com/docs/crashlytics/flutter/get-started)
+- [Firebase Crashlytics: get started (Android)](https://firebase.google.com/docs/crashlytics/android/get-started)
+- [Firebase Crashlytics: get started (Apple)](https://firebase.google.com/docs/crashlytics/ios/get-started)
+- [Customize your Crashlytics crash reports](https://firebase.google.com/docs/crashlytics/customize-crash-reports?platform=flutter)
+- [Obfuscate Dart code (Flutter)](https://docs.flutter.dev/deployment/obfuscate)
+- [Retrace (Android)](https://developer.android.com/tools/retrace)
+- [Thread.UncaughtExceptionHandler (Android)](https://developer.android.com/reference/java/lang/Thread.UncaughtExceptionHandler)
+- [Diagnosing issues using crash reports and device logs (Apple)](https://developer.apple.com/documentation/xcode/diagnosing-issues-using-crash-reports-and-device-logs)
+- [Adding identifiable symbol names to a crash report (Apple)](https://developer.apple.com/documentation/xcode/adding-identifiable-symbol-names-to-a-crash-report)
+- [MXCrashDiagnostic (Apple)](https://developer.apple.com/documentation/metrickit/mxcrashdiagnostic)
+
+## Feeds into
+
+<FeedsInto>
+In **M11**, the quality and release milestone, you decide what a crash report must contain before you ship: which handlers are installed, which symbol files are saved for each release, and what is sent and what never is; the traces and the symbolication steps from this lesson are the checklist for that decision.
+</FeedsInto>

@@ -418,7 +418,7 @@ An isolate has its own memory and event loop and shares nothing with the isolate
 </Callout>
 
 <Callout type="verify" title="Main thread and lifecycle scopes are docs-only here">
-`Dispatchers.Main` needs an Android, JavaFX or Swing main dispatcher on the classpath: the API page says that accessing it "may throw an IllegalStateException if no main dispatchers are present". Our command-line labs have none, so none of this lesson's runs used it. Android's `viewModelScope` ("automatically canceled if the ViewModel is cleared", from Android's coroutines guide) and `repeatOnLifecycle` belong to Android lessons C17 and C18 and were not run in this lesson.
+`Dispatchers.Main` needs an Android, JavaFX or Swing main dispatcher on the classpath: the API page says that accessing it "may throw an IllegalStateException if no main dispatchers are present". Our command-line labs have none, so none of this lesson's runs used it. Android's `viewModelScope` ("automatically canceled if the ViewModel is cleared", from Android's coroutines guide) and `repeatOnLifecycle` belong to Android lessons C18 and C19 and were not run in this lesson.
 </Callout>
 
 What does lnastaqim do? These facts were checked read-only on 2026-11-12, and counts may drift.

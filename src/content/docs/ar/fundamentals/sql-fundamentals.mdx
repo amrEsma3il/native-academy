@@ -1,0 +1,559 @@
+---
+title: "أساسيات SQL: SELECT وJOIN والفهارس والمعاملات والترحيل"
+description: "الأفكار الخمس خلف كل قاعدة بيانات في الموبايل، مُشغَّلة فعلًا في SQLite: الربط والفهارس والمعاملات والترحيل والمعاملات المربوطة، وأين تظهر في Flutter وRoom وSwiftData."
+kind: lesson
+goal: "أن تكتب استعلامات SELECT وJOIN، وتقرأ خطة الاستعلام لتعرف هل استُعمل الفهرس، وتجمع العبارات في معاملة، وتغيّر المخطط بترحيل مرقّم، وتُبعد مدخلات المستخدم عن نص الـ SQL."
+level: beginner
+timeMinutes: 40
+prerequisites: [fundamentals/persistence-kinds]
+status: stable
+appliesTo:
+  flutter: "3.29+ (sqflite and drift are SQL options; Hive is a key-value store)"
+  android: "API 24+ (SQLite built in; Room)"
+  ios: "15+ (SQLite3 C API; SwiftData needs iOS 17)"
+verified_on: 2026-11-13
+concepts: [local-database, sql-join, db-index, db-transaction, db-migration, bound-parameters]
+feedsInto: [M5]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+
+## In one sentence
+
+قاعدة البيانات العلائقية (relational database) مجموعة جداول تشبه أوراق Excel يشير بعضها إلى بعض بالـ id، والـ SQL لغة تسأل بها عبر الجداول؛ والفهرس (index) مثل فهرس الكتاب في آخره، والمعاملة (transaction) مثل مظروف مختوم: إما يصل كل ما فيه أو لا يصل شيء.
+
+## Why it exists, and a short history
+
+قال درس أنواع التخزين (persistence kinds) إن السجلات التي تبحث فيها وتربط بينها مكانها قاعدة بيانات أو object store. هذا الدرس يفتح الصندوق. في Android وiOS المحرك تحت معظم قواعد البيانات المحلية هو **SQLite**: صفحتها الرسمية تصفها بأنها self-contained وserverless وzero-configuration بلا عملية خادم منفصلة، وقاعدة البيانات كلها ملف عادي على القرص. ولأنها مكتبة داخل تطبيقك فلا شيء يُثبَّت ولا شبكة.
+
+لماذا تتعلم SQL ما دام Room أو SwiftData أو Drift يكتبها عنك؟ لأن الأفكار أدناه (الربط والفهارس والمعاملات والترحيل) موجودة أيًّا كان الغلاف، والأغلفة تسرّب: الشاشة البطيئة مشكلة فهرس، والشاشة المحفوظة نصفها مشكلة معاملة، والتحديث الذي ينهار عند المستخدمين القدامى مشكلة ترحيل.
+
+## Step by step
+
+نعرّف المصطلحات أولًا:
+- **Table وrow وcolumn**: الجدول والصف والعمود. الصف سجل واحد.
+- **Primary key**: المفتاح الأساسي، العمود الذي يحدد الصف (`id`).
+- **Foreign key**: المفتاح الأجنبي، عمود يحمل المفتاح الأساسي لجدول آخر مثل `bookmark.surah_id`.
+- **Query**: الاستعلام، عبارة `SELECT` تقرأ صفوفًا. **Statement**: أي أمر SQL.
+- **Query plan**: خطة الاستعلام، وصف المحرك لكيفية الإجابة.
+
+المعمل يستعمل جدولين: بعض السور وعلاماتك المرجعية. شغّله بأداة `sqlite3` في سطر الأوامر (تأتي مع macOS)؛ والمخرجات أدناه هي ما طُبع هنا (SQLite 3.43.2).
+
+```sql title="schema.sql"
+PRAGMA foreign_keys = ON;
+CREATE TABLE surah (
+  id INTEGER PRIMARY KEY,
+  name_en TEXT NOT NULL,
+  ayah_count INTEGER NOT NULL
+);
+CREATE TABLE bookmark (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  surah_id INTEGER NOT NULL REFERENCES surah(id),
+  ayah INTEGER NOT NULL,
+  note TEXT
+);
+INSERT INTO surah (id, name_en, ayah_count) VALUES
+  (1, 'Al-Fatihah', 7), (2, 'Al-Baqarah', 286), (36, 'Ya-Sin', 83), (112, 'Al-Ikhlas', 4);
+INSERT INTO bookmark (surah_id, ayah, note) VALUES
+  (2, 255, 'Ayat al-Kursi'), (36, 1, NULL), (2, 286, 'last ayah'), (112, 1, 'short');
+```
+
+### 1. SELECT and JOIN
+
+الـ **JOIN** (الربط) يقرن صفوف جدولين تتطابق على مفتاح. توثّق صفحة SELECT في SQLite أنواع INNER وLEFT وCROSS وNATURAL. والاثنان اللذان تحتاجهما أولًا:
+
+```sql title="joins.sql"
+-- INNER JOIN: only matching pairs.
+SELECT b.id, s.name_en, b.ayah, b.note
+FROM bookmark b JOIN surah s ON s.id = b.surah_id
+ORDER BY s.id, b.ayah;
+
+-- LEFT JOIN: every surah, even with zero bookmarks.
+SELECT s.name_en, COUNT(b.id) AS n
+FROM surah s LEFT JOIN bookmark b ON b.surah_id = s.id
+GROUP BY s.id ORDER BY s.id;
+```
+
+```text title="output (sqlite3 -header -column)"
+id  name_en     ayah  note
+--  ----------  ----  -------------
+1   Al-Baqarah  255   Ayat al-Kursi
+3   Al-Baqarah  286   last ayah
+2   Ya-Sin      1
+4   Al-Ikhlas   1     short
+
+name_en     n
+----------  -
+Al-Fatihah  0
+Al-Baqarah  2
+Ya-Sin      1
+Al-Ikhlas   1
+```
+
+الفاتحة بلا علامات مرجعية، فيُسقطها الـ INNER JOIN ويُبقيها الـ LEFT JOIN بعدد 0. وملاحظة يس الفارغة هي `NULL` أي "غير معروف/غائب" لا نص فارغ. الاستعلام `WHERE note IS NULL` يجدها (id 2)، أما `WHERE note = NULL` فلم يُرجع صفوفًا هنا لأن مقارنة أي شيء بـ NULL لا تكون صحيحة أبدًا.
+
+### 2. Indexes and query plans
+
+بلا مساعدة، إيجاد صف بعمود يعني قراءة كل الصفوف. تقول صفحة query planner في SQLite إن المسح الكامل يقرأ الجدول كله، بينما البحث بالـ rowid أو بفهرس هو بحث ثنائي بزمن يتناسب مع log N. والأمر `EXPLAIN QUERY PLAN` يريك ما اختاره المحرك؛ وتقول صفحته إن `SCAN` يعني مسحًا كاملًا للجدول و`SEARCH` يعني زيارة جزء من الصفوف فقط.
+
+قاعدة المعمل فيها 200,000 علامة مرجعية (وُلّدت بـ `WITH RECURSIVE`).
+
+```text title="EXPLAIN QUERY PLAN SELECT * FROM bookmark WHERE note = 'n150000'"
+without an index:   `--SCAN bookmark
+after CREATE INDEX idx_bookmark_note ON bookmark(note):
+                    `--SEARCH bookmark USING INDEX idx_bookmark_note (note=?)
+by primary key:     `--SEARCH bookmark USING INTEGER PRIMARY KEY (rowid=?)
+```
+
+مع `.timer on` استغرق الاستعلام نفسه نحو 0.024 ثانية (real) بلا فهرس وأقل من ميلي ثانية معه. هذه الأزمنة من جهاز واحد وتشغيل واحد؛ اعتبرها شكل الأثر لا معيارًا.
+
+الفهارس ليست مجانية. حذف فهرس note وتشغيل `VACUUM` قلّص ملف المعمل من 9,203,712 إلى 6,119,424 بايت، وإعادة إنشائه أعادته إلى 9,203,712، أي أن الفهرس كلّف نحو ثلث الملف هنا. وكل كتابة تحدّث الفهرس أيضًا. فهرِس الأعمدة التي تفلتر أو تربط بها، لا كل شيء.
+
+<Callout type="verify" title="لا تتوقع أن كل LIKE يستعمل فهرسًا">
+بحث بالبادئة مثل `LIKE 'n1500%'` أظهر مسحًا في تشغيلنا. صفحة الـ optimizer في SQLite تسرد شروطًا لتحسين LIKE (مثل تطابق الـ collation، وأن LIKE غير حساس لحالة الأحرف افتراضيًا)؛ والدرس لا يدّعي تسريعًا للبحث بالبادئة.
+</Callout>
+
+### 3. Transactions
+
+الـ **transaction** (المعاملة) تجمع عبارات فتنفذ كلها أو لا ينفذ شيء. تقول صفحة SQLite إن العبارة خارج المعاملة تبدأ معاملة تلقائيًا وتُثبَّت عند انتهاء العبارة؛ و`BEGIN` يبدأ واحدة يدويًا وتدوم حتى `COMMIT` أو `ROLLBACK`.
+
+هنا الإدراج الثاني يكسر مفتاحًا أجنبيًا (السورة 999 غير موجودة):
+
+```sql title="tx.sql"
+PRAGMA foreign_keys = ON;
+BEGIN;
+INSERT INTO bookmark (surah_id, ayah, note) VALUES (1, 1, 'first');
+INSERT INTO bookmark (surah_id, ayah, note) VALUES (999, 1, 'bad');
+ROLLBACK;
+SELECT COUNT(*) AS rows_after_rollback FROM bookmark;
+```
+
+```text title="output"
+Runtime error near line 4: FOREIGN KEY constraint failed (19)
+4
+```
+
+عاد العدد إلى 4: الإدراج الجيد أُلغي مع السيئ. ولو لم نستعمل `BEGIN` لبقي الإدراج الأول (حصلنا على 5 في تلك الصيغة). درسان:
+
+- **الكل أو لا شيء**: هكذا تحفظ "علامة مرجعية مع وسمها" بلا حالة نصف محفوظة.
+- **السرعة**: قياس تجريبي بوحدة `sqlite3` في Python استغرق 2.809 ثانية لـ 2,000 إدراج في وضع autocommit و0.007 ثانية داخل معاملة واحدة هنا. القياس خاص بالجهاز، لكن الفجوة هي سبب تغليف الكتابة الجماعية بمعاملة واحدة.
+
+<Callout type="gotcha" title="المفاتيح الأجنبية معطّلة حتى تشغّلها">
+تقول صفحة المفاتيح الأجنبية في SQLite إن التطبيق معطّل افتراضيًا ويجب تفعيله لكل اتصال (`PRAGMA foreign_keys = ON`)، وتحذّر من أن إصدارًا مستقبليًا قد يغيّر الافتراضي. على اتصال جديد هنا طبع `PRAGMA foreign_keys` القيمة 0 ونجح إدراج بسورة 999 بصمت. المكتبات تشغّله عادةً عنك؛ تحقق من مكتبتك.
+</Callout>
+
+### 4. Migrations
+
+تطبيقك يصدر تحديثات، وملف قاعدة البيانات على هاتف المستخدم يبقى. الـ **migration** (الترحيل) يحوّله إلى المخطط الجديد. يعطيك SQLite عددًا صحيحًا حرًّا في ترويسة الملف لهذا الغرض هو `PRAGMA user_version` (تقول صفحة pragma إن SQLite نفسه لا يستعمله)، ويعطيك `ALTER TABLE` للتغييرات الشائعة.
+
+```sql title="migrate.sql (v0 to v1)"
+BEGIN;
+ALTER TABLE bookmark ADD COLUMN created_at TEXT;
+UPDATE bookmark SET created_at = '2026-01-01';
+PRAGMA user_version = 1;
+COMMIT;
+```
+
+طبع `PRAGMA user_version` القيمة 0 قبل و1 بعد. وضع التغيير ورفع الرقم في معاملة واحدة يعني أن انهيارًا لا يترك ملفًا نصف مُرحَّل برقم الإصدار القديم.
+
+يدعم `ALTER TABLE` في SQLite مباشرةً إعادة تسمية الجدول أو العمود وإضافة عمود وحذف عمود (نجح `DROP COLUMN` على 3.43.2). إضافة `color TEXT NOT NULL` بلا قيمة افتراضية فشلت بالرسالة `Error: stepping, Cannot add a NOT NULL column with default value NULL`. هذا النص بدا هكذا عند التشغيل مع sqlite3 3.43.2؛ وليس نصًا موثّقًا وقد يتغير بين الإصدارات. والقاعدة الموثّقة أن عمود `NOT NULL` يحتاج قيمة افتراضية غير NULL. أما لبقية التغييرات فتوثّق الصفحة وصفة: أنشئ `new_X`، انسخ الصفوف، احذف `X`، أعد تسمية `new_X`، أعد إنشاء الفهارس، افحص `PRAGMA foreign_key_check`، مع إيقاف المفاتيح الأجنبية وكل ذلك داخل معاملة.
+
+### 5. Bound parameters
+
+لا تبنِ SQL بلصق نص المستخدم في سلسلة. يصف OWASP حقن SQL بأنه إدخال استعلام عبر بيانات الإدخال، ويقول إن العبارات ذات المعاملات أقل صيانة ويمكن أن تعطي ضمانات أكثر من القوائم المسموحة. في واجهة C تجهّز العبارة بعلامات `?` وتربط القيم بـ `sqlite3_bind_*`؛ وصفحة bind تصف ربط القيم بعبارات مُجهَّزة. علامة الاقتباس داخل قيمة مربوطة تبقى قيمة. برنامج Swift في التبويبات أدناه يخزّن الملاحظة `Ayat al-Kursi'; DROP TABLE surah; --` نصًّا عاديًا ويبقى الجدول سليمًا.
+
+## See it
+
+<Mermaid
+	caption="ما تفعله معاملة واحدة. الإدراج الثاني الفاشل يعيد المجموعة كلها إلى الحالة قبل BEGIN."
+	chart={`sequenceDiagram
+    participant App
+    participant DB as SQLite file
+    App->>DB: BEGIN
+    App->>DB: INSERT good row
+    App->>DB: INSERT bad row (FK fails)
+    DB-->>App: error 19
+    App->>DB: ROLLBACK
+    Note over DB: count is the same as before BEGIN`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['local-database', 'sql-join', 'db-index', 'db-transaction', 'db-migration', 'bound-parameters']} />
+
+الجزء القابل للتشغيل واحد على المنصات الثلاث: اربط قائمتين يدويًا وقارن بالـ SQL. أما مقتطفات الأغلفة فمن التوثيق فقط.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="join_by_hand.dart (run: dart run join_by_hand.dart)"
+// What JOIN and LEFT JOIN do, written by hand over two in-memory lists.
+class Surah {
+  const Surah(this.id, this.name);
+  final int id;
+  final String name;
+}
+
+class Bookmark {
+  const Bookmark(this.id, this.surahId, this.ayah, this.note);
+  final int id;
+  final int surahId;
+  final int ayah;
+  final String? note;
+}
+
+void main() {
+  const surahs = [Surah(1, 'Al-Fatihah'), Surah(2, 'Al-Baqarah'), Surah(36, 'Ya-Sin'), Surah(112, 'Al-Ikhlas')];
+  const bookmarks = [
+    Bookmark(1, 2, 255, 'Ayat al-Kursi'),
+    Bookmark(2, 36, 1, null),
+    Bookmark(3, 2, 286, 'last ayah'),
+    Bookmark(4, 112, 1, 'short'),
+  ];
+
+  // INNER JOIN: only pairs that match, ordered by surah id then ayah.
+  final inner = [
+    for (final b in bookmarks)
+      for (final s in surahs)
+        if (s.id == b.surahId) (b, s),
+  ]..sort((x, y) => x.$2.id != y.$2.id ? x.$2.id.compareTo(y.$2.id) : x.$1.ayah.compareTo(y.$1.ayah));
+  print('INNER JOIN');
+  for (final (b, s) in inner) {
+    print('${b.id} ${s.name} ${b.ayah} ${b.note ?? "NULL"}');
+  }
+
+  // LEFT JOIN + GROUP BY: every surah, with a count that may be 0.
+  print('LEFT JOIN count');
+  for (final s in surahs) {
+    final n = bookmarks.where((b) => b.surahId == s.id).length;
+    print('${s.name} $n');
+  }
+}
+```
+
+```text title="output (Dart 3.12.2)"
+INNER JOIN
+1 Al-Baqarah 255 Ayat al-Kursi
+3 Al-Baqarah 286 last ayah
+2 Ya-Sin 1 NULL
+4 Al-Ikhlas 1 short
+LEFT JOIN count
+Al-Fatihah 0
+Al-Baqarah 2
+Ya-Sin 1
+Al-Ikhlas 1
+```
+
+الصفوف نفسها كما في الـ SQL. تلك الحلقة المتداخلة هي الربط "البطيء"؛ وقاعدة البيانات تفعلها بالفهارس. وهذا ما يفعله كودك أنت حين لا يوجد JOIN في المخزن، كما مع Hive الذي تصفه صفحته في pub.dev بأنه key-value database.
+
+توثّق صفحة حزمة sqflite الوصول إلى SQL هكذا (من التوثيق فقط ولم يُشغَّل هنا؛ لا توجد حزمة SQLite مثبّتة):
+
+```dart title="sqflite sketch (docs-only)"
+// Placeholders (?) with whereArgs keep values out of the SQL text.
+final rows = await db.query('bookmark', where: 'surah_id = ?', whereArgs: [2]);
+
+// Use txn, not db, inside the callback (the page warns that using db deadlocks).
+await db.transaction((txn) async {
+  await txn.insert('bookmark', {'surah_id': 1, 'ayah': 1});
+});
+
+// Schema versioning: bump the version and handle it in onUpgrade.
+// openDatabase(path, version: 2, onCreate: ..., onUpgrade: ...);
+```
+
+وتقول صفحة drift إنها تسمح بـ "use joins to run queries on multiple tables".
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="JoinByHand.kt (kotlinc 2.3.20; run with java -cp)"
+data class Surah(val id: Int, val name: String)
+data class Bookmark(val id: Int, val surahId: Int, val ayah: Int, val note: String?)
+
+fun main() {
+    val surahs = listOf(Surah(1, "Al-Fatihah"), Surah(2, "Al-Baqarah"), Surah(36, "Ya-Sin"), Surah(112, "Al-Ikhlas"))
+    val bookmarks = listOf(
+        Bookmark(1, 2, 255, "Ayat al-Kursi"),
+        Bookmark(2, 36, 1, null),
+        Bookmark(3, 2, 286, "last ayah"),
+        Bookmark(4, 112, 1, "short"),
+    )
+
+    // INNER JOIN, ordered by surah id then ayah.
+    println("INNER JOIN")
+    bookmarks
+        .flatMap { b -> surahs.filter { it.id == b.surahId }.map { s -> b to s } }
+        .sortedWith(compareBy({ it.second.id }, { it.first.ayah }))
+        .forEach { (b, s) -> println("${b.id} ${s.name} ${b.ayah} ${b.note ?: "NULL"}") }
+
+    // LEFT JOIN + GROUP BY: every surah, count may be 0.
+    println("LEFT JOIN count")
+    surahs.forEach { s -> println("${s.name} ${bookmarks.count { it.surahId == s.id }}") }
+}
+```
+
+طبع برنامج Kotlin (2.3.20) الأسطر الثمانية نفسها التي طبعها برنامج Dart.
+
+Room (من التوثيق فقط؛ صفحة Android توثّق Room 3.0 مع KSP، وأسطر الـ import فيها تغيّرت بين الإصدارات الرئيسية فحُذفت):
+
+```kotlin title="Room sketch (docs-only)"
+@Entity(indices = [Index(value = ["surahId"])])   // an index, declared on the entity
+data class Bookmark(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val surahId: Int, val ayah: Int, val note: String?,
+)
+
+@Dao
+interface BookmarkDao {
+    // :surah is a named parameter, bound by Room, not pasted into the SQL.
+    @Query("SELECT * FROM Bookmark WHERE surahId = :surah ORDER BY ayah")
+    suspend fun forSurah(surah: Int): List<Bookmark>
+}
+
+// Transactions: roomDatabase.withWriteTransaction { ... }
+// Migrations:   @Database(version = 2, entities = [Bookmark::class],
+//                         autoMigrations = [AutoMigration(from = 1, to = 2)])
+```
+
+تقول صفحة Android إن Room يعطي تحققًا من الـ SQL وقت الترجمة وكودًا إضافيًا أقل وترحيلات مبسّطة، وتوصي به على واجهات SQLite الخام. الترحيل الآلي يحتاج تصدير المخطط، والتغييرات المعقدة تحتاج ترحيلًا يدويًا، و`fallbackToDestructiveMigration()` يفقد البيانات. وبدون Room يوفّر `SQLiteOpenHelper` الدالتين `onCreate` و`onUpgrade`؛ ويقول مرجع الصنف إن `onUpgrade` تعمل داخل معاملة تُلغى إن رمت استثناءً.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="bm.swift (swiftc -swift-version 5 and 6, -lsqlite3)"
+import Foundation
+import SQLite3
+
+func check(_ rc: Int32, _ db: OpaquePointer?, _ what: String) {
+    if rc != SQLITE_OK && rc != SQLITE_DONE && rc != SQLITE_ROW {
+        print("\(what) failed: \(String(cString: sqlite3_errmsg(db))) (code \(rc))")
+    }
+}
+
+func run(_ db: OpaquePointer?, _ sql: String) {
+    check(sqlite3_exec(db, sql, nil, nil, nil), db, sql)
+}
+
+func addBookmark(_ db: OpaquePointer?, surah: Int, ayah: Int, note: String?) -> Bool {
+    // SQLITE_TRANSIENT is a C macro that Swift does not import; this is the usual workaround.
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    var stmt: OpaquePointer?
+    sqlite3_prepare_v2(db, "INSERT INTO bookmark (surah_id, ayah, note) VALUES (?, ?, ?)", -1, &stmt, nil)
+    defer { sqlite3_finalize(stmt) }
+    sqlite3_bind_int(stmt, 1, Int32(surah))
+    sqlite3_bind_int(stmt, 2, Int32(ayah))
+    if let note { sqlite3_bind_text(stmt, 3, note, -1, transient) } else { sqlite3_bind_null(stmt, 3) }
+    let rc = sqlite3_step(stmt)
+    if rc != SQLITE_DONE { print("insert failed: \(String(cString: sqlite3_errmsg(db)))"); return false }
+    return true
+}
+
+func count(_ db: OpaquePointer?) -> Int {
+    var stmt: OpaquePointer?
+    sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM bookmark", -1, &stmt, nil)
+    defer { sqlite3_finalize(stmt) }
+    _ = sqlite3_step(stmt)
+    return Int(sqlite3_column_int(stmt, 0))
+}
+
+var db: OpaquePointer?
+sqlite3_open(":memory:", &db)
+run(db, "PRAGMA foreign_keys = ON")
+run(db, "CREATE TABLE surah (id INTEGER PRIMARY KEY, name_en TEXT NOT NULL)")
+run(db, "CREATE TABLE bookmark (id INTEGER PRIMARY KEY AUTOINCREMENT, surah_id INTEGER NOT NULL REFERENCES surah(id), ayah INTEGER NOT NULL, note TEXT)")
+run(db, "INSERT INTO surah VALUES (1, 'Al-Fatihah'), (2, 'Al-Baqarah')")
+
+// A note with a quote in it is safe because it is bound, not pasted into the SQL text.
+_ = addBookmark(db, surah: 2, ayah: 255, note: "Ayat al-Kursi'; DROP TABLE surah; --")
+print("after one insert:", count(db), "row(s)")
+
+// One transaction: the second insert breaks the foreign key, so we roll everything back.
+run(db, "BEGIN")
+let ok1 = addBookmark(db, surah: 1, ayah: 1, note: "first")
+let ok2 = addBookmark(db, surah: 999, ayah: 1, note: "bad")
+if ok1 && ok2 { run(db, "COMMIT") } else { run(db, "ROLLBACK") }
+print("after the rolled-back transaction:", count(db), "row(s)")
+
+run(db, "PRAGMA user_version = 3")
+var stmt: OpaquePointer?
+sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nil)
+_ = sqlite3_step(stmt)
+print("user_version:", sqlite3_column_int(stmt, 0))
+sqlite3_finalize(stmt)
+sqlite3_close(db)
+```
+
+```text title="output (Swift 6.2.4; identical in -swift-version 5 and 6)"
+after one insert: 1 row(s)
+insert failed: FOREIGN KEY constraint failed
+after the rolled-back transaction: 1 row(s)
+user_version: 3
+```
+
+<Callout type="verify" title="خطأ Swift 6 ظهر أثناء الكتابة">
+حين كان الثابت `transient` متغيرًا `let` في المستوى الأعلى من هذا البرنامج ذي الملف الواحد، رفضه وضع Swift 6. النص بدا هكذا عند التشغيل مع Swift 6.2.4: `error: main actor-isolated let 'transient' can not be referenced from a nonisolated context`. هذه رسالة مترجم لا نص موثّق، وقد تتغير بين الإصدارات. نقل الثابت داخل الدالة كما فوق يبني في الوضعين.
+</Callout>
+
+SwiftData (من التوثيق فقط؛ iOS 17+) تُخفي SQL: تعلّم صنفًا بـ `@Model` وتدرجه في `ModelContext` وتجلب بـ `FetchDescriptor` فيه `#Predicate` وترتيب لنوع نموذج واحد. والدالة `ModelContext.transaction(block:)` تشغّل الـ closure ثم تكتب التغييرات المعلقة؛ وصفحة Apple لا تصف التراجع (rollback) لها، فلا يدّعيه الدرس. الترحيل يستعمل `VersionedSchema` لكل إصدار و`SchemaMigrationPlan`. أما Core Data فهو الإطار الأقدم.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="مجلد اسمه local_database ليس قاعدة بيانات">
+في lnastaqim، المجلد `lib/core/local_database/quran` يبدو كقاعدة SQL، لكنه يحوي ملفات Dart نص القرآن وفهارسه فيها مكتوبان كـ literals في الكود. لا شيء منها يُستعلم بـ SQL. والبحث فيها حلقات على قوائم، مثل الربط اليدوي أعلاه.
+</Callout>
+
+<Callout type="pitfall" title="بلا استعلام وبلا فهرس: الحلقة حلقتك">
+مع Hive (key-value) أو قوائم Dart، "جد كل العلامات المرجعية للسورة 2" حلقة تكتبها. تكفي لمئات العناصر؛ وصفوف المعمل الـ 200,000 تبيّن لماذا تهم قاعدة بيانات بفهرس حين تكبر البيانات أو تكثر الروابط.
+</Callout>
+
+<Callout type="pitfall" title="الأغلفة لا تلغي الحاجة إلى الترحيل">
+Room وSwiftData وsqflite كلها تحتاج رقم إصدار أو إصدار مخطط ترفعه مع كل تغيير. تغيير مخطط بلا ترحيل ينهار أو يمسح البيانات عند من يحدّثون؛ اختبر الترقية من أقدم إصدار شحنته.
+</Callout>
+
+<Callout type="tip" title="دوّن خطة الاستعلام">
+حين تبطؤ قائمة، شغّل `EXPLAIN QUERY PLAN` على استعلامها (Room وsqflite يسمحان بـ SQL خام في نسخة debug). `SCAN` على جدول كبير مع `WHERE` هو المتهم المعتاد.
+</Callout>
+
+ماذا يستعمل lnastaqim؟
+
+<RepoSnapshot keys={['sql_absence', 'persistence_usage']} />
+
+## Run it yourself
+
+**Flutter**: خارج مستودع lnastaqim احفظ `join_by_hand.dart` وشغّل `dart run join_by_hand.dart`. لا تثبّت أي حزمة؛ الدرس لا يشغّل sqflite ولا drift.
+
+**Android**: بأداة `sqlite3` احفظ `schema.sql` و`joins.sql` و`tx.sql` و`migrate.sql`، ثم شغّل `sqlite3 lab.db < schema.sql` وكل ملف بعده. لبرنامج Kotlin شغّل `kotlinc JoinByHand.kt -d out` ثم `java -cp out:<kotlin-stdlib.jar> JoinByHandKt`. في Android Studio مشروع Room هو الخطوة التالية (من التوثيق فقط هنا).
+
+**iOS**: في Terminal شغّل `swiftc -swift-version 6 bm.swift -lsqlite3 -o bm && ./bm` (وكرّر مع `-swift-version 5`). لا حاجة إلى مشروع Xcode. SwiftData تحتاج هدف تطبيق بـ iOS 17.
+
+لتجربة خطة الاستعلام ولّد الصفوف بـ `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 200000) INSERT INTO bookmark (surah_id, ayah, note) SELECT 1, 1, 'n' || i FROM n;` ثم شغّل `EXPLAIN QUERY PLAN`، ثم `CREATE INDEX` وشغّله ثانية.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="اقرأ الربط">
+بالجدولين أعلاه اكتب استعلامًا يسرد كل سورة مع عدد علاماتها المرجعية، لكن للسور التي فيها علامة واحدة على الأقل. ثم غيّر كلمة واحدة لتظهر الفاتحة بالعدد 0.
+
+<Criteria>
+- الاستعلام الأول يستعمل INNER JOIN (أو JOIN فقط) مع GROUP BY.
+- الثاني يستعمل LEFT JOIN.
+- تستطيع شرح لماذا COUNT(b.id) يساوي 0 للفاتحة.
+</Criteria>
+<Hint>عُدّ عمودًا من الجدول الأيمن لا `*` ليُحسب الصف غير المطابق بـ 0.</Hint>
+<Solution>
+`SELECT s.name_en, COUNT(b.id) FROM surah s JOIN bookmark b ON b.surah_id = s.id GROUP BY s.id;` يُرجع ثلاثة صفوف. استبدل `JOIN` بـ `LEFT JOIN` فتظهر الفاتحة بالعدد 0، لأن `b.id` يكون NULL للصف غير المطابق والـ COUNT يتجاهل NULL.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أثبت الفهرس بالخطة">
+أنشئ جدولًا بـ 200,000 صف، وشغّل `EXPLAIN QUERY PLAN` على استعلام `WHERE note = ...`، ثم أضف فهرسًا وشغّله ثانية، وقِس الزمنين بـ `.timer on`. ثم أجرِ الفحص نفسه على `LIKE` ببادئة وأبلغ بما رأيته.
+
+<Criteria>
+- الخطتان ملصوقتان وتظهر فيهما SCAN ثم SEARCH.
+- الأزمنة ملصوقة مع ملاحظة أنها من جهازك.
+- عبارة عن LIKE تطابق ما لاحظته لا ما توقعته.
+</Criteria>
+<Hint>`.timer on` لا يطبع إلا إذا جاء الـ SQL من ملف أو stdin لا من وسيط سطر الأوامر.</Hint>
+<Solution>
+الشكل المتوقع: `SCAN bookmark` قبل، و`SEARCH bookmark USING INDEX idx_bookmark_note (note=?)` بعد، وهبوط من عشرات الميلي ثانية إلى ما يقارب الصفر. أما `LIKE` ببادئة فالجواب يتوقف على الـ collation والخيارات (انظر صفحة optimizer)؛ أبلغ بالخطة التي رأيتها.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ترحيل لا يفقد بيانات">
+انطلاقًا من `schema.sql` اكتب ترحيلًا من v1 إلى v2 يضيف عمود `color TEXT NOT NULL` إلى `bookmark` دون أن يفشل، ويضبط `user_version` على 2، ويعمل داخل معاملة. ثم اكتب كيف يبدو التغيير نفسه في Room (`AutoMigration` أو يدويًا) وماذا ستختبر.
+
+<Criteria>
+- الـ ALTER TABLE فيه DEFAULT غير NULL، أو تستعمل وصفة الإنشاء والنسخ والحذف وإعادة التسمية.
+- رفع الإصدار والتغيير في معاملة واحدة.
+- جواب Room يذكر رقم الإصدار واختبار التثبيت القديم.
+</Criteria>
+<Hint>نص الخطأ الفاشل قال إن عمود NOT NULL يحتاج قيمة افتراضية غير NULL.</Hint>
+<Solution>
+`BEGIN; ALTER TABLE bookmark ADD COLUMN color TEXT NOT NULL DEFAULT 'none'; PRAGMA user_version = 2; COMMIT;`. في Room: ارفع `@Database(version = 2)` وأضف `AutoMigration(from = 1, to = 2)` (مع قيمة افتراضية للحقل الجديد، أو `Migration` يدوي). اختبر بتثبيت البناء القديم وإضافة بيانات ثم التحديث والتأكد أن البيانات بقيت.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="LEFT JOIN من surah إلى bookmark يُرجع الفاتحة بصفر علامات. ماذا يفعل INNER JOIN؟"
+	options={['يُرجعها أيضًا بصفر', 'يُسقطها لأنه لا علامة تطابقها', 'يرمي خطأ', 'يُرجعها بنص فارغ']}
+	answer={1}
+	explain="الـ INNER JOIN يُبقي الأزواج المتطابقة فقط؛ الفاتحة بلا علامة فتختفي. مخرجات المعمل تُظهر الاثنين."
+/>
+<Question
+	id="q2"
+	prompt="في مخرجات EXPLAIN QUERY PLAN، ماذا يعني SCAN؟"
+	options={['زيارة جزء من الصفوف فقط', 'مسح كامل للجدول، ويشمل المرور بترتيب الفهرس', 'الاستعلام مخزّن مؤقتًا', 'فشل الاستعلام']}
+	answer={1}
+	explain="صفحة EXPLAIN QUERY PLAN في SQLite: SCAN يعني مسحًا كاملًا للجدول، وSEARCH يعني زيارة جزء من الصفوف فقط."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يحدث للإدراج الجيد إذا فشل الإدراج الثاني في المعاملة نفسها وأجريت ROLLBACK؟"
+	options={['يبقى', 'يُلغى هو أيضًا', 'يُعاد محاولته', 'يصبح NULL']}
+	answer={1}
+	explain="المعاملة كل أو لا شيء. في المعمل بقي العدد 4 بعد التراجع."
+/>
+<Question
+	id="q4"
+	prompt="هل المفاتيح الأجنبية مفروضة افتراضيًا في اتصال SQLite جديد؟"
+	options={['نعم دائمًا', 'لا، تفعّلها لكل اتصال بـ PRAGMA foreign_keys = ON', 'على Android فقط', 'للأعمدة المفهرسة فقط']}
+	answer={1}
+	explain="صفحة المفاتيح الأجنبية في SQLite تقول إن التطبيق معطّل افتراضيًا ويجب تفعيله لكل اتصال."
+/>
+<Question
+	id="q5"
+	prompt="ما الطريقة الآمنة لوضع ملاحظة المستخدم في استعلام؟"
+	options={['دمجها في سلسلة الـ SQL', 'ربطها كمعامل في عبارة مُجهَّزة', 'تهريب علامات الاقتباس يدويًا', 'تخزينها في ملف بدل ذلك']}
+	answer={1}
+	explain="المعاملات المربوطة تفصل البيانات عن نص الـ SQL فتبقى علامة الاقتباس جزءًا من القيمة. ويوصي OWASP بالعبارات ذات المعاملات."
+/>
+<Question
+	id="q6"
+	prompt="لماذا نضع ALTER TABLE ورفع PRAGMA user_version في معاملة واحدة؟"
+	options={['يشترطه SQLite', 'لأن انهيارًا لا يترك ملفًا نصف مُرحَّل برقم الإصدار القديم', 'يصغّر الفهرس', 'يعطّل المفاتيح الأجنبية']}
+	answer={1}
+	explain="إن نجح الاثنان أو فشلا معًا فرقم الإصدار يطابق المخطط دائمًا."
+/>
+</Quiz>
+
+## Further reading
+
+- [About SQLite](https://sqlite.org/about.html)
+- [SQLite SELECT (joins)](https://sqlite.org/lang_select.html)
+- [SQLite query planner](https://sqlite.org/queryplanner.html)
+- [EXPLAIN QUERY PLAN](https://sqlite.org/eqp.html)
+- [SQLite transactions](https://sqlite.org/lang_transaction.html)
+- [SQLite foreign key support](https://sqlite.org/foreignkeys.html)
+- [SQLite ALTER TABLE](https://sqlite.org/lang_altertable.html)
+- [SQLite PRAGMA statements](https://sqlite.org/pragma.html)
+- [sqlite3_bind (C API)](https://sqlite.org/c3ref/bind_blob.html)
+- [Save data using Room (Android)](https://developer.android.com/training/data-storage/room)
+- [Migrate your Room database (Android)](https://developer.android.com/training/data-storage/room/migrating-db-versions)
+- [sqflite (pub.dev)](https://pub.dev/packages/sqflite)
+- [drift (pub.dev)](https://pub.dev/packages/drift)
+- [SchemaMigrationPlan (Apple)](https://developer.apple.com/documentation/swiftdata/schemamigrationplan)
+- [ModelContext (Apple)](https://developer.apple.com/documentation/swiftdata/modelcontext)
+- [SQL Injection (OWASP)](https://owasp.org/www-community/attacks/SQL_Injection)
+
+## Feeds into
+
+<FeedsInto>
+في **M5** تحتاج العلامات المرجعية والملاحظات والمفضلات إلى مخزن تستعلم منه وترحّله؛ وأفكار هذا الدرس هي ما ستفحصه في أي مخزن تختاره.
+</FeedsInto>

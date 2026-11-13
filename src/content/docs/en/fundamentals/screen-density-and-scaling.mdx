@@ -1,0 +1,446 @@
+---
+title: "Screen size, pixel density and scaling: dp, points, @2x/@3x and devicePixelRatio"
+description: "How one number in your layout becomes a different number of real pixels on every phone: Flutter logical pixels, Android dp and sp, iOS points and @2x/@3x, with the exact formulas and real values read from an emulator, from Xcode's device profiles and from a Flutter test."
+kind: lesson
+goal: "Convert between physical pixels, logical pixels, dp and points with the exact formulas, read the density of a real or emulated device, explain how Android and Flutter pick an image file for a screen, and say what flutter_screenutil does with a design size."
+level: beginner
+timeMinutes: 40
+prerequisites: [fundamentals/rendering-pipeline]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab ran with Flutter 3.44.9; flutter_screenutil is a separate package)"
+  android: "API 24+ (the values were read on an emulator with Android 17, API 37; aapt2 from build-tools 36.0.0)"
+  ios: "15+ (the values come from the device profiles of Xcode 26.3; no app was run)"
+verified_on: 2026-11-13
+concepts: [pixel-density, density-independent-units, asset-scale-variants, tap-target-size]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A logical pixel, a dp and a point are all "one step on a ruler that stretches": the phone decides how many real pixels one step is, so your layout can say "100" once and still look about the same size on a cheap phone and on a sharp one.
+
+## Why it exists, and a short history
+
+The first phones had a few screen sizes and about the same pixel density, so a button 48 pixels wide looked the same everywhere. Then screens got sharper without getting bigger. A 48-pixel button on a screen with twice the pixels per inch is half the physical size, too small to tap. Writing every layout in real pixels stopped working.
+
+The fix on every platform is the same idea with a different name. You write sizes in a unit that is **independent of density**, and the system multiplies by a scale factor to get real pixels. Android calls the unit dp and the factor `density`. Apple calls the unit a point and the factor `scale`, and ships images as @1x, @2x and @3x. Flutter calls the unit a logical pixel and the factor `devicePixelRatio`. All three are the same trick.
+
+The big idea to carry away: **you design in the independent unit; only images and pixel-exact work need the real pixel count.**
+
+## Step by step
+
+Define the words first:
+- **Physical pixel** (also device pixel): one dot of the screen. A phone with a 1080 × 2400 screen has 1080 dots across.
+- **Density** (PPI or DPI): how many physical pixels fit in an inch. Higher means sharper, with smaller dots.
+- **Density-independent unit**: a unit whose real size is meant to stay about the same, whatever the density.
+- **Scale factor**: the number you multiply a density-independent value by to get physical pixels.
+- **Density bucket**: Android groups all densities into named steps (mdpi, hdpi, ...) so you can supply one image per step.
+
+### 1. The three units and their formulas
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| Independent unit | logical pixel | dp (also written dip) | point (pt) |
+| Scale factor | `devicePixelRatio` | `density` = `densityDpi / 160` | `scale` (1, 2 or 3) |
+| To physical pixels | `physical = logical × devicePixelRatio` | `px = dp × dpi / 160` | `pixels = points × scale` |
+| Back to the unit | `logical = physical ÷ devicePixelRatio` | `dp = px × 160 / dpi` | `points = pixels ÷ scale` |
+| Text size unit | logical pixel (scaled by the text scale setting) | sp | point (Dynamic Type adjusts it) |
+
+The Android page says one dp is about one pixel on a 160 dpi screen, the "baseline" medium density. That is why 160 is in the formula. The Apple page says one point can be four pixels at scale 2 or nine pixels at scale 3. The Flutter API page says `devicePixelRatio` is the number of device pixels per logical pixel and that it can be fractional. These are the three sources of the table.
+
+### 2. Density buckets (Android)
+
+Android names steps of density and gives each an approximate dpi. The ratio between the five common image sizes is 3 : 4 : 6 : 8 : 12 : 16 (from ldpi to xxxhdpi).
+
+| Bucket | Approx. dpi | Scale (`dpi/160`) | A 48 dp icon is |
+|---|---|---|---|
+| mdpi (baseline) | 160 | 1.0 | 48 px |
+| hdpi | 240 | 1.5 | 72 px |
+| xhdpi | 320 | 2.0 | 96 px |
+| xxhdpi | 480 | 3.0 | 144 px |
+| xxxhdpi | 640 | 4.0 | 192 px |
+
+The last column is arithmetic from the formula; it matches the sizes the Android page gives for a 48 × 48 mdpi image. Two more names: `nodpi`, files that are never scaled, and `anydpi` (API 21), used for vector drawables. A real phone is rarely exactly on a bucket. The emulator in the lab below reports 420 dpi, between xhdpi and xxhdpi.
+
+### 3. How a file is chosen
+
+Android looks at the folders (`drawable-hdpi`, `drawable-xxhdpi`, ...) and picks the one that matches the screen density most closely. The documentation says that in general Android prefers scaling a larger image down to scaling a smaller one up. Flutter does a similar thing with folders named `2.0x` and `3.0x` next to the main file: the main file is the baseline (1.0), and for a ratio of 1.8 the documentation says the `2.0x` variant is chosen. iOS picks the @1x, @2x or @3x slot of an asset catalog for the screen's scale. The exact Apple selection rule was not opened for this lesson. <Verify />
+
+## See it
+
+<Mermaid
+	caption="One layout value on its way to the screen. The same number meets a different scale factor on each phone."
+	chart={`flowchart LR
+    L[You write 100 in the independent unit] --> F{Scale factor of this phone}
+    F -->|2.0| A[200 physical pixels]
+    F -->|2.625| B[262.5 physical pixels]
+    F -->|3.0| C[300 physical pixels]
+    F -->|3.5| D[350 physical pixels]
+    A --> S[Screen]
+    B --> S
+    C --> S
+    D --> S`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['pixel-density', 'density-independent-units', 'asset-scale-variants', 'tap-target-size']} />
+
+Every value below that is not marked "docs-only" was read or run for this lesson. Observed outputs are what these tool versions printed; they are not guaranteed and may change.
+
+### Real values
+
+**Android emulator** (the only AVD, Android 17, API 37), read with read-only `adb` commands, then with a density override:
+
+| Setting | Physical size | Density | Scale | dp size |
+|---|---|---|---|---|
+| Default | 1080 × 2400 | 420 | 2.625 | 411.43 × 914.29 |
+| `wm density 560` | 1080 × 2400 | 560 | 3.5 | 308.57 × 685.71 |
+| `wm density 280` | 1080 × 2400 | 280 | 1.75 | 617.14 × 1371.43 |
+| `wm density 160` | 1080 × 2400 | 160 | 1.0 | 1080 × 2400 |
+
+`dumpsys display` printed `real 1080 x 2400` and `density 420 (420.0 x 420.0) dpi`. `font_scale` was 1.0. On this emulator image `getprop ro.sf.lcd_density` was empty, and only `qemu.sf.lcd_density` was set (420). That looked like this on this image; another image may differ.
+
+**iOS devices**, read from the device profile files of Xcode 26.3 (`mainScreenScale`, `mainScreenWidth`, `mainScreenHeight`). The points column is computed by us (pixels ÷ scale), not read:
+
+| Device | Scale | Pixels | Points |
+|---|---|---|---|
+| iPhone 17 Pro | 3 | 1206 × 2622 | 402 × 874 |
+| iPhone 17 Pro Max | 3 | 1320 × 2868 | 440 × 956 |
+| iPhone 16e | 3 | 1170 × 2532 | 390 × 844 |
+| iPhone SE (3rd generation) | 2 | 750 × 1334 | 375 × 667 |
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+This test sets a screen size and a ratio, as a test can, and measures what Flutter reports. It runs with `flutter test`:
+
+```dart title="test/density_test.dart"
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const devices = <(String, Size, double)>[
+    ('Android emulator 1080x2400 @420dpi', Size(1080, 2400), 2.625),
+    ('Android emulator, density override 560', Size(1080, 2400), 3.5),
+    ('iPhone 17 Pro 1206x2622 @3x', Size(1206, 2622), 3.0),
+    ('iPhone SE (3rd gen) 750x1334 @2x', Size(750, 1334), 2.0),
+  ];
+
+  for (final (name, physical, dpr) in devices) {
+    testWidgets(name, (tester) async {
+      tester.view.physicalSize = physical;
+      tester.view.devicePixelRatio = dpr;
+      addTearDown(tester.view.reset);
+
+      late MediaQueryData mq;
+      late double viaViewRatio;
+      late Size viaView;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(builder: (context) {
+            mq = MediaQuery.of(context);
+            final view = View.of(context);
+            viaViewRatio = view.devicePixelRatio;
+            viaView = view.physicalSize / view.devicePixelRatio;
+            return const Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: 100, height: 100),
+            );
+          }),
+        ),
+      );
+
+      final box = tester.getSize(find.byType(SizedBox));
+      print(name);
+      print('  physical ${physical.width.toInt()} x ${physical.height.toInt()}, devicePixelRatio ${mq.devicePixelRatio}');
+      print('  logical ${mq.size.width.toStringAsFixed(2)} x ${mq.size.height.toStringAsFixed(2)}');
+      print('  100 logical px box = ${box.width * mq.devicePixelRatio} physical px');
+      print('  View.of(context): ratio $viaViewRatio, logical ${viaView.width.toStringAsFixed(2)} x ${viaView.height.toStringAsFixed(2)}');
+      expect(mq.size.width, closeTo(physical.width / dpr, 0.001));
+      expect(viaView.width, closeTo(mq.size.width, 0.001));
+    });
+  }
+}
+```
+
+The output (all four tests passed):
+
+| Device | `devicePixelRatio` | Logical size | 100 logical px in physical px |
+|---|---|---|---|
+| Android emulator, 420 dpi | 2.625 | 411.43 × 914.29 | 262.5 |
+| Emulator with density 560 | 3.5 | 308.57 × 685.71 | 350.0 |
+| iPhone 17 Pro | 3.0 | 402 × 874 | 300.0 |
+| iPhone SE (3rd gen) | 2.0 | 375 × 667 | 200.0 |
+
+The test sets the ratio by hand to the values read from the other platforms. On a real device Flutter reads the ratio from the system; this lab did not run an app on a device. Both `MediaQuery.of(context)` and `View.of(context)` gave the same ratio and the same logical size. The Flutter API page says `MediaQueryData.devicePixelRatio` is "typically only informational" and that overriding it does not rescale the app.
+
+**Images.** The Flutter documentation says you put the main asset in a folder and variants in `2.0x` and `3.0x` folders next to it, and list only the main asset (or its folder) in `pubspec.yaml`. For a ratio of 1.8 it picks the `2.0x` file, for 2.7 the `3.0x` file. In code you can read the ratio:
+
+```dart title="Reading the ratio (docs-only snippet; the property names are from the API pages)"
+final double ratio = MediaQuery.devicePixelRatioOf(context);
+final double physicalWidth = 120 * ratio; // pixels needed by a 120 logical px wide image
+```
+
+**flutter_screenutil.** The package page says `ScreenUtilInit(designSize: ...)` takes the size of the design in dp (default 360 × 690) and that `.w` is "adapted to screen width", `.h` to screen height, `.r` the smaller of the two, `.sp` for fonts. So `100.w` is `100 × (screen width ÷ design width)`. The app's design size is 411.5 wide (see the snapshot). Using the logical widths from the table, the factors are:
+
+| Device | Logical width | Factor (width ÷ 411.5) |
+|---|---|---|
+| Android emulator, 420 dpi | 411.43 | 1.00 |
+| iPhone 17 Pro | 402 | 0.98 |
+| iPhone SE (3rd gen) | 375 | 0.91 |
+
+That table is arithmetic from the package's description; the package was not run for this lesson. Note what it does: it scales your layout with the screen width. It does not change density. A 100 in the design is still 100 logical pixels on a screen exactly as wide as the design.
+
+</TabItem>
+<TabItem label="Android">
+
+The read-only commands (adb is in `platform-tools` of your Android SDK). Use them on an emulator or on your own device; they only read:
+
+```text title="adb shell wm size / wm density / dumpsys display (read on the emulator)"
+$ adb shell wm size
+Physical size: 1080x2400
+$ adb shell wm density
+Physical density: 420
+$ adb shell dumpsys display | grep -E "real|density"
+... real 1080 x 2400, largest app 1080 x 2400, smallest app 1080 x 2400 ...
+... density 420 (420.0 x 420.0) dpi ...
+```
+
+The arithmetic: `1080 ÷ (420 ÷ 160) = 411.43 dp` wide, `2400 ÷ 2.625 = 914.29 dp` high. In an app you read the same numbers from `DisplayMetrics`. The reference page says `density` is the logical density, `densityDpi` is the density in dots per inch, and `xdpi`/`ydpi` are the exact physical pixels per inch. This snippet is **docs-only**: it was not compiled or run.
+
+```kotlin title="Reading the density (docs-only)"
+val metrics = resources.displayMetrics
+val widthPx = metrics.widthPixels
+val dpi = metrics.densityDpi          // 420 on the lab emulator
+val scale = metrics.density           // dpi / 160
+val widthDp = widthPx / scale         // 1080 / 2.625 = 411.43
+```
+
+Changing the density on the emulator (the lab did this, and then reset it):
+
+```text title="adb shell wm density 560, then wm density reset (emulator only)"
+$ adb shell wm density 560
+$ adb shell wm density
+Physical density: 420
+Override density: 560
+$ adb shell wm density reset
+```
+
+With an override of 560 the same 1080-pixel screen is 308.57 dp wide, so a layout that fit 411 dp now has to fit 309 dp. Never use this on a phone you care about; the lab used only the emulator.
+
+**Resources.** A lab with `aapt2` (build-tools 36.0.0, `android.jar` of API 37) compiled five generated PNG icons, sizes 48, 72, 96, 144 and 192 pixels, into `drawable-mdpi` to `drawable-xxxhdpi`. `aapt2 dump resources` listed `res/drawable-<bucket>-v4/icon.png` for each bucket. With `--preferred-density xxhdpi` only the xxhdpi file was kept; with `xhdpi` only the xhdpi one. `--preferred-density 420` was rejected as an invalid density. That is what this version printed; it is not a documented behaviour and may change.
+
+Text uses **sp**. The Android page says sp is the same size as dp by default but changes with the user's text size setting, and that you should not use sp for layout. `DisplayMetrics.scaledDensity` was deprecated in API 34 because font scaling can be non-linear; the page points to `TypedValue.applyDimension`. Text scaling has its own lesson (accessibility); here you only need the rule: dp for boxes, sp for text.
+
+</TabItem>
+<TabItem label="iOS">
+
+On Apple platforms you work in points. The scale is a property of the screen. This snippet is **docs-only** (a command-line tool has no `UIScreen`, and no app was run):
+
+```swift title="Reading the scale (docs-only)"
+import UIKit
+
+let screen = UIScreen.main
+print(screen.scale)          // 3.0 on an iPhone 17 Pro
+print(screen.nativeScale)    // the native scale factor of the physical screen
+print(screen.bounds.size)    // in points: 402 x 874 on that phone
+print(screen.nativeBounds.size) // in pixels: 1206 x 2622
+```
+
+The Apple pages say: `scale` is the factor that converts the logical coordinate space (points) to device space, with one point shown by four or nine pixels at scale 2 or 3; `bounds` is in points and changes when the device rotates; `nativeBounds` is in pixels, in portrait, and does not change on rotation; `nativeScale` is the native scale factor of the physical screen. The pages do not say when `nativeScale` differs from `scale`, so this lesson does not either. <Verify />
+
+The values for the lab come from the device profile files that ship with Xcode, which you can read without running a simulator:
+
+```text title="PlistBuddy on a device profile (Xcode 26.3)"
+$ P=/Library/Developer/CoreSimulator/Profiles/DeviceTypes
+$ /usr/libexec/PlistBuddy -c "Print :mainScreenScale" "$P/iPhone 17 Pro.simdevicetype/Contents/Resources/profile.plist"
+3
+$ /usr/libexec/PlistBuddy -c "Print :mainScreenWidth" "$P/iPhone 17 Pro.simdevicetype/Contents/Resources/profile.plist"
+1206
+```
+
+`mainScreenHeight` printed 2622. Points are then `1206 ÷ 3 = 402` and `2622 ÷ 3 = 874`.
+
+An asset catalog gives each image slots for 1x, 2x and 3x. The app icon catalog of the lnastaqim iOS project has slots for all three (see the snapshot). The exact rule the system uses to choose a slot was not opened for this lesson, so rely on the Apple documentation for it. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="dp is not inches, and the same dp width is not the same physical size">
+A dp fixes the density, not the size of the screen. Two phones can both be about 411 dp wide and still differ in physical width: only the combination of pixel count and dpi tells the inches. `DisplayMetrics.xdpi` and `ydpi` report the exact physical pixels per inch, and the emulator's value was not measured on glass. Design for the dp width and the shape of the screen, never for inches.
+</Callout>
+
+<Callout type="gotcha" title="The dp width can change while the app runs">
+On the emulator, `wm density 560` took the same 1080-pixel screen from 411 dp to 309 dp wide, and `wm density 280` took it to 617 dp. A user can do the same kind of change: Android has settings that change the display size. The Settings screens that do it were not opened for this lesson, so how a given phone words and applies them is unverified. <Verify /> The practical rule: never cache "the screen is 411 wide" in a constant. Read `MediaQuery` in `build` so the layout follows the change.
+</Callout>
+
+<Callout type="pitfall" title="sp follows the user's text size; dp does not">
+Use sp (Flutter: the text scale, applied to font sizes) for text, and dp for boxes. If a box that holds text has a fixed height in dp, large text will overflow it. Leave room, or let the box grow.
+</Callout>
+
+<Callout type="gotcha" title="devicePixelRatio is information, not a knob">
+The Flutter API page says it is typically informational and that overriding it does not rescale the app. Read it when you need real pixels: images, one-pixel lines, snapping a drawing to the pixel grid. For everyday layout, do not multiply by it yourself.
+</Callout>
+
+<Callout type="gotcha" title="A fractional ratio means fractional pixels">
+At 2.625, a box 100 logical pixels wide is 262.5 physical pixels wide. Half a pixel cannot be drawn, so edges get blurred or the engine snaps them. The ratio on iPhones is 2 or 3 and looks tidy, the ratio on Android can be 2.625 or 3.5. Do not assume it is an integer.
+</Callout>
+
+<Callout type="tip" title="48 dp for a touch target">
+The tap-target-size rule from the accessibility lesson is written in dp (and logical pixels). It is the same physical size on a 2.0 phone and a 3.0 phone, because both the unit and the screen scale together. That is the reason the rule is stated in the independent unit.
+</Callout>
+
+<Callout type="legacy" title="Density, API level and night are three different folder suffixes">
+The `drawable-xhdpi` folders, the five buckets and `drawable-v21` are different things. Density folders (`-hdpi`) choose by screen density; `-v21` chooses by API level; `-night` chooses by theme. They can be combined, and the aapt2 output above shows the tool adding `-v4` to the density folder names.
+</Callout>
+
+What does lnastaqim do? These facts were read on 2026-11-13, and counts drift. Note the order of work in the app: it designs in dp using flutter_screenutil, and the density folders for images exist on Android and iOS.
+
+<RepoSnapshot keys={['density_usage']} />
+
+Two reading notes, not bug reports. First, the app scales its sizes with `.w`, `.h`, `.r` and `.sp`, which follow the screen's logical width. On a phone close to the design width the factor is about 1; on a narrower phone everything shrinks in proportion. That is a design choice with a cost: on a very wide screen (a tablet) everything grows, which a plain dp layout would not do (our reasoning from the package description; not run). Second, the repo tracks no `2.0x` or `3.0x` folders for Flutter images, so Flutter has only the main file per image to choose from, whatever the ratio.
+
+## Run it yourself
+
+**Flutter**: create a scratch project outside the lnastaqim repo (`flutter create --no-pub density_lab`), add `test/density_test.dart` and run `flutter test test/density_test.dart`. Change the sizes and ratios to a phone of your own and check that `logical = physical ÷ ratio`.
+
+**Android**: with your own phone connected, or an emulator, run `adb shell wm size`, `adb shell wm density` and `adb shell dumpsys display`. Compute `dp = px × 160 ÷ dpi` for width and height. These commands only read. Do not run `wm density` or `wm size` with a number on a phone you use; on an emulator you may try it, and `wm density reset` undoes it.
+
+**iOS**: on a Mac with Xcode, run `PlistBuddy` on two `profile.plist` files as shown, then compute the points. No simulator or device is needed.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Measure your own screen">
+Read the pixel size and the density of a device you have (a phone with the read-only `adb` commands, an emulator, or an iPhone profile). Compute its dp or point size, its scale factor, and the Android bucket it is closest to.
+
+<Criteria>
+- You pasted the real `wm size` and `wm density` output, or the profile values.
+- You computed the width and the height in dp or points with the formula, and the scale factor.
+- You named the two buckets the density falls between and the closer one.
+</Criteria>
+
+<Hint>`dp = px × 160 ÷ dpi`. The scale factor is `dpi ÷ 160`. For iOS, divide the pixels by `mainScreenScale`.</Hint>
+
+<Solution>
+For the lab emulator: 1080 ÷ 2.625 = 411.43 dp wide, 2400 ÷ 2.625 = 914.29 dp high, scale 2.625. The density 420 sits between xhdpi (320) and xxhdpi (480) and is closer to xxhdpi (a gap of 60, against 100). Your numbers will differ; the method does not.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Same layout, three screens">
+Read two iPhone profiles and compute their points. Run the Flutter test with those sizes and ratios. Then compute the flutter_screenutil factor of each against the app's design width of 411.5.
+
+<Criteria>
+- Your test printed the logical size for both phones, and it matches pixels ÷ scale.
+- You show the factor for each, with the arithmetic.
+- You say, in one sentence, what `100.w` is in logical pixels on each phone.
+</Criteria>
+
+<Hint>The factor is the logical width of the phone divided by 411.5. `100.w` is `100 × factor`.</Hint>
+
+<Solution>
+For an iPhone 17 Pro, 402 ÷ 411.5 = 0.98, so `100.w` is about 98 logical pixels. For an iPhone SE (3rd gen), 375 ÷ 411.5 = 0.91, so `100.w` is about 91. Both come from the package description and the formula; nothing here changes the density.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="The image sizes for a 120 logical pixel picture">
+A picture is drawn 120 logical pixels wide. Compute how many physical pixels wide the file should be on an iPhone 17 Pro, on the lab emulator and on the emulator with density 560. Then say what Flutter does if the app ships a single file at 1x.
+
+<Criteria>
+- You show 360, 315 and 420 pixels with the arithmetic.
+- You say which of the three Android buckets (xhdpi, xxhdpi, xxxhdpi) is nearest to each density.
+- You explain the cost of the single file in plain words, and what you would add to the project to fix it.
+</Criteria>
+
+<Hint>physical width = logical width × ratio. For the single file, think about how many pixels it has compared with how many the box needs.</Hint>
+
+<Solution>
+120 × 3.0 = 360, 120 × 2.625 = 315, 120 × 3.5 = 420. A single 1x file has 120 pixels across (if it was made for 1x), so on those screens it is stretched to 2.6 to 3.5 times its size and looks soft; that is our reasoning, the lab did not render it. The fix is to add `2.0x` and `3.0x` variants next to the main file, as the Flutter asset documentation describes, or to use a vector format.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A screen is 1080 pixels wide at 420 dpi. How many dp wide is it?"
+	options={['1080', '411.43', '672', '240']}
+	answer={1}
+	explain="dp = px × 160 ÷ dpi = 1080 × 160 ÷ 420 = 411.43. The lab emulator printed these numbers."
+/>
+<Question
+	id="q2"
+	prompt="How many physical pixels is 100 dp on a 320 dpi screen?"
+	options={['100', '150', '200', '320']}
+	answer={2}
+	explain="px = dp × dpi ÷ 160 = 100 × 320 ÷ 160 = 200. This is the xhdpi bucket, scale 2.0."
+/>
+<Question
+	id="q3"
+	prompt="What did the Flutter test report as the logical size of an iPhone 17 Pro (1206 × 2622 pixels at 3.0)?"
+	options={['1206 × 2622', '603 × 1311', '402 × 874', '300 × 300']}
+	answer={2}
+	explain="logical = physical ÷ devicePixelRatio, so 1206 ÷ 3 = 402 and 2622 ÷ 3 = 874."
+/>
+<Question
+	id="q4"
+	prompt="Which unit follows the user's text size setting by default?"
+	options={['dp', 'px', 'sp', 'the Apple point never does, and neither does anything else']}
+	answer={2}
+	explain="The Android page says sp is the same size as dp by default but changes with the user's text size preference."
+/>
+<Question
+	id="q5"
+	prompt="According to the Android documentation, when no file matches the screen exactly, which does Android generally prefer?"
+	options={['Scaling a larger image down', 'Scaling a smaller image up', 'Showing nothing', 'Always the mdpi file']}
+	answer={0}
+	explain="The page says Android prefers scaling down a larger original image to scaling up a smaller one."
+/>
+<Question
+	id="q6"
+	prompt="According to the Flutter asset documentation, which file is picked at a devicePixelRatio of 1.8?"
+	options={['The main file (1.0)', 'The 2.0x variant', 'The 3.0x variant', 'The 1.5x variant']}
+	answer={1}
+	explain="The page gives 1.8 as an example that picks the 2.0x variant."
+/>
+</Quiz>
+
+## Further reading
+
+- [Support different pixel densities (Android)](https://developer.android.com/training/multiscreen/screendensities)
+- [Providing resources (Android)](https://developer.android.com/guide/topics/resources/providing-resources)
+- [More resource types: dimensions, dp and sp (Android)](https://developer.android.com/guide/topics/resources/more-resources)
+- [DisplayMetrics (Android)](https://developer.android.com/reference/android/util/DisplayMetrics)
+- [UIScreen scale (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/scale)
+- [UIScreen nativeScale (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/nativescale)
+- [UIScreen bounds (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/bounds)
+- [UIScreen nativeBounds (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/nativebounds)
+- [FlutterView.devicePixelRatio (Flutter)](https://api.flutter.dev/flutter/dart-ui/FlutterView/devicePixelRatio.html)
+- [MediaQueryData.devicePixelRatio (Flutter)](https://api.flutter.dev/flutter/widgets/MediaQueryData/devicePixelRatio.html)
+- [Adding assets and images (Flutter)](https://docs.flutter.dev/ui/assets/assets-and-images)
+- [flutter_screenutil (pub.dev)](https://pub.dev/packages/flutter_screenutil)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you set up the theme, the RTL layout and the five-tab shell. Every size you choose there is in the independent unit, and every image slot you add (icons, splash, launch image) has to be supplied at the scales this lesson listed. The formulas and the real values here are the check you run before you trust a layout on a second phone.
+</FeedsInto>

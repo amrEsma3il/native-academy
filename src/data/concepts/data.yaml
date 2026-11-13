@@ -158,17 +158,256 @@
   flutter: "Dio caches nothing out of the box (its README points to a custom interceptor example); dio_cache_interceptor is a separate package"
   android: "OkHttp Cache: optional, configured with OkHttpClient.Builder().cache(Cache(directory, maxSize)); conditional hits end in 304 Not Modified and the cached copy is used"
   ios: "URLCache: in-memory plus on-disk cache; URLRequest.CachePolicy sets how a request interacts with cached responses"
-  notes_en: "None of Dio or OkHttp caches until you configure it. Server headers such as Cache-Control and ETag drive reuse; the pages checked name the 304 flow but not those headers, so the lesson must confirm them."
-  notes_ar: "لا يخزّن Dio ولا OkHttp شيئًا قبل أن تضبطهما. وترويسات الخادم مثل Cache-Control وETag هي التي تحدد إعادة الاستعمال؛ والصفحات المفحوصة تذكر مسار 304 دون هذه الترويسات، فعلى الدرس أن يتحقق منها."
+  notes_en: "None of Dio or OkHttp caches until you configure it. RFC 9111 defines HTTP caches and the headers that drive them (Cache-Control, with max-age, no-cache and no-store, and validators such as ETag); the OkHttp page and the Dio README name the 304 flow and the custom interceptor but not those headers, so the header facts come from the RFC and MDN."
+  notes_ar: "لا يخزّن Dio ولا OkHttp شيئًا قبل أن تضبطهما. تعرّف RFC 9111 الـ HTTP caches والترويسات التي تحركها (Cache-Control مع max-age وno-cache وno-store، ومُحقِّقات مثل ETag)؛ وصفحة OkHttp وREADME الخاص بـ Dio يذكران مسار 304 والـ interceptor المخصص دون هذه الترويسات، فحقائق الترويسات مصدرها RFC وMDN."
   since: { ios: "URLCache and CachePolicy: iOS 2" }
   status: stable
   lessonSlug: fundamentals/caching-and-offline-first
   repo: "lib/features/7adis/data/service/dio.dart"
-  verify: [flutter, notes]
-  verified_on: 2026-11-07
+  verified_on: 2026-11-13
   sources:
+    - https://www.rfc-editor.org/rfc/rfc9111.html
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching
     - https://pub.dev/packages/dio
     - https://pub.dev/packages/dio_cache_interceptor
     - https://github.com/square/okhttp/blob/master/docs/features/caching.md
     - https://developer.apple.com/documentation/foundation/urlcache
     - https://developer.apple.com/documentation/foundation/nsurlrequest/cachepolicy-swift.enum
+
+- id: sql-join
+  area: data
+  flutter: "drift (queries in SQL and Dart, with joins) or sqflite (SQL text); with Hive, a key-value store, you look the second record up yourself"
+  android: "Room: a @Query with JOIN in the SQL text"
+  ios: "SwiftData: you do not write SQL; you fetch models with a FetchDescriptor (a predicate and a sort order for one model type)"
+  notes_en: "A JOIN combines rows of two tables that match on a key. An INNER JOIN keeps only matching pairs; a LEFT JOIN keeps every row of the left table, with NULL where nothing matches. SQLite's SELECT page documents INNER, LEFT, CROSS and NATURAL joins. The Hive and SwiftData columns are the lesson's reading of those APIs."
+  notes_ar: "الـ JOIN يجمع صفوف جدولين تتطابق على مفتاح. الـ INNER JOIN يُبقي الأزواج المتطابقة فقط، والـ LEFT JOIN يُبقي كل صف في الجدول الأيسر مع NULL حيث لا يوجد تطابق. وتوثّق صفحة SELECT في SQLite أنواع الربط INNER وLEFT وCROSS وNATURAL. عمودا Hive وSwiftData قراءة الدرس لواجهتيهما."
+  status: stable
+  lessonSlug: fundamentals/sql-fundamentals
+  verified_on: 2026-11-13
+  verify: [ios]
+  sources:
+    - https://sqlite.org/lang_select.html
+    - https://pub.dev/packages/drift
+    - https://pub.dev/packages/hive
+    - https://developer.android.com/training/data-storage/room/accessing-data
+    - https://developer.apple.com/documentation/swiftdata/fetchdescriptor
+
+- id: db-index
+  area: data
+  flutter: "sqflite and drift: a CREATE INDEX statement (or drift's table definition)"
+  android: "Room: indices = [Index(value = [\"last_name\"])] inside @Entity"
+  ios: "SwiftData and Core Data: indexes are declared on the model; the lesson did not open the page that names the declaration"
+  notes_en: "An index is a second, sorted structure that lets the database find rows by a column without reading the whole table. SQLite's query planner page says a full table scan reads every row and a lookup by rowid or index uses binary search, proportional to log N. An index costs disk space and slows writes."
+  notes_ar: "الفهرس (index) بنية ثانية مرتبة تتيح للقاعدة إيجاد الصفوف بعمود دون قراءة الجدول كله. تقول صفحة query planner في SQLite إن المسح الكامل للجدول يقرأ كل صف، وإن البحث بالـ rowid أو بالفهرس يستعمل البحث الثنائي بزمن يتناسب مع log N. والفهرس يكلّف مساحة قرص ويبطّئ الكتابة."
+  status: stable
+  lessonSlug: fundamentals/sql-fundamentals
+  verified_on: 2026-11-13
+  verify: [ios]
+  sources:
+    - https://sqlite.org/queryplanner.html
+    - https://sqlite.org/eqp.html
+    - https://sqlite.org/lang_createindex.html
+    - https://developer.android.com/training/data-storage/room/defining-data
+
+- id: db-transaction
+  area: data
+  flutter: "sqflite: db.transaction((txn) async { ... }), using txn, not db, inside"
+  android: "Room: withWriteTransaction { ... } on the database (Room 3.0 documentation)"
+  ios: "SwiftData: ModelContext.transaction(block:) runs the closure and then writes pending changes to storage; the lesson does not claim rollback for it"
+  notes_en: "A transaction groups statements so that they all take effect or none does. SQLite starts a transaction automatically for any statement outside one and commits when the statement finishes; BEGIN ... COMMIT or ROLLBACK groups several. In SQLite, foreign key checks are off unless PRAGMA foreign_keys = ON is set on each connection."
+  notes_ar: "المعاملة (transaction) تجمع عبارات بحيث تنفذ كلها أو لا ينفذ شيء. تبدأ SQLite معاملة تلقائيًا لأي عبارة خارج معاملة وتثبّتها عند انتهاء العبارة؛ أما BEGIN ... COMMIT أو ROLLBACK فتجمع عدة عبارات. وفي SQLite فحص المفاتيح الأجنبية معطّل ما لم تضبط PRAGMA foreign_keys = ON على كل اتصال."
+  status: stable
+  lessonSlug: fundamentals/sql-fundamentals
+  verified_on: 2026-11-13
+  sources:
+    - https://sqlite.org/lang_transaction.html
+    - https://sqlite.org/foreignkeys.html
+    - https://pub.dev/packages/sqflite
+    - https://developer.android.com/training/data-storage/room/accessing-data
+    - https://developer.apple.com/documentation/swiftdata/modelcontext
+
+- id: db-migration
+  area: data
+  flutter: "sqflite: a version number and onCreate / onUpgrade; drift has its own migration API (not opened)"
+  android: "Room: @Database(version = N) with @AutoMigration or a manual migration; SQLiteOpenHelper: onCreate and onUpgrade"
+  ios: "SwiftData: a VersionedSchema per version and a SchemaMigrationPlan with migration stages"
+  notes_en: "A migration converts stored data when the schema changes between app versions. SQLite keeps a free integer for this in the database header (PRAGMA user_version) and does not use it itself. SQLite's ALTER TABLE directly supports rename table, rename column, add column and drop column; other changes need the create-copy-drop-rename recipe."
+  notes_ar: "الترحيل (migration) يحوّل البيانات المخزّنة حين يتغير المخطط بين إصدارات التطبيق. تحتفظ SQLite بعدد صحيح حر لهذا الغرض في ترويسة الملف (PRAGMA user_version) ولا تستعمله بنفسها. ويدعم ALTER TABLE في SQLite مباشرةً إعادة تسمية الجدول والعمود وإضافة عمود وحذف عمود؛ وغير ذلك يحتاج وصفة الإنشاء والنسخ والحذف وإعادة التسمية."
+  status: stable
+  lessonSlug: fundamentals/sql-fundamentals
+  verified_on: 2026-11-13
+  verify: [flutter]
+  sources:
+    - https://sqlite.org/pragma.html
+    - https://sqlite.org/lang_altertable.html
+    - https://pub.dev/packages/sqflite
+    - https://developer.android.com/training/data-storage/room/migrating-db-versions
+    - https://developer.android.com/reference/android/database/sqlite/SQLiteOpenHelper
+    - https://developer.apple.com/documentation/swiftdata/schemamigrationplan
+
+- id: bound-parameters
+  area: data
+  flutter: "sqflite: placeholders ? with whereArgs / arguments lists"
+  android: "Room: named parameters such as :minAge in a @Query"
+  ios: "SQLite C API: sqlite3_prepare_v2, then sqlite3_bind_* before sqlite3_step; SwiftData: #Predicate"
+  notes_en: "A bound parameter keeps data apart from the SQL text, so a quote inside a value stays a value. OWASP describes SQL injection as inserting a query through input data, and says parameterized statements need less maintenance and can offer more guarantees than allow lists."
+  notes_ar: "المعامل المربوط (bound parameter) يفصل البيانات عن نص الـ SQL، فتبقى علامة الاقتباس داخل القيمة قيمةً. يصف OWASP حقن SQL بأنه إدخال استعلام عبر بيانات الإدخال، ويقول إن العبارات ذات المعاملات أقل صيانة ويمكن أن تعطي ضمانات أكثر من القوائم المسموحة."
+  status: stable
+  lessonSlug: fundamentals/sql-fundamentals
+  verified_on: 2026-11-13
+  sources:
+    - https://sqlite.org/c3ref/bind_blob.html
+    - https://owasp.org/www-community/attacks/SQL_Injection
+    - https://pub.dev/packages/sqflite
+    - https://developer.android.com/training/data-storage/room/accessing-data
+    - https://developer.apple.com/documentation/foundation/predicate
+
+- id: cache-freshness
+  area: data
+  flutter: "Dio: no TTL out of the box; dio_cache_interceptor honours max-age, max-stale and min-fresh, or you store a timestamp yourself (the lesson's client does)"
+  android: "OkHttp Cache applies freshness for you once enabled; a hand-made cache needs a stored time"
+  ios: "URLCache with the default policy follows the protocol's caching rules; a hand-made cache needs a stored time"
+  notes_en: "A stored response is fresh while its age is within its freshness lifetime (max-age seconds, the TTL) and stale afterwards. RFC 9111 says max-age means the response is considered stale after its age is greater than the given seconds; MDN calls age similar to the TTL in other caching mechanisms. no-store forbids keeping a copy; an unqualified no-cache forbids reuse without successful validation."
+  notes_ar: "تبقى الاستجابة المخزنة طازجة ما دام عمرها ضمن مدة طزاجتها (ثواني max-age، أي الـ TTL) وتصير قديمة بعد ذلك. تقول RFC 9111 إن max-age يعني أن الاستجابة تُعدّ قديمة بعد أن يتجاوز عمرها الثواني المعطاة؛ ويشبّه MDN العمر بالـ TTL في آليات التخزين المؤقت الأخرى. no-store يمنع الاحتفاظ بنسخة، وno-cache غير المقيّد يمنع إعادة الاستعمال دون تحقق ناجح."
+  status: stable
+  lessonSlug: fundamentals/caching-and-offline-first
+  verified_on: 2026-11-13
+  verify: [ios]
+  sources:
+    - https://www.rfc-editor.org/rfc/rfc9111.html
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching
+    - https://pub.dev/packages/dio_cache_interceptor
+    - https://github.com/square/okhttp/blob/master/docs/features/caching.md
+    - https://developer.apple.com/documentation/foundation/urlcache
+
+- id: cache-validation
+  area: data
+  flutter: "dio_cache_interceptor lists ETag and Last-Modified as triggers and uses the cached content on a 304; with plain Dio you add If-None-Match yourself"
+  android: "OkHttp Cache: a conditional hit ends in 304 Not Modified and the cached response is used"
+  ios: "URLRequest.CachePolicy.reloadRevalidatingCacheData uses cache data if the origin can validate it; the lesson's lab set If-None-Match by hand and did not test transparent revalidation"
+  notes_en: "Validation turns a stale copy into a fresh one by asking the origin: the client sends If-None-Match with the ETag it holds, and the server answers 304 Not Modified with no body when the copy is current, or 200 with a new body. RFC 9110 defines ETag as an opaque validator and 304 as 'you already have a valid representation'. The lab measured 247 bytes for the 200 and 0 for the 304."
+  notes_ar: "التحقق يحوّل النسخة القديمة إلى طازجة بسؤال الخادم الأصلي: يرسل العميل If-None-Match مع الـ ETag الذي يحمله، فيجيب الخادم 304 Not Modified بلا جسم إن كانت النسخة صالحة، أو 200 بجسم جديد. تعرّف RFC 9110 الـ ETag بأنه validator معتم والـ 304 بأنه «تملك فعلًا تمثيلًا صالحًا». قاس المختبر 247 بايت للـ 200 و0 للـ 304."
+  status: stable
+  lessonSlug: fundamentals/caching-and-offline-first
+  verified_on: 2026-11-13
+  verify: [ios]
+  sources:
+    - https://www.rfc-editor.org/rfc/rfc9110.html
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching
+    - https://pub.dev/packages/dio_cache_interceptor
+    - https://github.com/square/okhttp/blob/master/docs/features/caching.md
+    - https://developer.apple.com/documentation/foundation/nsurlrequest/cachepolicy-swift.enum
+
+- id: cache-then-network
+  area: data
+  flutter: "Hand-written in the lesson: read the stored copy, show it, then send a conditional GET; dio_cache_interceptor offers hitCacheOnNetworkFailure for the offline part"
+  android: "Hand-written the same way; OkHttp's Cache can serve a stored response, but the show-then-refresh flow is the app's"
+  ios: "Hand-written the same way; URLRequest.CachePolicy.returnCacheDataElseLoad serves existing cache data but does not refresh it in the background"
+  notes_en: "A pattern named by this lesson, not a standard: show the stored copy at once, then ask the network, then update the screen and the store on a 200, keep the copy on a 304 or a network failure, and show an error state only when nothing is stored."
+  notes_ar: "نمط سمّاه هذا الدرس وليس معيارًا: اعرض النسخة المخزنة فورًا، ثم اسأل الشبكة، ثم حدّث الشاشة والمخزن عند 200، وأبقِ النسخة عند 304 أو فشل الشبكة، ولا تعرض حالة خطأ إلا حين لا يوجد شيء مخزن."
+  status: stable
+  lessonSlug: fundamentals/caching-and-offline-first
+  verified_on: 2026-11-13
+  verify: [notes]
+  sources:
+    - https://pub.dev/packages/dio_cache_interceptor
+    - https://developer.apple.com/documentation/foundation/nsurlrequest/cachepolicy-swift.enum
+    - https://developer.android.com/topic/architecture/data-layer/offline-first
+
+- id: single-source-of-truth
+  area: data
+  flutter: "A Stream or ValueNotifier fed by the local store (Hive box watch, drift watch, or a repository stream); the network writes into the store"
+  android: "Room returns a Flow from an observable query; the repository exposes it and refreshes the database from the network"
+  ios: "SwiftData @Query fetches models and keeps them in sync with the underlying data; the network refresh writes into the model context"
+  notes_en: "One place the UI reads from. The Android offline-first guide calls the local data source the canonical source of truth and the exclusive source of data that higher layers read, with Flow-returning read APIs. Network results are written into that store, never straight to the screen, so a failed refresh leaves the last good data showing."
+  notes_ar: "مكان واحد تقرأ منه الواجهة. يسمّي دليل offline-first في Android المصدر المحلي المصدر المعتمد للحقيقة والمصدر الحصري للبيانات التي تقرؤها الطبقات الأعلى، مع واجهات قراءة تعيد Flow. تُكتب نتائج الشبكة في هذا المخزن لا على الشاشة مباشرة، فيترك التحديث الفاشل آخر بيانات سليمة معروضة."
+  status: stable
+  lessonSlug: fundamentals/caching-and-offline-first
+  verified_on: 2026-11-13
+  verify: [flutter]
+  sources:
+    - https://developer.android.com/topic/architecture/data-layer/offline-first
+    - https://developer.android.com/training/data-storage/room/async-queries
+    - https://developer.apple.com/documentation/swiftdata/query
+
+- id: api-pagination
+  area: networking
+  flutter: "Hand-written: the cubit keeps the list and the next cursor (offset or cursor in the query string); lnastaqim pages no list"
+  android: "Paging library (androidx.paging): loads and displays pages of data from a larger dataset; Retrofit/OkHttp only carry the page parameters"
+  ios: "No Apple pagination library found in the pages read: hand-written, with URLSession carrying the offset or cursor"
+  notes_en: "Offset pagination (offset=3&limit=3) is simple but shifts when rows are inserted or deleted between pages: in the lab an insert made item 8 appear twice and a delete made item 7 disappear. Cursor (keyset) pagination asks for 'items after this one' and survives both. The server decides which style exists; the client only follows what it is given."
+  notes_ar: "الترقيم بالـ offset (مثل offset=3&limit=3) بسيط لكنه ينزاح إذا أُضيفت صفوف أو حُذفت بين صفحتين: في التجربة أدّى الإدراج إلى ظهور العنصر 8 مرتين، وأدّى الحذف إلى اختفاء العنصر 7. أما الترقيم بالـ cursor (أو keyset) فيسأل عن «العناصر بعد هذا العنصر» فلا يتأثر بالحالتين. والخادم هو من يحدد النمط المتاح، والعميل يتبع ما يُعطى له فقط."
+  status: stable
+  lessonSlug: fundamentals/api-design-auth-pagination
+  verified_on: 2026-11-13
+  verify: [flutter, ios]
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/paging/v3-overview
+    - https://pub.dev/packages/dio
+
+- id: token-refresh
+  area: networking
+  flutter: "A Dio interceptor written by hand; QueuedInterceptor exists to give interceptors sequential access. lnastaqim has no auth or refresh interceptor"
+  android: "OkHttp Authenticator: called after a 401, it returns a follow-up request with new credentials or null to give up"
+  ios: "Hand-written around URLSession; the URLSession authentication-challenge delegate is for HTTP authentication challenges, not for refreshing a bearer token"
+  notes_en: "Access token (short-lived) plus refresh token (long-lived). On a 401, refresh once, retry the same request once, and give up if it fails again. When two requests fail together, they must share one refresh (single flight): with rotating refresh tokens the second refresh uses a dead token and is rejected. RFC 6749 says the server may issue a new refresh token and the client must then discard the old one."
+  notes_ar: "هناك access token قصير العمر وrefresh token طويل العمر. عند الرد 401 يُجدَّد الرمز مرة واحدة ثم يُعاد الطلب نفسه مرة واحدة، وإذا فشل مجددًا يتوقف العميل. وإذا فشل طلبان معًا فيجب أن يتشاركا تجديدًا واحدًا (single flight): فمع refresh token المتغير في كل مرة سيستعمل التجديد الثاني رمزًا ميتًا فيُرفض. وتنص RFC 6749 على أن الخادم قد يصدر refresh token جديدًا وعندها على العميل التخلص من القديم."
+  status: stable
+  lessonSlug: fundamentals/api-design-auth-pagination
+  verified_on: 2026-11-13
+  verify: [ios]
+  sources:
+    - https://www.rfc-editor.org/rfc/rfc6749.html
+    - https://www.rfc-editor.org/rfc/rfc6750.html
+    - https://www.rfc-editor.org/rfc/rfc9110.html
+    - https://raw.githubusercontent.com/square/okhttp/master/okhttp/src/commonJvmAndroid/kotlin/okhttp3/Authenticator.kt
+    - https://pub.dev/packages/dio
+    - https://developer.apple.com/documentation/foundation/urlsession
+
+- id: retry-backoff
+  area: networking
+  flutter: "Hand-written loop or interceptor; lnastaqim has no retry code (retry appears only in UI strings)"
+  android: "OkHttp silently retries some connection failures (retryOnConnectionFailure, on by default) but does not retry a 503; anything more is app code"
+  ios: "App code around URLSession; no built-in retry on status codes was found in the pages read"
+  notes_en: "Retry only what is safe to repeat and only for transient failures (503, 429, timeouts). Wait longer each time (exponential), add randomness (jitter) so many clients do not retry in step, cap the wait and the attempts, and honour Retry-After when the server sends it (delay-seconds or an HTTP-date)."
+  notes_ar: "أعد المحاولة فقط لما يصح تكراره وفي الأعطال العابرة (503 و429 وانتهاء المهلة). انتظر وقتًا أطول في كل مرة (exponential)، وأضف عشوائية (jitter) كي لا يعيد عملاء كثيرون المحاولة في اللحظة نفسها، وضع سقفًا للانتظار ولعدد المحاولات، والتزم بترويسة Retry-After إذا أرسلها الخادم (عدد ثوانٍ أو تاريخ HTTP)."
+  status: stable
+  lessonSlug: fundamentals/api-design-auth-pagination
+  verified_on: 2026-11-13
+  verify: [flutter, ios]
+  sources:
+    - https://www.rfc-editor.org/rfc/rfc9110.html
+    - https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+    - https://raw.githubusercontent.com/square/okhttp/master/okhttp/src/commonJvmAndroid/kotlin/okhttp3/OkHttpClient.kt
+    - https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429
+
+- id: idempotency-key
+  area: networking
+  flutter: "A request header you generate and send yourself (Dio options.headers)"
+  android: "A request header added with OkHttp or Retrofit (@Header)"
+  ios: "A request header set on URLRequest (setValue(_:forHTTPHeaderField:))"
+  notes_en: "RFC 9110 defines PUT, DELETE and the safe methods as idempotent; POST is not. An Idempotency-Key header (a convention from Stripe's API, and an IETF Internet-Draft, not an RFC) lets the server recognise a repeated POST: in the lab the same key returned the same order with replayed true, and a request without a key made a second order."
+  notes_ar: "تعرّف RFC 9110 الطرق PUT وDELETE والطرق الآمنة بأنها idempotent، أما POST فلا. وترويسة Idempotency-Key (اصطلاح من واجهة Stripe، وهي أيضًا Internet-Draft لدى IETF وليست RFC) تتيح للخادم أن يعرف أن طلب POST مكرر: في التجربة أعاد المفتاح نفسه الطلب نفسه مع replayed بقيمة true، وأنشأ طلب بلا مفتاح طلبًا ثانيًا."
+  status: stable
+  lessonSlug: fundamentals/api-design-auth-pagination
+  verified_on: 2026-11-13
+  verify: [flutter, android, ios]
+  sources:
+    - https://www.rfc-editor.org/rfc/rfc9110.html
+    - https://docs.stripe.com/api/idempotent_requests
+    - https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/
+
+- id: error-body-shape
+  area: networking
+  flutter: "lnastaqim reads an ErrorModel with msg and field, then maps the status code to a NetworkExceptions case"
+  android: "Parse the error body of a non-2xx response (Retrofit's errorBody) into your own error type"
+  ios: "Decode the body of a non-2xx HTTPURLResponse into your own Decodable error type"
+  notes_en: "Decide one error body shape and use it for every failure. RFC 9457 defines problem details (application/problem+json) with type, title, status, detail and instance members. The client switches on the status code and the machine-readable code, never on the human message."
+  notes_ar: "اتفق على شكل واحد لجسم الخطأ واستعمله في كل فشل. تعرّف RFC 9457 صيغة problem details (من نوع application/problem+json) بالحقول type وtitle وstatus وdetail وinstance. ويقرر العميل بحسب رمز الحالة والرمز المقروء آليًا، لا بحسب الرسالة المكتوبة للإنسان."
+  status: stable
+  lessonSlug: fundamentals/api-design-auth-pagination
+  verified_on: 2026-11-13
+  verify: [android, ios]
+  sources:
+    - https://www.rfc-editor.org/rfc/rfc9457.html
+    - https://www.rfc-editor.org/rfc/rfc9110.html

@@ -1,0 +1,538 @@
+---
+title: "التخطيطات المتجاوبة والتكيفية في Android: أصناف حجم النافذة وConstraintLayout والمؤهِّلات مقابل Compose"
+description: "كيف يملأ تطبيق Android واحد شاشة هاتف وجهازًا لوحيًا ونافذة سطح مكتب: المعنى الرسمي لـ responsive وadaptive، وأصناف حجم النافذة، وConstraintLayout ومجلدات layout-sw600dp، ولماذا يفعل Compose ذلك في الكود، مع تطبيق مختبر مصوَّر بثلاثة أحجام نوافذ حقيقية ونفس نقطة التفرّع مكتوبة في Flutter."
+kind: lesson
+goal: "أن تقرّر تخطيط شاشة Android من صنف حجم النافذة لا من نوع الجهاز، وتبني شاشة تعيد ترتيب نفسها عند ثلاثة أحجام نوافذ في Compose، وتعرف متى يناسب ConstraintLayout أو مؤهِّلات الموارد أو BoxWithConstraints، وتكتب نفس نقطة التفرّع في Flutter."
+level: intermediate
+timeMinutes: 50
+prerequisites: [android/compose-modifiers-layouts, fundamentals/screen-density-and-scaling]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab ran with Flutter 3.44.9)"
+  android: "API 24+ (the lab ran on a physical phone with Android 12, API 31, and on an emulator with Android 17, API 37; AGP 8.13.2, compileSdk 36, Compose BOM 2025.12.01, material3-adaptive 1.2.0, WindowManager 1.5.0)"
+verified_on: 2026-11-13
+concepts: [window-size-class, adaptive-breakpoints, size-qualified-resources, constraint-layout, fold-posture, canonical-layouts]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import phoneShot from '../../../../assets/lessons/adaptive-android-phone.png';
+import mediumShot from '../../../../assets/lessons/adaptive-android-medium.png';
+import expandedShot from '../../../../assets/lessons/adaptive-android-expanded.png';
+
+## In one sentence
+
+التخطيط الجيد كالماء في وعاء: يأخذ شكل المساحة المعطاة له، وحين يختلف الوعاء كثيرًا (كوب مقابل حوض استحمام) فلا تسكب الماء بالطريقة نفسها، بل تغيّر طريقة تقديمه.
+
+## Why it exists, and a short history
+
+كان "الشاشة" زمنًا طويلًا تعني هاتفًا يُمسَك بشكل عمودي. ثم جاءت الأجهزة اللوحية والأجهزة القابلة للطي وتقسيم الشاشة ونوافذ ChromeOS ونوافذ سطح المكتب، فصار التطبيق الواحد يُعطى نافذة عرضها 400 dp أو 1400 dp. والتخطيط المبني لعرض واحد يتمدد بشكل سيئ على الآخر: عمود واحد من البطاقات عرضه 1000 dp، أو قائمة محشورة بجانب لوحة تفاصيل لا تكفيها المساحة.
+
+وتقسم وثائق Android الجواب اليوم إلى شقين. فهي تقول أن تصمم التخطيطات "لتكون responsive وadaptive"، وتصف المدى هكذا: "Changes range from small layout adjustments that fill up space (responsive design) to completely replacing one layout with another so your app can best accommodate different display sizes (adaptive design)." (صفحة Support different display sizes، فُتحت في 2026-11-13). أما وثائق Flutter فتصوغ التقسيم بشكل آخر: الـ responsive هو إدخال الواجهة في المساحة المتاحة، والـ adaptive هو أن تكون الواجهة قابلة للاستعمال في هذه المساحة (صفحة Adaptive and responsive design in Flutter، فُتحت في 2026-11-13). وتضيف الصفحتان أن الناس كثيرًا ما يستعملون كلمة adaptive للاثنين معًا.
+
+وتغيّرت الأدوات بتغيّر مجموعات الأدوات (toolkits). في نظام الـ Views كان الجواب هو ConstraintLayout للشق المتجاوب، ومجلدات تخطيط بديلة مثل `layout-sw600dp` للشق التكيفي. أما Compose فنقل الاثنين إلى الكود: تقرأ حجم النافذة ثم تتفرّع. وتعرض الأقسام التالية كل أداة وما تقوله الوثائق عنها.
+
+<Callout type="verify" title="أي صفحة وثائق هي المرجع الآن">
+ما زالت الصفحة `developer.android.com/guide/practices/screens_support` تُحمَّل (HTTP 200 بلا تحويل، ورابطها القانوني هو نفسها) وليست موسومة بأنها مهجورة، لكن عنوانها صار "Screen compatibility overview" وهي في الغالب تحيل إلى صفحتين أخريين: "Support different screen sizes" و"Support different pixel densities". وعنوانان قديمان آخران يحوّلان: `/training/multiscreen/screensizes` يحوّل إلى صفحة Compose هي `/develop/ui/compose/layouts/adaptive/support-different-display-sizes`، و`/guide/topics/large-screens/get-started-with-large-screens` يحوّل إلى `/guide/topics/large-screens`. هذا ما فعلته الصفحات في 2026-11-13؛ وقد تتحرك العناوين مرة أخرى.
+</Callout>
+
+## Step by step
+
+### 1. قِس النافذة لا الجهاز
+
+يقول دليل Android: "Avoid using physical hardware values for making layout decisions." فقد يُقسَم الجهاز اللوحي نصفين بتطبيق آخر، ونافذة سطح المكتب قد تكون بأي حجم، وللجهاز القابل للطي شاشتان. لذلك فسؤال "هل هذا جهاز لوحي؟" سؤال خاطئ. والسؤال الصحيح هو كم من المساحة أُعطيت لنافذة التطبيق، ويقول الدليل أن تقرأه من قياسات النافذة (ويسمّي مكتبة Jetpack WindowManager لذلك).
+
+أعطاك الدرس A26 ([حجم الشاشة وكثافة البكسلات والتحجيم](/ar/fundamentals/screen-density-and-scaling/)) الوحدة: كل ما يلي بوحدة dp، فنافذة عرضها 1080 بكسلًا بكثافة 420 dpi عرضها 411.43 dp.
+
+### 2. أصناف حجم النافذة (window size classes)
+
+صنف حجم النافذة هو نقطة فاصلة مسمّاة على عرض النافذة أو ارتفاعها. يسرد الدليل الأصناف التالية (قُرئ في 2026-11-13):
+
+| الصنف | العرض | الجهاز النموذجي (من الدليل) |
+|---|---|---|
+| Compact | أقل من 600 dp | الهواتف بشكل عمودي |
+| Medium | من 600 dp إلى أقل من 840 dp | الأجهزة اللوحية بشكل عمودي، والشاشات الداخلية الكبيرة المفتوحة بشكل عمودي |
+| Expanded | من 840 dp إلى أقل من 1200 dp | الأجهزة اللوحية بشكل أفقي |
+| Large | من 1200 dp إلى أقل من 1600 dp | شاشات الأجهزة اللوحية الكبيرة |
+| Extra large | 1600 dp فأكثر | شاشات سطح المكتب |
+
+وللارتفاع ثلاثة أصناف: compact أقل من 480 dp، وmedium من 480 إلى أقل من 900 dp، وexpanded من 900 dp فأكثر. يقول الدليل إن معظم التطبيقات تتكيف بالنظر إلى صنف العرض وحده، لكن الهاتف في الوضع الأفقي عرضه medium وارتفاعه compact، وهناك لا تصلح لوحتان معًا. ويقول الدليل أيضًا إن أصناف الحجم "explicitly not determined by the size of the device screen" وإنها "are not intended for isTablet-type logic"، وإن الصنف يتغير أثناء تشغيل التطبيق (التدوير وتقسيم الشاشة والطي).
+
+وأصناف العرض الخمسة أحدث من الثلاثة في أول إرشادات Material: يقول الدليل إن compact وmedium وexpanded تقابل نقاط Material Design الفاصلة، وإن large وextra large "have been added to better target desktop and connected displays".
+
+<Callout type="verify" title="الاستدعاء الذي يُبلغ عن large وextra large">
+يستدعي مثال الدليل `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`. واستعمل المختبر `material3-adaptive` بالإصدار 1.2.0، والدالة المترجمة فيه لا تأخذ هذا الوسيط (قُرئ بـ `javap`، وملف 1.3.0 طبع التوقيع نفسه). وذكرت صفحة الإصدارات أن 1.3.0 هو الإصدار المستقر و`1.4.0-alpha03` أحدث alpha في 2026-11-13. ولم يُفحص أي إصدار أضاف الوسيط، لذلك يستعمل هذا الدرس الأصناف الثلاثة التي يُبلغ عنها إصدار المختبر وثوابت النقاط `WIDTH_DP_MEDIUM_LOWER_BOUND` و`WIDTH_DP_EXPANDED_LOWER_BOUND` فقط. <Verify />
+</Callout>
+
+### 3. قراءة الصنف في Compose
+
+تعيد `currentWindowAdaptiveInfo()` (في الحزمة `androidx.compose.material3.adaptive`) كائن `WindowAdaptiveInfo` يحمل `windowSizeClass` و`windowPosture` (قُرئ بـ `javap` على 1.2.0). والصنف `WindowSizeClass` من `androidx.window.core.layout`، والدالتان `isWidthAtLeastBreakpoint` و`isHeightAtLeastBreakpoint` تأخذان ثوابت ذلك الصنف. وحوّلها المختبر إلى التخطيطات الثلاثة التي يعرفها التطبيق:
+
+```kotlin title="MainActivity.kt (excerpt)"
+enum class WidthClass { Compact, Medium, Expanded }
+
+// Turn the raw window size class into the three layouts this app knows.
+@Composable
+fun rememberWidthClass(): WidthClass {
+    val sizeClass = currentWindowAdaptiveInfo().windowSizeClass
+    return when {
+        sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND) -> WidthClass.Expanded
+        sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND) -> WidthClass.Medium
+        else -> WidthClass.Compact
+    }
+}
+```
+
+ونصيحة الدليل في البنية: مرّر الصنف إلى الأسفل كحالة (state) كأي حالة أخرى، ولا تغيّر التخطيط الكبير إلا في المركّبات على مستوى التطبيق وعلى مستوى المحتوى، لا في المركّبات الصغيرة. وشاشة المختبر تفعل ذلك. جملة `when` واحدة في الأعلى تختار بين ثلاثة ترتيبات لنفس لبنات البناء:
+
+```kotlin title="MainActivity.kt (excerpt)"
+when (widthClass) {
+    WidthClass.Compact -> Column(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f)) { ListOrDetail(selected) { selectedId = it } }
+        BottomBar()
+    }
+    WidthClass.Medium -> Row(Modifier.weight(1f)) {
+        Rail()
+        Box(Modifier.weight(1f)) { ListOrDetail(selected) { selectedId = it } }
+    }
+    WidthClass.Expanded -> Row(Modifier.weight(1f)) {
+        Rail()
+        NoteList(selected?.id, Modifier.width(320.dp)) { selectedId = it }
+        Detail(selected, null, Modifier.weight(1f))
+    }
+}
+```
+
+الملاحظة المختارة تعيش في `rememberSaveable` فوق الـ `when`، فيبقى الاختيار نفسه حين يتغير صنف النافذة. وهذا ما يطلبه وصف الدليل لـ list-detail: حين تتسع النافذة إلى expanded تظهر القائمة والتفاصيل معًا وتعلّم القائمة العنصر المختار.
+
+### 4. ConstraintLayout ومجلدات المؤهِّلات وCompose
+
+**ConstraintLayout في نظام الـ Views.** يسميه دليل الـ Views "the best way to create a responsive layout": يُوضَع كل view بعلاقات مع جيرانه أو مع الأب، وتتحرك كل الـ views وتتغير أحجامها معًا. ويملك محرر التخطيط خطوطًا إرشادية (guidelines) بالـ dp أو بالنسبة المئوية، وحواجز (barriers)، وسلاسل (chains) وهي مجموعة views مربوطة في الاتجاهين وتستطيع أن تحل محل `LinearLayout` ذات الأوزان. وتقول الصفحة نفسها أن تستعمل `0dp` ("match constraint") بدل `match_parent` داخل ConstraintLayout.
+
+**مجلدات المؤهِّلات.** للشق التكيفي يقول دليل الـ Views أن "use alternative layouts identified by resource qualifiers": أي مجلدات `res/layout/` إضافية تنتهي أسماؤها بمؤهِّل، مثل `layout-w600dp` لعرض متاح 600 dp. ويصف مؤهِّل أصغر عرض هكذا: `res/layout/main_activity.xml` للهواتف التي أصغر عرض لها أقل من 600 dp، و`res/layout-sw600dp/main_activity.xml` لـ 600 dp فأكثر. وأصغر عرض هو الضلع الأصغر للشاشة بغض النظر عن الاتجاه الحالي.
+
+```text title="res/ (View system)"
+res/layout/main_activity.xml          # phones: smaller than 600 dp smallest width
+res/layout-sw600dp/main_activity.xml  # 600 dp smallest width and wider
+res/layout-w840dp/main_activity.xml   # 840 dp of available width and wider (our example)
+```
+
+**Compose.** تبدأ صفحة ConstraintLayout في Compose بتحذير: "It is recommended to use other layouts to achieve the same concepts." وتعطي سبب الوثائق نفسها: في نظام الـ Views كانت الهرمية المسطحة أفضل أداءً من الـ views المتداخلة، "However, this is not a concern in Compose, which is able to efficiently handle deep layout hierarchies, so ConstraintLayout is not as beneficial." وهذا يفسر ConstraintLayout. ولا تزال نسخة Compose موجودة (لغة DSL فيها `createRefs()` و`constrainAs` وخطوط إرشادية وحواجز وسلاسل، وواجهة `ConstraintSet` المنفصلة التي تقترحها الصفحة لتغيير القيود بحسب إعدادات الشاشة):
+
+```kotlin title="From the Android documentation (not compiled in the lab)"
+@Composable
+fun ConstraintLayoutContent() {
+    ConstraintLayout {
+        // Create references for the composables to constrain
+        val (button, text) = createRefs()
+
+        Button(
+            onClick = { /* Do something */ },
+            // Assign reference "button" to the Button composable
+            // and constrain it to the top of the ConstraintLayout
+            modifier = Modifier.constrainAs(button) {
+                top.linkTo(parent.top, margin = 16.dp)
+            }
+        ) {
+            Text("Button")
+        }
+
+        // Assign reference "text" to the Text composable
+        // and constrain it to the bottom of the Button composable
+        Text("Text", Modifier.constrainAs(text) {
+            top.linkTo(button.bottom, margin = 16.dp)
+        })
+    }
+}
+```
+
+أما المجلدات فصفحات Compose لا تذكر المؤهِّلات أصلًا (صفحتا "Support different display sizes" و"Use window size classes" لا تحويان `sw600dp` ولا "resource qualifier")، وصفحة الـ Views الخاصة بها تبدأ بلافتة "Try the Compose way". ولا تذكر الوثائق سببًا صريحًا للابتعاد عن مجلدات المؤهِّلات. والسبب التالي قراءة هذا الدرس نفسه وليس تصريحًا من Android:
+
+- المجلد يختار ملفًا كاملًا عند التثبيت أو تغيّر الإعدادات. أما Compose فيختار داخل الكود وبالحالة نفسها، فيكون الاختيار وموضع التمرير وبيانات الـ `ViewModel` مشتركة أصلًا بين التخطيطين.
+- المؤهِّل يسمّي عتبة على الشاشة مثل `sw600dp` ولا تتحرك عند التدوير. أما صنف حجم النافذة فيُحسب من النافذة ويتحدّث حين تتغير أبعادها أو تُطوى.
+- مع المجلدات تُبقي ملف XML لكل صنف متزامنًا مع الباقي؛ ومع `when` تُبقي مجموعة مركّبات واحدة وتعيد ترتيبها.
+
+وتبقى مجلدات المؤهِّلات هي طريقة Android لاختيار الموارد (النصوص والرسوم والأبعاد) في تطبيقات Compose أيضًا. والتغيير فقط أن بنية التخطيط تُختار في الكود.
+
+### 5. BoxWithConstraints أم صنف حجم النافذة؟
+
+كلاهما يقيس، لكن يقيسان شيئين مختلفين. صنف الحجم يصف النافذة كلها. و`BoxWithConstraints` يصف المساحة التي أُعطيت لمركّب واحد. ويقول الدليل أن تستعمل للمركّبات الصغيرة العرض الذي "actually given" لها. ولتغيير مكان المحتوى أو طريقة عرضه استعمل المُعدِّلات (modifiers) أو تخطيطًا مخصصًا. ولتغيير ما يُعرَض يكون `BoxWithConstraints` "a more powerful alternative" وله كلفة: فهو "defers composition until the layout phase" فيزيد العمل أثناء التخطيط. وسطر الرأس في المختبر يطبع الرقمين، الصنف وعرض الصندوق، لترى أنهما يتفقان حين يملأ الصندوق النافذة.
+
+| السؤال | الأداة |
+|---|---|
+| هل نعرض rail أم شريطًا سفليًا؟ لوحة واحدة أم لوحتين؟ | صنف حجم النافذة، في الأعلى |
+| هل تعرض هذه البطاقة صورتها بجانب العنوان أم فوقه؟ | المُعدِّلات، أو `BoxWithConstraints` لتلك البطاقة |
+| هل الجهاز لوحي؟ | سؤال خاطئ؛ اسأل عن حجم النافذة |
+
+### 6. التخطيطات القياسية (canonical layouts)
+
+تسمّي صفحة "Canonical layouts" في Android ثلاثة تخطيطات مجرَّبة: **list-detail** (لوحتان جنبًا إلى جنب عند العرض expanded، ولوحة واحدة في كل مرة عند medium وcompact)، و**supporting pane** (منطقة رئيسية نحو ثلثين ومنطقة ثانوية لا معنى لها إلا مع المحتوى الرئيسي، مثل تعليقات على مستند)، و**feed** (عناصر متساوية في شبكة قابلة للضبط). وفي Compose يوجد للأولين `ListDetailPaneScaffold` و`SupportingPaneScaffold` (والاسمان في الصفحة). ولم يستعملهما المختبر: كتب list-detail يدويًا بـ `when` لترى ما تفعله لك. وهما يتوليان أيضًا التنقل للخلف واستعادة الحالة اللذين تصفهما الصفحة، بينما شاشة المختبر المكتوبة يدويًا تفعل ذلك جزئيًا فقط. <Verify note="the scaffolds were not compiled or run in the lab" />
+
+### 7. الأجهزة القابلة للطي والوضعية (posture)
+
+يضيف الجهاز القابل للطي مُدخلًا آخر: المفصلة. تبلّغ عنها WindowManager كـ `FoldingFeature` فيها `state` (إما `FLAT` أو `HALF_OPENED`) و`orientation` (إما `HORIZONTAL` أو `VERTICAL`) و`occlusionType` (إما `NONE` أو `FULL`) و`isSeparating`. ووضعية "tabletop" هي طي نصف مفتوح بمفصلة أفقية. وفي Compose تعيد `collectFoldingFeaturesAsState()` كائن `State` بميزات الطي، وتجيب `WindowAdaptiveInfo.windowPosture.isTabletop` عن سؤال tabletop مباشرة (الخاصية موجودة في فئات 1.2.0). والاثنان يُترجمان في تطبيق المختبر:
+
+```kotlin title="FoldAware.kt"
+// Compile-checked only: the lab had no foldable emulator running a fold event.
+@Composable
+fun isTableTopPosture(): Boolean {
+    val features = collectFoldingFeaturesAsState().value
+    val fold = features.filterIsInstance<FoldingFeature>().firstOrNull()
+    return fold != null &&
+        fold.state == FoldingFeature.State.HALF_OPENED &&
+        fold.orientation == FoldingFeature.Orientation.HORIZONTAL
+}
+
+@Composable
+fun isTableTopFromAdaptiveInfo(): Boolean = currentWindowAdaptiveInfo().windowPosture.isTabletop
+```
+
+لم يُطوَ جهاز في هذا الدرس، فالسلوك مبني على الوثائق فقط. أما تصميم الوضعيات والإدخال والقدرات عبر كل المنصات فموضوع الدرس F7 (مخطط له)؛ ويبقى هذا الدرس عند الحجم.
+
+### 8. Android 16 يغيّر القواعد على الشاشات الكبيرة
+
+في صفحة "App orientation, aspect ratio, and resizability" يقول Android: للتطبيقات التي تستهدف API 36، وعلى الشاشات التي أصغر عرض لها 600 dp فأكثر (الأجهزة اللوحية والشاشات الداخلية للأجهزة القابلة للطي الكبيرة ونوافذ سطح المكتب)، يتجاهل النظام `screenOrientation` و`resizeableActivity` و`minAspectRatio` و`maxAspectRatio` واستدعاءات `setRequestedOrientation()` التي تطلب اتجاهًا ثابتًا. والاستثناءات هي الشاشات الأصغر من 600 dp والألعاب (بعلَم `android:appCategory`) وموافقة المستخدم. وتوجد خاصية للانسحاب (opt-out) لـ API 36، وتحذّر الصفحة من أن الإطار سيزيل إمكانية الانسحاب للتطبيقات التي تستهدف API 37. باختصار: على الشاشة الكبيرة لم يعد بإمكانك قفل التطبيق على الوضع العمودي. صمّم للنافذة كلها.
+
+## See it
+
+<Mermaid
+	caption="أين يعيش كل قرار في تطبيق Compose: يُقرأ صنف الحجم مرة واحدة قرب الأعلى، والمركّبات الصغيرة لا تنظر إلا إلى المساحة التي أُعطيت لها."
+	chart={`flowchart TD
+    W[Window of the app: any size, changes while it runs] --> I[currentWindowAdaptiveInfo]
+    I --> C{width class}
+    C -->|Compact| A[bottom bar + one pane]
+    C -->|Medium| B[rail + one pane]
+    C -->|Expanded| D[rail + list + detail]
+    A --> S[Small composables]
+    B --> S
+    D --> S
+    S --> M[modifiers or BoxWithConstraints for the space they got]`}
+/>
+
+تطبيق المختبر قائمة ملاحظات. لقطة compact من هاتف فيزيائي حقيقي (Android 12، API 31) بحجمه الأصلي. ولقطتا medium وexpanded من محاكٍ (تعريف الجهاز "Resizable") ضُبطت نافذته بـ `wm size` و`wm density`. اللقطات حقيقية؛ وسطر الرأس يطبعه التطبيق نفسه. وقُصَّ شريط الحالة العلوي من لقطة الهاتف.
+
+<figure>
+	<img src={phoneShot.src} width={phoneShot.width} height={phoneShot.height} alt="تطبيق المختبر على هاتف فيزيائي: قائمة ملاحظات واحدة وشريط تنقل سفلي، وسطر رأس نصه class equals Compact, box equals 392 dp." loading="lazy" />
+	<figcaption>Compact بعرض 392 dp على الهاتف الفيزيائي: لوحة واحدة وشريط سفلي.</figcaption>
+</figure>
+
+<figure>
+	<img src={mediumShot.src} width={mediumShot.width} height={mediumShot.height} alt="تطبيق المختبر في نافذة بحجم جهاز لوحي عمودي: شريط تنقل جانبي (rail) على اليسار وقائمة ملاحظات عريضة واحدة، وسطر رأس نصه class equals Medium, box equals 700 dp." loading="lazy" />
+	<figcaption>Medium بعرض 700 dp على المحاكي: صار الشريط السفلي rail جانبيًا، ولا تزال لوحة واحدة.</figcaption>
+</figure>
+
+<figure>
+	<img src={expandedShot.src} width={expandedShot.width} height={expandedShot.height} alt="تطبيق المختبر في نافذة بحجم جهاز لوحي أفقي: شريط تنقل وقائمة ملاحظات ضيقة ولوحة تفاصيل كبيرة فارغة مكتوب فيها Pick a note، وسطر رأس نصه class equals Expanded, box equals 1097 dp." loading="lazy" />
+	<figcaption>Expanded بعرض 1097 dp على المحاكي: الشريط والقائمة ولوحة التفاصيل معًا.</figcaption>
+</figure>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['window-size-class', 'adaptive-breakpoints', 'size-qualified-resources', 'constraint-layout', 'fold-posture', 'canonical-layouts']} />
+
+كل قيمة أدناه لم تُوسَم "docs-only" قُرئت أو شُغّلت لهذا الدرس. والمخرجات المرصودة هي ما طبعته إصدارات الأدوات هذه؛ وهي غير مضمونة وقد تتغير بين الإصدارات.
+
+### قيم حقيقية من المختبر
+
+الصف الأول هاتف فيزيائي، قُرئت قيمه بأوامر قراءة فقط وشُغّل بحجمه الأصلي (بلا تجاوز). والصفوف الثلاثة الأخرى محاكٍ واحد شاشته الفيزيائية 1080 × 2400 بكثافة 420 dpi، مع تجاوزات `wm size` و`wm density` (يطبعان التجاوز بجانب القيمة الفيزيائية). وعمود الصنف هو ما سجّله التطبيق بـ `Log.i` (قُرئ بـ `adb logcat -d`)، وعمود dp محسوب (البكسلات ÷ المعامل):
+
+| النافذة | `wm size` | `wm density` | المعامل | dp | صنف العرض المسجَّل | `BoxWithConstraints` |
+|---|---|---|---|---|---|---|
+| Compact، هاتف فيزيائي (Android 12، API 31) | 1080 × 2400 | 440 | 2.75 | 392.73 × 872.73 | Compact | 392.72726 dp |
+| Compact، محاكٍ | 1080 × 2400 | 420 | 2.625 | 411.43 × 914.29 | Compact | 411.42856 dp |
+| Medium، محاكٍ | 1400 × 2100 | 320 | 2.0 | 700 × 1050 | Medium | 700.0 dp |
+| Expanded، محاكٍ | 1920 × 1200 | 280 | 1.75 | 1097.14 × 685.71 | Expanded | 1097.1428 dp |
+
+لاحظ الارتفاعات: 914 dp و1050 dp كلاهما "ارتفاع expanded" (900 dp فأكثر)، بينما 873 dp للهاتف و686 dp للنافذة expanded هما "ارتفاع medium" (من 480 إلى أقل من 900)، فالنافذة العريضة ليست بالضرورة عالية. وتجاوز `wm size` يغيّر الشاشة كلها، فيعامل النظام الشاشة كأنها بذلك الحجم. هو بديل عن جهاز لوحي حقيقي أو نافذة يُغيَّر حجمها، وليس الشيء نفسه؛ والمحاكي لم يكن جهازًا لوحيًا. وأُعيدت تجاوزات المحاكي في النهاية (`wm size reset` و`wm density reset`). أما على الهاتف فاكتفى المختبر بقراءة القيم وتثبيت تطبيقه التجريبي وتشغيله والتقاط لقطة ثم حذف التطبيق؛ ولم يضبط تجاوزًا ولم يغيّر أي إعداد. وسجّل التطبيق Compact على الهاتف، وهذا ما يتوقعه عرض 392.73 dp.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+ليس في Flutter صنف حجم نافذة مدمج. والنمط هو ما يصفه دليل Flutter في ثلاث خطوات (جرّد الخيارات، ثم قِس، ثم تفرّع): تكتب النقاط الفاصلة بنفسك. و`MediaQuery.sizeOf(context)` هو حجم نافذة التطبيق كلها، مثل صنف حجم النافذة. و`LayoutBuilder` هو المساحة المعطاة لشجرة فرعية واحدة، مثل `BoxWithConstraints`.
+
+```dart title="lib/main.dart"
+import 'package:flutter/material.dart';
+
+void main() => runApp(const MaterialApp(home: AdaptiveApp()));
+
+enum WidthClass { compact, medium, expanded }
+
+// Breakpoints are a pattern you write yourself: Flutter has no built-in WindowSizeClass.
+WidthClass widthClassOf(double widthDp) {
+  if (widthDp >= 840) return WidthClass.expanded;
+  if (widthDp >= 600) return WidthClass.medium;
+  return WidthClass.compact;
+}
+
+class AdaptiveApp extends StatelessWidget {
+  const AdaptiveApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // MediaQuery.sizeOf: the size of the whole app window (like the window size class).
+    final windowWidth = MediaQuery.sizeOf(context).width;
+    final widthClass = widthClassOf(windowWidth);
+    debugPrint('MediaQuery.sizeOf -> $windowWidth dp -> $widthClass');
+    return Scaffold(
+      // LayoutBuilder: the space given to THIS subtree (like BoxWithConstraints).
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          debugPrint('LayoutBuilder   -> ${constraints.maxWidth} dp');
+          return switch (widthClass) {
+            WidthClass.compact => const Center(child: Text('bottom bar + one pane')),
+            WidthClass.medium => const Center(child: Text('rail + one pane')),
+            WidthClass.expanded => const Center(child: Text('rail + list + detail')),
+          };
+        },
+      ),
+    );
+  }
+}
+```
+
+ويضبط اختبار الـ widget أدناه النوافذ الثلاث نفسها بالحجم الفيزيائي والنسبة، كما في الدرس A26:
+
+```dart title="test/adaptive_test.dart"
+import 'package:adaptive_flutter_lab/main.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  // The same three windows as the Android lab: physical pixels and density.
+  final windows = <String, (Size, double)>{
+    'compact  1080x2400 @2.625': (const Size(1080, 2400), 2.625),
+    'medium   1400x2100 @2.0': (const Size(1400, 2100), 2.0),
+    'expanded 1920x1200 @1.75': (const Size(1920, 1200), 1.75),
+  };
+  for (final entry in windows.entries) {
+    testWidgets(entry.key, (tester) async {
+      tester.view.physicalSize = entry.value.$1;
+      tester.view.devicePixelRatio = entry.value.$2;
+      addTearDown(tester.view.reset);
+      debugPrint('--- ${entry.key}');
+      await tester.pumpWidget(const MaterialApp(home: AdaptiveApp()));
+      final expected = widthClassOf(entry.value.$1.width / entry.value.$2);
+      expect(find.byType(AdaptiveApp), findsOneWidget);
+      debugPrint('expected class: $expected');
+    });
+  }
+}
+```
+
+وطبع هذا مع Flutter 3.44.9 وDart 3.12.2 (غير مضمون؛ وقد يتغير بين الإصدارات):
+
+```text title="flutter test output"
+--- compact  1080x2400 @2.625
+MediaQuery.sizeOf -> 411.42857142857144 dp -> WidthClass.compact
+LayoutBuilder   -> 411.42857142857144 dp
+expected class: WidthClass.compact
+--- medium   1400x2100 @2.0
+MediaQuery.sizeOf -> 700.0 dp -> WidthClass.medium
+LayoutBuilder   -> 700.0 dp
+expected class: WidthClass.medium
+--- expanded 1920x1200 @1.75
+MediaQuery.sizeOf -> 1097.142857142857 dp -> WidthClass.expanded
+LayoutBuilder   -> 1097.142857142857 dp
+expected class: WidthClass.expanded
+```
+
+الأرقام تساوي أرقام مختبر Android، وهذه هي فائدة العمل بوحدة dp. والاختبار لا يتحقق من أي تخطيط بُني (إنه يطبع الصنف)؛ والمهمة أدناه تطلب منك إضافة ذلك.
+
+أما الحزمة `flutter_adaptive_scaffold` (scaffold جاهز للتنقل التكيفي من فريق Flutter في مستودع `packages`) فهي موسومة **discontinued** (متوقفة) على pub.dev بلا بديل مسمّى (قُرئ من واجهة pub.dev البرمجية في 2026-11-13؛ وآخر إصدار 0.3.3+1 نُشر في 2025-05-06). فلا تبدأ كودًا جديدًا عليها؛ والنمط أعلاه (`switch` على نقطتك الفاصلة) هو ما يعلّمه دليل Flutter. <Verify note="why it was discontinued was not found" />
+
+</TabItem>
+<TabItem label="Android (Compose)">
+
+تطبيق المختبر مشروع تجريبي خارج مستودع lnastaqim. والإصدارات مثبّتة بدقة، وقُرئت من مستودع Maven التابع لـ Google في 2026-11-13:
+
+```kotlin title="app/build.gradle.kts (excerpt)"
+dependencies {
+    val bom = platform("androidx.compose:compose-bom:2025.12.01")
+    implementation(bom)
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
+    implementation("androidx.compose.material3.adaptive:adaptive:1.2.0")
+    implementation("androidx.window:window:1.5.0")
+    implementation("androidx.activity:activity-compose:1.12.0")
+}
+```
+
+المقتطفات في الخطوات أعلاه هي قلب التطبيق: `rememberWidthClass()` والـ `when`. وسطر الرأس الذي يطبع الصنف وعرض الصندوق هو:
+
+```kotlin title="MainActivity.kt (excerpt)"
+BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+    // BoxWithConstraints gives the space of THIS box; the size class describes the whole window.
+    val boxWidthDp = maxWidth.value
+    Log.i("AdaptiveLab", "widthClass=$widthClass boxMaxWidth=${boxWidthDp}dp")
+```
+
+<Callout type="gotcha" title="أحدث المكتبات لم تُبنَ بأدوات المستودع">
+استعملت أول محاولة في المختبر أحدث Compose BOM مستقر (2026.09.00). وفشل البناء: مكتبات Compose 1.12.1 "require Android Gradle plugin 9.1.0 or higher" وأبلغ البناء أن أقصى compileSdk موصى به لـ AGP 8.13.2 هو 36. فاستعمل المختبر بعدها BOM أقدم هو 2025.12.01 (Compose UI 1.10.0 وMaterial 3 1.4.0) مع AGP 8.13.2 وKotlin 2.3.20 وGradle 8.14.6 وcompileSdk 36 نفسها، فنجح البناء. وإن نسخت هذا المختبر إلى مشروع فانظر أي AGP وcompileSdk يطلبه كل إصدار مكتبة قبل أن ترفع أي شيء.
+</Callout>
+
+</TabItem>
+<TabItem label="iOS">
+
+لم يُشغَّل أي كود iOS في هذا الدرس. ومقابلات iOS (قيود Auto Layout وأولوياتها، وأصناف الحجم عبر `UITraitCollection` وقيمة البيئة `horizontalSizeClass` في SwiftUI، و`ViewThatFits` و`GeometryReader` و`NavigationSplitView` والمنطقة الآمنة) موضوع الدرس D12 (مخطط له)، حيث يُتحقَّق من كل اسم وإصدار iOS الخاص به ويُشغَّل على المحاكي. والأسماء هنا من الذاكرة وغير متحقق منها. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="MediaQuery.of(context).size هي الطريقة القديمة">
+يقول دليل Flutter إن `MediaQuery.of` قد تضلّل لأن التطبيق قد يكون في نافذة صغيرة على شاشة كبيرة، ويوصي بـ `MediaQuery.sizeOf` (وهي أيضًا لا تعيد البناء إلا حين يتغير الحجم لا حين تتغير بيانات `MediaQuery` الأخرى؛ وهذا الجزء الثاني فهمنا لواجهة البرمجة ولم يُشغَّل). وليست أي منهما حجم الجهاز. كلتاهما تعطيان نافذة التطبيق، وهذا ما تريده.
+</Callout>
+
+<Callout type="pitfall" title="حزمة التحجيم ليست استراتيجية تخطيط">
+تضرب `flutter_screenutil` كل رقم في عرض النافذة مقسومًا على عرض التصميم. وفي نافذة 1097 dp وعرض تصميم 411.5 يكون المعامل 2.67، فيصير padding بقيمة 16 dp نحو 43 dp وتحتفظ البطاقة بنسب الهاتف على عرض الجهاز اللوحي (حساب من وصف الحزمة في الدرس A26؛ ولم يُشغَّل على جهاز لوحي). هي تكبّر تصميم هاتف واحد أو تصغّره؛ ولا تختار بين شريط سفلي وrail. وهذا الاختيار هو الشق التكيفي.
+</Callout>
+
+<Callout type="gotcha" title="يعيد Compose التركيب عند تغير الصنف، ويعيد Flutter البناء">
+في الأداتين يجعل تغيير حجم النافذة الكود يعمل من جديد بالحجم الجديد، فلا حاجة إلى إعادة تشغيل. وعلى Android لا يصح هذا إلا لأن الـ activity لا تُعاد إنشاؤها: تبقي تطبيقات Compose عادةً على الافتراضي (يعيد النظام إنشاء الـ activity ويستعيد `rememberSaveable` الحالة)، بينما يعلن قالب Flutter `configChanges` فتبقى الـ activity. والاختياران في اللقطة أدناه.
+</Callout>
+
+<RepoSnapshot keys={['size_handling_usage']} />
+
+ملاحظتا قراءة، لا تقريرا عيوب. الأولى: يقفل التطبيق على الوضع العمودي من Dart. وفي مصدر Flutter 3.44.9 المحلي ينفّذ `PlatformPlugin` في المحرك ذلك بـ `activity.setRequestedOrientation(...)`، و`targetSdkVersion` الافتراضي في Flutter في ذلك الـ SDK هو 36. ومع صفحة Android 16 (الخطوة 8) فقراءتنا أن القفل العمودي سيُتجاهل على الجهاز اللوحي أو الشاشة الداخلية لجهاز قابل للطي كبير أو نافذة سطح مكتب، وسيُعطى التطبيق نافذة عريضة. لم يُشغَّل شيء على جهاز لوحي؛ والقراءة مأخوذة من حقيقتين تُحقق منهما لا من اختبار. والثانية: ليس في التطبيق نقاط فاصلة: الأحجام تتبع عرض النافذة عبر `flutter_screenutil`، ولا يوجد تفرّع يختار تخطيطًا آخر.
+
+## Run it yourself
+
+**Flutter**: أنشئ مشروعًا تجريبيًا خارج المستودع (`flutter create --empty --platforms=android --project-name adaptive_flutter_lab adaptive_flutter_lab`)، وضع الملفين أعلاه في `lib/main.dart` و`test/adaptive_test.dart`، ثم شغّل `flutter analyze` و`flutter test`. وغيّر الأحجام إلى نافذة من اختيارك.
+
+**Android**: أنشئ مشروع Compose تجريبيًا (ليس lnastaqim)، وأضف التبعيات أعلاه، واكتب `rememberWidthClass()` والـ `when`. في Android Studio اختر تعريف الجهاز "Resizable (Experimental)" (وجده المختبر في `avdmanager list device`) وثبّت system image. وبسطر الأوامر يغيّر `adb shell wm size 1400x2100` و`adb shell wm density 320` نافذة المحاكي؛ ويطبع `adb logcat -d -s AdaptiveLab` سجلّك؛ ويلتقط `adb exec-out screencap -p` لقطة (وعلى هذا المحاكي لزم `-d <display id>` لأن له شاشتين). وشغّل `adb shell wm size reset` و`adb shell wm density reset` في النهاية. ولا تشغّل `wm size` برقم على هاتف تستعمله.
+
+**iOS**: الدرس D12 (مخطط له).
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="سمِّ الصنف">
+احسب العرض بوحدة dp وصنف العرض لثلاث نوافذ: 1080 بكسلًا بكثافة 420 dpi، و1600 بكسل بكثافة 240 dpi، و2560 بكسلًا بكثافة 320 dpi.
+
+<Criteria>
+- استعملت dp = px × 160 ÷ dpi لكل نافذة.
+- سمّيت Compact أو Medium أو Expanded بنقطتي 600 dp و840 dp، وقلت ما سيكون صنف "large" لو استعملت جدول الأصناف الخمسة.
+- قلت في جملة واحدة لماذا لا يدخل نوع الجهاز في الجواب.
+</Criteria>
+
+<Hint>1080 × 160 ÷ 420 = 411.43. اقسم الناتج على 160 لتحصل على المعامل، أو طبّق الصيغة مرة أخرى.</Hint>
+
+<Solution>
+1080 بكسلًا بكثافة 420 dpi تساوي 411.43 dp، أي Compact. و1600 بكسل بكثافة 240 dpi تساوي 1600 × 160 ÷ 240 = 1066.67 dp، أي Expanded (من 840 إلى أقل من 1200). و2560 بكسلًا بكثافة 320 dpi تساوي 1280 dp، أي Expanded في الكود ذي الأصناف الثلاثة، وLarge في جدول الأصناف الخمسة (من 1200 إلى أقل من 1600). الصنف يعتمد على النافذة التي أُعطيت للتطبيق لا على نوع الجهاز: فالجهاز اللوحي نفسه في تقسيم الشاشة قد يكون Medium.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="ترتيب رابع للنوافذ المتوسطة العالية">
+في مشروع Compose تجريبي خاص بك ابنِ شاشة الملاحظات من هذا الدرس، ثم أضف ترتيبًا رابعًا: حين يكون صنف العرض Medium وصنف الارتفاع Expanded (استعمل `isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_EXPANDED_LOWER_BOUND)`) اعرض القائمة فوق منطقة التفاصيل. والتقط ثلاث لقطات شاشة.
+
+<Criteria>
+- تُظهر اللقطات الثلاث العروض الثلاثة من المختبر (أو ثلاثة من اختيارك)، وفي كل منها الصنف مطبوع.
+- تبقى الملاحظة المختارة بعد تغيير حجم النافذة دون نقرة.
+- سجّلت الصنف وقرأته بـ `adb logcat -d`.
+- أعدت `wm size` و`wm density` إلى وضعهما.
+</Criteria>
+
+<Hint>ضع الحالة الجديدة قبل حالة Medium في الـ `when`، أو اختبر الارتفاع داخل فرع Medium. وأبقِ `selectedId` في `rememberSaveable` فوق الـ `when`.</Hint>
+
+<Solution>
+شكل واحد يعمل: داخل فرع Medium، `if (sizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_EXPANDED_LOWER_BOUND)) Column { NoteList(...Modifier.weight(1f)); Detail(...Modifier.weight(1f)) } else ListOrDetail(...)`. عند 700 × 1050 dp يكون الارتفاع Expanded فيظهر التقسيم؛ وعند 700 × 500 dp لا يظهر. وتبقى الحالة لأنها مرفوعة فوق الفرع.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="نقطة التفرّع نفسها في Flutter مع تحقق">
+انقل التخطيط ثلاثي الاتجاهات إلى Flutter في مشروع تجريبي. استعمل `MediaQuery.sizeOf` للصنف و`LayoutBuilder` داخل لوحة التفاصيل ليقرر كم عمودًا من البطاقات تعرض. واكتب اختبار widget يتحقق من أي تخطيط بُني، للنوافذ الثلاث في هذا الدرس.
+
+<Criteria>
+- يضبط اختبارك `tester.view.physicalSize` و`devicePixelRatio` ويستعمل `find.text` (أو مفاتيح) للتحقق من تخطيط كل نافذة.
+- يفشل الاختبار حين تغيّر نقطة من 840 إلى 1200.
+- تشرح أيّ القياسين هو النافذة وأيّهما هو المساحة المحلية.
+</Criteria>
+
+<Hint>أعطِ كل فرع `Key` مختلفًا. واستدعِ `addTearDown(tester.view.reset)` حتى لا تتسرب إعدادات العرض إلى الاختبار التالي.</Hint>
+
+<Solution>
+`MediaQuery.sizeOf` هو النافذة كلها ويقود الصنف (الـ rail أو الشريط السفلي). أما `LayoutBuilder` داخل لوحة التفاصيل فيستلم عرض تلك اللوحة فقط، فعدد الأعمدة يتبع اللوحة لا النافذة. وتغيير 840 إلى 1200 ينقل نافذة 1097 dp إلى Medium، فيفشل التحقق الخاص بالتخطيط expanded، وهذا ما يجب أن يفعله الاختبار الجيد.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="نافذة عرضها 1080 بكسلًا بكثافة 420 dpi. أي صنف عرض هي، بالنقاط الثلاث في المختبر؟"
+	options={['Compact', 'Medium', 'Expanded', 'يعتمد على كون الجهاز لوحيًا']}
+	answer={0}
+	explain="1080 × 160 ÷ 420 = 411.43 dp، أي أقل من 600 dp. والصنف لا يعتمد أبدًا على نوع الجهاز."
+/>
+<Question
+	id="q2"
+	prompt="بحسب دليل Android، ما الفرق بين التصميم responsive وadaptive؟"
+	options={['responsive للهواتف وadaptive للأجهزة اللوحية', 'responsive يجري تعديلات صغيرة تملأ المساحة؛ وadaptive يستبدل تخطيطًا بآخر', 'responsive يستعمل ConstraintLayout وadaptive يستعمل Compose', 'لا فرق في أي دليل']}
+	answer={1}
+	explain="يقول الدليل إن التغييرات تتراوح من تعديلات صغيرة تملأ المساحة (responsive) إلى استبدال تخطيط بآخر كليًا (adaptive)."
+/>
+<Question
+	id="q3"
+	prompt="لماذا توصي صفحة ConstraintLayout في Compose بتخطيطات أخرى للمفاهيم نفسها؟"
+	options={['أُزيل ConstraintLayout من Android', 'كانت الهرمية المسطحة مكسب أداء في الـ Views، لكن Compose يتعامل مع الهرميات العميقة بكفاءة', 'لا يعمل ConstraintLayout داخل Compose', 'يعمل على الأجهزة اللوحية فقط']}
+	answer={1}
+	explain="تقول الصفحة إن فائدة الهرمية المسطحة ليست مشكلة في Compose، فلا فائدة كبيرة من ConstraintLayout."
+/>
+<Question
+	id="q4"
+	prompt="أي أداة تصف المساحة المعطاة لمركّب واحد لا للنافذة كلها؟"
+	options={['WindowSizeClass', 'BoxWithConstraints', 'مؤهِّل المورد layout-sw600dp', 'WindowInfoTracker']}
+	answer={1}
+	explain="يكشف BoxWithConstraints قيود صندوقه هو. وينبّه الدليل إلى كلفته: فهو يؤجّل التركيب إلى مرحلة التخطيط."
+/>
+<Question
+	id="q5"
+	prompt="في Flutter، ما الذي يؤدي دور صنف حجم النافذة؟"
+	options={['نوع WindowSizeClass مدمج', 'نقاط فاصلة تكتبها بنفسك وتطبقها على MediaQuery.sizeOf', 'الحزمة flutter_adaptive_scaffold وهي الطريقة الموصى بها', 'devicePixelRatio']}
+	answer={1}
+	explain="لا صنف مدمجًا في Flutter. ويعرض دليل Flutter نمط القياس ثم التفرّع، والحزمة flutter_adaptive_scaffold موسومة discontinued على pub.dev."
+/>
+<Question
+	id="q6"
+	prompt="تطبيق يستهدف API 36 ويقفل على الوضع العمودي. ماذا تقول صفحة Android 16 يحدث على شاشة أصغر عرض لها 600 dp فأكثر؟"
+	options={['يُحترم القفل', 'يتجاهل النظام قيود الاتجاه ونسبة العرض إلى الارتفاع وقابلية تغيير الحجم', 'يُمنع التطبيق من التثبيت', 'الألعاب وحدها تتأثر']}
+	answer={1}
+	explain="تسرد الصفحة screenOrientation وresizeableActivity ونسبتي العرض إلى الارتفاع وsetRequestedOrientation() على أنها مُتجاهَلة على تلك الشاشات، مع استثناءات مثل الألعاب والشاشات الأصغر من 600 dp."
+/>
+</Quiz>
+
+## Further reading
+
+- [Screen compatibility overview (Android)](https://developer.android.com/guide/practices/screens_support)
+- [Support different display sizes (Android, Compose)](https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes)
+- [Use window size classes (Android, Compose)](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes)
+- [Canonical layouts (Android, Compose)](https://developer.android.com/develop/ui/compose/layouts/adaptive/canonical-layouts)
+- [Make your app fold aware (Android)](https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware)
+- [App orientation, aspect ratio, and resizability (Android)](https://developer.android.com/develop/ui/compose/layouts/adaptive/app-orientation-aspect-ratio-resizability)
+- [Responsive/adaptive design with views (Android)](https://developer.android.com/develop/ui/views/layout/responsive-adaptive-design-with-views)
+- [Build a responsive UI with ConstraintLayout (Android)](https://developer.android.com/develop/ui/views/layout/constraint-layout)
+- [ConstraintLayout in Compose (Android)](https://developer.android.com/develop/ui/compose/layouts/constraintlayout)
+- [Jetpack WindowManager releases (Android)](https://developer.android.com/jetpack/androidx/releases/window)
+- [Compose Material 3 Adaptive releases (Android)](https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive)
+- [Adaptive and responsive design in Flutter](https://docs.flutter.dev/ui/adaptive-responsive)
+- [General approach to adaptive apps (Flutter)](https://docs.flutter.dev/ui/adaptive-responsive/general)
+- [flutter_adaptive_scaffold (pub.dev)](https://pub.dev/packages/flutter_adaptive_scaffold)
+
+## Feeds into
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، تبني الغلاف ذا التبويبات الخمسة. وهذا الدرس هو الفحص الذي تجريه عليه: اقرأ صنف حجم النافذة مرة واحدة في الأعلى، واختر منه شريطًا سفليًا أو rail، وأبقِ التبويب المختار في حالة فوق ذلك الاختيار حتى لا يفقد تغيير الحجم أو التدوير أو الطي مكان المستخدم. وهو أيضًا سبب ألا تقفل تطبيق Android على الوضع العمودي وتأمل: فعلى الشاشة الكبيرة مع API 36 لن يسمح لك النظام.
+</FeedsInto>

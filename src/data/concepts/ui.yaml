@@ -283,3 +283,219 @@
     - https://docs.flutter.dev/ui/accessibility/accessibility-testing
     - https://developer.android.com/guide/topics/ui/accessibility/principles
     - https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html
+
+- id: pixel-density
+  area: ui
+  flutter: "MediaQuery.devicePixelRatio / View.of(context).devicePixelRatio: device pixels per logical pixel"
+  android: "DisplayMetrics.densityDpi (dots per inch) and the density buckets mdpi 160, hdpi 240, xhdpi 320, xxhdpi 480, xxxhdpi 640"
+  ios: "UIScreen.scale (1x, 2x or 3x) and UIScreen.nativeScale; nativeBounds is the size in pixels"
+  notes_en: "How many physical pixels sit in one logical unit. Android names it as dots per inch with 160 as the baseline; iOS as a scale factor of 1, 2 or 3 (Apple says one point can be four or nine pixels); Flutter as a ratio that may be fractional, for example 3.5 on a Nexus 6 (Flutter's API page). On the lab emulator the ratio is 420 / 160 = 2.625."
+  notes_ar: "كم بكسلًا فيزيائيًا في الوحدة المنطقية الواحدة. يسمّيه Android نقاطًا في البوصة وخط الأساس 160؛ ويسمّيه iOS معامل تحجيم 1 أو 2 أو 3 (تقول Apple إن النقطة الواحدة قد تمثلها أربعة أو تسعة بكسلات)؛ ويسمّيه Flutter نسبة قد تكون كسرية، مثل 3.5 في Nexus 6 (صفحة API في Flutter). وفي المحاكي المستعمل في المختبر النسبة 420 / 160 = 2.625."
+  status: stable
+  lessonSlug: fundamentals/screen-density-and-scaling
+  repo: "lib/main.dart (ScreenUtilInit), lib/features/quran/presentation/widgets/pixel_snapped_page.dart"
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/training/multiscreen/screendensities
+    - https://developer.android.com/reference/android/util/DisplayMetrics
+    - https://developer.apple.com/documentation/uikit/uiscreen/scale
+    - https://api.flutter.dev/flutter/dart-ui/FlutterView/devicePixelRatio.html
+
+- id: density-independent-units
+  area: ui
+  flutter: "logical pixels: every size in a widget (double) is in logical pixels; sp-like text scaling comes from MediaQuery.textScaler"
+  android: "dp (density-independent pixels, 1 dp = 1 px at 160 dpi) for sizes, sp (dp scaled by the user's font size) for text"
+  ios: "points: layout is measured in points, and UIScreen.bounds is in points"
+  notes_en: "A unit that keeps a size roughly the same physical size across screens. Android's page says dp is relative to a 160 dpi screen where 1 dp is roughly 1 px, and sp is like dp but also scaled by the user's font size preference. Apple says the default logical coordinate space is measured in points. Flutter's documentation calls the logical pixel 'device-independent or resolution-independent'. The three units are close in size but not the same unit: the lab shows 411.43 dp on the emulator versus 402 pt on an iPhone 17 Pro."
+  notes_ar: "وحدة تُبقي المقاس متقاربًا في الحجم الفيزيائي عبر الشاشات. تقول صفحة Android إن الـ dp نسبي إلى شاشة 160 dpi يساوي فيها 1 dp تقريبًا 1 px، وإن الـ sp مثل dp لكنه يتأثر أيضًا بتفضيل المستخدم لحجم الخط. وتقول Apple إن فضاء الإحداثيات المنطقي الافتراضي يُقاس بالنقاط (points). وتصف وثائق Flutter البكسل المنطقي بأنه «مستقل عن الجهاز أو عن الدقة». الوحدات الثلاث متقاربة الحجم لكنها ليست وحدة واحدة: يُظهر المختبر 411.43 dp في المحاكي مقابل 402 نقطة في iPhone 17 Pro."
+  status: stable
+  lessonSlug: fundamentals/screen-density-and-scaling
+  repo: "lib/main.dart (ScreenUtilInit designSize)"
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/guide/topics/resources/more-resources
+    - https://developer.android.com/training/multiscreen/screendensities
+    - https://developer.apple.com/documentation/uikit/uiscreen/scale
+    - https://api.flutter.dev/flutter/dart-ui/FlutterView/devicePixelRatio.html
+
+- id: asset-scale-variants
+  area: ui
+  flutter: "resolution-aware images: assets/2.0x/name.png next to assets/name.png; Flutter picks by devicePixelRatio"
+  android: "density-qualified resource folders: drawable-mdpi, -hdpi, -xhdpi, -xxhdpi, -xxxhdpi (3:4:6:8:12:16 ratio), nodpi, anydpi for vectors"
+  ios: "asset catalog image sets with 1x, 2x and 3x slots (name@2x.png)"
+  notes_en: "Ship the same bitmap at several sizes and let the platform pick one. Android's page gives the 3:4:6:8:12:16 ratio between the six primary densities (a 48x48 mdpi icon becomes 72, 96, 144 and 192 pixels). Flutter's page says that on a device pixel ratio of 1.8 the 2.0x asset is chosen and on 2.7 the 3.0x asset. The iOS slots are read from the app's own Contents.json files in the lab, and Apple's selection rules were not opened."
+  notes_ar: "اشحن الصورة نفسها بعدة أحجام ودع المنصة تختار واحدة. تعطي صفحة Android النسبة 3:4:6:8:12:16 بين الكثافات الست الأساسية (أيقونة mdpi حجمها 48x48 تصبح 72 و96 و144 و192 بكسلًا). وتقول صفحة Flutter إنه عند نسبة بكسلات 1.8 يُختار أصل 2.0x وعند 2.7 يُختار أصل 3.0x. أما خانات iOS فقُرئت من ملفات Contents.json في التطبيق نفسه في المختبر، ولم تُفتح قواعد الاختيار عند Apple."
+  status: stable
+  lessonSlug: fundamentals/screen-density-and-scaling
+  repo: "android/app/src/main/res, ios/Runner/Assets.xcassets"
+  verified_on: 2026-11-13
+  verify: [ios]
+  sources:
+    - https://developer.android.com/training/multiscreen/screendensities
+    - https://developer.android.com/guide/topics/resources/providing-resources
+    - https://docs.flutter.dev/ui/assets/assets-and-images
+
+# Added 2026-11-13 for lesson C12 (responsive-adaptive-android). The iOS side is checked in lesson D12.
+- id: window-size-class
+  area: ui
+  flutter: "no built-in type; you write the breakpoints yourself on MediaQuery.sizeOf(context).width"
+  android: "WindowSizeClass from androidx.window.core.layout, read with currentWindowAdaptiveInfo().windowSizeClass in androidx.compose.material3.adaptive"
+  ios: "horizontalSizeClass and verticalSizeClass on UITraitCollection (UIKit) and as SwiftUI environment values, @Environment(\\.horizontalSizeClass): two classes per axis, compact and regular"
+  notes_en: "A named breakpoint on the width or height of the app window, not of the device. Android has five width classes (compact under 600 dp, medium to 840, expanded to 1200, large to 1600, extra large above) and three height classes; the class changes while the app runs. Flutter leaves the breakpoints to you. iOS size classes have only two values per axis, compact and regular, and Apple says they depend on device type, configuration and state (full screen, Slide Over, mirrored), not on the device alone (lesson D12)."
+  notes_ar: "اسم لنقطة فاصلة على عرض نافذة التطبيق أو ارتفاعها، لا على الجهاز. لدى Android خمسة أصناف للعرض (compact أقل من 600 dp، medium حتى 840، expanded حتى 1200، large حتى 1600، وextra large فوق ذلك) وثلاثة للارتفاع، ويتغير الصنف أثناء تشغيل التطبيق. أما Flutter فيترك النقاط الفاصلة لك. وفي iOS قيمتان فقط لكل محور، compact وregular، وتقول Apple إنهما تعتمدان على نوع الجهاز وإعداده وحالته (ملء الشاشة أو Slide Over أو النسخ المعكوس) لا على الجهاز وحده (الدرس D12)."
+  since: { android: "window size classes: Material guidance; the large and extra-large classes are newer (see the lesson)" }
+  status: stable
+  lessonSlug: android/responsive-adaptive-android
+  repo: "lib/main.dart"
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes
+    - https://developer.android.com/jetpack/androidx/releases/compose-material3-adaptive
+    - https://docs.flutter.dev/ui/adaptive-responsive/general
+    - https://developer.apple.com/documentation/swiftui/environmentvalues/horizontalsizeclass
+    - https://developer.apple.com/documentation/uikit/uiuserinterfacesizeclass
+    - https://developer.apple.com/design/human-interface-guidelines/layout
+
+- id: adaptive-breakpoints
+  area: ui
+  flutter: "switch on your own breakpoint: MediaQuery.sizeOf for the window, LayoutBuilder for the space of one subtree"
+  android: "when over window size class in the app-level composable; BoxWithConstraints (maxWidth) for one composable"
+  ios: "ViewThatFits (first child that fits), GeometryReader (the size given to a view) and the horizontalSizeClass environment value"
+  notes_en: "Choosing a different layout from the space available. Android says to decide from window metrics, never from hardware values, and to change the big layout only in the app-level and content-level composables. BoxWithConstraints defers composition to the layout phase, which has a cost. Flutter's guide teaches the same three steps: abstract, measure, branch."
+  notes_ar: "اختيار تخطيط مختلف بحسب المساحة المتاحة. يقول Android أن تقرّر من قياسات النافذة لا من قيم العتاد، وأن تغيّر التخطيط الكبير في المركّبات على مستوى التطبيق والمحتوى فقط. ويؤجّل BoxWithConstraints التركيب إلى مرحلة التخطيط، وهذا له كلفة. ويعلّم دليل Flutter الخطوات الثلاث نفسها: التجريد ثم القياس ثم التفرّع."
+  status: stable
+  lessonSlug: android/responsive-adaptive-android
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/adaptive/support-different-display-sizes
+    - https://docs.flutter.dev/ui/adaptive-responsive/general
+    - https://developer.apple.com/documentation/swiftui/viewthatfits
+    - https://developer.apple.com/documentation/swiftui/geometryreader
+
+- id: size-qualified-resources
+  area: ui
+  flutter: "no equivalent: layout is chosen in Dart code; asset variants use 2.0x and 3.0x folders only for pixel ratio"
+  android: "res/layout-sw600dp/, layout-w840dp/ (alternative resources picked by the system); Compose chooses layout in code instead"
+  ios: "no size-qualified layout files; size classes are read in the storyboard or in code (not checked here)"
+  notes_en: "Alternative layout files chosen by a qualifier on the screen, as in the View system. The smallest-width qualifier is the smaller side of the display and does not change on rotation. The Compose pages do not mention qualifiers; the reason for the shift is the lesson's own reading, not Android's statement."
+  notes_ar: "ملفات تخطيط بديلة يختارها النظام بحسب مؤهِّل على الشاشة، كما في نظام الـ Views. مؤهِّل أصغر عرض هو الضلع الأصغر للشاشة ولا يتغير مع التدوير. لا تذكر صفحات Compose المؤهِّلات؛ وسبب الانتقال قراءة هذا الدرس وليس تصريحًا من Android."
+  verify: [ios]
+  status: legacy
+  lessonSlug: android/responsive-adaptive-android
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/develop/ui/views/layout/responsive-adaptive-design-with-views
+
+- id: constraint-layout
+  area: ui
+  flutter: "Stack with Positioned, Align, or a custom layout; no ConstraintLayout in the framework"
+  android: "ConstraintLayout (Views) and constraintlayout-compose (createRefs, constrainAs); the Compose page recommends other layouts"
+  ios: "Auto Layout: NSLayoutConstraint (linear equations with priorities 1 to 1000), content hugging and compression resistance priorities on UIView"
+  notes_en: "A layout that places children by relations to each other and to the parent. In Views it was recommended because a flat hierarchy was faster than nested views; the Compose page says that is not a concern in Compose, so it is not as beneficial. Chains, guidelines and barriers exist in both versions."
+  notes_ar: "تخطيط يضع العناصر بعلاقات بينها وبين الأب. في الـ Views كان موصى به لأن الهرمية المسطحة أسرع من الـ views المتداخلة؛ وتقول صفحة Compose إن هذا ليس مشكلة في Compose فلا فائدة كبيرة منه. والسلاسل والخطوط الإرشادية والحواجز موجودة في النسختين."
+  verify: [flutter]
+  status: stable
+  lessonSlug: android/responsive-adaptive-android
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/constraintlayout
+    - https://developer.android.com/develop/ui/views/layout/constraint-layout
+    - https://developer.apple.com/documentation/uikit/nslayoutconstraint
+
+- id: fold-posture
+  area: ui
+  flutter: "MediaQuery.displayFeaturesOf(context) and DisplayFeature (hinge bounds and state); not run in this lesson"
+  android: "WindowInfoTracker and FoldingFeature (state, orientation, occlusionType, isSeparating); collectFoldingFeaturesAsState() and windowPosture.isTabletop in material3-adaptive"
+  ios: "no folding devices; not applicable"
+  notes_en: "The hinge of a folding device as a layout input. The tabletop posture is a half-opened fold with a horizontal hinge. The Android calls compile in the lab; no fold event was run. The Flutter side was not opened and is marked for checking."
+  notes_ar: "مفصلة الجهاز القابل للطي كمُدخل للتخطيط. وضع الطاولة (tabletop) هو طي نصف مفتوح بمفصلة أفقية. استدعاءات Android تُترجم في المختبر ولم يُجرَّب حدث طي. ولم تُفتح جهة Flutter وهي معلَّمة للتحقق."
+  verify: [flutter, ios]
+  status: stable
+  lessonSlug: android/responsive-adaptive-android
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/adaptive/foldables/make-your-app-fold-aware
+
+- id: canonical-layouts
+  area: ui
+  flutter: "no built-in scaffold; flutter_adaptive_scaffold is discontinued on pub.dev; write the switch yourself"
+  android: "list-detail, supporting pane and feed; ListDetailPaneScaffold and SupportingPaneScaffold in material3-adaptive"
+  ios: "NavigationSplitView (two or three columns; collapses into a stack at narrow sizes), iOS 16 and later"
+  notes_en: "Three proven layouts: list-detail (two panes at expanded width, one at medium and compact), supporting pane (main content about two thirds, a secondary pane that only makes sense with it) and feed (a grid of equal items). The scaffold names come from the Android page; the lab wrote list-detail by hand."
+  notes_ar: "ثلاثة تخطيطات مجرَّبة: list-detail (لوحتان عند العرض expanded ولوحة واحدة عند medium وcompact)، وsupporting pane (المحتوى الرئيسي نحو ثلثين ولوحة ثانوية لا معنى لها دونه)، وfeed (شبكة عناصر متساوية). أسماء الـ scaffold من صفحة Android؛ وكتب المختبر list-detail يدويًا."
+  status: stable
+  lessonSlug: android/responsive-adaptive-android
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/adaptive/canonical-layouts
+    - https://pub.dev/packages/flutter_adaptive_scaffold
+    - https://developer.apple.com/documentation/swiftui/navigationsplitview
+
+# Added 2026-11-13 for lesson D12 (responsive-adaptive-ios).
+- id: view-that-fits
+  area: ui
+  flutter: "no built-in equivalent: write a LayoutBuilder that picks the first child whose width fits, or FittedBox/Wrap for simple cases"
+  android: "no built-in equivalent: BoxWithConstraints with an if/else on maxWidth"
+  ios: "ViewThatFits(in: .horizontal) { ... } (SwiftUI, iOS 16+): shows the first child whose ideal size fits the proposed size"
+  notes_en: "A container that tries its children in the order you give (usually largest to smallest) and shows the first whose ideal size on the chosen axes fits. Apple's page says it evaluates the ideal size, so a Text with lineLimit(1) asks for its whole line. Unlike LayoutBuilder you do not write the breakpoint; the content decides. It is for one subtree such as a row, not for choosing between a tab bar and a sidebar."
+  notes_ar: "حاوية تجرّب أبناءها بالترتيب الذي تعطيه (عادة من الأكبر إلى الأصغر) وتعرض أول ابن يتسع حجمه المثالي (ideal size) على المحور المختار. تقول صفحة Apple إنها تقيّم الحجم المثالي، فالنص ذو lineLimit(1) يطلب سطره كاملًا. وخلافًا لـ LayoutBuilder لا تكتب أنت نقطة التفرّع؛ المحتوى هو الذي يقرّر. تصلح لشجرة فرعية واحدة كصف في قائمة، لا للاختيار بين شريط تبويب وشريط جانبي."
+  verify: [flutter, android]
+  since: { ios: "iOS 16.0" }
+  status: stable
+  lessonSlug: ios/responsive-adaptive-ios
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.apple.com/documentation/swiftui/viewthatfits
+
+- id: safe-area
+  area: ui
+  flutter: "SafeArea widget and MediaQuery padding / viewPadding / viewInsets (SafeArea reads them)"
+  android: "WindowInsets (systemBars, displayCutout, ime) with Modifier.safeDrawingPadding(); enableEdgeToEdge()"
+  ios: "safe area: UIView.safeAreaInsets and safeAreaLayoutGuide (UIKit); SwiftUI safeAreaInset, safeAreaPadding (iOS 17+) and ignoresSafeArea"
+  notes_en: "The part of a window not covered by a hardware feature or a bar. Apple's HIG says respecting it keeps the Dynamic Island and system UI from obstructing content. In SwiftUI the layout avoids it by default; ignoresSafeArea lets a background extend into it, safeAreaInset adds a bar and grows the safe area by its size, and safeAreaPadding adds a fixed amount. A GeometryReader inside the safe area reports the size without the insets (the lab: 402 x 778 pt in a 402 x 874 pt window)."
+  notes_ar: "الجزء من النافذة الذي لا يغطيه عتاد الجهاز ولا شريط. تقول HIG إن احترامه يمنع الـ Dynamic Island وواجهة النظام من حجب المحتوى. في SwiftUI يتجنبه التخطيط افتراضيًا؛ ويسمح ignoresSafeArea للخلفية بالتمدد داخله، ويضيف safeAreaInset شريطًا ويكبّر المنطقة الآمنة بحجمه، ويضيف safeAreaPadding مقدارًا ثابتًا. ويقيس GeometryReader الموجود داخل المنطقة الآمنة الحجم دون الهوامش (في المختبر: 402 × 778 نقطة داخل نافذة 402 × 874 نقطة)."
+  verify: [flutter, android]
+  since: { ios: "safeAreaInset iOS 15.0, ignoresSafeArea iOS 14.0, safeAreaPadding iOS 17.0, UIView.safeAreaInsets iOS 11.0" }
+  status: stable
+  lessonSlug: ios/responsive-adaptive-ios
+  repo: "lib/features/layout/presentation/view/layout.dart"
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.apple.com/documentation/swiftui/view/safeareainset(edge:alignment:spacing:content:)
+    - https://developer.apple.com/documentation/swiftui/view/ignoressafearea(_:edges:)
+    - https://developer.apple.com/documentation/swiftui/view/safeareapadding(_:)
+    - https://developer.apple.com/documentation/uikit/uiview/safeareainsets
+    - https://developer.apple.com/design/human-interface-guidelines/layout
+
+- id: auto-layout-priorities
+  area: ui
+  flutter: "no solver: parent passes constraints down, child picks a size, parent positions it; Flexible/Expanded with flex and fit decide who gives way"
+  android: "ConstraintLayout and LinearLayout weights; Compose Modifier.weight"
+  ios: "Auto Layout priorities 1 to 1000 (UILayoutPriority: required 1000, defaultHigh 750, defaultLow 250); contentHuggingPriority and contentCompressionResistancePriority decide who stretches or shrinks"
+  notes_en: "Auto Layout is a constraint solver: every constraint is a linear equation or inequality with a priority, and priority 1000 means required. Hugging is how hard a view resists growing past its intrinsic size; compression resistance is how hard it resists shrinking below it. The lab put a label and a button in a container too narrow for both: the view with the higher compression resistance kept its width and the other shrank. Flutter has no solver; the parent-gives-constraints protocol is closer to SwiftUI's proposal system than to Auto Layout."
+  notes_ar: "الـ Auto Layout هو حلّال قيود (constraint solver): كل قيد معادلة أو متباينة خطية لها أولوية، والأولوية 1000 تعني مطلوبًا. الـ hugging هو مقدار مقاومة العنصر للتمدد فوق حجمه الذاتي، والـ compression resistance مقدار مقاومته للانكماش دونه. وضع المختبر label وزرًا في حاوية أضيق من أن تتسع لهما: العنصر ذو المقاومة الأعلى للانضغاط حافظ على عرضه وانكمش الآخر. لا يملك Flutter حلّالًا؛ وبروتوكول «الأب يعطي القيود» أقرب إلى نظام الاقتراح في SwiftUI منه إلى Auto Layout."
+  verify: [flutter, android]
+  since: { ios: "NSLayoutConstraint iOS 6.0" }
+  status: stable
+  lessonSlug: ios/responsive-adaptive-ios
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.apple.com/documentation/uikit/nslayoutconstraint
+    - https://developer.apple.com/documentation/uikit/uiview/contenthuggingpriority(for:)
+    - https://developer.apple.com/documentation/uikit/uiview/contentcompressionresistancepriority(for:)
+    - https://developer.apple.com/documentation/uikit/uilayoutpriority
+
+- id: navigation-split-view
+  area: ui
+  flutter: "no built-in widget: a Row of a fixed-width list and an Expanded detail, switched to a Navigator push below your breakpoint"
+  android: "ListDetailPaneScaffold (material3-adaptive) or a hand-written when over the window size class"
+  ios: "NavigationSplitView (SwiftUI, iOS 16+): two or three columns that collapse into a single stack at narrow sizes"
+  notes_en: "A root container for sidebar-and-detail screens. Apple's page says it collapses all its columns into a stack with narrow sizes like iPhone or iPad in Slide Over, and shows the last column that displays useful information; columnVisibility is ignored while collapsed. So the responsive switch is done for you, driven by the size class."
+  notes_ar: "حاوية جذرية لشاشات الشريط الجانبي والتفاصيل. تقول صفحة Apple إنها تطوي كل أعمدتها في stack عند الأحجام الضيقة مثل iPhone أو iPad في Slide Over، وتعرض آخر عمود يحمل معلومات مفيدة؛ ويُتجاهل columnVisibility أثناء الطي. أي أن التبديل المتجاوب يتم نيابةً عنك بحسب صنف الحجم."
+  verify: [flutter, android]
+  since: { ios: "iOS 16.0" }
+  status: stable
+  lessonSlug: ios/responsive-adaptive-ios
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.apple.com/documentation/swiftui/navigationsplitview

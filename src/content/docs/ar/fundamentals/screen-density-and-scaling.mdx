@@ -1,0 +1,446 @@
+---
+title: "حجم الشاشة وكثافة البكسل والتحجيم: dp والـ points و @2x/@3x والـ devicePixelRatio"
+description: "كيف يتحول رقم واحد في تصميمك إلى عدد مختلف من البكسلات الحقيقية على كل هاتف: logical pixels في Flutter، وdp وsp في Android، والـ points و @2x/@3x في iOS، مع المعادلات الدقيقة وقيم حقيقية قرأناها من emulator ومن ملفات أجهزة Xcode ومن اختبار Flutter."
+kind: lesson
+goal: "تحوّل بين البكسل الفيزيائي والـ logical pixel والـ dp والـ point بالمعادلات الدقيقة، وتقرأ كثافة جهاز حقيقي أو محاكى، وتشرح كيف يختار Android وFlutter ملف الصورة المناسب للشاشة، وتقول ماذا يفعل flutter_screenutil بحجم التصميم."
+level: beginner
+timeMinutes: 40
+prerequisites: [fundamentals/rendering-pipeline]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab ran with Flutter 3.44.9; flutter_screenutil is a separate package)"
+  android: "API 24+ (the values were read on an emulator with Android 17, API 37; aapt2 from build-tools 36.0.0)"
+  ios: "15+ (the values come from the device profiles of Xcode 26.3; no app was run)"
+verified_on: 2026-11-13
+concepts: [pixel-density, density-independent-units, asset-scale-variants, tap-target-size]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+الـ logical pixel والـ dp والـ point كلها "خطوة على مسطرة مطاطية": الهاتف هو الذي يقرر كم بكسلًا حقيقيًا تساوي الخطوة الواحدة، فتكتب في تصميمك "100" مرة واحدة ويظهر بحجم متقارب على هاتف رخيص وعلى هاتف عالي الدقة.
+
+## Why it exists, and a short history
+
+أوائل الهواتف كانت بأحجام شاشة قليلة وكثافة بكسل متقاربة، فكان زر عرضه 48 بكسلًا يبدو بالحجم نفسه في كل مكان. ثم صارت الشاشات أكثر حدّة دون أن تكبر. زر بعرض 48 بكسلًا على شاشة كثافتها ضعف الكثافة السابقة يصبح نصف حجمه الفيزيائي، أي أصغر من أن يُلمس بسهولة. ولم يعد ينفع أن تكتب كل التصميم بالبكسل الحقيقي.
+
+الحل على كل المنصات هو الفكرة نفسها باسم مختلف. تكتب الأحجام بوحدة **مستقلة عن الكثافة**، والنظام يضربها في معامل تحجيم ليحصل على البكسل الحقيقي. يسمي Android الوحدة dp والمعامل `density`. تسميها Apple point والمعامل `scale`، وتشحن الصور بثلاث نسخ @1x و @2x و @3x. أما Flutter فتسميها logical pixel والمعامل `devicePixelRatio`. الثلاثة هي الحيلة نفسها.
+
+الفكرة الكبيرة التي تخرج بها: **تصمم بالوحدة المستقلة، ولا تحتاج إلى عدد البكسلات الحقيقي إلا للصور والعمل الدقيق بالبكسل.**
+
+## Step by step
+
+نعرّف الكلمات أولًا:
+- **الـ physical pixel (البكسل الفيزيائي)**: نقطة واحدة من الشاشة. شاشة 1080 × 2400 فيها 1080 نقطة بالعرض.
+- **الكثافة (PPI أو DPI)**: كم بكسلًا فيزيائيًا يتسع في البوصة الواحدة. كلما زادت صارت الشاشة أحدّ والنقاط أصغر.
+- **الوحدة المستقلة عن الكثافة (density-independent unit)**: وحدة يُراد أن يبقى حجمها الحقيقي متقاربًا مهما كانت الكثافة.
+- **معامل التحجيم (scale factor)**: الرقم الذي تضرب فيه القيمة المستقلة لتحصل على البكسل الفيزيائي.
+- **الـ density bucket (سلّة الكثافة)**: يجمع Android الكثافات في درجات مسماة (mdpi وhdpi ...) لتقدم صورة لكل درجة.
+
+### 1. الوحدات الثلاث ومعادلاتها
+
+| | Flutter | Android | iOS |
+|---|---|---|---|
+| الوحدة المستقلة | logical pixel | dp (وتُكتب أيضًا dip) | point (pt) |
+| معامل التحجيم | `devicePixelRatio` | `density` = `densityDpi / 160` | `scale` (1 أو 2 أو 3) |
+| إلى بكسل فيزيائي | `physical = logical × devicePixelRatio` | `px = dp × dpi / 160` | `pixels = points × scale` |
+| الرجوع إلى الوحدة | `logical = physical ÷ devicePixelRatio` | `dp = px × 160 / dpi` | `points = pixels ÷ scale` |
+| وحدة النص | logical pixel (يضربها إعداد حجم النص) | sp | point (يعدّلها Dynamic Type) |
+
+تقول صفحة Android إن الـ dp الواحد يساوي بكسلًا واحدًا تقريبًا على شاشة 160 dpi، وهي كثافة "الأساس" المتوسطة. لهذا يظهر الرقم 160 في المعادلة. وتقول صفحة Apple إن الـ point الواحد يمكن أن يُعرض بأربعة بكسلات عند scale 2 أو بتسعة عند scale 3. وتقول صفحة Flutter إن `devicePixelRatio` هو عدد بكسلات الجهاز لكل logical pixel، وإنه قد يكون كسريًا. هذه المصادر الثلاثة وراء الجدول.
+
+### 2. سلال الكثافة (Android)
+
+يسمي Android درجات للكثافة ويعطي كل درجة قيمة dpi تقريبية. والنسبة بين أحجام الصور الشائعة هي 3 : 4 : 6 : 8 : 12 : 16 (من ldpi إلى xxxhdpi).
+
+| السلة | dpi تقريبي | المعامل (`dpi/160`) | أيقونة 48 dp تصبح |
+|---|---|---|---|
+| mdpi (الأساس) | 160 | 1.0 | 48 px |
+| hdpi | 240 | 1.5 | 72 px |
+| xhdpi | 320 | 2.0 | 96 px |
+| xxhdpi | 480 | 3.0 | 144 px |
+| xxxhdpi | 640 | 4.0 | 192 px |
+
+العمود الأخير حساب من المعادلة، ويطابق الأحجام التي تذكرها صفحة Android لصورة 48 × 48 على mdpi. وهناك اسمان آخران: `nodpi` للملفات التي لا تُحجَّم أبدًا، و`anydpi` (من API 21) للـ vector drawables. الهاتف الحقيقي نادرًا ما يقع بالضبط على سلة. الـ emulator في المختبر أدناه يعطي 420 dpi، بين xhdpi وxxhdpi.
+
+### 3. كيف يُختار الملف
+
+ينظر Android في المجلدات (`drawable-hdpi` و`drawable-xxhdpi` ...) ويختار الأقرب لكثافة الشاشة. تقول الوثائق إنه في العموم يفضّل تصغير صورة أكبر على تكبير صورة أصغر. وتفعل Flutter شيئًا مشابهًا بمجلدات اسمها `2.0x` و`3.0x` بجانب الملف الأساسي: الملف الأساسي هو خط الأساس (1.0)، وعند نسبة 1.8 تقول الوثائق إن نسخة `2.0x` هي المختارة. وتختار iOS خانة @1x أو @2x أو @3x من asset catalog بحسب scale الشاشة. لم نفتح قاعدة Apple الدقيقة للاختيار في هذا الدرس. <Verify />
+
+## See it
+
+<Mermaid
+	caption="One layout value on its way to the screen. The same number meets a different scale factor on each phone."
+	chart={`flowchart LR
+    L[You write 100 in the independent unit] --> F{Scale factor of this phone}
+    F -->|2.0| A[200 physical pixels]
+    F -->|2.625| B[262.5 physical pixels]
+    F -->|3.0| C[300 physical pixels]
+    F -->|3.5| D[350 physical pixels]
+    A --> S[Screen]
+    B --> S
+    C --> S
+    D --> S`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['pixel-density', 'density-independent-units', 'asset-scale-variants', 'tap-target-size']} />
+
+كل قيمة أدناه غير الموسومة "docs-only" قُرئت أو شُغّلت لهذا الدرس. المخرجات المرصودة هي ما طبعته نسخ الأدوات هذه، وهي غير مضمونة وقد تتغير.
+
+### Real values
+
+**الـ Android emulator** (الـ AVD الوحيد، Android 17، API 37)، قُرئ بأوامر `adb` للقراءة فقط، ثم مع تجاوز للكثافة:
+
+| الإعداد | الحجم الفيزيائي | الكثافة | المعامل | الحجم بالـ dp |
+|---|---|---|---|---|
+| الافتراضي | 1080 × 2400 | 420 | 2.625 | 411.43 × 914.29 |
+| `wm density 560` | 1080 × 2400 | 560 | 3.5 | 308.57 × 685.71 |
+| `wm density 280` | 1080 × 2400 | 280 | 1.75 | 617.14 × 1371.43 |
+| `wm density 160` | 1080 × 2400 | 160 | 1.0 | 1080 × 2400 |
+
+طبع `dumpsys display` القيمتين `real 1080 x 2400` و`density 420 (420.0 x 420.0) dpi`. وكان `font_scale` يساوي 1.0. على صورة هذا الـ emulator كان `getprop ro.sf.lcd_density` فارغًا، ولم تُضبط إلا `qemu.sf.lcd_density` (420). هذا ما ظهر على هذه الصورة، وقد تختلف صورة أخرى.
+
+**أجهزة iOS**، من ملفات profile للأجهزة التي تأتي مع Xcode 26.3 (`mainScreenScale` و`mainScreenWidth` و`mainScreenHeight`). عمود الـ points حسبناه نحن (البكسل ÷ scale) ولم يُقرأ:
+
+| الجهاز | Scale | البكسل | Points |
+|---|---|---|---|
+| iPhone 17 Pro | 3 | 1206 × 2622 | 402 × 874 |
+| iPhone 17 Pro Max | 3 | 1320 × 2868 | 440 × 956 |
+| iPhone 16e | 3 | 1170 × 2532 | 390 × 844 |
+| iPhone SE (3rd generation) | 2 | 750 × 1334 | 375 × 667 |
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+هذا الاختبار يضبط حجم شاشة ونسبة، كما يمكن للاختبار أن يفعل، ويقيس ما تبلّغ عنه Flutter. يعمل بـ `flutter test`:
+
+```dart title="test/density_test.dart"
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const devices = <(String, Size, double)>[
+    ('Android emulator 1080x2400 @420dpi', Size(1080, 2400), 2.625),
+    ('Android emulator, density override 560', Size(1080, 2400), 3.5),
+    ('iPhone 17 Pro 1206x2622 @3x', Size(1206, 2622), 3.0),
+    ('iPhone SE (3rd gen) 750x1334 @2x', Size(750, 1334), 2.0),
+  ];
+
+  for (final (name, physical, dpr) in devices) {
+    testWidgets(name, (tester) async {
+      tester.view.physicalSize = physical;
+      tester.view.devicePixelRatio = dpr;
+      addTearDown(tester.view.reset);
+
+      late MediaQueryData mq;
+      late double viaViewRatio;
+      late Size viaView;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(builder: (context) {
+            mq = MediaQuery.of(context);
+            final view = View.of(context);
+            viaViewRatio = view.devicePixelRatio;
+            viaView = view.physicalSize / view.devicePixelRatio;
+            return const Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(width: 100, height: 100),
+            );
+          }),
+        ),
+      );
+
+      final box = tester.getSize(find.byType(SizedBox));
+      print(name);
+      print('  physical ${physical.width.toInt()} x ${physical.height.toInt()}, devicePixelRatio ${mq.devicePixelRatio}');
+      print('  logical ${mq.size.width.toStringAsFixed(2)} x ${mq.size.height.toStringAsFixed(2)}');
+      print('  100 logical px box = ${box.width * mq.devicePixelRatio} physical px');
+      print('  View.of(context): ratio $viaViewRatio, logical ${viaView.width.toStringAsFixed(2)} x ${viaView.height.toStringAsFixed(2)}');
+      expect(mq.size.width, closeTo(physical.width / dpr, 0.001));
+      expect(viaView.width, closeTo(mq.size.width, 0.001));
+    });
+  }
+}
+```
+
+النتيجة (نجحت الاختبارات الأربعة):
+
+| الجهاز | `devicePixelRatio` | الحجم المنطقي | 100 logical px بالبكسل الفيزيائي |
+|---|---|---|---|
+| Android emulator، 420 dpi | 2.625 | 411.43 × 914.29 | 262.5 |
+| الـ emulator بكثافة 560 | 3.5 | 308.57 × 685.71 | 350.0 |
+| iPhone 17 Pro | 3.0 | 402 × 874 | 300.0 |
+| iPhone SE (3rd gen) | 2.0 | 375 × 667 | 200.0 |
+
+الاختبار يضبط النسبة يدويًا على القيم التي قرأناها من المنصتين الأخريين. على جهاز حقيقي تقرأ Flutter النسبة من النظام، ولم يشغّل هذا المختبر تطبيقًا على جهاز. أعطى `MediaQuery.of(context)` و`View.of(context)` النسبة نفسها والحجم المنطقي نفسه. وتقول صفحة Flutter إن `MediaQueryData.devicePixelRatio` "typically only informational" وإن تغييرها لا يعيد تحجيم التطبيق.
+
+**الصور.** تقول وثائق Flutter إنك تضع الملف الأساسي في مجلد والنسخ الأخرى في مجلدات `2.0x` و`3.0x` بجانبه، وتذكر في `pubspec.yaml` الملف الأساسي (أو مجلده) فقط. عند نسبة 1.8 تختار ملف `2.0x`، وعند 2.7 ملف `3.0x`. وفي الكود تقرأ النسبة هكذا:
+
+```dart title="Reading the ratio (docs-only snippet; the property names are from the API pages)"
+final double ratio = MediaQuery.devicePixelRatioOf(context);
+final double physicalWidth = 120 * ratio; // pixels needed by a 120 logical px wide image
+```
+
+**flutter_screenutil.** تقول صفحة الحزمة إن `ScreenUtilInit(designSize: ...)` يأخذ حجم التصميم بالـ dp (الافتراضي 360 × 690)، وإن `.w` "adapted to screen width" و`.h` للارتفاع و`.r` الأصغر منهما و`.sp` للخطوط. فـ `100.w` تساوي `100 × (عرض الشاشة ÷ عرض التصميم)`. حجم تصميم التطبيق عرضه 411.5 (انظر اللقطة أدناه). وبالعروض المنطقية من الجدول تكون المعاملات:
+
+| الجهاز | العرض المنطقي | المعامل (العرض ÷ 411.5) |
+|---|---|---|
+| Android emulator، 420 dpi | 411.43 | 1.00 |
+| iPhone 17 Pro | 402 | 0.98 |
+| iPhone SE (3rd gen) | 375 | 0.91 |
+
+هذا الجدول حساب من وصف الحزمة، ولم تُشغَّل الحزمة في هذا الدرس. انتبه لما تفعله: تحجّم تصميمك بعرض الشاشة. لا تغيّر الكثافة. الرقم 100 في التصميم يبقى 100 logical pixel على شاشة بعرض التصميم نفسه تمامًا.
+
+</TabItem>
+<TabItem label="Android">
+
+أوامر القراءة فقط (الـ adb في `platform-tools` داخل Android SDK). استخدمها على emulator أو على جهازك الخاص؛ هي تقرأ فقط:
+
+```text title="adb shell wm size / wm density / dumpsys display (read on the emulator)"
+$ adb shell wm size
+Physical size: 1080x2400
+$ adb shell wm density
+Physical density: 420
+$ adb shell dumpsys display | grep -E "real|density"
+... real 1080 x 2400, largest app 1080 x 2400, smallest app 1080 x 2400 ...
+... density 420 (420.0 x 420.0) dpi ...
+```
+
+الحساب: `1080 ÷ (420 ÷ 160) = 411.43 dp` عرضًا، و`2400 ÷ 2.625 = 914.29 dp` ارتفاعًا. وفي التطبيق تقرأ الأرقام نفسها من `DisplayMetrics`. تقول صفحة المرجع إن `density` هي الكثافة المنطقية، و`densityDpi` الكثافة بالنقاط في البوصة، و`xdpi` و`ydpi` عدد البكسلات الفيزيائية الدقيق في البوصة. هذا المقطع **docs-only**: لم يُترجم ولم يُشغَّل.
+
+```kotlin title="Reading the density (docs-only)"
+val metrics = resources.displayMetrics
+val widthPx = metrics.widthPixels
+val dpi = metrics.densityDpi          // 420 on the lab emulator
+val scale = metrics.density           // dpi / 160
+val widthDp = widthPx / scale         // 1080 / 2.625 = 411.43
+```
+
+تغيير الكثافة على الـ emulator (فعله المختبر ثم أعادها):
+
+```text title="adb shell wm density 560, then wm density reset (emulator only)"
+$ adb shell wm density 560
+$ adb shell wm density
+Physical density: 420
+Override density: 560
+$ adb shell wm density reset
+```
+
+مع تجاوز 560 يصبح عرض الشاشة نفسها (1080 بكسل) 308.57 dp، فالتصميم الذي كان يتسع في 411 dp عليه الآن أن يتسع في 309 dp. لا تفعل هذا على هاتف يهمك؛ المختبر استخدم الـ emulator فقط.
+
+**الموارد.** مختبر بـ `aapt2` (build-tools 36.0.0 و`android.jar` الخاص بـ API 37) ترجم خمس أيقونات PNG مولّدة بأحجام 48 و72 و96 و144 و192 بكسلًا إلى `drawable-mdpi` حتى `drawable-xxxhdpi`. عرض `aapt2 dump resources` المسار `res/drawable-<bucket>-v4/icon.png` لكل سلة. مع `--preferred-density xxhdpi` بقي ملف xxhdpi فقط، ومع `xhdpi` بقي ملف xhdpi فقط. ورُفضت `--preferred-density 420` على أنها كثافة غير صالحة. هذا ما طبعته هذه النسخة؛ ليس سلوكًا موثقًا وقد يتغير.
+
+النص يستخدم **sp**. تقول صفحة Android إن الـ sp بحجم الـ dp افتراضيًا لكنه يتغير مع إعداد حجم النص عند المستخدم، وإنك لا تستخدم sp في التخطيط. وقد أُعلن أن `DisplayMetrics.scaledDensity` متقادم في API 34 لأن تحجيم الخطوط قد لا يكون خطيًا؛ وتحيل الصفحة إلى `TypedValue.applyDimension`. لتحجيم النص درس خاص (accessibility)، وهنا تكفيك القاعدة: dp للصناديق وsp للنص.
+
+</TabItem>
+<TabItem label="iOS">
+
+في منصات Apple تعمل بالـ points. والـ scale خاصية في الشاشة. هذا المقطع **docs-only** (أداة سطر الأوامر لا تملك `UIScreen`، ولم يُشغَّل أي تطبيق):
+
+```swift title="Reading the scale (docs-only)"
+import UIKit
+
+let screen = UIScreen.main
+print(screen.scale)          // 3.0 on an iPhone 17 Pro
+print(screen.nativeScale)    // the native scale factor of the physical screen
+print(screen.bounds.size)    // in points: 402 x 874 on that phone
+print(screen.nativeBounds.size) // in pixels: 1206 x 2622
+```
+
+تقول صفحات Apple: `scale` هو العامل الذي يحوّل فضاء الإحداثيات المنطقي (points) إلى فضاء الجهاز، فيُعرض الـ point الواحد بأربعة أو تسعة بكسلات عند scale 2 أو 3؛ و`bounds` بالـ points وتتغير عند تدوير الجهاز؛ و`nativeBounds` بالبكسل في الوضع الرأسي ولا تتغير مع التدوير؛ و`nativeScale` هو عامل التحجيم الأصلي للشاشة الفيزيائية. لا تذكر الصفحات متى يختلف `nativeScale` عن `scale`، ولذلك لا يذكر هذا الدرس ذلك أيضًا. <Verify />
+
+قيم المختبر جاءت من ملفات profile للأجهزة التي تأتي مع Xcode، وتقرأها دون تشغيل simulator:
+
+```text title="PlistBuddy on a device profile (Xcode 26.3)"
+$ P=/Library/Developer/CoreSimulator/Profiles/DeviceTypes
+$ /usr/libexec/PlistBuddy -c "Print :mainScreenScale" "$P/iPhone 17 Pro.simdevicetype/Contents/Resources/profile.plist"
+3
+$ /usr/libexec/PlistBuddy -c "Print :mainScreenWidth" "$P/iPhone 17 Pro.simdevicetype/Contents/Resources/profile.plist"
+1206
+```
+
+وطبع `mainScreenHeight` القيمة 2622. فالـ points هي `1206 ÷ 3 = 402` و`2622 ÷ 3 = 874`.
+
+يعطي الـ asset catalog كل صورة خانات لـ 1x و2x و3x. وكتالوج أيقونة التطبيق في مشروع iOS الخاص بـ lnastaqim فيه خانات للثلاثة (انظر اللقطة أدناه). أما القاعدة الدقيقة التي يختار بها النظام الخانة فلم نفتحها في هذا الدرس، فارجع إلى وثائق Apple. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="الـ dp ليس بوصات، وعرض dp نفسه لا يعني حجمًا فيزيائيًا نفسه">
+الـ dp يثبّت الكثافة، لا حجم الشاشة. هاتفان قد يكون عرض كل منهما نحو 411 dp ويختلفان في العرض الفيزيائي: عدد البكسلات والـ dpi معًا هما اللذان يحددان البوصات. تُبلّغ `DisplayMetrics.xdpi` و`ydpi` عن البكسلات الفيزيائية الدقيقة في البوصة، وقيمة الـ emulator لم تُقَس على زجاج حقيقي. صمّم على عرض الـ dp وشكل الشاشة، لا على البوصات.
+</Callout>
+
+<Callout type="gotcha" title="عرض الـ dp قد يتغير والتطبيق يعمل">
+على الـ emulator نقل `wm density 560` الشاشة نفسها (1080 بكسلًا) من 411 dp إلى 309 dp عرضًا، ونقلها `wm density 280` إلى 617 dp. والمستخدم يستطيع تغييرًا من النوع نفسه: في Android إعدادات تغيّر حجم العرض. لم نفتح شاشات الإعدادات هذه في هذا الدرس، فكيف يسميها هاتف بعينه وكيف يطبقها غير موثق هنا. <Verify /> والقاعدة العملية: لا تخزّن "الشاشة عرضها 411" في ثابت. اقرأ `MediaQuery` داخل `build` ليتبع التخطيط التغيير.
+</Callout>
+
+<Callout type="pitfall" title="الـ sp يتبع حجم نص المستخدم، والـ dp لا يتبعه">
+استخدم sp (في Flutter: معامل تكبير النص يُطبَّق على أحجام الخطوط) للنص، وdp للصناديق. إذا كان صندوق يحوي نصًا بارتفاع ثابت بالـ dp فسيفيض عند تكبير النص. اترك مساحة، أو دع الصندوق ينمو.
+</Callout>
+
+<Callout type="gotcha" title="الـ devicePixelRatio معلومة، وليست مقبضًا">
+تقول صفحة Flutter إنه عادة للإعلام فقط، وإن تغييره لا يعيد تحجيم التطبيق. اقرأه حين تحتاج البكسل الحقيقي: الصور، الخطوط بعرض بكسل واحد، محاذاة الرسم على شبكة البكسل. وللتخطيط اليومي لا تضرب به بنفسك.
+</Callout>
+
+<Callout type="gotcha" title="النسبة الكسرية تعني بكسلات كسرية">
+عند 2.625 يكون صندوق عرضه 100 logical pixel بعرض 262.5 بكسلًا فيزيائيًا. نصف بكسل لا يُرسم، فتتلطخ الحواف أو يلصقها المحرك بالشبكة. النسبة على iPhone هي 2 أو 3 وتبدو مرتبة، أما على Android فقد تكون 2.625 أو 3.5. لا تفترض أنها عدد صحيح.
+</Callout>
+
+<Callout type="tip" title="48 dp لهدف اللمس">
+قاعدة حجم هدف اللمس في درس accessibility مكتوبة بالـ dp (والـ logical pixels). تعطي الحجم الفيزيائي نفسه على هاتف معامله 2.0 وهاتف معامله 3.0، لأن الوحدة والشاشة تتحجمان معًا. لهذا تُكتب القاعدة بالوحدة المستقلة.
+</Callout>
+
+<Callout type="legacy" title="الكثافة ومستوى الـ API والوضع الليلي ثلاث لواحق مختلفة للمجلدات">
+مجلدات `drawable-xhdpi` والسلال الخمس و`drawable-v21` أشياء مختلفة. لاحقة الكثافة (`-hdpi`) تختار بحسب كثافة الشاشة؛ و`-v21` تختار بحسب مستوى الـ API؛ و`-night` تختار بحسب السمة. يمكن الجمع بينها، ويُظهر ناتج aapt2 أعلاه أن الأداة أضافت `-v4` إلى أسماء مجلدات الكثافة.
+</Callout>
+
+ماذا يفعل lnastaqim؟ قُرئت هذه الحقائق في 2026-11-13، والأعداد تتغير. لاحظ ترتيب العمل في التطبيق: يصمم بالـ dp عبر flutter_screenutil، وتوجد مجلدات الكثافة للصور في Android وiOS.
+
+<RepoSnapshot keys={['density_usage']} />
+
+ملاحظتا قراءة، وليستا تقرير أخطاء. الأولى: يحجّم التطبيق أحجامه بـ `.w` و`.h` و`.r` و`.sp` التي تتبع العرض المنطقي للشاشة. على هاتف قريب من عرض التصميم يكون المعامل نحو 1؛ وعلى هاتف أضيق يصغر كل شيء بالتناسب. هذا خيار تصميمي له ثمن: على شاشة عريضة جدًا (تابلت) يكبر كل شيء، وهو ما لا يفعله تخطيط dp عادي (استنتاجنا من وصف الحزمة؛ لم يُشغَّل). الثانية: لا يتتبع المستودع مجلدات `2.0x` أو `3.0x` لصور Flutter، فليس أمام Flutter إلا الملف الأساسي لكل صورة مهما كانت النسبة.
+
+## Run it yourself
+
+**Flutter**: أنشئ مشروعًا مؤقتًا خارج مستودع lnastaqim (`flutter create --no-pub density_lab`)، وأضف `test/density_test.dart` وشغّل `flutter test test/density_test.dart`. غيّر الأحجام والنسب إلى هاتفك وتأكد أن `logical = physical ÷ ratio`.
+
+**Android**: بهاتفك الموصول أو بـ emulator، شغّل `adb shell wm size` و`adb shell wm density` و`adb shell dumpsys display`. احسب `dp = px × 160 ÷ dpi` للعرض والارتفاع. هذه الأوامر تقرأ فقط. لا تشغّل `wm density` أو `wm size` برقم على هاتف تستخدمه؛ على الـ emulator يمكنك التجربة، و`wm density reset` يتراجع عنها.
+
+**iOS**: على Mac فيه Xcode، شغّل `PlistBuddy` على ملفي `profile.plist` كما هو موضح ثم احسب الـ points. لا حاجة إلى simulator ولا جهاز.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="قِس شاشتك أنت">
+اقرأ حجم البكسل وكثافة جهاز عندك (هاتف بأوامر `adb` للقراءة فقط، أو emulator، أو profile لجهاز iPhone). احسب حجمه بالـ dp أو الـ points ومعامل التحجيم والسلة الأقرب في Android.
+
+<Criteria>
+- لصقت ناتج `wm size` و`wm density` الحقيقي، أو قيم الـ profile.
+- حسبت العرض والارتفاع بالـ dp أو الـ points بالمعادلة، ومعامل التحجيم.
+- سمّيت السلتين اللتين تقع الكثافة بينهما، والأقرب منهما.
+</Criteria>
+
+<Hint>`dp = px × 160 ÷ dpi`. ومعامل التحجيم هو `dpi ÷ 160`. وفي iOS اقسم البكسلات على `mainScreenScale`.</Hint>
+
+<Solution>
+للـ emulator في المختبر: 1080 ÷ 2.625 = 411.43 dp عرضًا، و2400 ÷ 2.625 = 914.29 dp ارتفاعًا، والمعامل 2.625. الكثافة 420 بين xhdpi (320) وxxhdpi (480) وهي أقرب إلى xxhdpi (فرق 60 مقابل 100). أرقامك ستختلف؛ أما الطريقة فلا.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="تخطيط واحد على ثلاث شاشات">
+اقرأ profile لجهازي iPhone واحسب الـ points لكل منهما. شغّل اختبار Flutter بهذه الأحجام والنسب. ثم احسب معامل flutter_screenutil لكل جهاز مقابل عرض تصميم التطبيق 411.5.
+
+<Criteria>
+- اختبارك طبع الحجم المنطقي للهاتفين وهو يطابق البكسل ÷ scale.
+- أظهرت المعامل لكل منهما مع الحساب.
+- قلت في جملة واحدة كم تساوي `100.w` بالـ logical pixels على كل هاتف.
+</Criteria>
+
+<Hint>المعامل هو العرض المنطقي للهاتف مقسومًا على 411.5. و`100.w` تساوي `100 × المعامل`.</Hint>
+
+<Solution>
+لـ iPhone 17 Pro: 402 ÷ 411.5 = 0.98، فتكون `100.w` نحو 98 logical pixel. ولـ iPhone SE (3rd gen): 375 ÷ 411.5 = 0.91، فتكون `100.w` نحو 91. كلاهما من وصف الحزمة والمعادلة؛ لا شيء هنا يغيّر الكثافة.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أحجام الملفات لصورة عرضها 120 logical pixel">
+صورة تُرسم بعرض 120 logical pixel. احسب كم بكسلًا فيزيائيًا ينبغي أن يكون عرض الملف على iPhone 17 Pro، وعلى الـ emulator في المختبر، وعلى الـ emulator بكثافة 560. ثم قل ماذا تفعل Flutter إذا شحن التطبيق ملفًا واحدًا بحجم 1x.
+
+<Criteria>
+- أظهرت 360 و315 و420 بكسلًا مع الحساب.
+- قلت أي سلة من سلال Android (xhdpi وxxhdpi وxxxhdpi) أقرب لكل كثافة.
+- شرحت كلفة الملف الواحد بكلمات بسيطة، وما الذي تضيفه إلى المشروع لإصلاحها.
+</Criteria>
+
+<Hint>العرض الفيزيائي = العرض المنطقي × النسبة. وللملف الواحد قارن عدد بكسلاته بعدد ما يحتاجه الصندوق.</Hint>
+
+<Solution>
+120 × 3.0 = 360، و120 × 2.625 = 315، و120 × 3.5 = 420. الملف الواحد بحجم 1x عرضه 120 بكسلًا (إن صُنع لـ 1x)، فيُمدَّد على هذه الشاشات من 2.6 إلى 3.5 مرة من حجمه ويبدو ناعمًا؛ هذا استنتاجنا، ولم يرسمه المختبر. الإصلاح إضافة نسختي `2.0x` و`3.0x` بجانب الملف الأساسي كما تصف وثائق أصول Flutter، أو استخدام صيغة vector.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="شاشة عرضها 1080 بكسلًا بكثافة 420 dpi. كم عرضها بالـ dp؟"
+	options={['1080', '411.43', '672', '240']}
+	answer={1}
+	explain="dp = px × 160 ÷ dpi = 1080 × 160 ÷ 420 = 411.43. وهذه الأرقام نفسها طبعها الـ emulator في المختبر."
+/>
+<Question
+	id="q2"
+	prompt="كم بكسلًا فيزيائيًا تساوي 100 dp على شاشة 320 dpi؟"
+	options={['100', '150', '200', '320']}
+	answer={2}
+	explain="px = dp × dpi ÷ 160 = 100 × 320 ÷ 160 = 200. وهذه سلة xhdpi بمعامل 2.0."
+/>
+<Question
+	id="q3"
+	prompt="ما الحجم المنطقي الذي أبلغ عنه اختبار Flutter لجهاز iPhone 17 Pro (1206 × 2622 بكسل بمعامل 3.0)؟"
+	options={['1206 × 2622', '603 × 1311', '402 × 874', '300 × 300']}
+	answer={2}
+	explain="logical = physical ÷ devicePixelRatio، أي 1206 ÷ 3 = 402 و2622 ÷ 3 = 874."
+/>
+<Question
+	id="q4"
+	prompt="أي وحدة تتبع إعداد حجم النص عند المستخدم افتراضيًا؟"
+	options={['dp', 'px', 'sp', 'الـ point في Apple لا يتبعه أبدًا، ولا أي وحدة أخرى']}
+	answer={2}
+	explain="تقول صفحة Android إن sp بحجم dp افتراضيًا لكنه يتغير مع تفضيل المستخدم لحجم النص."
+/>
+<Question
+	id="q5"
+	prompt="بحسب وثائق Android، حين لا يطابق أي ملف الشاشة تمامًا، ماذا يفضّل Android في العموم؟"
+	options={['تصغير صورة أكبر', 'تكبير صورة أصغر', 'عدم عرض شيء', 'ملف mdpi دائمًا']}
+	answer={0}
+	explain="تقول الصفحة إن Android يفضّل تصغير صورة أصلية أكبر على تكبير صورة أصغر."
+/>
+<Question
+	id="q6"
+	prompt="بحسب وثائق أصول Flutter، أي ملف يُختار عند devicePixelRatio يساوي 1.8؟"
+	options={['الملف الأساسي (1.0)', 'نسخة 2.0x', 'نسخة 3.0x', 'نسخة 1.5x']}
+	answer={1}
+	explain="تعطي الصفحة 1.8 مثالًا يختار نسخة 2.0x."
+/>
+</Quiz>
+
+## Further reading
+
+- [Support different pixel densities (Android)](https://developer.android.com/training/multiscreen/screendensities)
+- [Providing resources (Android)](https://developer.android.com/guide/topics/resources/providing-resources)
+- [More resource types: dimensions, dp and sp (Android)](https://developer.android.com/guide/topics/resources/more-resources)
+- [DisplayMetrics (Android)](https://developer.android.com/reference/android/util/DisplayMetrics)
+- [UIScreen scale (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/scale)
+- [UIScreen nativeScale (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/nativescale)
+- [UIScreen bounds (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/bounds)
+- [UIScreen nativeBounds (Apple)](https://developer.apple.com/documentation/uikit/uiscreen/nativebounds)
+- [FlutterView.devicePixelRatio (Flutter)](https://api.flutter.dev/flutter/dart-ui/FlutterView/devicePixelRatio.html)
+- [MediaQueryData.devicePixelRatio (Flutter)](https://api.flutter.dev/flutter/widgets/MediaQueryData/devicePixelRatio.html)
+- [Adding assets and images (Flutter)](https://docs.flutter.dev/ui/assets/assets-and-images)
+- [flutter_screenutil (pub.dev)](https://pub.dev/packages/flutter_screenutil)
+
+## Feeds into
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، تضبط السمة وتخطيط RTL وغلاف التبويبات الخمسة. كل حجم تختاره هناك يكون بالوحدة المستقلة، وكل خانة صورة تضيفها (الأيقونات والـ splash وصورة الإطلاق) يجب أن تُقدَّم بالمعاملات التي عددها هذا الدرس. والمعادلات والقيم الحقيقية هنا هي الفحص الذي تجريه قبل أن تثق بتخطيط على هاتف ثانٍ.
+</FeedsInto>

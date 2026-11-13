@@ -418,7 +418,7 @@ kt/SuspendErr.kt:9:13: error: suspend function 'suspend fun load(): String' can 
 </Callout>
 
 <Callout type="verify" title="نطاقات الـ Main thread ودورة الحياة توثيقية فقط هنا">
-يحتاج `Dispatchers.Main` إلى dispatcher رئيسي من Android أو JavaFX أو Swing على الـ classpath: تقول صفحة API إن الوصول إليه «may throw an IllegalStateException if no main dispatchers are present». ومختبراتنا في سطر الأوامر لا تملك واحدًا، فلم تستعمله أي تشغيلة في هذا الدرس. أما `viewModelScope` («automatically canceled if the ViewModel is cleared» بحسب دليل Android للـ coroutines) و`repeatOnLifecycle` فمكانهما درسا Android رقم C17 وC18، ولم يُشغَّلا في هذا الدرس.
+يحتاج `Dispatchers.Main` إلى dispatcher رئيسي من Android أو JavaFX أو Swing على الـ classpath: تقول صفحة API إن الوصول إليه «may throw an IllegalStateException if no main dispatchers are present». ومختبراتنا في سطر الأوامر لا تملك واحدًا، فلم تستعمله أي تشغيلة في هذا الدرس. أما `viewModelScope` («automatically canceled if the ViewModel is cleared» بحسب دليل Android للـ coroutines) و`repeatOnLifecycle` فمكانهما درسا Android رقم C18 وC19، ولم يُشغَّلا في هذا الدرس.
 </Callout>
 
 ماذا يفعل lnastaqim؟ فُحصت هذه الحقائق للقراءة فقط في 2026-11-12، وقد تتغير الأعداد.
