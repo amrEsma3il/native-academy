@@ -1,0 +1,608 @@
+---
+title: "التنقل في Compose"
+description: "كيف يحتفظ Navigation Compose بمكدّس رجوع (back stack) من الوجهات، وكيف تغيّره الـ routes المكتوبة بالأنواع وlaunchSingleTop وpopUpTo وsaveState وrestoreState، وماذا يلزم الشريط السفلي ليُبقي كل تبويب حيًّا، وكيف يُربط الـ ViewModel بعنصر أو برسم متداخل، وكيف تسافر النتيجة والرابط العميق، وماذا يفعل سحب الرجوع التنبّئي بالمكدّس، كل ذلك بسجلّات من تجربة حقيقية (منها بناء رفضه Android Gradle plugin 8) إلى جانب توأم Dart للـ Navigator وتوأم SwiftUI."
+kind: lesson
+goal: "تقرأ وترسم الـ back stack الذي ينتجه تسلسل من استدعاءات navigate وpopBackStack وlaunchSingleTop وpopUpTo؛ وتعلن routes بالأنواع وتقرأ وسائطها في composable وفي ViewModel؛ وتبني شريطًا سفليًّا يحفظ حالة كل تبويب؛ وتربط ViewModel برسم متداخل؛ وتعيد نتيجة بأمان؛ وتوصل رابطًا عميقًا وتعرف لماذا يهم launchMode؛ وتنقل المسارات المسمّاة والوسائط غير المكتوبة بالأنواع وتبويبات PageView في lnastaqim إلى كل ذلك."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/coroutines-on-android]
+status: stable
+appliesTo:
+  flutter: "Flutter 3.44.9 with Dart 3.12.2 (the Dart twin ran in a scratch project outside the repo; the repo was only read)"
+  android: "navigation-compose 2.10.2, which resolved Compose 1.11.2, lifecycle 2.11.0 and activity-compose 1.13.0; built with Gradle 9.7.1, Android Gradle plugin 9.2.1 (with android.builtInKotlin and android.newDsl set to false), Kotlin plugin 2.3.20, JDK 21 and compileSdk 37; the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one file type-checked against the iOS 17 simulator SDK in Swift 5 and Swift 6 modes, not run, and no SwiftUI view was shown on a device"
+verified_on: 2026-11-18
+concepts: [navigation-stack, type-safe-route, back-stack-state-saving, bottom-tabs, nested-nav-graph, back-stack-entry-scope, navigation-result, nav-deep-link, predictive-back, navigation-3]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import backTabsShot from '../../../../assets/lessons/nav-bottom-tabs.png';
+import predictiveShot from '../../../../assets/lessons/nav-predictive-back-mid.png';
+
+## في جملة واحدة
+
+التنقل مكدّس من الشاشات تدفع إليه وتسحب منه، وفي Navigation Compose يملك المكدّس كائن `NavController` ويرسمه `NavHost`، ويحمل عنصرًا واحدًا لكل زيارة إلى وجهة، فقد تكون الشاشة نفسها فيه مرتين؛ في Flutter كنت تدفع `Route` مسمّى إلى `Navigator` وتمرّر `Object?` بلا نوع، وهنا تعلن الوجهات أولًا، وتعطي كل وجهة route مكتوبًا بنوع (class)، وتتنقل إلى نسخة منه.
+
+## لماذا وُجد، وتاريخ مختصر
+
+الشاشة وحدها لا تكفي تطبيقًا: على المستخدم أن يتقدم ويرجع ويبدّل بين الأقسام ويفتح رابطًا يهبط في عمق التطبيق ويعود بعد أن قتل النظام العملية. وتسمّي صفحة التنقل في Android الأجزاء: مضيف (host) يعرض الوجهة الحالية (`NavHost` في Compose)، ورسم (graph) من الوجهات (`NavGraph`)، ومتحكّم (controller) ينقل بينها (`NavController`)، وroute يحدد الوجهة والبيانات التي تحتاجها. وتقول الصفحة أيضًا إن نسخة Compose هي المناسبة حين يكون التطبيق كله Compose، وإن التطبيقات التي تنتقل من Views إلى Compose تبقى على نسخة Fragment حتى يزول آخر fragment.
+
+كانت الـ routes نصوصًا. وجاءت واجهات النوع الآمن (class أو object من نوع `@Serializable` هو الـ route) مع Navigation 2.8.0 بحسب صفحة Android. ومكتبة أحدث اسمها Navigation 3 تجعل الـ back stack قائمة يملكها كودك؛ وتسردها صفحة الإصدارات مستقرة من 1.2.0 بتاريخ 2026-09-23. يبني هذا الدرس Navigation 2 (`navigation-compose` 2.10.2) ويشغّله، ولا يفعل مع Navigation 3 سوى القراءة عنه.
+
+وفي Flutter تغيّر مشابه في الاتجاه الآخر. تقول صفحة التنقل في Flutter إن `Navigator` مع المسارات المسمّاة مناسب للتطبيقات البسيطة، لكنها توصي بحزمة توجيه مثل `go_router` (أو `Navigator` مع `MaterialPageRoute`) لمعظم التطبيقات، لأن سلوك الرابط العميق في المسار المسمّى لا يمكن تخصيصه: الرابط الجديد يدفع route جديدًا أينما كان المستخدم. وفي iOS المكدّس هو `NavigationStack`، المتاح من iOS 16 بحسب صفحة Apple.
+
+لن أروي تاريخ مكتبة Navigation قبل 2.8.0: الصفحات التي فتحتها لا تؤرّخه، ولا أخترع تواريخ.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (يشرح النص العربي كلًّا منها عند أول استعمال):
+- **NavHost (المضيف)**: الـ composable الذي يعرض الوجهة الحالية ويحرّك الانتقال بين الوجهات.
+- **NavController (المتحكّم)**: الكائن الذي يمسك الـ back stack وفيه `navigate` و`popBackStack` و`handleDeepLink`.
+- **NavGraph (الرسم)**: قائمة الوجهات (والرسوم المتداخلة) التي تعلنها داخل الـ `NavHost`.
+- **Route (المسار)**: ما يحدد الوجهة ويحمل وسائطها. هنا: object أو data class من نوع `@Serializable`.
+- **Back stack (مكدّس الرجوع)**: الوجهات التي زارها المستخدم ويستطيع الرجوع إليها.
+- **NavBackStackEntry (عنصر المكدّس)**: زيارة واحدة إلى وجهة. له `Lifecycle` خاص و`SavedStateHandle` خاص ومخزن ViewModel خاص.
+
+### 1. التجربة
+
+التجربة مشروع Android scratch (لا مستودعك أبدًا): `MainActivity` واحدة فيها `NavHost` بعدة وجهات، وextra في الـ intent يختار سيناريو من استدعاءات التنقل (`--es exp stack` أو `bottom` أو `vm` أو `args` أو `result` أو `back`). وبعد كل استدعاء تطبع التجربة الـ back stack. أول سطر في كل مكدّس مطبوع هو `[null]`: إنه عنصر الرسم الجذر نفسه، وroute الخاص به null؛ والأقواس تعلّم رسمًا. ويبدأ كل سطر بالملّي ثواني منذ بدء العملية. المحاكي بطيء، فتغيير الشاشة يأخذ أكثر من ثانية؛ فاقرأ الترتيب لا الأزمنة.
+
+فشل البناء الأول، والفشل نفسه اكتشاف. مع عدّة الدروس السابقة (Android Gradle plugin 8.13.2 وcompileSdk 36) توقف Gradle عند `checkDebugAarMetadata`:
+
+```text title="Gradle, first attempt (trimmed)"
+Dependency 'androidx.navigation:navigation-compose-android:2.10.2' requires libraries and applications that
+depend on it to compile against version 37 or later of the Android APIs.
+Dependency 'androidx.navigation:navigation-compose-android:2.10.2' requires Android Gradle plugin 9.1.0 or higher.
+```
+
+وسمّت الأخطاء نفسها `lifecycle-viewmodel-compose` و`lifecycle-runtime-compose` بالإصدار 2.11.0، وقد سحبهما `navigation-compose`. وملاحظات الإصدار تتفق في الروح: رفع إصدار alpha من 2.10.0 الـ compileSdk الخاص بـ Compose إلى API 37 وتقول إن هذا يتطلب AGP 9.2.0 أو أحدث عند استعمال Compose. فنقلت التجربة إلى AGP 9.2.1 وGradle 9.7.1 وcompileSdk 37، وأبقيت إضافة Kotlin 2.3.20 مع خيارَي إيقاف (`android.builtInKotlin=false` و`android.newDsl=false`)؛ وطبع البناء تحذيرات إهمال عنهما ثم نجح. وكانت المكتبات المحلولة أحدث مما طلبته التجربة: يشير Compose BOM بالإصدار `2025.12.01` إلى Compose 1.10.0، واستعمل البناء 1.11.2. فلا تنسخ أرقام إصدارات من شرح قديم: اقرأ خطأ الـ AAR metadata فهو دقيق. ومجلد `android/` في lnastaqim يستعمل AGP 8.13.2 (انظر snapshot أدناه)، فشاشة Compose بهذا الإصدار من Navigation تحتاج أولًا ترقية AGP من الدرس السابق. <Verify />
+
+### 2. الـ route نوع
+
+```kotlin title="Lab: three routes, one graph (built and run on an Android 17 emulator)"
+@Serializable object Home
+@Serializable object ListScreen
+@Serializable data class Detail(val id: Int, val tag: String? = null)
+
+NavHost(navController, startDestination = Home) {
+    composable<Home> { /* ... */ }
+    composable<ListScreen> { /* ... */ }
+    composable<Detail> { entry ->
+        val route: Detail = entry.toRoute()          // rebuilds Detail(id, tag) from the entry
+        Text("Detail id=${route.id} tag=${route.tag}")
+    }
+}
+navController.navigate(Detail(id = 7, tag = "x"))
+```
+
+قواعد صفحة Android: استعمل `object` لـ route بلا وسائط، و`class` أو `data class` لـ route بوسائط، واجعله قابلًا للتسلسل بإضافة Kotlin serialization. يحمل class الـ route أسماء الوسائط وأنواعها، فلا `NavArgument` لتكتبه. ويستطيع الـ ViewModel قراءة الـ route نفسه من `SavedStateHandle` بـ `savedStateHandle.toRoute<Detail>()`؛ وفعلت التجربة ذلك في `DetailVm` وسجّلت `DetailVm ... from SavedStateHandle.toRoute: id=7 tag=x`.
+
+والطريقة القديمة ما زالت تعمل، وشغّلتها التجربة: `composable("legacy/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType }))` و`navigate("legacy/5")` أظهرا الشاشة بـ `id=5`. ونقطة ضعفها هي المهم: route غير موجود، أو وسيط لا يُحلَّل، يرمي استثناء عند الاستدعاء، أثناء التشغيل:
+
+```text title="Log: string routes fail at run time"
++19544 STEP navigate(legacy/abc)
++19553 THREW IllegalArgumentException: Navigation destination that matches route legacy/abc cannot be found in the navigation graph ComposeNavGraph(0x0) startDestination={Destination(0xdebced06) route=dev.example.navlab.Home}
++20556 STEP navigate(detial/7) typo
++20558 THREW IllegalArgumentException: Navigation destination that matches route detial/7 cannot be found in the navigation graph ...
+```
+
+ومع route مكتوب بنوع لا يُترجم خطأ إملائي في اسم الـ class أو اسم الوسيط. ونص route الوجهة المكتوبة بنوع هو الاسم الكامل للـ class (`currentDestination.route` طبع `dev.example.navlab.Home`). وحقيقة أخيرة من السجلّ نفسه: يحتاج `navigate(Detail(7))` أن تتطابق أنواع الوسائط وقت الترجمة، لكني لم أجرّب ما يقوله المترجم عن نوع خاطئ؛ فهذا الجزء من الوثائق. <Verify />
+
+### 3. الـ back stack، استدعاءً باستدعاء
+
+نفّذ سيناريو `stack` هذه الاستدعاءات على مكدّس بدأ بـ `Home`، وطبع المكدّس بعد كل منها:
+
+| الاستدعاء | المكدّس المطبوع بعده |
+|---|---|
+| `navigate(ListScreen)` | `[null] > Home > ListScreen` |
+| `navigate(Detail(7))` | `[null] > Home > ListScreen > Detail` |
+| `navigate(Detail(7))` مرة ثانية | `[null] > Home > ListScreen > Detail > Detail` |
+| `popBackStack()` | `[null] > Home > ListScreen > Detail` |
+| `navigate(Detail(7)) { launchSingleTop = true }` | المكدّس نفسه، بلا عنصر جديد |
+| `navigate(Detail(8)) { launchSingleTop = true }` | المكدّس نفسه، ما زال `Detail` واحدًا |
+| `navigate(Home) { popUpTo<Home>() }` | `[null] > Home > Home` |
+| `navigate(Home) { popUpTo<Home> { inclusive = true } }` | `[null] > Home > Home` |
+
+اقرأ ثلاثة أشياء فيه. أولًا، `navigate` تدفع دائمًا: استدعاؤها مرتين للوجهة نفسها صنع عنصرين، وطبعت التجربة ViewModel مختلفين لهما (`625c993` و`6e18a54`)؛ وسحب الثاني أفرغ الـ ViewModel الخاص به بعد ثانية (`DetailVm 6e18a54 cleared`). ثانيًا، `launchSingleTop` هو العلاج: معه لم يُضف `navigate` إلى الوجهة الموجودة أصلًا في القمة شيئًا، وبقي الـ ViewModel الخاص بالعنصر الأول. ثالثًا، `popUpTo` يزيل عناصر في طريقه: الاستدعاء غير الشامل أزال `ListScreen` و`Detail` وأبقى الـ `Home` القديم ثم دفع جديدًا. أما الاستدعاء الشامل (inclusive) فأزال أقرب `Home` فقط (العلوي) ودفع `Home` جديدًا، فبقي الـ `Home` الأقدم وظل في المكدّس اثنان. ولتفريغ المكدّس حتى القاع تسمّي شيئًا في القاع، مثل معرّف وجهة البداية (أمثلة صفحة Android تسحب إلى وجهة بالـ route أو المعرّف، ولم تجرّب التجربة معرّف الرسم نفسه). <Verify />
+
+وآخر سحب فخّ تسمّيه صفحة Android. على مكدّس فيه `Home` وحدها، أعاد `popBackStack()` القيمة `false`، وصار `currentDestination` يساوي `null`، وفرغ المكدّس؛ وتقول الوثائق إن المستخدم عندها يرى شاشة فارغة وإن عليك استدعاء `finish()` للـ Activity:
+
+```text title="Log: popBackStack on the last destination (the popstart script)"
++6603 before: [null] > Home
++6607 popBackStack returned false
++7412 currentDestination = null; stack:
+```
+
+زر Back لا يقع في هذا الفخ، لأن معالجة الرجوع في الـ Activity تدعها تنتهي حين ينزل المكدّس إلى وجهة البداية (يُظهر اختبار التبويبات أدناه `finishing=true`). إنما الـ `popBackStack()` الذي تستدعيه من كودك أنت هو الذي يحتاج الفحص.
+
+### 4. launchSingleTop مع وسيط مختلف: تتغير الشاشة ولا يتغير الـ ViewModel
+
+في استدعاء `Detail(8)` أعلاه أُعيد استعمال العنصر. طبع `toRoute()` في الـ composable القيمة `id=8`، لكن الـ ViewModel الخاص بذلك العنصر كان النسخة نفسها كما قبل، وظل `SavedStateHandle.toRoute()` فيه يطبع 7:
+
+```text title="Log: second run of the stack script, with a live read added"
++10006 Detail composable toRoute: id=7 tag=null; ... vm=e04e7bd vm.route(at init)=7 vm.live()=7
++11005 Detail composable toRoute: id=8 tag=null; ... vm=e04e7bd vm.route(at init)=7 vm.live()=7
+```
+
+قرأ `vm.live()` الدالة `savedStateHandle.toRoute<Detail>()` من جديد في تلك اللحظة وما زال يحصل على 7. إذن الـ ViewModel الذي يقرأ وسيطه من `SavedStateHandle` (نمط صفحة Android) يرى الوسيط الأول فقط؛ ومع `launchSingleTop` ووسيط يتغير، اقرأ الوسيط في الـ composable ومرّره للأسفل، أو لا تستعمل `launchSingleTop` لتلك الوجهة. هذا ما لاحظته التجربة على هذا الإصدار، ولم أجده في الوثائق. <Verify />
+
+### 5. شريط سفلي: ثلاث طرق للتبديل بين التبويبات
+
+نمط الشريط المعتاد هو `NavigationBar` يستدعي onClick فيه `navigate(tab)` مع خيارات. قارنت التجربة ثلاث نسخ من تلك الخيارات. يعرض كل تبويب عدّاد `rememberSaveable` وعدّاد ViewModel؛ ويزيد السيناريو العدّادين (5 في A و2 في B و3 في C)، ثم يعود إلى A وB وC وA.
+
+```kotlin title="Lab: the three option sets"
+fun goTab(nav: NavHostController, dest: Any, mode: String) {
+    nav.navigate(dest) {
+        when (mode) {
+            "full" -> {                                    // the pattern of the Android back stack page
+                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            "nosave" -> {                                  // pop to the start, but save nothing
+                popUpTo(nav.graph.findStartDestination().id)
+                launchSingleTop = true
+            }
+            else -> {}                                     // plain navigate(tab)
+        }
+    }
+}
+```
+
+<figure>
+	<img src={backTabsShot.src} width={backTabsShot.width} height={backTabsShot.height} alt="شاشة هاتف فيها النص TabC n=3 count=3 وشريط تنقل سفلي بثلاثة عناصر A وB وC، والعنصر C محدد." loading="lazy" />
+	<figcaption>شريط التجربة على محاكي API 37 والتبويب C محدد (وضع "full"، بعد السيناريو ولمستين).</figcaption>
+</figure>
+
+| الوضع | هل يكبر المكدّس؟ | العودة إلى A (البداية) | العودة إلى B أو C |
+|---|---|---|---|
+| `full` | لا يزيد عن عنصرين أبدًا: `TabA > TabB` و`TabA > TabC` و`TabA` | `n=5 count=5`، الـ ViewModel نفسه | `n=2` و`n=3`، وViewModel نفسهما؛ ولم يُفرغ شيء |
+| `nosave` | لا يزيد عن عنصرين | `n=5 count=5`، الـ ViewModel نفسه (هو البداية ولم يُسحب أبدًا) | `n=0`، وViewModel جديد في كل مرة (`TabB (70dd83f) cleared` عند فتح C) |
+| `navigate` عادي | نعم: `TabA > TabB > TabC > TabA > TabB > TabC > TabA` | `n=0`، عنصر جديد وViewModel جديد (`82ac6ae`) | `n=0`، جديد في كل مرة |
+
+إذن `saveState` و`restoreState` هما اللذان يُبقيان التبويب حيًّا، و`popUpTo(start)` وحده يُبقي تبويب البداية فقط (لأنه لا يُسحب أبدًا). و`launchSingleTop` يمنع التبويب الذي أنت عليه من أن يتكدّس فوق نفسه.
+
+وما فعله زر Back في وضع `full`: من `TabA > TabC` أزال Back التبويب `TabC` (وأُفرغ الـ ViewModel الخاص به) وأظهر `TabA` بـ `n=5`؛ والضغطة الثانية أنهت الـ Activity (`onDestroy changing=false finishing=true`)، وعندها فقط أُفرغ الـ ViewModel الخاص بـ `TabA` وبـ `TabB` المحفوظ. أي أن ViewModel التبويب المحفوظ يعيش حتى تنتهي الـ Activity، لا حتى يُخفى التبويب.
+
+### 6. الرسوم المتداخلة، وViewModel لتدفق كامل
+
+```kotlin title="Lab: a nested graph and two kinds of ViewModel scope"
+navigation<Wizard>(startDestination = Step1) {
+    composable<Step1> { entry -> Step("Step1", nav, entry) }
+    composable<Step2> { entry -> Step("Step2", nav, entry) }
+    composable<Step3> { entry -> Step("Step3", nav, entry) }
+}
+
+@Composable fun Step(name: String, nav: NavHostController, entry: NavBackStackEntry) {
+    val own: ProbeVm = viewModel()                                     // scoped to this step's entry
+    val parent = remember(entry) { nav.getBackStackEntry<Wizard>() }   // the graph's entry
+    val shared: ProbeVm = viewModel(parent)                            // scoped to the whole graph
+}
+```
+
+```text title="Log: the vm script (trimmed)"
++12604 Step1 own=326f4d6 shared=9b3a357
++14305 Step2 own=e9005cd shared=9b3a357
++15393 Step3 own=9aa5b45 shared=9b3a357
++18093 STACK [null] > Home                                        (after popBackStack<Wizard>(inclusive = true))
++18757 Step1 own=9fbbae1 shared=e255006                           (the graph entered again: new instances)
++21000 ProbeVm 326f4d6 (Step1 own) cleared ... ProbeVm 9b3a357 (Wizard shared) cleared ...
+```
+
+الرسم على المكدّس كعنصر مستقل (`[Wizard]`، بين `Home` وStep1). كان `viewModel()` العادي في كل خطوة نسخة مختلفة؛ أما المربوط بالرسم فكان النسخة نفسها في الخطوات الثلاث، ونسخة جديدة عند دخول الرسم مرة أخرى. تقول الوثائق إن الـ ViewModel يعيش حتى يزول مالكه: للعنصر، حين يُزال من الـ back stack؛ وللرسم، حين يُزال عنصره. وجاء الإفراغ في هذا السجلّ بعد السحب بثانيتين إلى أربع، لأن المحاكي كان مشغولًا ببناء Gradle؛ فاقرأ الترتيب والواقعة، لا التأخير. وتقول صفحة الرسوم المتداخلة في Android أيضًا إن على الوجهات خارج الرسم المتداخل أن تتنقل إلى الرسم نفسه لا إلى وجهة داخله. <Verify />
+
+### 7. الوسائط والـ back stack ينجوان من موت العملية
+
+سار سيناريو `args` من `Home > ListScreen > Detail(7, "x")` وزاد عدّاد `rememberSaveable` أربع مرات. ثم Home، و`am kill`، وعودة من قائمة التطبيقات الأخيرة:
+
+```text title="Log: after the process was killed in the background (restored=true)"
++6663 Activity cef7aca onCreate exp=args restored=true data=null
++8902 DetailVm 2298285 from SavedStateHandle.toRoute: id=7 tag=x
++10029 Detail composable toRoute: id=7 tag=x; n=4; vm=2298285 vm.route(at init)=7 vm.live()=7
++10988 STACK [null] > Home > ListScreen > Detail (activity cef7aca)
+```
+
+عاد المكدّس كله، وعادت وسائط الـ route (فيعمل `toRoute()` بعد الاستعادة)، وعاد العدّاد (4)، وكان الـ ViewModel نسخة جديدة قرأت وسائطها من `SavedStateHandle` المستعاد. هذا درس C8 وC18 مطبّقًا على التنقل: المكدّس والوسائط حالة محفوظة؛ والـ ViewModel ليس كذلك.
+
+### 8. نتيجة من شاشة أخرى
+
+الطريقة في Flutter هي `final r = await Navigator.push<String>(...)` و`Navigator.pop('blue')`. وليس في Navigation Compose قيمة مُعادة؛ ونمط صفحة Android أن تكتب الوجهة في `SavedStateHandle` الخاص بالعنصر السابق ثم تسحب، ويراقب المستدعي الـ handle الخاص به. وفعلت التجربة ذلك بالضبط، مع `getStateFlow("picked", "none")` في Home:
+
+```text title="Log: the result script, and the version that resets the key"
++8223 Home sees picked=blue                         (Pick wrote "blue" and popped)
++10578 Home sees picked=blue                        (a second Pick popped with NO result: the old value is still there)
+(remove<String>("picked") on Home's handle: no new line; the screen kept showing picked=blue)
+--- result2: Home calls set("picked", "none") instead of remove
++6759 Home sees picked=none
+```
+
+ثلاث حقائق. القيمة تبقى بعد قراءتها: زيارة ثانية لا تُعيد شيئًا تترك القيمة القديمة على الشاشة، فالنتيجة حالة لا حدث (مشكلة "الحدث كحالة" في C18 من جديد). و`remove(key)` لم يُعد ضبط الـ collector المتصل أصلًا (وأكدت لقطة شاشة أن الشاشة ما زالت تقول `picked=blue`)؛ بينما فعلت ذلك إعادة المفتاح إلى قيمته الابتدائية. ونجت القيمة من تبديل الوضع الداكن (أُعيدت الـ Activity، `Home sees picked=blue`) ومن موت العملية (`restored=true`، `Home sees picked=blue`). وتُظهر نسخة Dart جانب Flutter: أكمل `pop('blue')` الـ Future بالقيمة `blue`، وأكمل `pop()` العادي بـ `null`، ولا شيء يتذكر أيًّا منهما. <Verify />
+
+### 9. رابط عميق
+
+يحتاج الرابط العميق في رسم برمجي (programmatic graph) إلى شيئين: تعلنه الوجهة في الكود، وتضيف `intent-filter` المطابق إلى الـ manifest يدويًا، لأن المكتبة لا تستطيع توليده من الكود (تقول صفحة Android ذلك):
+
+```kotlin title="Lab: the destination side"
+composable<Detail>(
+    deepLinks = listOf(navDeepLink<Detail>(basePath = "navlab://lab/detail")),   // /{id} and ?tag={tag} are appended
+) { entry -> /* ... */ }
+```
+
+```xml title="Lab: the manifest side"
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="navlab" android:host="lab" />
+</intent-filter>
+```
+
+ثم الأوامر (`adb -s emulator-5554 shell am start -W -a android.intent.action.VIEW -d "<link>" <pkg>/.MainActivity`) وما أظهره السجلّ:
+
+| الحالة | ما حدث |
+|---|---|
+| بدء بارد، `navlab://lab/detail/42?tag=hi` | أُنشئت الـ Activity ثم أُنشئت مرة ثانية؛ وكان المكدّس الأخير `Home > Detail` بـ `id=42 tag=hi` |
+| بدء بارد، `navlab://lab/detail/5` | `Home > Detail`، و`tag=null` (الوسيط الاختياري اختياري) |
+| بدء بارد، `navlab://lab/nothing/1` | كان المكدّس `Home` فقط؛ جُوهل الرابط |
+| بدء بارد، `navlab://lab/detail/abc` (والمعلن Int) | `Home` فقط؛ جُوهل الرابط |
+| التطبيق يعمل، `launchMode="singleTop"`، ثم رابط جديد | سُجّل `onNewIntent` فقط؛ ولم يتنقل شيء |
+| الحالة نفسها، مع `navController.handleDeepLink(intent)` في `onNewIntent` | أعادت `true`، وأُعيد إنشاء الـ Activity، وصار المكدّس `Home > Detail`؛ وذهبت `ListScreen` التي كانت مفتوحة |
+| التطبيق يعمل، `launchMode="standard"` (class Activity ثانٍ في التجربة) | عالج Navigation الرابط بنفسه: صار المكدّس `Home > Detail` |
+
+الصف الخامس هو الفخ. تقول صفحة Android هذا بالضبط: استعمل وضع الإطلاق الافتراضي `standard` مع Navigation، فهو يستدعي `handleDeepLink()` عنك؛ ومع وضع بديل مثل `singleTop` يُعاد استعمال الـ Activity وعليك أن تستدعي `handleDeepLink()` من `onNewIntent()` بنفسك. وشكل النتيجة يطابق وصف الصفحة للرابط الضمني (implicit) الذي بدأ بـ `FLAG_ACTIVITY_NEW_TASK`: يُمسح الـ back stack الخاص بالمهمة (task) ويُستبدل بالوجهة، ويُضاف تحتها وجهة البداية لكل مستوى تداخل، فيصعد Back كما لو دخل المستخدم من الباب الأمامي. لم أطبع flags الـ intent، فلا أستطيع القول أي flags يضعها `am start`؛ والمكدّس الأخير هو الملاحظة. وجزء "أُنشئت مرتين" ملاحظة كذلك: انتهت الـ Activity الأولى حين أعاد Navigation بناء المهمة. وقاعدة التجاهل تطابق ملاحظات إصدار 2.10.0 التي تقول إن `handleDeepLink` عُدّلت ليعالج الروابط المعروفة فقط ويتجاهل غيرها؛ وشغّلت التجربة 2.10.2 فقط، فلم أجرّب إصدارًا أقدم. <Verify />
+
+لم يُشغَّل في التجربة: الروابط العميقة الصريحة (explicit، أي `PendingIntent` مصنوع بـ `TaskStackBuilder` لإشعار أو widget)، وروابط App Links بنطاق `https` موثَّق؛ وكلاهما في صفحة الروابط العميقة في Android. <Verify />
+
+### 10. سحبة الرجوع جزء من المكدّس
+
+يضبط manifest التجربة `android:enableOnBackInvokedCallback="true"` (كما في lnastaqim)، وفي الـ `NavHost` الحركات الافتراضية مع `popExitTransition`. تقول صفحة Android إن الرجوع التنبّئي (predictive back) في Navigation Compose يحتاج 2.8.0 أو أحدث، وإن الـ NavHost يمزج الشاشتين افتراضيًا، وإن `popEnterTransition` و`popExitTransition` تخصّصان ذلك. وطبع سيناريو `back` حالة دورة الحياة لكل عنصر في المكدّس كل 120 ms، وأخذ `input swipe` من أقصى الحافة اليسرى 5 ثوانٍ:
+
+```text title="Log: the stack, sampled, during one slow edge swipe (repeated lines collapsed)"
+126x  Home:CREATED > ListScreen:CREATED > Detail:RESUMED     visible=Detail
+ 28x  Home:CREATED > ListScreen:STARTED > Detail:STARTED     visible=Detail
+  3x  Home:CREATED > ListScreen:STARTED                      visible=Detail, ListScreen
+ 54x  Home:CREATED > ListScreen:RESUMED                      visible=ListScreen
+```
+
+<figure>
+	<img src={predictiveShot.src} width={predictiveShot.width} height={predictiveShot.height} alt="شاشة هاتف تُرسم فيها كلمة List والسطر Detail id=7 tag=back n=0 فوق بعضهما قرب الأعلى، وعند الحافة اليسرى سهم الرجوع الدائري الخاص بالنظام." loading="lazy" />
+	<figcaption>إطار أُخذ في منتصف السحبة: القائمة وشاشة التفاصيل ممتزجتان، وسهم الرجوع الخاص بالنظام عند الحافة. وكان الإصبع ما زال على الشاشة.</figcaption>
+</figure>
+
+وبينما كان الإصبع على الشاشة، كان عنصر التفاصيل قد غادر `RESUMED` (كان العنصران `STARTED`) مع أنه ما زال في المكدّس. ولم يغادر العنصر المكدّس وتصبح القائمة `RESUMED` إلا حين اعتُمدت السحبة. المعنى العملي: قد تتوقف شاشتك عن كونها RESUMED، وقد يرى `LifecycleEventObserver` أو `collectAsStateWithLifecycle` عندك ذلك التوقف، دون أن تُسحب الشاشة، وإن ألغى المستخدم السحبة عادت إلى `RESUMED`. لم أشغّل سحبة ملغاة، فهذا الجزء الأخير من تصميم الميزة لا من السجلّ. وزر Back (`KEYCODE_BACK`) سحب فورًا بلا حركة. أما القيم الافتراضية بحسب إصدار Android (الحركات مفعّلة من Android 15، وخيار مطوّر في 13 و14، بحسب صفحة Android) فلم تُجرَّب، ولم أشغّل `PredictiveBackHandler`. <Verify />
+
+### 11. Navigation 3، من الوثائق فقط
+
+يغيّر Navigation 3 النموذج: الـ back stack قائمة مفاتيح (غالبًا data classes قابلة للتسلسل) يملكها كودك، ويرسمها `NavDisplay`، ويحوّل مزوّد عناصر (entry provider) كل مفتاح إلى محتوى. وفي مثال الدليل نفسه، `backStack.add(ProductDetail(...))` يتنقل و`backStack.removeLastOrNull()` يرجع. وتسرد صفحة الإصدارات 1.2.0 مستقرة (2026-09-23)، ثم 1.2.1 بتاريخ 2026-11-04 و1.2.2 بتاريخ 2026-11-18، وإصدار 1.3.0 alpha في الصفحة نفسها؛ وتضيف ملاحظات 1.2.0 واجهة نتائج وواجهة روابط عميقة. ويقول دليل الترحيل استعمل `compileSdk` بمستوى 36 فأعلى، وابدأ بـ routes مكتوبة بالأنواع، واستبدل `NavController` و`NavHost` بحالتك أنت و`NavDisplay` في تغيير ذري واحد. لم أبنِ شيئًا منه؛ والتجربة أعلاه Navigation 2. فاعتبر الاختيار بينهما مفتوحًا حتى تقرأ الوثائق الحالية لمشروعك. <Verify />
+
+### 12. نقل عادات lnastaqim
+
+- `onGenerateRoute` واحدة فيها switch من 36 فرع `case` (و40 ثابت اسم) تصبح رسمًا من 36 استدعاء `composable<...>` بـ routes مكتوبة بالأنواع، وتختفي ثوابت النصوص.
+- الوسائط غير المكتوبة بنوع في `settings.arguments` مع فحص `is int` عند القراءة (يفعل المستودع هذا لشاشتي التقويم والختمة) تصبح حقول data class؛ وتُري نسخة Dart ما تسمح به النسخة غير المكتوبة بنوع: `String` حيث توقّع الكود `int`، بلا شكوى حتى الفحص.
+- `Navigator.pushNamed` (39 سطرًا في 20 ملفًا) و`Navigator.pop` (51 سطرًا) تصبحان `navigate` و`popBackStack`؛ ولا يوجد `popUntil` في المستودع، فلا حاجة بعد إلى `popUpTo`؛ و`pushNamedAndRemoveUntil` (سطر واحد) هو حالة `popUpTo { inclusive }`، بسلوك أقرب مطابقة في القسم 3.
+- الشريط السفلي هو `PageView` مع `jumpToPage`، لا مكدّس. وفي نسخة Dart: `PageView` يقفز من الصفحة 0 إلى 2 تخلّص من الصفحة 0 وأعاد بناءها بعدّاد صفر، ولم يحتفظ بها إلا مع `AutomaticKeepAliveClientMixin`، وهو غير موجود في `lib/`. (لم تُشغَّل صفحات المستودع نفسها.) ونسخة Android هي شريط `saveState` و`restoreState` في القسم 5.
+- الـ `navigatorKey` العام (29 سطرًا في 6 ملفات، يُستعمل من كود الإشعارات والمستمعين) لا توأم مباشر له: الـ `NavController` ينتمي إلى الـ composition، فالكود خارجها يرسل intent أو تغيير حالة تحوّله الواجهة إلى `navigate`.
+- الروابط العميقة اليوم تمرّ من الـ manifest، ثم `MainActivity.kt`، ثم `MethodChannel` و`EventChannel`، ثم `DeepLinkCubit`، ثم `MoshafDeepLink.parse` الذي يقبل `/moshaf` فقط مع صفحة من 1 إلى 604 ويتجاهل كل ما عداه. وهي قاعدة "تجاهل ما لا تعرفه" نفسها التي طبّقها Navigation في التجربة. و`MainActivity` من نوع `singleTop`، وهو وضع الإطلاق الذي تنصح صفحة Android بتجنبه مع Navigation؛ لكن `onNewIntent` فيها يمرّر الـ URL إلى Dart باستدعاء `MethodChannel` (`navigateTo`)، وهو الخطوة اليدوية التي يحتاجها Activity من نوع `singleTop`، فلا تنطبق النصيحة على تطبيق Flutter كما هو.
+- الـ `PopScope` (5 أماكن) هو جانب Flutter من اعتراض الرجوع؛ و`android:enableOnBackInvokedCallback="true"` مضبوط أصلًا في الـ manifest.
+
+## شاهده
+
+<Mermaid
+	caption="الـ back stack في القسم 3، استدعاءً باستدعاء. navigate تدفع دائمًا؛ وlaunchSingleTop يعيد استعمال العنصر العلوي؛ وpopUpTo يسحب العناصر فوق المطابِق."
+	chart={`flowchart LR
+    S0["Home"] -->|"navigate ListScreen"| S1["Home, List"]
+    S1 -->|"navigate Detail 7"| S2["Home, List, Detail"]
+    S2 -->|"navigate Detail 7 again"| S3["Home, List, Detail, Detail"]
+    S3 -->|"popBackStack"| S2
+    S2 -->|"launchSingleTop Detail 7 or 8"| S2
+    S2 -->|"navigate Home, popUpTo Home"| S4["Home, Home"]
+    S4 -->|"popBackStack on the last entry"| S5["empty, blank screen"]`}
+/>
+
+<Mermaid
+	caption="ماذا يفعل كل خيار من خيارات التبويب. يحتفظ التبويب بحالته فقط حين تُحفظ عناصره عند الخروج وتُستعاد عند الدخول."
+	chart={`flowchart TB
+    T["User taps a tab"] --> N["navigate(tab)"]
+    N --> P{"popUpTo start with saveState"}
+    P -->|"yes"| SV["entries of the old tab are popped, their state and ViewModels are saved"]
+    P -->|"no, or popUpTo without saveState"| LOST["entries are popped, state and ViewModels are cleared"]
+    N --> L{"launchSingleTop"}
+    L -->|"yes"| NC["no second copy of the tab you are on"]
+    N --> R{"restoreState"}
+    R -->|"yes"| RS["the saved entries of the new tab come back: same ViewModel, same counters"]
+    R -->|"no"| NEW["a new entry: new ViewModel, counters at 0"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['navigation-stack', 'type-safe-route', 'back-stack-state-saving', 'bottom-tabs', 'nested-nav-graph', 'back-stack-entry-scope', 'navigation-result', 'nav-deep-link', 'predictive-back', 'navigation-3']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (flutter test in a scratch project outside the repo, Flutter 3.44.9): the same questions"
+nav.pushNamed('/detail', arguments: 7);
+nav.pushNamed('/detail', arguments: 7);          // no launchSingleTop: two routes
+nav.popUntil(ModalRoute.withName('/'));          // the nearest thing to popUpTo
+final f = nav.pushNamed<String>('/pick');
+nav.pop('blue');                                 // the result is a return value
+PopScope(canPop: false, onPopInvokedWithResult: (didPop, r) { /* back was attempted */ }, child: page);
+PageView(controller: c, children: [Counter('tab0'), Counter('tab1'), Counter('tab2')]);  // tabs
+```
+
+```text title="Dart twin log"
+pushNamed(/detail) twice: stack=[/, /detail, /detail]  (no launchSingleTop)
+popUntil("/"): stack=[/]
+arguments as String where the code expects int: "not an int" (no compile error, the cast is yours)
+result with pop("blue"): blue
+result with pop(): null  (null: nothing remembers the last result, unlike a SavedStateHandle key)
+pushNamedAndRemoveUntil(all): stack=[/detail]
+maybePop on the only route: false  stack=[/detail]
+PopScope onPopInvokedWithResult didPop=false
+keepAlive=false: jump 0 -> 2 -> 0:  tab0 dispose (n=2) ... back on tab0 shows: tab0 0
+keepAlive=true:  jump 0 -> 2 -> 0:  back on tab0 shows: tab0 2
+```
+
+يتصرف الـ Navigator مثل `navigate` العادي في Navigation: يدفع ما تطلبه، بما فيه التكرار، والمخرج من المكدّس هو `popUntil` أو `pushNamedAndRemoveUntil`. والوسائط `Object?`؛ والنتيجة `Future` يكتمل مرة واحدة. أما `PageView` المستعمل تبويبات فيرمي الصفحة حين تقفز فوقها، وهذا هو صف `navigate` العادي في جدول التبويبات، إلا إذا طلبت الصفحة البقاء حيّة. ولم يجد `flutter analyze` أي مشكلة في التوأم. (لم تُشغَّل شاشات المستودع نفسها.)
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the whole lesson in one block"
+@Serializable object Home
+@Serializable data class Detail(val id: Int, val tag: String? = null)
+@Serializable object TabA ; @Serializable object TabB
+
+NavHost(nav, startDestination = TabA) {
+    composable<TabA> { /* rememberSaveable counter + viewModel() */ }
+    composable<Detail>(deepLinks = listOf(navDeepLink<Detail>(basePath = "navlab://lab/detail"))) { e ->
+        val r: Detail = e.toRoute()
+    }
+}
+// a tab: keep state on the way out, reuse the top entry, restore state on the way in
+nav.navigate(TabB) {
+    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+// a result: write to the previous entry's handle, then pop
+nav.previousBackStackEntry?.savedStateHandle?.set("picked", "blue"); nav.popBackStack()
+// singleTop activities: Navigation will not do this for you
+override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); navController.handleDeepLink(intent) }
+```
+
+كل سطر في هذه الكتلة عمل في التجربة ضمن الكود الأطول أعلاه. والكتلة ملخص مكثّف لتلك القطع، لا ملفًّا واحدًا مبنيًّا. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc -typecheck against the iOS 17 simulator SDK, Swift 5 and Swift 6 modes; not run)"
+enum Route: Hashable { case list; case detail(id: Int, tag: String?) }
+
+struct HomeTab: View {
+    @StateObject private var router = Router()          // path: [Route], an array you own
+    var body: some View {
+        NavigationStack(path: $router.path) {            // one stack per tab: each tab keeps its history
+            Button("Detail 7") { router.path.append(.detail(id: 7, tag: nil)) }
+                .navigationDestination(for: Route.self) { route in /* switch route { ... } */ }
+        }
+        .onOpenURL { router.open($0) }                   // the deep link handler
+    }
+}
+// Router.open ignores a URL it does not recognise and sets path = [.list, .detail(...)]: a synthetic stack
+```
+
+ترجم الملف في وضعي Swift؛ ولم يعمل شيء على محاكٍ أو جهاز، فلا شيء من السلوك أعلاه مُلاحَظ. و`NavigationStack(path:)` في SwiftUI أقرب فكرة إلى Navigation 3: مصفوفة مسار تملكها ووجهة عرض لكل قيمة. وتصف صفحات Apple التي فتحتها (كبيانات DocC) `NavigationStack` بأنه عرض يُظهر عرضًا جذرًا ويتيح لك تقديم عروض أخرى فوقه (iOS 16.0)، و`NavigationPath` بأنه قائمة بلا نوع ظاهر لبيانات المكدّس، و`onOpenURL` بأنه معالج لـ URL يستقبله التطبيق (iOS 14.0). <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="pitfall" title="الـ navigate تدفع دائمًا، والـ popUpTo يقف عند أقرب مطابقة">
+صنع استدعاءان لـ `navigate(Detail(7))` عنصرين وViewModel اثنين. و`launchSingleTop` يمنع النسخة الثانية. وأزال `popUpTo<Home> { inclusive = true }` الـ `Home` العلوي فقط وترك الأقدم تحت الجديد. ارسم المكدّس قبل أن تختار الخيارات، كما في القسم 3، واطبعه في تجربة حتى تثق به.
+</Callout>
+
+<Callout type="gotcha" title="launchSingleTop مع وسيط جديد يُبقي وسيط الـ ViewModel القديم">
+رأى الـ composable القيمة `id=8`؛ وظل الـ ViewModel الخاص بالعنصر المُعاد استعماله يقرأ 7 من `SavedStateHandle`. إن كان الوسيط قد يتغير والوجهة في القمة، فاقرأه في الـ composable، أو لا تستعمل `launchSingleTop` هناك. <Verify />
+</Callout>
+
+<Callout type="gotcha" title="لا يحتفظ التبويب بحالته إلا مع saveState وrestoreState">
+أبقى `popUpTo(start)` مع `launchSingleTop` تبويب البداية وأضاع الباقي: بدأ B وC من 0 بـ ViewModel جديد في كل زيارة. وعادة Flutter "التبويب مجرد صفحة في `PageView`" لها منحدر مشابه (تُتلف الصفحة عند القفز)، والعلاج هناك mixin للإبقاء حيًّا، لا خيار في `navigate`.
+</Callout>
+
+<Callout type="gotcha" title="لم يُعد remove(key) ضبط الشاشة التي كانت تجمع أصلًا">
+ظلت Home تعرض `picked=blue` بعد `savedStateHandle.remove("picked")`؛ أما `set("picked", "none")` فأعاد ضبطها. والنتيجة تبقى بعد قراءتها أيضًا. قرّر كيف تبدأ الزيارة التالية: بالقيمة الابتدائية، أو بعلَم "استُهلكت"، أو بحدث لمرة واحدة (C18). <Verify />
+</Callout>
+
+<Callout type="pitfall" title="singleTop والروابط العميقة: يصل الرابط ولا يحدث شيء">
+مع `launchMode="singleTop"` وصل رابط أُرسل إلى التطبيق العامل إلى `onNewIntent` ولم يتنقل إلى أي مكان حتى استُدعيت `handleDeepLink(intent)` يدويًا. وتوصي صفحة Android بوضع الإطلاق الافتراضي مع Navigation. و`MainActivity` في lnastaqim من نوع `singleTop` لأنها تستضيف Flutter وتعالج الروابط بنفسها عبر قناة؛ فلا تنسخ هذا الضبط إلى تطبيق Navigation Compose.
+</Callout>
+
+<Callout type="legacy" title="الشروح القديمة: النصوص وSafe Args، وNavigation يبني على AGP 8">
+ما زالت routes النصية و`navArgument` تعمل (شغّلت التجربة `legacy/5`)، وما زال رسم XML مع Safe Args موجودًا للـ Fragments؛ وتقول الوثائق ابقَ على نسخة Fragment أثناء ترحيل Views إلى Compose. وقد يطلب `navigation-compose` أحدث AGP وcompileSdk أحدث (فشل البناء الأول هنا بسبب ذلك بالضبط)، فاقرأ صفحة الإصدارات وخطأ الـ AAR metadata قبل أن تنسخ الأرقام.
+</Callout>
+
+<Callout type="verify" title="ما لم يُتحقق منه في هذا الدرس">
+Navigation 3 في كل تفاصيله (قُرئت الوثائق فقط؛ ولم يُبنَ شيء)؛ الروابط العميقة الصريحة بـ `TaskStackBuilder`؛ وApp Links بنطاق `https` موثَّق؛ وخطأ المترجم لنوع وسيط خاطئ في `navigate(Detail(...))`؛ و`popUpTo` بمعرّف الرسم نفسه؛ والسلوك على إصدارات Android دون 17 (شغّلت التجربة API 37 فقط)، ومنه القيم الافتراضية للرجوع التنبّئي في 13 إلى 15؛ وسحبة رجوع ملغاة؛ و`PredictiveBackHandler`؛ و`rememberViewModelStoreOwner`؛ ووجهات الحوارات (dialog destinations) والتنقل الشرطي (تسجيل الدخول)؛ وانتقالات العناصر المشتركة؛ و`navigation-compose` 2.9.x وما قبله، وهل يحتاج AGP الجديد؛ و`hiltViewModel` من Hilt مع Navigation (C21)؛ وأن مكوّن Navigation الخاص بـ Fragment لم يتغير؛ وسلوك SwiftUI بأي شكل (ترجمة أنواع فقط)؛ وسلوك go_router في Flutter (فُتحت صفحته في pub.dev فقط؛ والمستودع لا يستعمله). <Verify />
+</Callout>
+
+<RepoSnapshot keys={['navigation_usage', 'agp']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. اعدّ العادات بنفسك: `grep -rn 'Navigator.of(' lib | wc -l`، ثم `pushNamed(` و`Navigator.pop(` و`settings.arguments` و`PopScope` و`navigatorKey` و`AutomaticKeepAliveClientMixin`؛ واقرأ الـ `switch` في `lib/config/routing/app_routingconfig/app_router_configuration.dart`. وللتوأم، في مشروع scratch خارج المستودع، نفّذ `flutter create`، وضع اختبار تبويب Dart في `test/` وشغّل `flutter test`.
+
+**Android**: استعمل مشروع scratch (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف `androidx.navigation:navigation-compose` وCompose BOM وactivity-compose وإضافة Kotlin serialization إلى وحدة تطبيق Compose. واقرأ خطأ البناء إن رفض Gradle العدّة: فهو يسمّي compileSdk وإصدار AGP اللذين يريدهما.
+2. أعلن ثلاثة routes مكتوبة بالأنواع و`NavHost`. واطبع الـ back stack بعد كل استدعاء بـ `navController.currentBackStack` (اطبع `destination.route` لكل عنصر)، و`adb -s emulator-5554 logcat -d -s <tag>:I` لكل تشغيل. استعمل `-s emulator-5554` في كل أمر adb كي لا يُمسّ هاتف حقيقي أبدًا.
+3. أعد القسم 3 (`navigate` مرتين، `popBackStack`، `launchSingleTop`، `popUpTo`) والقسم 5 (أوضاع التبويب الثلاثة مع عدّاد `rememberSaveable` وعدّاد ViewModel في كل تبويب).
+4. موت العملية: اضغط Home (`input keyevent KEYCODE_HOME`)، ونفّذ `am kill <pkg>`، ثم `am start -n <pkg>/.MainActivity --activity-reorder-to-front`، واقرأ السجلّ بحثًا عن `restored=true`.
+5. الرابط العميق: أضف `intent-filter` و`navDeepLink`، ثم نفّذ `am start -W -a android.intent.action.VIEW -d "<scheme>://<host>/detail/42" <pkg>/.MainActivity` بدءًا باردًا ومع التطبيق عاملًا، مع `launchMode` من نوع `standard` و`singleTop`.
+6. سحبة الرجوع: اضبط `android:enableOnBackInvokedCallback="true"`، واطبع `lifecycle.currentState` للعناصر في حلقة، ونفّذ `input swipe 1 1200 600 1200 5000` من الحافة اليسرى، والتقط `screencap` واحدة في المنتصف.
+7. أعد كل إعداد جهاز غيّرته (غيّرت التجربة `hide_error_dialogs` لتشغيل واحد والوضع الليلي لآخر: احذف الأول وأعد الثاني)، وأزل الحزمة، وتأكد أن `pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد أن لا عملية `qemu` باقية.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم Swift ولاحظ أي سطر يقابل `navigate` (`router.path.append`)، وأيها يقابل `navDeepLink` (`onOpenURL` مع `Router.open`)، وماذا يفعل التبويب بـ `NavigationStack` الخاص به.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="ارسم المكدّس">
+ابدأ بالمكدّس `Home`. ارسمه بعد كل استدعاء: `navigate(List)`، `navigate(Detail(7))`، `navigate(Detail(7))`، `popBackStack()`، `navigate(Detail(7)) { launchSingleTop = true }`، `navigate(Home) { popUpTo<Home> { inclusive = true } }`. ثم قل أي هذه الاستدعاءات ستعطي نتيجة مختلفة في Flutter بـ `pushNamed` و`pop` و`pushNamedAndRemoveUntil`.
+
+<Criteria>
+- رسوماتك تطابق جدول القسم 3 (بما فيه سلوك أقرب مطابقة في `popUpTo` الشامل).
+- قلت إن `navigate(Detail(7))` الثاني ينشئ عنصرًا ثانيًا وViewModel ثانيًا.
+- سمّيت استدعاء Flutter المقابل لكل استدعاء Android، أو قلت إنه لا يوجد.
+- قلت إنك رسمت من التجربة والوثائق، ولم تشغّل كودك أنت.
+</Criteria>
+
+<Hint>اكتب المكدّس قائمة وطبّق عليها كل استدعاء: دفع، أو سحب حتى مطابقة، أو لا شيء.</Hint>
+
+<Solution>
+`Home`، ثم `Home, List`، ثم `Home, List, Detail`، ثم `Home, List, Detail, Detail`، ثم `Home, List, Detail`، ثم (singleTop) المكدّس نفسه. وفي الاستدعاء الأخير، أقرب `Home` من القمة هو العنصر السفلي وهو الوحيد، فيزيل `popUpTo` الشامل كل شيء ويُدفع `Home` جديد: المكدّس `Home` واحد. (في التجربة كان في المكدّس `Home` اثنان عند تلك النقطة، وذهب العلوي فقط.) وفي Flutter يعطي التسلسل نفسه بـ `pushNamed` مسارين `/detail` عند الخطوة 4، ولا علَم مباشر لـ `launchSingleTop`، و`pushNamedAndRemoveUntil('/home', (r) => false)` يمسح كل شيء.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد أوضاع التبويب الثلاثة ورابط singleTop العميق">
+في مشروع scratch عندك، أعد على محاكٍ: (1) شريط من ثلاثة تبويبات فيه عدّاد `rememberSaveable` وعدّاد ViewModel في كل تبويب، يُبدَّل بالخيارات الثلاثة كلها، وبـ `popUpTo` فقط، وبلا خيارات، مع طباعة العدّادين وهوية الـ ViewModel حين يُعرض كل تبويب من جديد؛ (2) رابط عميق إلى route مكتوب بنوع والتطبيق عامل، مرة بـ `launchMode` من نوع `singleTop` ومرة بـ `standard`، ومرة أخرى مع استدعاء `handleDeepLink` من `onNewIntent`. دوّن إصدار Android وأعد أي شيء غيّرته.
+
+<Criteria>
+- يُظهر سجلّك العدّادين وهوية الـ ViewModel تعود فقط في نسخة الخيارات الكاملة (عدا تبويب البداية).
+- يُظهر سجلّك الـ back stack يكبر في نسخة بلا خيارات.
+- يُظهر سجلّك أن الرابط لا يفعل شيئًا مع `singleTop` وبلا استدعاء يدوي، ويتنقل مع أي من الحالتين الأخريين.
+- أزلت حزمة التجربة، وأعدت أي إعداد غيّرته، وأغلقت المحاكي، وتأكدت أن لا عملية `qemu` باقية.
+</Criteria>
+
+<Hint>ضع الزمن المنقضي واسم الوجهة وهاش هوية الـ ViewModel في كل سطر سجلّ، كي يكون الترتيب واقعة لا تخمينًا.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: مع الخيارات الثلاثة أظهر TabB القيمة `n=2` والـ ViewModel نفسه وأظهر TabC القيمة `n=3`؛ ومع `popUpTo` فقط أظهر B وC القيمة `n=0` بـ ViewModel جديد بينما أظهر تبويب البداية `n=5`؛ وبلا خيارات كبر المكدّس إلى سبعة عناصر. وللرابط: مع `singleTop` ظهر `onNewIntent` فقط ولم يتنقل شيء؛ ومع `handleDeepLink` في `onNewIntent` أعادت `true` وصار المكدّس `Home > Detail`؛ ومع `standard` الشيء نفسه بلا استدعاء يدوي. ستختلف أرقامك؛ ولن يختلف الترتيب.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل توجيه lnastaqim إلى رسم على الورق">
+اقرأ `app_router_configuration.dart` و`layout.dart` و`deep_link_cubit.dart` والـ manifest (للقراءة فقط). اكتب على الورق: أي المسارات المسمّاة الـ 36 تصبح وجهات في المستوى الأعلى وأيها يخص رسمًا متداخلًا (شاشتا إعداد الختمة وجدولها مرشحتان)؛ وكيف يبدو class الـ route لشاشة التقويم ولشاشة إعداد الختمة، علمًا أنهما تقرآن `arguments` بلا نوع؛ وكيف تصبح العناصر الأربعة في الشريط السفلي عناصر `NavigationBar` وأي خيارات ثلاثة يحتاجها `navigate` لكل عنصر؛ وكيف يصبح رابط `qr://muslim.lnastaqim/moshaf?page=&verse=` `navDeepLink` وماذا يحدث لغير الصالح منها؛ وأي `launchMode` تختاره للـ activity ولماذا. لا تكتب الرسم كله.
+
+<Criteria>
+- قسّمت المسارات إلى مستوى أعلى ومتداخل، وأعطيت سببًا لرسم متداخل واحد على الأقل.
+- كتبت route بنوع (`data class` بنوع الوسيط الحقيقي) لكل شاشة تقرأ `arguments`.
+- قلت أي خيارات يحتاجها كل تبويب وماذا يضيع بدونها.
+- قلت كيف يُعالج الرابط العميق غير الصالح (تجاهلت التجربة المسارات المجهولة وأنواع الوسائط الخاطئة) ونبّهت إلى ما يفعله كود Flutter اليوم.
+- قلت ما لم تتحقق منه.
+</Criteria>
+
+<Hint>اكتب المسارات الـ 36 في ثلاثة أعمدة: تبويب، تدفق من عدة شاشات، شاشة مفردة. ثم أعطِ كل عمود مكانًا في الرسم.</Hint>
+
+<Solution>
+لا جواب واحد. رسم سليم: تصبح التبويبات الأربعة وجهات `composable<...>` في المستوى الأعلى مع شريط `saveState` في القسم 5؛ وتصبح شاشتا إعداد الختمة وجدولها رسم `navigation<Khatma>` مع ViewModel مربوط بالرسم؛ ويصبح route التقويم وإعداد الختمة `data class CalendarRoute(val tap: ...)` و`data class KhatmaSetup(val days: Int? = null)`؛ ويصبح الرابط `navDeepLink<Moshaf>(basePath = "qr://muslim.lnastaqim/moshaf")` مع `page` و`verse` حقلي `Int` وفحص النطاق في الوجهة؛ ووضع الإطلاق `standard`، كما تنصح صفحة Android. وعلّم كل ما لم تشغّله.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في التجربة، ماذا أنتج استدعاء navigate(Detail(7)) مرتين؟"
+	options={['عنصرًا واحدًا، لأن الـ route هو نفسه', 'عنصرين على المكدّس وViewModel مختلفين', 'استثناء IllegalArgumentException', 'عنصرين لكن ViewModel مشتركًا']}
+	answer={1}
+	explain="طبع المكدّس Detail > Detail، وأظهرت السجلّات نسختين من DetailVm. وlaunchSingleTop هو الخيار الذي يتجنب النسخة الثانية."
+/>
+<Question
+	id="q2"
+	prompt="كيف يفشل route نصي غير موجود (legacy/abc حيث أُعلن Int)؟"
+	options={['يرفضه المترجم', 'ترمي navigate استثناء IllegalArgumentException أثناء التشغيل', 'ينتقل إلى وجهة البداية', 'يُتجاهل بصمت']}
+	answer={1}
+	explain="أظهر السجلّ THREW IllegalArgumentException: Navigation destination that matches route legacy/abc cannot be found. والـ route المكتوب بنوع ينقل هذا الخطأ إلى وقت الترجمة."
+/>
+<Question
+	id="q3"
+	prompt="أي خيارات التبويب أبقت عدّاد rememberSaveable وViewModel لتبويب ليس تبويب البداية؟"
+	options={['launchSingleTop وحده', 'popUpTo(start) وحده', 'popUpTo(start) مع saveState وlaunchSingleTop وrestoreState', 'لا شيء: التبويب المخفي يفقد حالته دائمًا']}
+	answer={2}
+	explain="مع الخيارات الثلاثة عاد B بـ n=2 وViewModel نفسه. ومع popUpTo فقط أعاد B البدء من 0 بـ ViewModel جديد؛ وأبقى تبويب البداية حالته لأنه لم يُسحب أبدًا."
+/>
+<Question
+	id="q4"
+	prompt="بم اختلف ViewModel المربوط بعنصر الرسم المتداخل عن viewModel() الافتراضي في كل خطوة؟"
+	options={['لا فرق', 'كان المربوط بالرسم نسخة واحدة لكل الخطوات وأُفرغ حين سُحب الرسم؛ والافتراضي نسخة جديدة لكل خطوة', 'كان الافتراضي مشتركًا والمربوط بالرسم غير مشترك', 'نجا المربوط بالرسم من موت العملية']}
+	answer={1}
+	explain="أظهر السجلّ ثلاثة معرّفات own= مختلفة ومعرّفًا واحدًا shared= للخطوات Step1 إلى Step3، ومعرّف shared جديدًا حين دُخل الرسم مرة أخرى."
+/>
+<Question
+	id="q5"
+	prompt="بعد موت العملية، ماذا عاد لشاشة Detail فُتحت بـ Detail(7, x)؟"
+	options={['لا شيء، بدأ التطبيق من Home', 'الـ back stack ووسائط الـ route وعدّاد rememberSaveable، مع نسخة ViewModel جديدة', 'نسخة الـ ViewModel بحقولها', 'وسائط الـ route فقط']}
+	answer={1}
+	explain="أظهر سجلّ الاستعادة Home > ListScreen > Detail و id=7 tag=x و n=4 ومعرّف vm جديدًا."
+/>
+<Question
+	id="q6"
+	prompt="تقرأ Home نتيجة بـ getStateFlow. ماذا فعل remove(key) على الـ handle الخاص بها بالشاشة؟"
+	options={['أعادها إلى القيمة الابتدائية', 'لا شيء ظاهر: ظلت الشاشة تعرض القيمة القديمة؛ وأعاد set(key, initial) ضبطها', 'سبّب انهيارًا بـ IllegalStateException', 'مسح الـ back stack كله']}
+	answer={1}
+	explain="بعد remove ظلت لقطة الشاشة تقول picked=blue ولم يظهر سطر سجلّ جديد؛ وسجّل set(picked, none) السطر Home sees picked=none."
+/>
+<Question
+	id="q7"
+	prompt="التطبيق يعمل بـ launchMode من نوع singleTop ويصل رابط عميق. ماذا عليك أن تفعل ليفتح Navigation الوجهة؟"
+	options={['لا شيء، Navigation يعالج ذلك دائمًا', 'استدعِ navController.handleDeepLink(intent) في onNewIntent، أو استعمل وضع الإطلاق الافتراضي standard', 'استعمل android:exported=false', 'أعد تشغيل العملية']}
+	answer={1}
+	explain="سجّلت التجربة onNewIntent فقط مع singleTop؛ ومع الاستدعاء اليدوي أعادت true، ومع standard عالجه Navigation. وتقول صفحة Android الشيء نفسه."
+/>
+<Question
+	id="q8"
+	prompt="خلال سحبة رجوع بطيئة في التجربة، ما كانت حالة دورة الحياة للعنصر الذي كان على وشك أن يُسحب؟"
+	options={['RESUMED طوال الوقت', 'STARTED ما دام الإصبع على الشاشة، مع أنه ما زال في المكدّس', 'DESTROYED عند أول لمسة', 'CREATED']}
+	answer={1}
+	explain="طبع المُعيِّن Detail:STARTED و ListScreen:STARTED (ظاهرتان معًا) طوال السحبة؛ وجاء السحب و ListScreen:RESUMED بعد اعتماد السحبة."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Navigation (Android)](https://developer.android.com/guide/navigation)
+- [Type safety in Kotlin DSL and Navigation Compose (Android)](https://developer.android.com/guide/navigation/design/type-safety)
+- [Nested navigation graphs (Android)](https://developer.android.com/guide/navigation/design/nested-graphs)
+- [The back stack (Android)](https://developer.android.com/guide/navigation/backstack)
+- [Create deep links (Android)](https://developer.android.com/guide/navigation/design/deep-link)
+- [Navigate programmatically, with results (Android)](https://developer.android.com/guide/navigation/use-graph/programmatic)
+- [Predictive back in Compose: set up (Android)](https://developer.android.com/develop/ui/compose/system/predictive-back-setup)
+- [Add support for the predictive back gesture (Android)](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture)
+- [ViewModel overview (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel)
+- [Navigation bar (Android Compose)](https://developer.android.com/develop/ui/compose/components/navigation-bar)
+- [Navigation 3 (Android)](https://developer.android.com/guide/navigation/navigation-3)
+- [Navigation 3 basics (Android)](https://developer.android.com/guide/navigation/navigation-3/basics)
+- [Migrate from Navigation 2 to Navigation 3 (Android)](https://developer.android.com/guide/navigation/navigation-3/migration-guide)
+- [Navigation release notes (Android)](https://developer.android.com/jetpack/androidx/releases/navigation)
+- [Navigation 3 release notes (Android)](https://developer.android.com/jetpack/androidx/releases/navigation3)
+- [Navigation and routing (Flutter)](https://docs.flutter.dev/ui/navigation)
+- [Set up deep linking (Flutter)](https://docs.flutter.dev/ui/navigation/deep-linking)
+- [Return data from a screen (Flutter)](https://docs.flutter.dev/cookbook/navigation/returning-data)
+- [Add the predictive back gesture (Flutter)](https://docs.flutter.dev/platform-integration/android/predictive-back)
+- [Navigator (Flutter API)](https://api.flutter.dev/flutter/widgets/Navigator-class.html)
+- [PopScope (Flutter API)](https://api.flutter.dev/flutter/widgets/PopScope-class.html)
+- [go_router (pub.dev)](https://pub.dev/packages/go_router)
+- [NavigationStack (Apple)](https://developer.apple.com/documentation/swiftui/navigationstack)
+- [NavigationPath (Apple)](https://developer.apple.com/documentation/swiftui/navigationpath)
+- [onOpenURL(perform:) (Apple)](https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:))
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل الأولى، يُعلن رسم الشاشات مرة واحدة بـ routes مكتوبة بالأنواع، ويستعمل الشريط السفلي `popUpTo` مع `saveState` و`launchSingleTop` و`restoreState`، ويحصل كل تدفق من عدة شاشات يتشارك حالة على رسم متداخل وViewModel مربوط به، وتعود النتائج عبر `SavedStateHandle` الخاص بالعنصر السابق مع إعادة ضبط اخترتها، ويكون لفلتر الرابط العميق في الـ manifest `navDeepLink` مطابق ووضع إطلاق افتراضي. ودع الدرس C21 يُريك من أين تأخذ هذه الـ ViewModels اعتمادياتها، والدرسين C22 وC23 من أين تأتي بياناتها.
+</FeedsInto>

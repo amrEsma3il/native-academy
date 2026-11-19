@@ -1,0 +1,492 @@
+---
+title: "Material 3 theming"
+description: "How MaterialTheme turns colour roles, a type scale and a shape scale into one implicit theme that every component reads, with real values from a Compose lab on an emulator next to the same values from Flutter's ThemeData, a custom theme extension through a CompositionLocal, dynamic color, and what lnastaqim's hand-built theme would become."
+kind: lesson
+goal: "Build a Material 3 theme in Compose (colour scheme, typography, shapes), pick light, dark or dynamic colour correctly, extend the theme with your own tokens through a CompositionLocal, explain what compositionLocalOf and staticCompositionLocalOf change, and map lnastaqim's ThemeData, ColorScheme and AppColors ThemeExtension onto them."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-side-effects]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twin was analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-18
+concepts: [app-theme, color-roles, seed-color-scheme, dynamic-color, type-scale, shape-scale, composition-local]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import lightShot from '../../../../assets/lessons/compose-theme-default-light.png';
+import darkShot from '../../../../assets/lessons/compose-theme-default-dark.png';
+import dynamicShot from '../../../../assets/lessons/compose-theme-dynamic-dark.png';
+
+## In one sentence
+
+A theme is a small set of named values (colour roles, text styles, corner sizes) that sits above your screens and that every component reads instead of hard-coding a colour; in Flutter that is `ThemeData` reached with `Theme.of(context)`, and in Compose it is `MaterialTheme { ... }`, whose three parts travel down the tree as `CompositionLocal`s.
+
+## Why it exists, and a short history
+
+Without a theme, every button knows its own colour, and changing the look of an app means changing hundreds of places. lnastaqim has met this problem on the Flutter side: its theme code defines 108 semantic colour tokens in one enum, and 738 reads go through `context.appColors` in 133 files, so a dark theme or a server-supplied palette is one swap, not a rewrite. The Flutter widgets outside the theme folder still use the `Colors` class on 322 lines, mostly white, transparent or black, which is where a theme leaks.
+
+Material Design is the design system behind both toolkits. Flutter's own page says `useMaterial3` is true by default and is a temporary opt-out, and that in the long run only Material 3 will be supported. On Android, Compose ships Material 3 as a library (`androidx.compose.material3`), and the Android docs describe it as the implementation of Material You: a theme of colour scheme, typography and shapes, with dynamic color, an Android 12 (API 31) feature, as one of the options. The numbers in this lesson come from a lab that ran on the Compose Material 3 1.4.0 that the BOM of C9 and C10 resolves to. A newer BOM may change defaults, and the docs' pages already mention a newer M3 Expressive direction that this lesson does not cover.
+
+The idea to carry from Flutter: you do not pass colours down as parameters, you read them from the nearest theme above you. What differs is the mechanism (an `InheritedWidget` in Flutter, a `CompositionLocal` in Compose) and a few defaults that the lab below measured.
+
+## Step by step
+
+Terms first (the Arabic lesson glosses each on first use):
+- **Colour role**: a name for a job a colour does (`primary`, `onPrimary`, `surface`, `outline`), not a colour value.
+- **Colour scheme**: the full set of roles for one look, light or dark.
+- **Type scale**: a fixed list of named text styles (`displayLarge` to `labelSmall`).
+- **Shape scale**: five named corner sizes (extra small to extra large).
+- **CompositionLocal**: a value that flows down the Composition without being a parameter (C9, C10).
+- **Dynamic color**: a scheme that the system derives from the user's wallpaper (Android 12 and later).
+
+The lab is a scratch Compose app (never your repo) with one screen per experiment, selected by an intent extra, logging under one tag. Every number below is a real log line from an Android 17 emulator unless a callout says otherwise.
+
+### 1. The three subsystems
+
+The docs define an M3 theme as three subsystems, colour scheme, typography and shapes, and `MaterialTheme` takes all three:
+
+```kotlin title="The call every Compose screen sits under"
+MaterialTheme(
+    colorScheme = /* ... */,
+    typography = /* ... */,
+    shapes = /* ... */,
+) {
+    // your content
+}
+```
+
+Each parameter has a default, so `MaterialTheme { ... }` alone already gives you the Material baseline. That is the first difference you will feel from Flutter: in Flutter you build one `ThemeData` object that holds everything (colours, text, and a theme for every component), while Compose splits the design values into three systems and leaves component styling to the component functions and their `colors` and `shape` parameters.
+
+### 2. Colour roles, with real values
+
+The lab read `MaterialTheme.colorScheme` under the default light and dark schemes (Compose's `lightColorScheme()` and `darkColorScheme()` with no arguments) and logged the roles:
+
+| Role | Light | Dark |
+|---|---|---|
+| `primary` | `#6750A4` | `#D0BCFF` |
+| `onPrimary` | `#FFFFFF` | `#381E72` |
+| `primaryContainer` | `#EADDFF` | `#4F378B` |
+| `secondary` | `#625B71` | `#CCC2DC` |
+| `background` and `surface` | `#FEF7FF` | `#141218` |
+| `outline` | `#79747E` | `#938F99` |
+| `surfaceTint` | `#6750A4` | `#D0BCFF` |
+
+A Flutter `ThemeData()` in a widget test printed `primary=#FF6750A4`, `onPrimary=#FFFFFFFF` in light and `primary=#FFD0BCFF`, `surface=#FF141218` in dark: the same baseline in both toolkits, because both implement the Material 3 baseline scheme. `ThemeData().useMaterial3` printed `true`.
+
+The naming rule is the part to learn: a surface colour has an `on` partner for what is drawn on it (`onPrimary` on `primary`, `onSurface` on `surface`), and a `container` variant for quieter fills (`primaryContainer` with `onPrimaryContainer`). A component asks for a role, so swapping the scheme re-colours it. The screenshots in the See it section show one screen under three schemes.
+
+### 3. Building a scheme: Compose has no `fromSeed`
+
+In Flutter you can write `ColorScheme.fromSeed(seedColor: ...)` and get a whole consistent palette. The Flutter docs add that the seed itself may not end up as one of the colours. The twin showed it: for the seed `#1B6B4A` the light `primary` came out `#246A4B`, with `onPrimary` `#FFFFFF`, `primaryContainer` `#ABF2CA`, `secondary` `#4D6356` and `surface` `#F5FBF4`, and the dark scheme gave `primary` `#8FD5AF` with `onPrimary` `#003823`.
+
+Compose's Material 3 docs page offers no such function (it points to the Material Theme Builder tool, which generates the roles for you and can export Compose code); I did not search the library's whole API for one, so read this as "the docs do not offer one". What it has are `lightColorScheme(...)` and `darkColorScheme(...)`, whose parameters all default to the baseline. The lab passed only a primary:
+
+```kotlin title="Lab (built and run): only the roles you pass change"
+lightColorScheme(primary = Color(0xFF1B6B4A))
+darkColorScheme(primary = Color(0xFF1B6B4A))
+```
+
+The log:
+
+| Role | Light, custom primary | Dark, custom primary |
+|---|---|---|
+| `primary` | `#1B6B4A` | `#1B6B4A` |
+| `onPrimary` | `#FFFFFF` | `#381E72` (unchanged) |
+| `primaryContainer` | `#EADDFF` (still purple) | `#4F378B` (still purple) |
+| `secondary` | `#625B71` (unchanged) | `#CCC2DC` (unchanged) |
+
+Everything except `primary` stayed on the purple baseline. In dark mode the unchanged `onPrimary` (`#381E72`, a dark purple) sits on the new green `primary`; from the logged values and the WCAG contrast formula I computed a ratio of about 2.0 (the lesson's own arithmetic, not a tool result), against about 7.7 for the baseline pair, so the text on a primary button would be hard to read. The lesson of the lab: change one role and you must re-check its partners, or generate the whole scheme from your brand colours with the Theme Builder.
+
+<Callout type="gotcha" title="No seed means you own the pairs">
+In Flutter, `fromSeed` keeps `primary`, `onPrimary` and the containers consistent for you. In Compose a partial `lightColorScheme(primary = ...)` silently keeps the old partners. lnastaqim's Flutter theme builds its `ColorScheme` by hand with named roles (the repo snapshot below), so its habit already matches how Compose works; the risk is porting only some roles.
+</Callout>
+
+### 4. Light and dark
+
+The docs tell you to call `isSystemInDarkTheme()` and choose the scheme from it. The lab did, and the log followed the system setting: with night mode off the `setContent` line printed `dark=false` and the light roles, and after `cmd uimode night yes` it printed `dark=true` and the dark roles (the Activity is recreated, C8). Note that your theme function should be the only place that reads it; screens read roles.
+
+lnastaqim's Flutter theme goes one step further: a `ThemeCubit` stores a preference with three values (system, light, dark) and `ThemedMaterialApp` maps it to `ThemeMode`. In Compose there is no `themeMode` parameter. You compute a boolean yourself: `val dark = when (pref) { System -> isSystemInDarkTheme(); Light -> false; Dark -> true }`, and pass it to your theme function. That mapping is a sketch in this lesson, not a compiled one, and the preference storage belongs to the DataStore lesson (C27).
+
+### 5. Dynamic color
+
+Dynamic color is the Android 12 feature that derives a scheme from the wallpaper. The docs' pattern is a guard on the API level (the version checks of C1) and two functions:
+
+```kotlin title="Lab (compiled and run): the docs' pattern"
+val dynamicColor = Build.VERSION.SDK_INT >= 31
+val scheme = when {
+    dynamicColor && dark  -> dynamicDarkColorScheme(LocalContext.current)
+    dynamicColor && !dark -> dynamicLightColorScheme(LocalContext.current)
+    dark                  -> darkColorScheme()
+    else                  -> lightColorScheme()
+}
+```
+
+On the API 37 emulator the light dynamic scheme gave `primary` `#4E5E8B` and `primaryContainer` `#AFC0F4`, and the dark one `primary` `#BAC5EE`, `surface` `#0D0E12`: blue-grey instead of the purple baseline. The values come from the emulator's default wallpaper, which the lab did not change, so on your phone they will differ. That is the point, and also the reason a brand-coloured app (as lnastaqim is: navy and gold) usually keeps dynamic color off or offers it as a setting.
+
+Flutter has no built-in equivalent. A package named `dynamic_color`, published under `material.io` and listing Android, Linux, macOS and Windows, builds a `ColorScheme` from the platform's dynamic palette (I read its pub.dev page; I did not run it), and lnastaqim's `pubspec.yaml` does not depend on it. iOS has no wallpaper-derived palette.
+
+### 6. Typography and shapes
+
+The lab logged the fifteen styles of `MaterialTheme.typography` under the default theme. A few of them, next to Flutter's `Theme.of(context).textTheme` read inside a widget test:
+
+| Style | Compose size / line height / weight | Flutter size / height ratio / weight |
+|---|---|---|
+| `displayLarge` | 57 sp / 64 sp / 400 | 57 / 1.12 / 400 |
+| `headlineMedium` | 28 sp / 36 sp / 400 | 28 / 1.29 / 400 |
+| `titleLarge` | 22 sp / 28 sp / 400 | 22 / 1.27 / 400 |
+| `bodyLarge` | 16 sp / 24 sp / 400 | 16 / 1.5 / 400 |
+| `bodyMedium` | 14 sp / 20 sp / 400 | 14 / 1.43 / 400 |
+| `labelSmall` | 11 sp / 16 sp / 500 | 11 / 1.45 / 500 |
+
+Same scale, different notation: Compose gives the line height in sp (64 for 57, which is 1.12 as a ratio), Flutter gives a ratio. One trap showed up in the twin: `ThemeData().textTheme.bodyLarge?.fontSize` was `null` on its own; the sizes only appear when the theme is read from a context, because the text theme is completed with the typography of the platform and locale. Compose's `typography` had real sizes at once. The Compose default font family printed as `FontFamily.SansSerif`; the docs add that the M3 `Typography` class has no `defaultFontFamily`, so you set `fontFamily` in each `TextStyle`. lnastaqim's Flutter theme sets one family, `Naskh`, in `AppTheme.build`; in Compose you would set it on each style, or build one `Typography` with a helper. How a bundled font is registered is the resources lesson (C17).
+
+The shape scale logged `extraSmall` 4 dp, `small` 8 dp, `medium` 12 dp, `large` 16 dp and `extraLarge` 28 dp. (The docs' sample defines `extraLarge` as 24 dp for its own app; that is the sample's choice, not a default.) Flutter has no single shape scale: each component theme (`CardThemeData` and so on) carries its own shape, which is why lnastaqim has a `popupShape` helper in the theme extension on `BuildContext`.
+
+### 7. `MaterialTheme` is three `CompositionLocal`s
+
+The docs say it directly: `MaterialTheme` provides three CompositionLocal instances, `colorScheme`, `typography` and `shapes`, and `MaterialTheme.colorScheme` reads the nearest one. A CompositionLocal is scoped to a part of the Composition, so a subtree can have a different value. The lab nested a theme to prove it:
+
+```kotlin title="Lab (built and run): a subtree override"
+Text("outer primary=${hex(MaterialTheme.colorScheme.primary)}")
+MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(0xFFB00020))) {
+    Text("inner primary=${hex(MaterialTheme.colorScheme.primary)}")
+}
+```
+
+It printed `#FF6750A4` outside and `#FFB00020` inside. Flutter does the same with a nested `Theme(data: ..., child: ...)`; the twin printed the same two kinds of values with an inner `#FFB00020`.
+
+Now your own values. This is the Compose version of lnastaqim's `AppColors` ThemeExtension: a plain class and a local.
+
+```kotlin title="Lab (built and run): extra brand colours through a CompositionLocal"
+data class Brand(val gold: Color, val onGold: Color)
+val LocalBrandDynamic = compositionLocalOf<Brand> { error("No Brand provided (compositionLocalOf)") }
+val LocalBrandStatic  = staticCompositionLocalOf<Brand> { error("No Brand provided (staticCompositionLocalOf)") }
+val LocalBrandSafe    = compositionLocalOf { Brand(Color(0xFF999999), Color.Black) }
+
+CompositionLocalProvider(LocalBrandDynamic provides brand) { Reader("dynamic"); Bystander("under-compositionLocalOf") }
+CompositionLocalProvider(LocalBrandStatic provides brand)  { Reader("static");  Bystander("under-staticCompositionLocalOf") }
+```
+
+Three results from the log, each with a button that flips the value three times:
+- **`compositionLocalOf` tracks readers.** Each flip logged a new composition of `Reader(dynamic)` and no new composition of the bystander under it.
+- **`staticCompositionLocalOf` does not.** Each flip logged `Reader(static)` and also `Bystander(bystander-under-staticCompositionLocalOf)`: the whole content of the provider recomposed, as the docs say. The docs recommend the static one for values that never or rarely change, which is why the Material locals and the docs' `ExtendedColors` example use it.
+- **No provider means the default factory runs.** `LocalBrandSafe` read outside any provider logged the grey default, `#FF999999`. A local created with `error(...)` as its default crashed the app on launch when read with no provider; logcat showed `java.lang.IllegalStateException: No Brand provided (compositionLocalOf)` with the lambda in the lab's file as the top frame. The docs' advice is a sensible default such as `Color.Unspecified`.
+
+Flutter's `ThemeExtension` gives you two methods the CompositionLocal pattern does not: `copyWith` and `lerp`, the second used to blend two themes while the app animates between them. The twin's `Brand` implements both. Whether Compose animates a theme change between schemes by itself is not something the lab tested: the lab switched schemes by recreating the Activity (night mode) or by re-reading a flipped value, and I did not measure a smooth transition, so treat "Compose does not lerp themes for you" as unverified. <Verify />
+
+<Callout type="verify" title="Reading a missing extension">
+In the Flutter twin, `Theme.of(context).extension<Brand>()` returned `null` when the extension was not registered, and lnastaqim's `context.appColors` falls back to `AppColors.light()` in that case. A Compose local with an `error` default fails loudly instead. Which of the two failures you want is a design choice, not a fact either toolkit decides.
+</Callout>
+
+### 8. System bars are not part of the theme
+
+The dark-scheme screenshot below shows something the theme does not do. The lab's content turned dark, but the strips at the top (behind the status bar) and at the bottom (behind the gesture bar) stayed light. `MaterialTheme` paints your composables; it does not set the window. The lab's activity has a light XML window theme, and the content sits inside safe-drawing padding, so what shows in those strips is, by my reading, the window's own light background behind system bars that are transparent (the status bar clock is white on that light strip and hard to see). The system bars page of the Android docs says that once an app targets SDK 35 or later, edge-to-edge is enforced and the status and gesture bars are transparent, with `enableEdgeToEdge` making this backward compatible; the lab's target SDK is 36. I did not inspect the window to confirm the reading. <Verify /> The insets work belongs to C12. lnastaqim's Flutter code sets the status bar colour in its app bar theme (`statusBarColor` in `AppTheme.build`) and mentions `SystemChrome`, `AnnotatedRegion` or `SystemUiOverlayStyle` on 7 lines, which is the Flutter side of the same job.
+
+## See it
+
+<figure>
+	<img src={lightShot.src} width={lightShot.width} height={lightShot.height} alt="A phone screen titled Prayer times with a grey card, a white elevated card, three buttons (filled purple, tonal lilac, outlined), a chip and two coloured containers on a pale lilac background." loading="lazy" />
+	<figcaption>The same screen under the default light scheme (purple baseline, API 37 emulator, top part of the screen).</figcaption>
+</figure>
+
+<figure>
+	<img src={darkShot.src} width={darkShot.width} height={darkShot.height} alt="The same Prayer times screen on a near-black background with a dark grey card, a lilac filled button and dark containers; the strips at the top and bottom are still light." loading="lazy" />
+	<figcaption>The default dark scheme: only the scheme changed, not one line of the screen. Look at the strips at the top and bottom: they stayed light (step 8).</figcaption>
+</figure>
+
+<figure>
+	<img src={dynamicShot.src} width={dynamicShot.width} height={dynamicShot.height} alt="The same screen in dark mode with blue-grey roles: a pale blue primary button, a slate blue container and a dark red error container." loading="lazy" />
+	<figcaption>Dynamic color on the same emulator in dark mode: blue-grey from the emulator's wallpaper instead of the purple baseline. The screen code is identical.</figcaption>
+</figure>
+
+<Mermaid
+	caption="How a theme value reaches a component. Your theme function builds the schemes once and provides them; every component below reads the nearest provided value, and a nested theme replaces it for its own subtree."
+	chart={`flowchart TB
+    APP[Your theme function] --> CHOOSE{dark? dynamic? API 31+?}
+    CHOOSE --> SCHEME[ColorScheme]
+    APP --> TYPE[Typography]
+    APP --> SHAPE[Shapes]
+    APP --> BRAND[Your own locals, e.g. Brand]
+    SCHEME --> MT[MaterialTheme provides three CompositionLocals]
+    TYPE --> MT
+    SHAPE --> MT
+    MT --> COMP[Button, Card, Text read MaterialTheme.colorScheme and friends]
+    BRAND --> COMP
+    NEST[Nested MaterialTheme] --> COMP`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-theme', 'color-roles', 'seed-color-scheme', 'dynamic-color', 'type-scale', 'shape-scale', 'composition-local']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: only avoid_print infos in the test; run in widget tests): theme and extension"
+class Brand extends ThemeExtension<Brand> {
+  const Brand({required this.gold, required this.onGold});
+  final Color gold;
+  final Color onGold;
+  @override
+  Brand copyWith({Color? gold, Color? onGold}) => Brand(gold: gold ?? this.gold, onGold: onGold ?? this.onGold);
+  @override
+  Brand lerp(Brand? other, double t) => other == null
+      ? this
+      : Brand(gold: Color.lerp(gold, other.gold, t)!, onGold: Color.lerp(onGold, other.onGold, t)!);
+}
+
+ThemeData themeFor(Brightness b) => ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B6B4A), brightness: b),
+      extensions: const [Brand(gold: Color(0xFFD4AF37), onGold: Color(0xFF000000))],
+    );
+
+// reading: Theme.of(context).colorScheme.primary,  Theme.of(context).extension<Brand>()!
+// nested override: Theme(data: Theme.of(c).copyWith(colorScheme: ...), child: ...)
+```
+
+One `ThemeData` holds everything, and `Theme.of(context)` subscribes the widget to changes: in the twin the reader built once, and again (2 builds in total) after the platform brightness switched to dark. `extension<T>()` returns null when nothing is registered.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the theme function and a local"
+setContent {
+    val dark = isSystemInDarkTheme()
+    val scheme = when {
+        dyn && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
+    MaterialTheme(colorScheme = scheme) {                    // typography and shapes: defaults
+        CompositionLocalProvider(LocalBrandStatic provides brand) {
+            Surface { Text("x", color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+```
+
+The design values are split into three systems and read through `MaterialTheme.colorScheme`, `.typography` and `.shapes`. Your own tokens are a data class plus a local, as in step 7.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct Brand { var gold: Color; var onGold: Color }
+
+private struct BrandKey: EnvironmentKey {
+    static let defaultValue = Brand(gold: .gray, onGold: .black)    // a default, no crash
+}
+extension EnvironmentValues {
+    var brand: Brand {
+        get { self[BrandKey.self] }
+        set { self[BrandKey.self] = newValue }
+    }
+}
+
+struct BrandBadge: View {
+    @Environment(\.brand) private var brand
+    @Environment(\.colorScheme) private var scheme            // like isSystemInDarkTheme()
+    var body: some View {
+        Text(scheme == .dark ? "dark" : "light").foregroundStyle(brand.onGold).background(brand.gold)
+    }
+}
+// provide or override for a subtree: BrandBadge().environment(\.brand, Brand(gold: .red, onGold: .white))
+```
+
+SwiftUI has no `MaterialTheme`: colours come from semantic `Color` values and asset-catalog colours, text from semantic `Font` styles, and your own tokens travel through the environment, the closest match to a CompositionLocal.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="One ThemeData becomes three systems">
+In Flutter, `ThemeData` also carries per-component themes (`elevatedButtonTheme`, `appBarTheme`). lnastaqim's `AppTheme.build` fills many of them. Compose Material 3 has no such bag: you theme through the three systems and through each component's parameters (`Button(colors = ButtonDefaults.buttonColors(...))`). Expect to write small wrapper composables for the styles your Flutter component themes set today.
+</Callout>
+
+<Callout type="pitfall" title="Changing one role and forgetting its partners">
+`lightColorScheme(primary = green)` left `onPrimary` and the containers on the purple baseline, and the dark variant paired a dark purple `onPrimary` with the green (a contrast ratio of about 2.0 by my own arithmetic). Generate the full scheme, or change roles in pairs and test both modes.
+</Callout>
+
+<Callout type="gotcha" title="staticCompositionLocalOf recomposes everything below">
+The bystander under `staticCompositionLocalOf` recomposed on every change and the one under `compositionLocalOf` did not. Use the static kind for values that practically never change (a theme chosen once), and the plain kind for values that change while the screen is up.
+</Callout>
+
+<Callout type="pitfall" title="A local with no default that throws">
+Reading a local that nobody provided crashed the lab on launch with `IllegalStateException`. That is a fine way to catch a missing theme wrapper in development, and a poor one in a screen that is also used in previews or tests. Pick a deliberate default.
+</Callout>
+
+<Callout type="tip" title="Dynamic color and a brand">
+The same screen code became blue-grey under dynamic color. If your brand colours are part of the product, keep them in your own locals (like `Brand`) or turn dynamic color off; do not let a wallpaper recolour a gold accent.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+Material Theme Builder output (the tool was read about, not run); how `Typography` and `Shapes` behave when only some styles are replaced beyond the default shown; whether Compose animates between two schemes; Flutter's `dynamic_color` package (its page was read, not run); the Material 3 Expressive APIs the docs mention; whether the light strips behind the system bars are the window background (my reading, the window was not inspected); component-level colour defaults (`ButtonDefaults.buttonColors` and others); the full `AppColors` port with 108 tokens (a sketch only); SwiftUI behaviour (type-checked, not run).
+</Callout>
+
+<RepoSnapshot keys={['theme_setup', 'widget_tree_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Open `lib/config/theme/app_colors.dart` and read the `AppTheme.build` method: find the `ColorScheme(` call and list which of its roles are filled from which `AppColors` tokens. Count the readers yourself: `grep -rn 'context.appColors' lib | wc -l` and `grep -rnE '(^|[^A-Za-z])Colors\.' lib | grep -v lib/config/theme | wc -l`. For the twin, in a scratch project (not the repo) paste the `Brand` extension and print `ThemeData().colorScheme.primary` and a seeded scheme in a widget test.
+
+**Android**: use your scratch project from C9 (never the lnastaqim repo) and an emulator.
+
+1. Add `androidx.compose.material3:material3` with the BOM as in C9, and write a `MainActivity` that picks an experiment by an intent extra (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp roles`, `--ez dyn true` for dynamic color).
+2. Note the original dark-mode value (`adb -s emulator-5554 shell cmd uimode night`). Install with `adb -s emulator-5554 install -r`, run `logcat -c`, start an experiment, and read your tag only.
+3. Log the roles under `lightColorScheme()` and `darkColorScheme()`, then under `lightColorScheme(primary = ...)`, then with `dyn=true`. Compare with the tables in this lesson.
+4. Flip night mode with `cmd uimode night yes` and `no` and read the log again; restore the value you noted.
+5. Add the `Brand` locals and flip a value from a button. Find the button's coordinates with `uiautomator dump`, then `input tap x y`. An emulator can be slow: wait for the log line instead of sleeping, and dismiss a "System UI isn't responding" dialog if it appears.
+6. Uninstall the lab package, check `adb -s emulator-5554 shell pm list packages <pkg>` is empty, shut the emulator down and check no `qemu` process remains. Use `-s emulator-5554` on every command so a real phone is never touched.
+
+**iOS**: create nothing. Read the SwiftUI twin and note which part is the `MaterialTheme` equivalent (there is none) and which is the CompositionLocal equivalent.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the roles">
+Without running anything, answer from this lesson's tables: (a) which role holds the text colour for content placed on `primary`, and what was its light and dark value in the lab; (b) why `lightColorScheme(primary = green)` is not a finished theme; (c) which Flutter call gives you a consistent palette from one colour, and what does Compose give you instead.
+
+<Criteria>
+- (a) `onPrimary`: `#FFFFFF` in light and `#381E72` in dark under the default schemes.
+- (b) Only `primary` changed; `onPrimary`, the containers and the other roles stayed on the baseline, so the pairs no longer match.
+- (c) `ColorScheme.fromSeed`; Compose gives you `lightColorScheme` and `darkColorScheme` with defaults, the Material Theme Builder tool, and dynamic color functions.
+- You said this is a reading of the lab, not a run of your code.
+</Criteria>
+
+<Hint>Look at the third table: which cells did not change when only primary changed?</Hint>
+
+<Solution>
+(a) `onPrimary`, `#FFFFFF` in light and `#381E72` in dark. (b) Because the partners of `primary` kept their baseline values: the dark `onPrimary` stayed dark purple on a green `primary`, which has a contrast ratio of about 2.0 by the lesson's arithmetic. (c) `ColorScheme.fromSeed` in Flutter; in Compose the builder functions with defaults, the Theme Builder tool, or the dynamic schemes. I did not run anything for this answer.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce three results">
+In your scratch project, reproduce on an emulator: (1) the default light and dark role values of `primary`, `onPrimary` and `surface`; (2) the difference between `compositionLocalOf` and `staticCompositionLocalOf` with a bystander that logs when it recomposes; and (3) the crash from reading a local with an `error` default and no provider.
+
+<Criteria>
+- You recorded dark mode before the lab and verified it afterwards.
+- Your role values match this lesson's table, or you explained the difference (a different BOM, for example).
+- Your log shows the bystander recomposing under the static local and not under the plain one when the value flips.
+- You captured the `IllegalStateException` text from logcat and named the file and line of the top frame.
+- You uninstalled the lab package, killed the emulator and checked no `qemu` process remains.
+</Criteria>
+
+<Hint>Put the reader and the bystander under two separate providers; with both locals in one provider the static one hides the difference.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37 with Material 3 1.4.0: light `primary` `#6750A4`, dark `#D0BCFF`, `surface` `#FEF7FF` and `#141218`. After each flip `Reader(dynamic)` and `Reader(static)` both logged, `Bystander(bystander-under-staticCompositionLocalOf)` logged, and the bystander under `compositionLocalOf` did not. The crash printed `java.lang.IllegalStateException: No Brand provided (compositionLocalOf)`. Different BOM versions may give different default values, so compare against your own first run.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port lnastaqim's theme on paper">
+Read `lib/config/theme/app_colors.dart` and `theme_context.dart` (read only). On paper, sketch the Compose equivalent: which of the 108 tokens map to `ColorScheme` roles (the Flutter code already maps many of them in `AppTheme.build`), which remain in your own `AppColors` data class provided through a local, whether that local is `compositionLocalOf` or `staticCompositionLocalOf` and why, how the three-way preference (system, light, dark) chooses the scheme, what you would do about the server seed colours, and whether you would enable dynamic color.
+
+<Criteria>
+- You mapped at least five roles (for example `primary`, `onPrimary`, `primaryContainer`, `surface`, `outline`) and named the tokens that stay in your own class.
+- You chose the kind of local and justified it (does the palette change while a screen is open?).
+- You wrote the boolean logic for the three-way preference and said where the preference is stored (it is not decided in this lesson).
+- You gave a decision on dynamic color and a reason.
+- You said what you did not verify (nothing here was compiled or run).
+</Criteria>
+
+<Hint>Start from the `ColorScheme(` call in `AppTheme.build`: every line there is already a mapping decision.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: the roles that `AppTheme.build` fills (primary, onPrimary, the containers, surface, onSurface, outline, error) become `lightColorScheme` and `darkColorScheme` arguments; the rest of the tokens (player accents, icon colours, popup lines) stay in an `AppColors` data class with a `staticCompositionLocalOf`, because the palette changes rarely (a theme switch or a server update, both of which recompose from the theme function). The preference gives `val dark = when (pref) { System -> isSystemInDarkTheme(); Light -> false; Dark -> true }`. Server seeds are applied before the schemes are built, as `applyRemoteTheme` does today. Dynamic color stays off, because the brand is navy and gold. Nothing was compiled or run.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, what did lightColorScheme(primary = Color(0xFF1B6B4A)) do to the other roles?"
+	options={['It derived a matching green palette', 'It left them on the purple baseline, including onPrimary and the containers', 'It threw an error', 'It copied primary into every role']}
+	answer={1}
+	explain="Only the roles you pass change. onPrimary stayed #FFFFFF in light and #381E72 in dark, and the containers stayed purple."
+/>
+<Question
+	id="q2"
+	prompt="Which Flutter call has no counterpart in the Compose Material 3 docs page this lesson read?"
+	options={['Theme.of(context)', 'ColorScheme.fromSeed', 'ThemeData(brightness: ...)', 'Theme(data: ..., child: ...)']}
+	answer={1}
+	explain="Compose Material 3 has builder functions with defaults, the Material Theme Builder tool and dynamic schemes, but no seed function."
+/>
+<Question
+	id="q3"
+	prompt="After a value flips, what happened to the bystander under staticCompositionLocalOf, and under compositionLocalOf?"
+	options={['Both recomposed', 'It recomposed under the static one and was skipped under the plain one', 'It was skipped under the static one and recomposed under the plain one', 'Neither recomposed']}
+	answer={1}
+	explain="Changing a static local recomposes the whole provided content; a plain local invalidates only the readers."
+/>
+<Question
+	id="q4"
+	prompt="What does dynamicLightColorScheme(context) need, and where did its values come from in the lab?"
+	options={['Android 12 (API 31) or later; the emulator wallpaper', 'Any Android version; a network call', 'Android 14 only; the app icon', 'Compose 2.0; the theme XML']}
+	answer={0}
+	explain="The docs guard it with SDK_INT >= 31. On the API 37 emulator it gave blue-grey values derived from the default wallpaper, which differ from device to device."
+/>
+<Question
+	id="q5"
+	prompt="The dark screenshot kept a light strip behind the status bar. What does that show?"
+	options={['MaterialTheme broke the window', 'MaterialTheme paints your content, not the window or the system bars', 'Dark mode is not supported on API 37', 'Flutter forces light bars']}
+	answer={1}
+	explain="The strips behind the bars showed the window's own light background. MaterialTheme paints the content inside the window, not the window (my reading of the screenshot; the window was not inspected)."
+/>
+<Question
+	id="q6"
+	prompt="Which pair is the closest match for lnastaqim's AppColors ThemeExtension?"
+	options={['A data class provided through a CompositionLocal', 'A Cubit holding a Color', 'A string resource', 'A Gradle version catalog']}
+	answer={0}
+	explain="A theme extension carries extra tokens down the tree. In Compose that is your own class plus a local, as the Brand example showed."
+/>
+<Question
+	id="q7"
+	prompt="Reading a CompositionLocal whose default factory calls error(...), with no provider above, did what in the lab?"
+	options={['Returned null', 'Crashed the app with IllegalStateException', 'Returned the last value', 'Logged a warning only']}
+	answer={1}
+	explain="logcat showed an IllegalStateException with the message of the default factory."
+/>
+</Quiz>
+
+## Further reading
+
+- [Material Design 3 in Compose (Android)](https://developer.android.com/develop/ui/compose/designsystems/material3)
+- [Anatomy of a theme in Compose (Android)](https://developer.android.com/develop/ui/compose/designsystems/anatomy)
+- [Custom design systems in Compose (Android)](https://developer.android.com/develop/ui/compose/designsystems/custom)
+- [Locally scoped data with CompositionLocal (Android)](https://developer.android.com/develop/ui/compose/compositionlocal)
+- [Dynamic colors, Views guide (Android)](https://developer.android.com/develop/ui/views/theming/dynamic-colors)
+- [About system bar protection (Android)](https://developer.android.com/develop/ui/compose/system/system-bars)
+- [androidx.compose.material3 package reference (Android)](https://developer.android.com/reference/kotlin/androidx/compose/material3/package-summary)
+- [ThemeData (Flutter)](https://api.flutter.dev/flutter/material/ThemeData-class.html)
+- [ThemeExtension (Flutter)](https://api.flutter.dev/flutter/material/ThemeExtension-class.html)
+- [ColorScheme.fromSeed (Flutter)](https://api.flutter.dev/flutter/material/ColorScheme/ColorScheme.fromSeed.html)
+- [useMaterial3 (Flutter)](https://api.flutter.dev/flutter/material/ThemeData/useMaterial3.html)
+- [dynamic_color package (pub.dev)](https://pub.dev/packages/dynamic_color)
+- [EnvironmentKey (Apple)](https://developer.apple.com/documentation/swiftui/environmentkey)
+- [colorScheme (Apple)](https://developer.apple.com/documentation/swiftui/environmentvalues/colorscheme)
+- [Color (Apple)](https://developer.apple.com/documentation/swiftui/color)
+- [Font (Apple)](https://developer.apple.com/documentation/swiftui/font)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, the native app starts with one theme function that chooses light, dark or dynamic, one `AppColors`-style local for the brand tokens, and screens that read roles only. Port the roles in pairs, test both modes, and keep the system bars (C12) and the preference storage (C27) as separate decisions.
+</FeedsInto>

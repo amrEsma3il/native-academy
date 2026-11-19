@@ -367,77 +367,77 @@ parts:
         level: beginner
         timeMinutes: 25
         prerequisites: []
-        status: planned
+        status: done
       - slug: studio-sdk-emulator
         title_en: "Android Studio, SDK, emulator"
         title_ar: "Android Studio والـ SDK والمحاكي"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/history-of-android]
-        status: planned
+        status: done
       - slug: gradle-kotlin-dsl
         title_en: "Gradle with the Kotlin DSL"
         title_ar: "Gradle بلغة Kotlin DSL"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/studio-sdk-emulator]
-        status: planned
+        status: done
       - slug: version-catalogs
         title_en: "Dependencies and version catalogs"
         title_ar: "الاعتماديات وكتالوج الإصدارات"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/gradle-kotlin-dsl]
-        status: planned
+        status: done
       - slug: project-anatomy
         title_en: "Anatomy of an Android project"
         title_ar: "تشريح مشروع Android"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/version-catalogs]
-        status: planned
+        status: done
       - slug: manifest
         title_en: "The Manifest"
         title_ar: "ملف الـ Manifest"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/project-anatomy]
-        status: planned
+        status: done
       - slug: app-components-intents
         title_en: "Components and intents"
         title_ar: "المكوّنات والـ Intents"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/manifest]
-        status: planned
+        status: done
       - slug: activity-lifecycle
         title_en: "Activity lifecycle and configuration changes"
         title_ar: "دورة حياة الـ Activity وتغيّر الإعدادات"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/app-components-intents]
-        status: planned
+        status: done
       - slug: compose-mental-model
         title_en: "Compose mental model (vs widgets)"
         title_ar: "طريقة تفكير Compose"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/activity-lifecycle]
-        status: planned
+        status: done
       - slug: compose-state-recomposition
         title_en: "State and recomposition"
         title_ar: "الحالة وإعادة التركيب"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-mental-model]
-        status: planned
+        status: done
       - slug: compose-modifiers-layouts
         title_en: "Modifiers and layouts"
         title_ar: "الـ Modifiers والتخطيط"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-state-recomposition]
-        status: planned
+        status: done
       - slug: responsive-adaptive-android
         title_en: "Responsive and adaptive layouts on Android: window size classes, ConstraintLayout, qualifiers vs Compose"
         title_ar: "التخطيطات المتجاوبة والتكيفية في Android: أصناف حجم النافذة وConstraintLayout والمؤهِّلات مقابل Compose"
@@ -451,77 +451,77 @@ parts:
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-modifiers-layouts]
-        status: planned
+        status: done
       - slug: compose-side-effects
         title_en: "Side effects"
         title_ar: "التأثيرات الجانبية"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-lists-pagers]
-        status: planned
+        status: done
       - slug: compose-material3-theming
         title_en: "Material 3 theming"
         title_ar: "تخصيص المظهر بـ Material 3"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-side-effects]
-        status: planned
+        status: done
       - slug: compose-animation
         title_en: "Animation"
         title_ar: "الحركة في Compose"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-material3-theming]
-        status: planned
+        status: done
       - slug: resources-locales-rtl
         title_en: "Resources, locales, RTL, fonts, dark mode"
         title_ar: "الموارد واللغات والـ RTL والخطوط والوضع الداكن"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/compose-animation]
-        status: planned
+        status: done
       - slug: viewmodel-stateflow
         title_en: "ViewModel + StateFlow (vs Cubit)"
         title_ar: "ViewModel مع StateFlow"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/resources-locales-rtl]
-        status: planned
+        status: done
       - slug: coroutines-on-android
         title_en: "Coroutines and Flow on Android"
         title_ar: "الـ coroutines وFlow في Android"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/viewmodel-stateflow]
-        status: planned
+        status: done
       - slug: navigation-compose
         title_en: "Navigation in Compose"
         title_ar: "التنقل في Compose"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/coroutines-on-android]
-        status: planned
+        status: done
       - slug: dependency-injection
         title_en: "DI: manual, Hilt, Koin"
         title_ar: "حقن الاعتماديات"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/navigation-compose]
-        status: planned
+        status: done
       - slug: networking-retrofit-okhttp
         title_en: "Retrofit + OkHttp"
         title_ar: "الشبكات مع Retrofit وOkHttp"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/dependency-injection]
-        status: planned
+        status: done
       - slug: networking-ktor-serialization
         title_en: "Ktor client + kotlinx.serialization"
         title_ar: "Ktor وkotlinx.serialization"
         level: intermediate
         timeMinutes: 30
         prerequisites: [android/networking-retrofit-okhttp]
-        status: planned
+        status: done
       - slug: debugging-tools
         title_en: "Debugging tools: Logcat, debugger, Layout Inspector, network inspector"
         title_ar: "أدوات التصحيح: Logcat والـ debugger وLayout Inspector ومفتش الشبكة"

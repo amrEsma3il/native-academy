@@ -4,13 +4,14 @@
   flutter: "Cubit (flutter_bloc)"
   android: "ViewModel + StateFlow"
   ios: "@Observable class"
-  notes_en: "An object that holds a screen's state outside the UI and survives rebuilds. lnastaqim uses Cubits only. A ViewModel also survives configuration changes on Android."
-  notes_ar: "كائن يحمل حالة الشاشة خارج الواجهة ولا يضيع مع إعادة البناء. lnastaqim يستخدم Cubit فقط. والـ ViewModel في Android ينجو أيضًا من تغيّر الإعدادات مثل تدوير الشاشة."
+  notes_en: "An object that holds a screen's state outside the UI and survives rebuilds. lnastaqim uses Cubits only. A ViewModel also survives configuration changes on Android: in the C18 lab the same instance served the Activity before and after a dark-mode switch, while a value kept with remember was reset. The @Observable column is the lesson's own mapping, type-checked only."
+  notes_ar: "كائن يحمل حالة الشاشة خارج الواجهة ولا يضيع مع إعادة البناء. lnastaqim يستخدم Cubit فقط. والـ ViewModel في Android ينجو أيضًا من تغيّر الإعدادات: في مختبر C18 خدمت النسخة نفسها الـ Activity قبل تبديل الوضع الداكن وبعده، بينما عادت قيمة محفوظة بـ remember إلى الصفر. عمود @Observable ربط من الدرس نفسه جرى فحص أنواعه فقط."
   since: { ios: "Observation: iOS 17" }
   status: stable
   lessonSlug: android/viewmodel-stateflow
   repo: "lib/config/theme/business_logic/theme_cubit.dart"
-  verified_on: 2026-11-03
+  verify: [ios]
+  verified_on: 2026-11-18
   sources:
     - https://pub.dev/packages/flutter_bloc
     - https://developer.android.com/topic/libraries/architecture/viewmodel
@@ -21,12 +22,13 @@
   flutter: "BlocBuilder"
   android: "collectAsStateWithLifecycle()"
   ios: "read @Observable properties in body"
-  notes_en: "Rebuild UI when the state holder emits. Compose collects a flow only while the lifecycle is at least STARTED; SwiftUI tracks exactly which properties `body` read."
-  notes_ar: "أعد بناء الواجهة عندما يُصدر حامل الحالة قيمة جديدة. Compose يجمع الـ flow فقط ما دامت دورة الحياة STARTED على الأقل، وSwiftUI يتتبّع بدقة الخصائص التي قرأها `body`."
+  notes_en: "Rebuild UI when the state holder emits. Compose collects a flow only while the lifecycle is at least STARTED (the default); plain collectAsState keeps collecting while the app is in the background. In the C18 lab, with a stateIn upstream, Home stopped the upstream five seconds after onStop for the lifecycle version and never for the plain one. SwiftUI tracks exactly which properties body read (docs, not run)."
+  notes_ar: "أعد بناء الواجهة عندما يُصدر حامل الحالة قيمة جديدة. Compose يجمع الـ flow فقط ما دامت دورة الحياة STARTED على الأقل (الافتراضي)، أما collectAsState العادي فيواصل الجمع والتطبيق في الخلفية. في مختبر C18، ومع upstream من stateIn، أوقف زر Home الـ upstream بعد خمس ثوانٍ من onStop مع النسخة المرتبطة بدورة الحياة، ولم يوقفه أبدًا مع العادية. وSwiftUI يتتبّع بدقة الخصائص التي قرأها body (من التوثيق، لم يُجرَّب)."
   since: { android: "lifecycle-runtime-compose 2.6", ios: "iOS 17" }
   status: stable
   lessonSlug: android/viewmodel-stateflow
-  verified_on: 2026-11-03
+  verify: [ios]
+  verified_on: 2026-11-18
   sources:
     - https://pub.dev/packages/flutter_bloc
     - https://developer.android.com/reference/kotlin/androidx/lifecycle/compose/collectAsStateWithLifecycle.composable
@@ -43,7 +45,7 @@
   status: stable
   lessonSlug: android/compose-side-effects
   since: { ios: "onChange(of:initial:_:): iOS 17" }
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://pub.dev/packages/flutter_bloc
     - https://developer.android.com/develop/ui/compose/side-effects
@@ -68,19 +70,21 @@
 - id: dependency-injection
   area: state
   flutter: "get_it + RepositoryProvider"
-  android: "Hilt / Koin / manual"
+  android: "manual container, Hilt or Koin"
   ios: "initializer injection + @Environment"
-  notes_en: "Who creates repositories and services and hands them out. lnastaqim wires most of them with `RepositoryProvider` in `main.dart` and registers two repositories in get_it."
-  notes_ar: "من ينشئ الـ repositories والخدمات ويوزّعها. lnastaqim يربط معظمها بـ `RepositoryProvider` في `main.dart`، ويسجّل اثنين فقط في get_it."
+  notes_en: "Who creates repositories and services and hands them out. lnastaqim wires most of them with `RepositoryProvider` in `main.dart` and registers two repositories in get_it. In the C21 lab the same small domain was wired by hand, with Hilt and with Koin on an Android 17 emulator; the three differ in when a missing binding is found (compile error, build error, run-time crash) and in how long an instance lives."
+  notes_ar: "من ينشئ الـ repositories والخدمات ويوزّعها. lnastaqim يربط معظمها بـ `RepositoryProvider` في `main.dart`، ويسجّل اثنين فقط في get_it. في مختبر C21 رُبط المجال الصغير نفسه يدويًا ومع Hilt ومع Koin على محاكي Android 17؛ والثلاثة تختلف في وقت اكتشاف الـ binding المفقود (خطأ ترجمة، خطأ بناء، انهيار وقت التشغيل) وفي عمر النسخة."
   status: stable
   lessonSlug: android/dependency-injection
   repo: "lib/main.dart, lib/core/di/service_locator.dart"
-  verified_on: 2026-11-03
+  verify: [ios]
+  verified_on: 2026-11-18
   sources:
-    - https://pub.dev/packages/get_it
     - https://developer.android.com/training/dependency-injection
     - https://developer.android.com/training/dependency-injection/manual
     - https://developer.android.com/training/dependency-injection/hilt-android
+    - https://pub.dev/packages/get_it
+    - https://pub.dev/packages/flutter_bloc
 
 - id: immutable-state-model
   area: state
@@ -315,3 +319,215 @@
     - https://developer.apple.com/documentation/swift/array
     - https://dart.dev/language/collections
     - https://kotlinlang.org/docs/collections-overview.html
+
+- id: viewmodel-lifetime
+  area: state
+  flutter: "BlocProvider(create: ...) closes the Cubit when the provider leaves the widget tree"
+  android: "a ViewModel stays in memory until its ViewModelStoreOwner disappears: an Activity that finishes, a navigation entry removed from the back stack, a composable that leaves the Composition"
+  ios: "an @Observable model held in @State lives as long as the view's identity; there is no owner object"
+  notes_en: "The Android scope is an object you choose (the Activity by default). In the C18 lab a dark-mode switch destroyed and recreated the Activity (onDestroy with changing=true) and the same ViewModel instance came back; the Back key (finishing=true) called onCleared. After the process was killed in the background, a new process made a new ViewModel. The Dart twin ran: removing the BlocProvider closed the Cubit and a later emit threw a StateError."
+  notes_ar: "نطاق الـ ViewModel في Android كائن تختاره (الـ Activity افتراضيًا). في مختبر C18 دمّر تبديل الوضع الداكن الـ Activity وأعاد إنشاءها (onDestroy مع changing=true) فعادت نسخة الـ ViewModel نفسها، وزر Back (finishing=true) استدعى onCleared. وبعد قتل العملية في الخلفية أنشأت العملية الجديدة ViewModel جديدًا. والنسخة الـ Dart نُفّذت: إزالة الـ BlocProvider أغلقت الـ Cubit، وأي emit بعدها رمى StateError."
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/viewmodel
+    - https://developer.android.com/topic/libraries/architecture/saving-states
+    - https://pub.dev/packages/flutter_bloc
+    - https://developer.apple.com/documentation/swiftui/state
+
+- id: view-model-scope
+  area: state
+  flutter: "no built-in scope: a Cubit cancels its own Timers and subscriptions in close()"
+  android: "viewModelScope: coroutines launched in it are cancelled when the ViewModel is cleared"
+  ios: "a Task you own, or the .task modifier, which is tied to the view"
+  notes_en: "In the C18 lab a viewModelScope loop kept ticking through a configuration change and ended (its finally ran) just before onCleared. A loop started in a composable's own scope was cancelled and restarted by the same change. The Dart twin shows the other side: a Timer.periodic inside a Cubit kept ticking until close() cancelled it by hand."
+  notes_ar: "في مختبر C18 واصلت حلقة في viewModelScope العمل خلال تغيير الإعدادات وانتهت (نُفّذ finally فيها) قبل onCleared مباشرة، أما حلقة بدأت في scope خاص بالـ composable فأُلغيت وأُعيد تشغيلها مع التغيير نفسه. والنسخة الـ Dart تُظهر الوجه الآخر: Timer.periodic داخل Cubit واصل العمل حتى ألغاه close() يدويًا."
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/coroutines
+    - https://developer.android.com/topic/libraries/architecture/viewmodel
+    - https://pub.dev/packages/bloc
+
+- id: saved-state-handle
+  area: state
+  flutter: "HydratedCubit (hydrated_bloc package) or RestorationMixin; lnastaqim uses neither"
+  android: "SavedStateHandle: a key-value map written into the saved instance state, so it survives process death"
+  ios: "@SceneStorage for a small value that the system restores"
+  notes_en: "In the C18 lab a counter kept in SavedStateHandle came back after the process was killed with am kill, while the ViewModel's own field, its StateFlow and a remember value did not. The docs say SavedStateHandle data is stored as a Bundle, so it must stay small. The Intent extras of the Activity were present as keys of the handle."
+  notes_ar: "في مختبر C18 عاد عدّاد محفوظ في SavedStateHandle بعد قتل العملية بالأمر am kill، بينما لم يعد حقل الـ ViewModel نفسه ولا الـ StateFlow ولا قيمة remember. وتقول الوثائق إن بيانات SavedStateHandle تُخزَّن في Bundle، فيجب أن تبقى صغيرة. وكانت extras الخاصة بالـ Intent موجودة بين مفاتيح الـ handle."
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate
+    - https://developer.android.com/topic/libraries/architecture/saving-states
+    - https://pub.dev/packages/hydrated_bloc
+    - https://developer.apple.com/documentation/swiftui/scenestorage
+
+- id: sharing-policy
+  area: state
+  flutter: "no equivalent: work started in a Cubit method runs until you stop it, whether or not a BlocBuilder listens"
+  android: "stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial): the upstream runs only while a collector exists, plus a grace period"
+  ios: "no direct equivalent"
+  notes_en: "WhileSubscribed(stopTimeoutMillis) starts the upstream with the first collector and stops it that many milliseconds after the last one leaves. In the C18 lab, with 5000, a rotation did not restart the upstream while Home stopped it 5.0 s after onStop; with the default 0 a rotation stopped and restarted it. A JVM run showed a second collector arriving inside the timeout did not restart it."
+  notes_ar: "تبدأ WhileSubscribed(stopTimeoutMillis) الـ upstream مع أول collector وتوقفه بعد هذا العدد من الملّي ثانية من رحيل آخر collector. في مختبر C18، مع القيمة 5000، لم يُعد التدوير تشغيل الـ upstream بينما أوقفه Home بعد 5.0 ثوانٍ من onStop، ومع القيمة الافتراضية 0 أوقفه التدوير وأعاد تشغيله. وأظهر تشغيل على JVM أن وصول collector ثانٍ داخل المهلة لا يعيد التشغيل."
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-sharing-started/-companion/-while-subscribed.html
+    - https://developer.android.com/kotlin/flow/stateflow-and-sharedflow
+
+- id: event-as-state
+  area: state
+  flutter: "a state field plus a counter such as effectRevision, read by BlocListener with listenWhen"
+  android: "a nullable field in the UI state (userMessage), shown by the UI, then cleared with a call such as messageShown()"
+  ios: "an optional property cleared after the view has shown it (the SwiftUI twin was type-checked, not run)"
+  notes_en: "The Android docs say ViewModel events should always result in a UI state update, and warn that Channel or other streams do not guarantee delivery when the producer outlives the consumer. The C18 lab compared four carriers: a message in state that is never cleared was shown again after every rotation; one cleared with messageShown() was shown once; a buffered Channel was delivered once, after the app returned; a SharedFlow without replay was lost while the app was in the background."
+  notes_ar: "تقول وثائق Android إن أحداث الـ ViewModel يجب أن تنتهي دائمًا بتحديث لحالة الواجهة، وتحذّر من أن Channel أو غيره من التدفقات لا يضمن التسليم حين يعيش المنتِج أطول من المستهلك. قارن مختبر C18 أربع وسائل: رسالة في الحالة لا تُمسح ظهرت من جديد بعد كل تدوير؛ ورسالة تُمسح بـ messageShown() ظهرت مرة واحدة؛ و Channel مخزَّن سُلّم مرة واحدة بعد عودة التطبيق؛ و SharedFlow بلا replay ضاع أثناء وجود التطبيق في الخلفية."
+  status: stable
+  lessonSlug: android/viewmodel-stateflow
+  repo: "lib/features/7adis/business_logic/hadith_books_state.dart"
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/topic/architecture/ui-layer/events
+    - https://developer.android.com/kotlin/flow/stateflow-and-sharedflow
+    - https://pub.dev/packages/flutter_bloc
+    - https://developer.apple.com/documentation/swiftui/view/task(id:name:priority:file:line:_:)
+
+- id: app-container
+  area: state
+  flutter: "a RepositoryProvider chain above MaterialApp, or an object built in main()"
+  android: "an AppContainer class owned by the Application, plus a ViewModel factory (viewModelFactory { initializer { } })"
+  ios: "a small container struct built in the App and passed through initializers"
+  notes_en: "The wiring written by hand. In the C21 lab the container and its repository stayed the same instance across an Activity recreation (the Application holds them) and were all rebuilt after the process was killed. The Android guide lists the cost: boilerplate, and flow containers when a flow needs its own lifetime."
+  notes_ar: "الربط المكتوب يدويًا. في مختبر C21 بقيت نسخة الـ container ومعها الـ repository هي نفسها عبر إعادة إنشاء الـ Activity (لأن الـ Application يمسكها) وأُعيد بناء كل شيء بعد قتل العملية. والدليل الرسمي يعدّد الكلفة: كود متكرر، وحاويات للـ flows حين يحتاج أحدها عمرًا خاصًا."
+  status: stable
+  lessonSlug: android/dependency-injection
+  repo: "lib/main.dart"
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection/manual
+    - https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-factories
+    - https://pub.dev/packages/flutter_bloc
+
+- id: service-locator
+  area: state
+  flutter: "get_it: sl<Repo>() from anywhere, no BuildContext"
+  android: "a global registry the class asks (Koin's get() from your own class, or a hand-made object); the Android guide compares it with injection"
+  ios: "a global singleton or a shared instance; SwiftUI's environment is injection through the view tree"
+  notes_en: "The class asks for what it needs instead of being handed it. The Android guide says this hides the dependencies in the implementation, makes tests share one global object and makes narrower scopes harder. In the C21 Dart twin a missing get_it registration threw a StateError when the line ran."
+  notes_ar: "الصنف يطلب ما يحتاجه بدل أن يُسلَّم إليه. يقول الدليل الرسمي إن هذا يخفي الاعتماديات داخل التنفيذ، ويجعل الاختبارات تتشارك كائنًا عامًا واحدًا، ويصعّب النطاقات الأضيق. وفي النسخة الـ Dart من C21 رمى تسجيل get_it المفقود StateError عند تنفيذ السطر."
+  status: stable
+  lessonSlug: android/dependency-injection
+  repo: "lib/core/di/service_locator.dart"
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection
+    - https://pub.dev/packages/get_it
+
+- id: di-scope
+  area: state
+  flutter: "registerLazySingleton vs registerFactory in get_it; a BlocProvider lives as long as its widget"
+  android: "Hilt scopes: @Singleton, @ActivityRetainedScoped, @ActivityScoped, @ViewModelScoped; unscoped means a new instance per request"
+  ios: "an @State model lives as long as the view's identity; a container lives as long as the App"
+  notes_en: "How long one built instance is reused. In the C21 lab a dark-mode switch rebuilt the unscoped and ActivityScoped objects and kept the retained, singleton and ViewModel ones; a second ViewModel got its own ViewModelScoped object and the same singleton; a process kill rebuilt everything. The Hilt page warns that scoped objects stay in memory until their component is destroyed."
+  notes_ar: "كم من الوقت تُعاد استخدام نسخة واحدة مبنيّة. في مختبر C21 أعاد تبديل الوضع الداكن بناء الكائنات غير المحدّدة النطاق وكائنات ActivityScoped، وأبقى كائنات retained والـ singleton والـ ViewModel؛ والـ ViewModel الثاني أخذ كائن ViewModelScoped خاصًا به ونفس الـ singleton؛ وقتل العملية أعاد بناء كل شيء. وتحذّر صفحة Hilt من أن الكائنات المحدّدة النطاق تبقى في الذاكرة حتى يُدمَّر الـ component الخاص بها."
+  status: stable
+  lessonSlug: android/dependency-injection
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection/hilt-android
+    - https://dagger.dev/hilt/components.html
+    - https://pub.dev/packages/get_it
+
+- id: hilt-bindings
+  area: state
+  flutter: "get_it registerSingleton<Abstract>(Impl()) or a RepositoryProvider<Abstract>"
+  android: "@Inject on a constructor, @Binds for an interface, @Provides for a class you cannot annotate, inside a @Module with @InstallIn"
+  ios: "no equivalent: a protocol plus an initializer parameter, filled in by hand"
+  notes_en: "The three ways to tell Hilt how to build a type. In the C21 lab @Binds mapped Api to RealApi, which has an @Inject constructor, and @Provides built Repo, a class with no annotation. Scoped bindings must match the component they are installed in."
+  notes_ar: "الطرق الثلاث لإخبار Hilt كيف يبني نوعًا. في مختبر C21 ربط @Binds الـ Api بـ RealApi الذي له constructor عليه @Inject، وبنى @Provides الـ Repo وهو صنف بلا أي annotation. والـ binding المحدّد النطاق يجب أن يطابق الـ component الذي يُثبَّت فيه."
+  status: stable
+  lessonSlug: android/dependency-injection
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection/hilt-android
+    - https://dagger.dev/hilt/
+
+- id: hilt-view-model
+  area: state
+  flutter: "BlocProvider(create: (c) => Cubit(c.read<Repo>()))"
+  android: "@HiltViewModel on a class with an @Inject constructor, then hiltViewModel() in a composable (scoped to the navigation entry)"
+  ios: "a model created with State(initialValue:) from the screen's initializer"
+  notes_en: "Hilt builds the ViewModel and its constructor arguments. Since androidx.hilt 1.3.0 hiltViewModel() lives in hilt-lifecycle-viewmodel-compose; hilt-navigation-compose 1.4.0 pulled it in in the C21 lab. Two navigation entries got two ViewModels, and hiltViewModel(entry A) returned A's. Assisted injection for runtime arguments is docs-only."
+  notes_ar: "Hilt يبني الـ ViewModel ومعاملات الـ constructor. منذ androidx.hilt 1.3.0 صارت hiltViewModel() في hilt-lifecycle-viewmodel-compose؛ وفي مختبر C21 جلبها hilt-navigation-compose 1.4.0 معه. أخذ مدخلا navigation ViewModel مختلفين، وأعادت hiltViewModel(entry A) ViewModel الخاص بـ A. والـ assisted injection للمعاملات وقت التشغيل من التوثيق فقط."
+  status: stable
+  lessonSlug: android/dependency-injection
+  verify: [flutter, ios, notes]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection/hilt-jetpack
+    - https://developer.android.com/jetpack/androidx/releases/hilt
+    - https://pub.dev/packages/flutter_bloc
+
+- id: compile-time-di-graph
+  area: state
+  flutter: "none: get_it and provider resolve when the line runs (StateError, ProviderNotFoundException)"
+  android: "Hilt/Dagger validate the graph at build time; Koin resolves at run time unless a test or the Koin Compiler Plugin checks it"
+  ios: "no graph: a missing argument is a compile error, a missing environment object is a run-time trap (docs)"
+  notes_en: "When a hole in the graph is found. In the C21 lab Hilt failed the build with [Dagger/MissingBinding] and the chain of who needs the type; classic Koin built and then killed the process with NoDefinitionFoundException when the screen opened."
+  notes_ar: "متى يُكتشف الثقب في الـ graph. في مختبر C21 أفشل Hilt البناء برسالة [Dagger/MissingBinding] وسلسلة من يحتاج النوع؛ أما Koin التقليدي فبُني التطبيق ثم قتل العملية بـ NoDefinitionFoundException عند فتح الشاشة."
+  status: stable
+  lessonSlug: android/dependency-injection
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection/hilt-android
+    - https://github.com/InsertKoinIO/koin
+    - https://github.com/InsertKoinIO/koin-compiler-plugin
+    - https://pub.dev/packages/get_it
+
+- id: ksp-annotation-processing
+  area: build
+  flutter: "build_runner with injectable_generator, for annotations like @injectable"
+  android: "KSP (ksp(...) dependency and the KSP Gradle plugin) runs the Hilt compiler; kapt is the older route"
+  ios: "no annotation processing in Swift; macros exist but were not used here"
+  notes_en: "A tool that reads annotations and writes source at build time. In the C21 lab Hilt generated 27 source files for six injectable classes. Google's migration guide says KSP is up to 2x faster than kapt and calls kapt maintenance-only; the lab did not measure kapt."
+  notes_ar: "أداة تقرأ الـ annotations وتكتب كودًا وقت البناء. في مختبر C21 ولّد Hilt سبعة وعشرين ملف مصدر لستة أصناف قابلة للحقن. ويقول دليل الترحيل من Google إن KSP أسرع حتى مرتين من kapt ويصف kapt بأنه في وضع الصيانة فقط؛ والمختبر لم يقِس kapt."
+  status: stable
+  lessonSlug: android/dependency-injection
+  verify: [flutter, ios, notes]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/build/migrate-to-ksp
+    - https://developer.android.com/training/dependency-injection/hilt-android
+    - https://pub.dev/packages/injectable
+
+- id: di-test-replacement
+  area: state
+  flutter: "register a fake in get_it, or put a fake RepositoryProvider above the widget under test"
+  android: "pass the fake to the constructor in a JVM test; for tests that start the app, @TestInstallIn (replaces a module) or @UninstallModules"
+  ios: "pass a fake through the initializer or set it with .environment in a preview or test"
+  notes_en: "How a test swaps a real dependency. In the C21 lab two plain JVM tests built a ViewModel with a fake Api by hand, with no DI runtime. Hilt's instrumented-test route is docs-only."
+  notes_ar: "كيف يبدّل الاختبار اعتمادية حقيقية. في مختبر C21 بنى اختباران عاديان على JVM الـ ViewModel بـ Api مزيّف يدويًا، دون أي runtime للحقن. وطريقة Hilt في اختبارات الجهاز من التوثيق فقط."
+  status: stable
+  lessonSlug: android/dependency-injection
+  verify: [flutter, ios, notes]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/dependency-injection/hilt-testing
+    - https://developer.android.com/training/dependency-injection
+    - https://pub.dev/packages/get_it

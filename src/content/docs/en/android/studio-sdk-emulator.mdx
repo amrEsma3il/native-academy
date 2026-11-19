@@ -1,0 +1,420 @@
+---
+title: "Android Studio, SDK, emulator"
+description: "What Android Studio, the SDK folder, the SDK Manager, an AVD, the emulator and adb each are, how they fit together and how Flutter hides all of it behind flutter doctor, with a scratch emulator created, booted and removed from the command line and the real outputs printed."
+kind: lesson
+goal: "Name the five pieces of an Android toolchain and what each one does, read the SDK folder and an sdkmanager listing, create, boot and remove an AVD from the command line, say how a Flutter project finds the SDK, and map each piece to its Flutter and Xcode counterpart."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/history-of-android]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab read flutter doctor, flutter emulators and flutter devices from Flutter 3.44.9)"
+  android: "SDK command-line tools 23.0.0, emulator 37.2.12, platform-tools 37.0.1; the lab booted a system image of API 37 on an Intel Mac; Android Studio itself was not run"
+  ios: "Xcode 26.3 with the iOS 26.3 simulator runtime (listed read-only)"
+verified_on: 2026-11-13
+concepts: [android-sdk, avd, api-level]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+Building for Android is like running a workshop: Android Studio is the desk where you work, the SDK is the cupboard of parts and tools, an AVD is the blueprint of a test phone, the emulator is the test bench where that blueprint runs, and adb is the cable you use to talk to anything on the bench.
+
+## Why it exists, and a short history
+
+In Flutter you rarely see these pieces. You type `flutter run`, and Flutter finds an SDK, builds, picks a device and installs. That convenience sits on top of a toolchain that has existed since the first SDK: lesson [C1](/en/android/history-of-android/) told how Eclipse gave way to Android Studio, announced in 2013 and released as 1.0 in December 2014 as "the official Integrated Development Environment (IDE) from the Android team". The Android guide still describes it as "the official Integrated Development Environment (IDE) for Android app development", built on "the powerful code editor and developer tools from IntelliJ IDEA" (Meet Android Studio, opened 2026-11-13).
+
+Two facts shaped the layout you will see. First, the SDK was never one download: the guide says "The Android SDK is composed of multiple packages that are required for app development" (Android SDK tools page), so each API level, each build tool and each system image is a package you install on its own. Second, a phone is slow to reach for: the emulator "simulates Android devices on your computer so that you can test your application on a variety of devices and Android API levels without needing to have each physical device" (Run apps on the Android Emulator).
+
+One thing changed recently, and old tutorials will not tell you. The page for `sdkmanager` now says "The sdkmanager tool is deprecated. Instead, use the Android CLI android sdk command", and the installed tool prints the same warning on every run (shown below). That is what the documentation says on 2026-11-13; the replacement tool was not run in this lesson. <Verify />
+
+## Step by step
+
+### 1. The five pieces
+
+| Piece | What it is | Where it lives |
+|---|---|---|
+| Android Studio | The IDE: editor, Gradle integration, the SDK Manager and Device Manager windows, debugger | its own application |
+| The SDK | A folder of packages | for example `~/Library/Android/sdk` on a Mac |
+| An AVD | A saved configuration of a virtual device: "a configuration that defines the characteristics of an Android phone, tablet, Wear OS, Android TV, or Automotive OS device that you want to simulate" | files in the AVD folder |
+| The emulator | The program that runs an AVD | the SDK's `emulator/` package |
+| adb | The tool that talks to a running emulator or a connected phone | the SDK's `platform-tools/` package |
+
+Android Studio is not the SDK. You can delete the IDE and keep the SDK, and CI machines do exactly that: the `sdkmanager` page says that if you use Android Studio you do not need the tool, because the IDE manages the packages for you. In this lesson Android Studio itself was not run, because it is a graphical program; what is said about its windows comes only from the documentation pages named above and is labelled docs-only. <Verify />
+
+### 2. The SDK is a folder of packages
+
+On this machine the folder listing is:
+
+```text title="ls ~/Library/Android/sdk (run on this machine)"
+build-tools  cmake  cmdline-tools  emulator  extras  licenses
+ndk  platform-tools  platforms  sources  system-images
+```
+
+Each name is a package family. The lab asked the installed `sdkmanager` for the full list (output trimmed here to one line per family, with the package versions as printed):
+
+```text title="sdkmanager --list_installed (run on this machine, trimmed)"
+WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Android CLI will be used instead.
+(the list continues; lines of other packages omitted here)
+  build-tools/36.0.0            36.0.0     Android SDK Build-Tools 36
+  cmdline-tools/latest          23.0.0     Android SDK Command-line Tools (latest)
+  emulator                      37.2.12    Android Emulator
+  ndk/28.2.13676358             28.2.13676358   NDK (Side by side) 28.2.13676358
+  platform-tools                37.0.1     Android SDK Platform-Tools
+  platforms/android-36          2.0.0      Android SDK Platform 36
+  platforms/android-37.0        2.0.0      Android SDK Platform 37.0
+  system-images/android-37.0/google_apis_playstore/x86_64   6.0.0   Google Play Intel x86_64 Atom System Image
+```
+
+The same list had three build-tools versions (34.0.0, 35.0.0, 36.0.0), three NDKs, nine platforms (API 31 to 37.0), sources for five of them and one system image. What each family is for, in the words of the documentation or of the lab:
+
+- **platforms**: one folder per API level, holding the `android.jar` your code is compiled against. The C1 lab read their `source.properties` files.
+- **build-tools**: "required for building Android apps. It's installed in the &lt;sdk&gt;/build-tools/ directory."
+- **platform-tools**: "tools that interface with the Android platform, primarily adb and fastboot."
+- **cmdline-tools**: the home of `sdkmanager` and `avdmanager` (the lab found both in `cmdline-tools/latest/bin`).
+- **emulator** and **system-images**: the program, and the Android system it boots. A system image is a package too, and it is tied to an API level and an architecture (here `x86_64`).
+- **ndk** and **cmake**: for C and C++ code. The repo asks for a specific NDK through Flutter (see the snapshot below); that exact version is among the installed ones.
+
+The `sdkmanager` output shows `emulator 37.2.12 -> 37.2.13`: an update was available and the lab did not install it. Nothing in the SDK was changed.
+
+### 3. An AVD is a recipe, a system image is the ingredient
+
+An AVD joins two choices: a **device definition** (screen size, density, RAM) and a **system image** (which Android, which architecture). The lab listed both with `avdmanager` (96 device definitions, among them `pixel_6`, `medium_phone` and `medium_tablet`; `avdmanager list target` printed one block per installed platform), then created a throwaway AVD named `lab_c2` in a scratch folder:
+
+```text title="avdmanager create avd -n lab_c2 -k 'system-images;android-37.0;google_apis_playstore;x86_64' -d pixel_6"
+Auto-selecting single ABI x86_64
+```
+
+```text title="avdmanager list avd (path shortened)"
+Available Android Virtual Devices:
+    Name: lab_c2
+  Device: pixel_6 (Google)
+    Path: <scratch>/avdhome/lab_c2.avd
+  Target: Google Play (Google Inc.)
+          Based on: Android 17.0 ("CinnamonBun") Tag/ABI: google_apis_playstore/x86_64
+  Sdcard: 512 MB
+```
+
+An AVD is just a folder with a `config.ini`. These lines were read from it:
+
+```text title="lab_c2.avd/config.ini (selected keys)"
+hw.device.name=pixel_6
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.ramSize=2G
+abi.type=x86_64
+image.sysdir.1=system-images/android-37.0/google_apis_playstore/x86_64/
+tag.id=google_apis_playstore
+```
+
+Look at the screen keys: 1080 by 2400 pixels at density 420. Lesson A26 gave you the arithmetic: that is 411.43 dp wide. The AVD is where "the phone" gets those numbers. The `tag.id` value `google_apis_playstore` means the image includes Google APIs and the Play Store app; this lesson read that name from the file and did not look for its definition in the documentation. <Verify />
+
+### 4. Boot it and talk to it with adb
+
+The emulator takes the AVD name. The lab started it without a window, without sound and without a saved snapshot, on port 5584 so that nothing else was disturbed:
+
+```bash title="emulator command (run on this machine)"
+emulator -avd lab_c2 -port 5584 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
+```
+
+The syntax `emulator -avd avd_name [options]` is the one in the command-line page. The options were chosen by the lab so it can run without a screen (the lab's own choice; the lesson did not read the meaning of each flag from the page). <Verify />
+
+Booting is slow. The first run's own log said `Boot completed in 317213 ms` (about 5 minutes 17 seconds), while the lab's script, which had waited only 300 seconds, still saw the instance as `offline`. A second run reported `sys.boot_completed` after about 260 seconds. This was an Intel Mac with the load average near 18 and no snapshot, so a first boot of several minutes is an observation here, not a general figure.
+
+While it was `offline` adb listed it but refused commands (`adb: device offline`). Once booted:
+
+```text title="adb (run against the scratch emulator)"
+$ adb devices
+List of devices attached
+emulator-5584	device
+
+ro.build.version.release = 17
+ro.build.version.sdk = 37
+ro.product.cpu.abi = x86_64
+ro.build.characteristics = emulator
+
+$ adb shell wm size
+Physical size: 1080x2400
+$ adb shell wm density
+Physical density: 420
+$ adb shell pm list packages | wc -l
+     264
+```
+
+The numbers match the `config.ini`: the AVD is the recipe, the running system is what it produced. Android 17 is API level 37, the same pair that the C1 table listed.
+
+adb itself is "a client-server program that includes three components": a **client** on your machine, a **daemon** (`adbd`) on the device, and a **server** on your machine that manages the communication between them. That is why `adb devices` can print `offline`: the server knows the device exists, the daemon is not yet answering.
+
+Finally the lab shut it down with `adb emu kill`, deleted the AVD files and checked that no `qemu` or `netsimd` process remained, that `adb devices` was empty and that the scratch folder was empty.
+
+### 5. How Flutter and your repo find the SDK
+
+`flutter doctor -v` reads the same SDK folder. On this machine, the Android part said:
+
+```text title="flutter doctor -v (Android toolchain section, paths shortened)"
+[!] Android toolchain - develop for Android devices (Android SDK version 36.0.0)
+    • Android SDK at ~/Library/Android/sdk
+    • Emulator version 37.2.12.0 (build_id 16428233) (CL:N/A)
+    • Platform android-37.0, build-tools 36.0.0
+    • Java binary at: .../temurin-21.jdk/Contents/Home/bin/java
+      This JDK is specified in your Flutter configuration.
+    ✗ Android license status unknown.
+      Run `flutter doctor --android-licenses` to accept the SDK licenses.
+```
+
+Read it as a checklist of the five pieces: SDK found, emulator found, a platform and build tools found, a JDK found. The `✗` is a fact about this machine, not a lesson topic: the licenses were not confirmed. The Flutter setup page tells you to run `flutter doctor --android-licenses` and to check the setup with `flutter emulators` and `flutter devices`. The lab ran both:
+
+```text title="flutter emulators && flutter devices (scratch folder, outside the repo)"
+2 available emulators:
+Id                    • Name                  • Manufacturer • Platform
+apple_ios_simulator   • iOS Simulator         • Apple        • ios
+Medium_Phone_API_37.0 • Medium Phone API 37.0 • Generic      • android
+
+Found 2 connected devices:
+  macOS (desktop) • macos  • darwin-x64     • macOS 15.8.1 24H32 darwin-x64
+  Chrome (web)    • chrome • web-javascript • Google Chrome 157.0.8103.51
+```
+
+Two different lists. `flutter emulators` shows the AVDs and simulators that **can** be started (it found the machine's own default AVD, not the scratch one, which no longer existed). `flutter devices` shows what is **running or plugged in** now, and here the Android emulator and phone were both absent, so Flutter offered only macOS and Chrome.
+
+How a project finds the SDK is one more small file. In the repo, Gradle's `settings.gradle.kts` reads `flutter.sdk` from `android/local.properties` and stops with "flutter.sdk not set in local.properties" if it is missing; the file is not in git and holds five keys (names only):
+
+<RepoSnapshot keys={['android_sdk_setup', 'ndk', 'compile_sdk']} />
+
+`flutter doctor` finding the SDK and Gradle finding it are two different mechanisms. This lesson shows what each one printed or read, but it did not trace how Flutter's tool discovers the SDK in the first place, so do not assume the `sdk.dir` line is the only source. <Verify />
+
+## See it
+
+<Mermaid
+	caption="The Android toolchain on disk. Studio and the command-line tools both manage the same SDK folder; an AVD combines a device definition with a system image; the emulator runs the AVD and adb talks to whatever is running."
+	chart={`flowchart TD
+    STU[Android Studio: IDE, SDK Manager window, Device Manager window] --> SDK
+    CLI[cmdline-tools: sdkmanager, avdmanager] --> SDK
+    subgraph SDK[SDK folder]
+      PL[platforms: android.jar per API level]
+      BT[build-tools]
+      PT[platform-tools: adb]
+      EM[emulator]
+      SI[system-images]
+    end
+    DEF[device definition: screen, density, RAM] --> AVD[AVD: config.ini and disk files]
+    SI --> AVD
+    AVD --> EM
+    EM --> RUN[running virtual device: adbd inside]
+    PT --> SRV[adb server on your Mac]
+    SRV --> RUN
+    FL[flutter run / doctor / emulators / devices] --> SRV
+    FL --> SDK`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['android-sdk', 'avd', 'api-level']} />
+
+Everything printed below was run on this machine. No physical phone was attached and none was touched.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```bash title="Flutter's view of the toolchain (run from a scratch folder, outside the repo)"
+flutter doctor -v      # checks the SDK, emulator, JDK, licenses, Xcode
+flutter emulators      # AVDs and simulators that can be started
+flutter devices        # what is running or plugged in right now
+flutter emulators --launch Medium_Phone_API_37.0   # starts one (not run in the lab)
+```
+
+Flutter wraps the other tools. The reference page describes the three listing commands in one line each: "Show information about the installed tooling", "List, launch and create emulators", "List all connected devices". The cost of the wrapper is that a problem in the SDK shows up as a line in `flutter doctor`, and you meet `sdkmanager` and `avdmanager` only when it does.
+
+</TabItem>
+<TabItem label="Android">
+
+```bash title="The underlying tools (what the lab ran, with the real SDK read-only)"
+sdkmanager --sdk_root="$ANDROID_HOME" --list_installed
+avdmanager list device -c
+avdmanager create avd -n lab_c2 -k "system-images;android-37.0;google_apis_playstore;x86_64" -d pixel_6
+emulator -avd lab_c2 -no-window -no-audio -no-snapshot
+adb devices
+adb emu kill
+avdmanager delete avd -n lab_c2        # the lab deleted the folder directly
+```
+
+`sdkmanager` and `avdmanager` are in `cmdline-tools/latest/bin` on this machine. Android Studio does the same through two windows (SDK Manager and Device Manager); that comparison comes from the documentation, because the IDE was not run. The documented replacement for the listing command is `android sdk list`; it was not run. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```bash title="Xcode's counterpart (read-only listing, run on this machine)"
+$ xcodebuild -version
+Xcode 26.3
+$ xcrun simctl list runtimes
+iOS 26.3 (26.3.1 - 23D8133) - com.apple.CoreSimulator.SimRuntime.iOS-26-3
+$ xcrun simctl list devicetypes      # first lines
+iPhone 17 Pro (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+iPhone 17 Pro Max (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max)
+iPhone Air (com.apple.CoreSimulator.SimDeviceType.iPhone-Air)
+```
+
+The shape is the same: a **runtime** is the system image, a **device type** is the device definition, and a simulator device pairs the two. The differences: Xcode ships as one application, so there is no SDK folder to assemble, and simulators run native code of the Mac's own architecture rather than an emulated system. The second point is a general fact about Apple's simulator that this lesson did not verify against a page. <Verify /> Lesson D2 (planned) covers Xcode and simulators properly.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="An emulator that is 'offline' may just be slow">
+`adb devices` printed `offline` for the whole 300 seconds of the first lab run, and the emulator's log said it finished booting at 317 seconds. If you scripted a wait, wait for `sys.boot_completed` to be `1` and give it minutes, not seconds, before you decide something is broken. Snapshots (which this lab turned off) exist to make later boots faster; this lesson did not measure that.
+</Callout>
+
+<Callout type="pitfall" title="Old tutorials tell you to run sdkmanager">
+The page for `sdkmanager` calls it deprecated in favour of `android sdk`, and the installed tool says so in a warning on every run. The command still worked on 2026-11-13 and the lesson used it. Treat it as "works, has a documented successor", and check the page again before you put it in a CI script. <Verify />
+</Callout>
+
+<Callout type="tip" title="Keep a lab's emulator out of your real AVD folder">
+The lab set `ANDROID_AVD_HOME`, `ANDROID_USER_HOME` and `TMPDIR` to a scratch folder before calling `avdmanager`. The evidence that this worked is the run itself: `avdmanager list avd` printed the scratch path, and the real AVD folder still held only the machine's own AVD afterwards. No documentation page was opened for these variables. <Verify />
+</Callout>
+
+<Callout type="gotcha" title="local.properties is yours, not the project's">
+Because `local.properties` is not tracked, a fresh clone has none, and Gradle stops at `flutter.sdk not set in local.properties` until `flutter` or Studio writes it. That file is the reason "it builds on my machine" is a real sentence in Android projects.
+</Callout>
+
+## Run it yourself
+
+**Flutter**: from any folder outside the repository, run `flutter doctor -v`, `flutter emulators` and `flutter devices`. Read each line of the Android toolchain section and name which of the five pieces it is about.
+
+**Android**: find your SDK folder (the path in `flutter doctor -v`, or `ANDROID_HOME`). Run `sdkmanager --sdk_root=<your sdk> --list_installed` and `avdmanager list device -c`. To make a throwaway AVD without touching your real ones, first export `ANDROID_AVD_HOME` and `ANDROID_USER_HOME` to an empty folder, then create the AVD from an installed system image, boot it with `-no-window -no-snapshot` and a port that is not 5554, wait until `adb -s emulator-<port> shell getprop sys.boot_completed` prints `1`, then run `adb -s emulator-<port> emu kill`. Afterwards check `ps aux | grep -E 'qemu|netsimd'` and `adb devices`, and delete the AVD folder. Never use these steps on a phone you use.
+
+**iOS**: `xcodebuild -version`, `xcrun simctl list runtimes` and `xcrun simctl list devicetypes` (read-only). Do not start a simulator for this lesson.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Name the piece">
+For each line below, say which of the five pieces it belongs to: (a) `platforms/android-36`, (b) `lab_c2.avd/config.ini`, (c) `emulator-5584 device`, (d) `cmdline-tools/latest/bin/avdmanager`.
+
+<Criteria>
+- You matched (a) to the SDK (a platform package), (b) to an AVD, (c) to adb talking to a running device, (d) to the SDK's command-line tools.
+- You said which of the four is not part of the SDK folder.
+</Criteria>
+
+<Hint>One of the four is a configuration folder that you create yourself, in a place the SDK does not own.</Hint>
+
+<Solution>
+(a) is a package of the SDK, one API level's `android.jar`. (b) is an AVD, kept in the AVD folder, not in the SDK. (c) is what `adb devices` prints for a running emulator or phone. (d) is a tool inside the SDK's command-line tools package. The AVD (b) is the one that lives outside the SDK folder.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Your own toolchain report">
+On your machine, list the installed SDK packages with `sdkmanager --list_installed`, list the available AVDs with `avdmanager list avd`, and run `flutter doctor -v`. Write a half-page report with one line per piece (Studio, SDK, AVD, emulator, adb) naming the version or path you found, and note every difference between what `flutter doctor` reports and what `sdkmanager` lists.
+
+<Criteria>
+- Every line of your report comes from output you ran, not from this lesson.
+- You named the platform and build-tools versions that `flutter doctor` printed and found them in the `sdkmanager` list.
+- You said whether your licenses are accepted, and how you know.
+- You did not install, update or delete any package to write the report.
+</Criteria>
+
+<Hint>`flutter doctor -v` prints "Platform android-N, build-tools X". Search the `sdkmanager` output for both strings.</Hint>
+
+<Solution>
+On this machine the doctor printed platform android-37.0 and build-tools 36.0.0, and both appear in the `sdkmanager` list; the doctor header said "Android SDK version 36.0.0", which matches the build-tools version and not the platform (our reading of the numbers, not checked in Flutter's source), so a careful report notes that one line carries a number that is easy to take for the platform. The licenses were reported as unknown here. Your report will differ; what matters is that every line is traceable to a command.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A boot-wait script that cannot hang">
+Write a shell script that creates a throwaway AVD in a scratch `ANDROID_AVD_HOME`, boots it headless, waits for `sys.boot_completed`, prints the API level, and then always shuts everything down, even if you press Ctrl+C or the boot never completes.
+
+<Criteria>
+- The script uses `trap` so that the emulator is killed and the AVD files are deleted on every exit path.
+- The wait loop has a maximum number of seconds and reports a failure when it is exceeded.
+- After a run, `ps aux | grep -E 'qemu|netsimd'` and `adb devices` are empty and the scratch folder has no AVD.
+- You used a port other than 5554.
+</Criteria>
+
+<Hint>Put the cleanup in a function and register it with `trap cleanup EXIT`. Use `adb -s emulator-<port> shell getprop sys.boot_completed` inside a `for` loop with `sleep`.</Hint>
+
+<Solution>
+The lab's own script followed this shape: set the three environment variables, define `cleanup()` that runs `adb -s emulator-<port> emu kill`, waits a few seconds, deletes `lab_c2.avd` and `lab_c2.ini`, and prints the process and device counts; register it with `trap cleanup EXIT`; run `emulator ... &`; loop up to N times checking `sys.boot_completed`; then query. A first run with a 300-second limit failed to see the boot (the emulator finished at 317 seconds), so a good script uses a limit of at least 600 seconds on a slow machine and prints a clear message if it runs out.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which of these is NOT part of the Android SDK folder?"
+	options={['platform-tools (adb)', 'build-tools', 'The AVD folder with config.ini files', 'cmdline-tools (sdkmanager, avdmanager)']}
+	answer={2}
+	explain="The SDK holds packages: platforms, build-tools, platform-tools, cmdline-tools, emulator, system images and more. An AVD is a configuration you create, kept in its own AVD folder."
+/>
+<Question
+	id="q2"
+	prompt="What does an AVD combine?"
+	options={['A device definition and a system image', 'An APK and a keystore', 'A Gradle file and a manifest', 'An adb server and a daemon']}
+	answer={0}
+	explain="The lab created lab_c2 from the pixel_6 device definition and the android-37.0 google_apis_playstore x86_64 system image."
+/>
+<Question
+	id="q3"
+	prompt="adb devices shows an emulator as offline. What is the most likely reading, given what the lab saw?"
+	options={['The AVD is broken and must be deleted', 'The adb server knows the device but the daemon is not answering yet, for example while it boots', 'The SDK licenses are not accepted', 'The emulator needs a physical phone attached']}
+	answer={1}
+	explain="The first lab run showed offline for 300 seconds while the emulator was still booting; its log reported boot completed at 317 seconds. Offline is a state, not a verdict."
+/>
+<Question
+	id="q4"
+	prompt="What does flutter emulators list, compared with flutter devices?"
+	options={['The same list, in a different format', 'Emulators and simulators that can be started, versus devices that are running or connected now', 'Only iOS simulators versus only Android phones', 'Packages in the SDK versus packages in pubspec.yaml']}
+	answer={1}
+	explain="flutter emulators lists, launches and creates emulators; flutter devices lists connected devices. In the lab the first listed an Android AVD and an iOS simulator while the second listed only macOS and Chrome."
+/>
+<Question
+	id="q5"
+	prompt="According to the sdkmanager documentation page on 2026-11-13, what is the status of sdkmanager?"
+	options={['It is the only way to install SDK packages', 'It is deprecated, with the Android CLI android sdk command as the replacement', 'It only works inside Android Studio', 'It was removed in the newest command-line tools']}
+	answer={1}
+	explain="The page says the tool is deprecated and to use the Android CLI android sdk command instead. The installed tool still ran in the lab and printed the same warning."
+/>
+<Question
+	id="q6"
+	prompt="Why is android/local.properties not in the lnastaqim repository?"
+	options={['Because it contains the app source code', 'Because it holds machine-specific paths and the repo ignores it, so each clone creates its own', 'Because Gradle does not read it', 'Because Flutter forbids committing it']}
+	answer={1}
+	explain="android/.gitignore ignores /local.properties, and settings.gradle.kts reads flutter.sdk from it. The values are paths of one machine, so the file is created per machine."
+/>
+</Quiz>
+
+## Further reading
+
+- [Meet Android Studio (Android)](https://developer.android.com/studio/intro)
+- [Android SDK tools (Android)](https://developer.android.com/tools)
+- [sdkmanager (Android)](https://developer.android.com/tools/sdkmanager)
+- [Android CLI overview (Android)](https://developer.android.com/tools/agents/android-cli)
+- [Create and manage virtual devices (Android)](https://developer.android.com/studio/run/managing-avds)
+- [Run apps on the Android Emulator (Android)](https://developer.android.com/studio/run/emulator)
+- [Start the emulator from the command line (Android)](https://developer.android.com/studio/run/emulator-commandline)
+- [Android Debug Bridge (Android)](https://developer.android.com/tools/adb)
+- [SDK Platform-Tools release notes (Android)](https://developer.android.com/tools/releases/platform-tools)
+- [SDK Build-Tools release notes (Android)](https://developer.android.com/tools/releases/build-tools)
+- [Set up Android development (Flutter)](https://docs.flutter.dev/platform-integration/android/setup)
+- [Flutter CLI reference (Flutter)](https://docs.flutter.dev/reference/flutter-cli)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, the first thing you do is make the native project build and run on a virtual device. Everything here is that first hour: an SDK with the right platform, a system image for an AVD that matches your `minSdk` and your target, a booted emulator that adb can see, and the habit of reading `flutter doctor`-style checks as five separate pieces instead of one mystery.
+</FeedsInto>

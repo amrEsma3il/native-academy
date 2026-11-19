@@ -1,0 +1,641 @@
+---
+title: "ViewModel مع StateFlow"
+description: "ماذا يحفظ الـ ViewModel ولكم من الوقت (تغيّر الإعدادات، زر الرجوع، عملية قُتلت)، وكيف ينقل StateFlow وcollectAsStateWithLifecycle حالته إلى Compose، وأربع طرق لتسليم حدث يحدث مرة واحدة، مع سجلّات من تجربة حقيقية على محاكٍ بجانب توأم Cubit وBlocBuilder جرى تشغيله في widget tests وتوأم SwiftUI."
+kind: lesson
+goal: "تقرر ما الذي يوضع في الـ ViewModel وما الذي في remember وrememberSaveable وSavedStateHandle، وتتوقع ما ينجو منه كل واحد (تدوير الشاشة أو تبديل الوضع الداكن، زر الرجوع، موت العملية)، وتعرض الحالة كـ StateFlow وتجمعها بأمان، وتختار سياسة المشاركة في stateIn، وتسلّم الأحداث لمرة واحدة دون إعادتها، وتنقل عادات lnastaqim في Cubit وBlocBuilder وBlocListener وeffectRevision إلى هذه الأدوات."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/resources-locales-rtl]
+status: stable
+appliesTo:
+  flutter: "3.29+ with flutter_bloc 9.x (the Dart twin was analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01, androidx.lifecycle 2.10.0 (lifecycle-viewmodel-compose and lifecycle-runtime-compose), kotlinx.coroutines 1.10.2 for the JVM run; the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file with an @Observable model type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-18
+concepts: [screen-state-holder, viewmodel-lifetime, view-model-scope, saved-state-handle, state-flow, observe-state-in-ui, sharing-policy, event-as-state]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الـ `ViewModel` كائن صغير يبقيه النظام حيًّا للشاشة بينما تُهدم الـ Activity وتُبنى من جديد، والـ `StateFlow` هو القيمة التي يحملها وتراقبها الواجهة؛ وفي Flutter تمدّ يدك إلى `Cubit` و`BlocBuilder`، وهما يشبهانهما في الشكل لكن عمرهما أقصر وأعداءهما مختلفون (تدوير الشاشة، عملية تُقتل).
+
+## لماذا وُجد، وتاريخ مختصر
+
+رأيت في C8 أن Android قد يهدم الـ Activity ويعيد إنشاءها في أي لحظة (تدوير، تبديل الوضع الداكن، تغيير اللغة)، وأن النظام قد يقتل العملية كلها (process) أيضًا والتطبيق في الخلفية. وكل ما حملته الشاشة في حقول عادية يضيع بعد أي من الحدثين. ورأيت في C10 الجواب الأول داخل Compose: `remember` ينجو من إعادة التركيب، و`rememberSaveable` ينجو أيضًا من إعادة الإنشاء. وكلاهما مربوط بتركيب شاشة واحدة (composition) ويناسب قيم الواجهة الصغيرة، مثل هل القائمة مفتوحة.
+
+وتسمّي وثائق Android المهمة التي تبقى: تحتاج الشاشة إلى مالك لحالتها ومنطقها لا يكون الواجهة نفسها، ينجو من تغيّر الإعدادات ويسهل اختباره. هذا هو الـ `ViewModel`. وتضيف الوثائق أن الـ `ViewModel` لا ينجو من موت العملية، وأنك تقرنه لهذا بـ `SavedStateHandle`. أما Flutter فلا يعرف المشكلة بهذا الشكل: الـ `StatefulWidget` لا يُهدم بتدوير الشاشة، فالـ Cubit المُنشأ فوقه يواصل العمل، ولا توجد قصة لموت العملية ما لم تضف واحدة (حزمة مثل hydrated_bloc، أو `RestorationMixin`). ومستودع lnastaqim لا يستعمل أيًّا منهما. فللدرس مهمتان: أن يُريك ما يحفظه الـ `ViewModel` فعلًا من تجربة شُغّلت، وأن ينقل لك عادات الـ Cubit التي تعرفها.
+
+لن أروي تاريخ مكوّنات المعمارية (Architecture Components) هنا، لأن أيًّا من الصفحات التي فتحتها لا يذكر تواريخها. ما تقوله الصفحات وتؤكده التجربة هو قاعدة العمر في القسم التالي.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (يشرح النص العربي كلًّا منها عند أول استعمال):
+- **حالة الواجهة (UI state)**: كائن واحد (غالبًا `data class`) يصف كل ما تحتاجه الشاشة لترسم نفسها.
+- **الـ ViewModel**: صنف يحمل حالة الواجهة ومنطق الشاشة. يحتفظ به النظام في `ViewModelStore` يتبع مالكًا.
+- **مالك المخزن (ViewModelStoreOwner)**: الشيء الذي يرتبط به الـ ViewModel: Activity، أو عنصر تنقّل (navigation entry)، أو composable تحدده أنت عمدًا. يبقى الـ ViewModel في الذاكرة إلى أن يزول مالكه (Activity تنتهي، أو عنصر يُزال من الـ back stack، أو composable يغادر الـ Composition: هذه قائمة الوثائق).
+- **الـ StateFlow**: تدفق ساخن (hot flow) له قيمة دائمًا (تعطيه قيمة ابتدائية) ويخبر الـ collectors حين تتغيّر. و`MutableStateFlow` هو الذي تستطيع الكتابة فيه.
+- **الـ SavedStateHandle**: خريطة مفتاح وقيمة يتلقاها الـ ViewModel في الـ constructor، وتُكتب في الحالة المحفوظة (saved instance state) التي رأيتها في C8، فتنجو من موت العملية.
+- **الـ viewModelScope**: نطاق coroutines يتبع الـ ViewModel؛ وتُلغى coroutines فيه حين يُمسح الـ ViewModel.
+- **تغيّر الإعدادات (configuration change)**: يهدم النظام الـ Activity ويعيد إنشاءها لأن شيئًا في الجهاز تغيّر (C8).
+
+### 1. التجربة، وما الذي ينجو منه كل نوع من الحالة
+
+في التجربة (مشروع scratch مبني مثل مشروع C9، ولا علاقة له بمستودعك) ViewModel واحد وشاشة واحدة فيها زر `INC`. كل ضغطة تزيد خمسة عدّادات مختلفة، فتُريك تجربة واحدة خمسة أعمار جنبًا إلى جنب. هذا هو الـ ViewModel:
+
+```kotlin title="Lab (built and run on an Android 17 emulator): one ViewModel, three places for state"
+class CounterVm(private val handle: SavedStateHandle) : ViewModel() {
+    val id = nextId("")                                  // instance name plus the process id, for the log
+    private val _count = MutableStateFlow(0)             // 1. a StateFlow inside the ViewModel
+    val count: StateFlow<Int> = _count.asStateFlow()
+    var plainField = 0                                   // 2. a plain field of the ViewModel
+    val saved: StateFlow<Int> = handle.getStateFlow("saved", 0)   // 3. SavedStateHandle
+
+    init {
+        Log.i(T, "VM#$id init, handle saved=${handle.get<Int>("saved")}, keys=${handle.keys()}")
+        viewModelScope.launch {
+            try { while (true) { delay(1000); ticks++; Log.i(T, "VM#$id tick $ticks") } }
+            finally { Log.i(T, "VM#$id viewModelScope cancelled at tick $ticks") }
+        }
+    }
+    fun inc() {
+        _count.value++
+        plainField++
+        handle["saved"] = (handle.get<Int>("saved") ?: 0) + 1
+    }
+    override fun onCleared() { Log.i(T, "VM#$id onCleared") }
+}
+```
+
+ويقرأ الـ composable الـ ViewModel بـ `viewModel()` ويضيف عدّادين خاصين بـ Compose هما `remember` و`rememberSaveable`:
+
+```kotlin title="Lab: the screen"
+@Composable fun LifeScreen() {
+    val vm: CounterVm = viewModel()                       // scoped to the Activity here
+    val count by vm.count.collectAsStateWithLifecycle()
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    var remembered by remember { mutableIntStateOf(0) }
+    var saveable by rememberSaveable { mutableIntStateOf(0) }
+    Text("vm#${vm.id} count=$count remember=$remembered saveable=$saveable handle=$saved plain=${vm.plainField}")
+    Button(onClick = { vm.inc(); remembered++; saveable++ }) { Text("INC") }
+}
+```
+
+التشغيل: ثلاث ضغطات، ثم تبديل الوضع الداكن (`cmd uimode night yes`، وهو تغيّر إعدادات فتُعاد إنشاء الـ Activity)، ثم ضغطة أخرى، ثم Home و`am kill` (وهو ما يفعله النظام بعملية في الخلفية: تبدأ عملية جديدة عند التشغيل التالي)، ثم زر الرجوع. هذا هو السجلّ الحقيقي (أُزيلت الأوقات، وحُذفت أسطر `tick` إلا حيث تهم):
+
+```text title="Log, part 1: three taps, then the configuration change"
+Activity#A1@pid7113 onCreate exp=life saved=false
+VM#2@pid7113 init, handle saved=0, keys=[exp, saved]
+compose: vm#2@pid7113 count=0 remember=0 saveable=0 handle=0 plain=0
+VM#2@pid7113 inc: count=1 plain=1 saved=1
+VM#2@pid7113 inc: count=2 plain=2 saved=2
+VM#2@pid7113 inc: count=3 plain=3 saved=3
+NIGHT_YES_configuration_change
+Activity onStop
+Activity#A1@pid7113 onDestroy changing=true finishing=false
+Activity#A3@pid7113 onCreate exp=life saved=true
+composable scope cancelled at tick 18
+compose: vm#2@pid7113 count=3 remember=0 saveable=3 handle=3 plain=3
+```
+
+اقرأ السطر الأخير. بعد أن هُدمت الـ Activity وبُنيت من جديد عاد **الـ ViewModel نفسه** (`vm#2@pid7113`، ولا `init` ثانٍ) وعدّاداته الثلاثة سليمة، وحافظ `rememberSaveable` على 3 أيضًا، وعاد `remember` العادي إلى 0. هذا هو الفرق كله بين عمر C10 وعمر هذا الدرس: `remember` يعيش مع تركيب، والـ ViewModel يعيش مع مالكه. (المفتاح `exp` في `keys=` هو الـ extra الذي بدأ به الـ Intent الـ Activity في التجربة: يبدأ الـ handle وفيه extras الـ Intent كقيم افتراضية. قرأت ذلك من السجلّ ولم أبحث عنه في الوثائق.)
+
+```text title="Log, part 2: Home, then am kill, then the next launch"
+VM#2@pid7113 inc: count=4 plain=4 saved=4
+HOME_then_am_kill
+Activity onStop
+RELAUNCH
+Activity#A1@pid7276 onCreate exp=life saved=true
+VM#2@pid7276 init, handle saved=4, keys=[exp, saved]
+compose: vm#2@pid7276 count=0 remember=0 saveable=4 handle=4 plain=0
+```
+
+تغيّر رقم العملية (`pid7113` إلى `pid7276`)، وتغيّر معه كل ما كان في الذاكرة فقط: أُنشئ ViewModel جديد (سجّل `init` من جديد)، وعاد الـ `StateFlow` والحقل العادي إلى 0، وكذلك `remember`. وما نجا: قيمة `rememberSaveable` (4) وقيمة `SavedStateHandle` (4)، لأن كليهما يُكتب في الحالة المحفوظة قبل موت العملية ويسلّمه النظام للعملية الجديدة (`saved=true` في `onCreate`). وتقول الوثائق الشيء نفسه: `SavedStateHandle` يحفظ البيانات عبر تغيّر الإعدادات وموت العملية، وما يخزّنه يذهب إلى `Bundle` فيجب أن يبقى صغيرًا. <Verify />
+
+```text title="Log, part 3: the Back key (the user leaves the screen for good)"
+BACK_press_finish
+Activity onStop
+VM#2@pid7276 viewModelScope cancelled at tick 14
+VM#2@pid7276 onCleared
+Activity#A1@pid7276 onDestroy changing=false finishing=true
+```
+
+هذه هي النهاية الأخرى للعمر: `finishing=true` تعني أن المالك يرحل نهائيًا، فيُمسح الـ `ViewModel` (`onCleared`) ويُلغى `viewModelScope` (نُفّذت كتلة `finally`).
+
+وإذا جمعنا الأجزاء الثلاثة فهذا هو الجدول الذي أنتجته التجربة:
+
+| أين تعيش القيمة | تبديل الوضع الداكن (إعادة إنشاء الـ Activity) | قتل العملية في الخلفية | زر الرجوع |
+|---|---|---|---|
+| `remember` | تضيع (`remember=0`) | تضيع | تضيع |
+| `rememberSaveable` | تبقى | تبقى | تضيع |
+| حقل أو `StateFlow` في الـ ViewModel | يبقى (النسخة نفسها) | يضيع (ViewModel جديد) | يضيع (`onCleared`) |
+| `SavedStateHandle` في الـ ViewModel | يبقى | يبقى | يضيع |
+
+(العمود الأخير هو إغلاق المستخدم للتطبيق. يُظهر السجلّ أن الـ ViewModel مُسح، لكنني لم أشغّل التطبيق مرة أخرى بعد زر الرجوع لأقرأ القيم المحفوظة، فبقية صفوف ذلك العمود تتبع ملاحظة الوثائق أن ضياع الحالة العابرة بعد إغلاق يقوم به المستخدم أمر مقبول عمومًا. وعمود موت العملية تشغيل حقيقي لـ `am kill` على محاكٍ؛ وقد يختلف جهاز حقيقي في وقت القتل.)
+
+### 2. الـ `viewModelScope` والنطاق الآخر
+
+ارجع إلى سجلّ الجزء 1: السطر `composable scope cancelled at tick 18` جاء من coroutine بدأت بـ `LaunchedEffect(Unit)` في الشاشة (C14). ألغاها تغيّر الإعدادات، وبدأت الشاشة واحدة جديدة. أما حلقة الـ ViewModel فلم تنتبه للتغيّر: جرت tick 17 و18 و19 و20 عبر تبديل الوضع الداكن (لا فجوة ولا إعادة بدء في سجلّ التجربة). ولم تتوقف إلا عند زر الرجوع، مع `viewModelScope cancelled at tick 14` قبل `onCleared` مباشرة. فللعمل الذي يجب أن ينجو من التدوير (طلب، حفظ) ابدأه في `viewModelScope`؛ وللعمل الذي يخص عرض شيء فقط يكفي نطاق composable. وتقول الوثائق إن coroutine أُطلقت في `viewModelScope` تُلغى تلقائيًا حين يُمسح الـ ViewModel.
+
+وتوأم Flutter لا يعطيك نطاقًا. في widget test بلغة Dart (Flutter 3.44.9 وflutter_bloc 9.x) هناك `Cubit` يبدأ `Timer.periodic` في الـ constructor:
+
+```text title="Dart twin, widget test: a Cubit with a Timer, provided by BlocProvider, then removed from the tree"
+Cubit init
+BlocBuilder build count=0
+--- inc
+BlocBuilder build count=1
+--- same state
+--- parent rebuild (like a rotation of the widget tree)
+--- tick 2 s
+timer tick
+timer tick
+--- remove provider
+Cubit close
+isClosed=true
+--- 3 s after removal
+--- emit after close
+error: StateError
+```
+
+أربع حقائق في هذا السجلّ (وفيه اختبار ثانٍ لم أعرضه: استدعاء `loadLater()` كان ما يزال ينتظر حين أُغلق الـ Cubit فسجّل `loadLater: closed, skip emit` بفضل فحص `isClosed`، وبقيت الحالة عند count 0). أعاد الأب بناء نفسه وبقي الـ Cubit (لا `Cubit init` ثانٍ): الـ `BlocProvider` المرتفع بما يكفي في الشجرة هو نسخة Flutter من "ينجو من تغيّر الإعدادات"، والمشكلة التي يحلها ViewModel في Android غير موجودة هنا أصلًا. وإزالة الـ provider أغلقت الـ Cubit (`Cubit close`)، وأي `emit` بعدها رمى `StateError`. وتوقف الـ timer فقط لأن `close()` المعاد تعريفه ألغاه يدويًا: لا شيء يلغيه عنك. وأصدرت `same()` حالة مساوية للحالة الحالية فلم يعمل الـ builder من جديد (لا سطر `build` جديد بعد `--- same state`): `emit` "لا يفعل شيئًا إذا كانت الحالة المُصدَرة مساوية للحالة الحالية" كما تقول وثائق bloc. والخطوة 3 تُريك `StateFlow` يفعل الشيء نفسه.
+
+### 3. الـ StateFlow: ما الذي يعد به
+
+يعرض الـ ViewModel حالته كـ `StateFlow` للقراءة فقط ويُبقي القابل للكتابة خاصًّا. الشكل المعتاد هو ما في التجربة (`_count` خاص و`count` عام عبر `asStateFlow()`)، وتعرض وثائق Kotlin النمط نفسه. وثلاثة من وعود `StateFlow` تستحق أن تراها بالأرقام. شغّلتها على JVM بـ `kotlinc` وkotlinx.coroutines 1.10.2 (لا على المحاكي، لأنها لا تعتمد على Android):
+
+```text title="JVM run, kotlinx.coroutines 1.10.2"
+equal values ignored: seen=[UiState(count=0), UiState(count=1), UiState(count=2)]
+slow collector saw: [0, 5]
+value=value+1 -> 88608, update{} -> 100000 (expected 100000)
+late collector: SharedFlow -> null, StateFlow -> 5
+```
+
+- **القيم المتساوية تُتجاهل.** رأى الـ collector القيم 0 و1 و2: الكتابة الثانية لـ `UiState(1)` لم تُصدر شيئًا، لأن الـ data class يساوي توأمه. وتقول الوثائق إن state flow يقارن بـ `equals` كما يفعل `distinctUntilChanged`. وهذه القاعدة نفسها في الـ Cubit أعلاه. والنتيجة واحدة في العالمين: إن غيّرت قائمة في مكانها ثم أصدرت القائمة نفسها فلن يحدث شيء؛ أصدر كائنًا جديدًا. (هذه الجملة تنتج من قاعدة `equals`؛ لم أشغّل حالة تعديل في المكان.) <Verify />
+- **الـ collector البطيء يتخطى ما بين الطرفين.** خمس كتابات متتالية وصلت إلى collector بطيء على هيئة `[0, 5]`. هذا هو الدمج (conflation): تحصل على آخر حالة لا على التاريخ، فـ `StateFlow` ناقل سيئ لـ "كل حدث" (الخطوة 6).
+- **`value = value + 1` من coroutines كثيرة ضيّع تحديثات، و`update { }` لم يضيّع.** مئة coroutine كلٌّ منها ألف زيادة على flowين: انتهت الكتابة العادية (قراءة ثم تعديل ثم كتابة) عند 88608 و`update` عند 100000. استعمل `update` كلما اعتمدت الحالة الجديدة على القديمة. وتعرض وثائق Kotlin `update` كطريقة ذرّية آمنة للتزامن.
+- **الـ collector المتأخر يحصل على القيمة الحالية فورًا**، أما `SharedFlow` بلا replay فلا يعطيه شيئًا (`null` بعد انتهاء مهلة). الـ state flow يملك دائمًا ما ترسمه الواجهة؛ ولهذا يحتاج قيمة ابتدائية، ولهذا يناسب حالة الواجهة لا الأحداث.
+
+### 4. الجمع في Compose: `collectAsState` مقابل `collectAsStateWithLifecycle`
+
+لا يتوقف الـ flow من تلقاء نفسه حين تذهب الشاشة إلى الخلفية. وتقول وثائق StateFlow ذلك صراحة: خلافًا لـ `LiveData`، الجمع من `StateFlow` لا يتوقف حين تصبح الواجهة STOPPED، ولتحصل على ذلك يجب أن تجمع داخل كتلة `repeatOnLifecycle`. وفي Compose الاختصار هو `collectAsStateWithLifecycle()`: تقول الوثائق إنه يجمع ما دامت دورة الحياة في `STARTED` على الأقل (قيمة `minActiveState` الافتراضية) ويتوقف حين تنزل عنها. أما `collectAsState()` العادي فلا قاعدة كهذه له.
+
+وهذا يهم أكثر حين يُصنع `StateFlow` الخاص بالـ ViewModel من flow بارد بـ `stateIn`، لأن الـ collector عندئذ يقرر هل يعمل العمل في الأعلى (upstream): استعلام قاعدة بيانات أو socket أو حسّاس. الـ ViewModel الثاني في التجربة يصنع مؤقتًا ويسجّل متى يبدأ الـ upstream ومتى يتوقف:
+
+```kotlin title="Lab: an upstream that logs when it starts and stops, shared with stateIn"
+class FlowVm(started: SharingStarted) : ViewModel() {
+    val ticks: StateFlow<Int> = flow {
+        Log.i(T, "FlowVm upstream START")
+        var i = 0
+        try { while (true) { emit(i++); delay(1000) } }
+        finally { Log.i(T, "FlowVm upstream STOP at i=$i") }
+    }.stateIn(viewModelScope, started, -1)
+}
+// in the screen, one of:
+val ticks by vm.ticks.collectAsStateWithLifecycle()
+val ticks by vm.ticks.collectAsState()
+```
+
+`SharingStarted.WhileSubscribed(stopTimeoutMillis)` هي السياسة (sharing policy): يبدأ الـ upstream مع أول collector ويتوقف بعد `stopTimeoutMillis` من رحيل آخر واحد (وثائق Kotlin: القيمة الافتراضية 0، أي التوقف فورًا). شغّلت السيناريو نفسه ثلاث مرات: تبديل الوضع الداكن، ثم Home عشر ثوانٍ، ثم العودة إلى التطبيق، ثم زر الرجوع. هذه سجلّات حقيقية (أبقيت وقت الساعة لتظهر الفجوات):
+
+```text title="WhileSubscribed(5000) with collectAsStateWithLifecycle"
+20:25:26.559 upstream START
+20:25:31.914 NIGHT_YES_rotation
+20:25:32.350 Activity onStart            <- the new Activity; no STOP or START of the upstream
+20:25:38.015 HOME_pressed
+20:25:39.551 Activity onStop
+20:25:44.575 upstream STOP at i=18       <- 5.0 s after onStop
+20:25:49.300 Activity onStart
+20:25:49.303 upstream START              <- the collector is back, the upstream starts again
+20:25:55.505 BACK_press_finish
+20:25:57.011 upstream STOP at i=8
+20:25:57.013 FlowVm onCleared
+```
+
+```text title="WhileSubscribed(5000) with plain collectAsState"
+20:26:07.105 upstream START
+20:26:13.385 NIGHT_YES_rotation          <- no STOP or START
+20:26:19.406 HOME_pressed
+20:26:20.819 Activity onStop             <- and no STOP for the next ten seconds
+20:26:29.798 RETURN_to_app
+20:26:36.479 BACK_press_finish
+20:26:38.467 upstream STOP at i=31       <- stopped only because the ViewModel was cleared
+```
+
+```text title="WhileSubscribed() (timeout 0) with collectAsStateWithLifecycle"
+20:26:54.763 upstream START
+20:27:00.577 NIGHT_YES_rotation
+20:27:00.976 Activity#A3 onCreate
+20:27:01.111 upstream STOP at i=7        <- the rotation briefly had no collector
+20:27:01.500 upstream START              <- restarted from zero
+```
+
+تقول التجارب الثلاث: مع `collectAsStateWithLifecycle` ومهلة 5 ثوانٍ لا يكلّف التدوير شيئًا (الـ Activity الجديدة تجمع خلال مهلة السماح) ولا يُدفع ثمن الـ upstream إلا والشاشة ظاهرة، مضافًا إليها 5 ثوانٍ؛ ومع `collectAsState` العادي ظلّ الـ upstream يعمل عشر ثوانٍ من Home؛ ومع المهلة الافتراضية 0 أوقف التدوير الـ upstream وأعاد تشغيله، وهذه بالضبط التكلفة التي وُجدت مهلة السماح لتفاديها. والرقم 5000 اختيار لا قانون (الرقم، وكون خمس ثوانٍ "تكفي لتدوير"، قراءتي لهذه السجلّات؛ والوثائق التي فتحتها لا تعطي رقمًا). وأكّد تشغيل على JVM النصف الآخر من القاعدة: collector ثانٍ وصل داخل المهلة لم يعد تشغيل الـ upstream (`START` واحد و`STOP` واحد بعد 300 ملّي ثانية من رحيل آخر collector). <Verify />
+
+تفصيلان في السجلّات. كان الـ ViewModel (`FlowVm`) هو نفسه عبر التدوير، فكان لـ `stateIn(viewModelScope, ...)` مكان يحتفظ فيه بقيمته. والتكلفة الخفية: الثواني الخمس بعد Home تُحسب من `onStop` في الـ Activity لا من لحظة ضغط المفتاح (الضغطة عند `38.015` و`onStop` عند `39.551`؛ كان المحاكي بطيئًا).
+
+### 5. الأحداث لمرة واحدة: أربعة نواقل، وتجربة واحدة
+
+بعض الأشياء تحدث مرة واحدة: إظهار snackbar، أو الانتقال إلى شاشة. رأيتها في C14 فخًّا، والآن تستطيع اختبار الفخ. يرسل `EventVm` في التجربة الحدث نفسه، "رسالة رقم k"، عبر أربعة نواقل معًا، وتسجّل الشاشة متى "تعرضه" كلٌّ منها:
+
+```kotlin title="Lab: one event, four carriers"
+class EventVm : ViewModel() {
+    private val _msg = MutableStateFlow<String?>(null)                  // A: message in state, never cleared
+    val msg: StateFlow<String?> = _msg.asStateFlow()
+    private val _msg2 = MutableStateFlow<String?>(null)                 // D: message in state, cleared when shown
+    val msg2: StateFlow<String?> = _msg2.asStateFlow()
+    fun messageShown() { _msg2.value = null }
+    private val channel = Channel<String>(Channel.BUFFERED)             // B: a Channel
+    val channelEvents = channel.receiveAsFlow()
+    private val _shared = MutableSharedFlow<String>()                   // C: a SharedFlow, no replay
+    val sharedEvents = _shared.asSharedFlow()
+
+    fun send(delayMs: Long) = viewModelScope.launch {
+        if (delayMs > 0) delay(delayMs)
+        _msg.value = "state-held"; _msg2.value = "state+consume"
+        channel.send("channel"); _shared.emit("shared")
+    }
+}
+```
+
+في الشاشة يُجمع A وD بـ `collectAsStateWithLifecycle()` ويقرؤهما `LaunchedEffect(msg)` (ويستدعي D الدالة `vm.messageShown()` بعد العرض)؛ ويُجمع B وC داخل `repeatOnLifecycle(STARTED)`. سيناريوهان. الأول `SEND_NOW` ثم تبديل الوضع الداكن. والثاني `SEND_IN_4S` ثم Home فورًا ليُرسل الحدث والـ Activity متوقفة، ثم العودة إلى التطبيق، ثم تبديل آخر للوضع الداكن. هذا هو السجلّ الحقيقي:
+
+```text title="Log (timestamps removed; the extra mark lines trimmed)"
+TAP_SEND_NOW
+SEND #1
+B channel SHOWN 'channel #1'
+C shared SHOWN 'shared #1'
+A state-held SHOWN 'state-held #1' (lifecycle=RESUMED)
+D state+consume SHOWN 'state+consume #1' (lifecycle=RESUMED)
+messageShown (state cleared)
+NIGHT_YES_rotation
+Activity onDestroy changing=true
+Activity onCreate saved=true
+A state-held SHOWN 'state-held #1' (lifecycle=RESUMED)          <- A again, after a rotation
+TAP_SEND_IN_4S_then_HOME
+Activity onStop
+SEND #2                                                           <- sent while the Activity is stopped
+RETURN_to_app
+Activity onStart
+B channel SHOWN 'channel #2'                                      <- B delivered late, once
+A state-held SHOWN 'state-held #2' (lifecycle=RESUMED)
+D state+consume SHOWN 'state+consume #2' (lifecycle=RESUMED)
+messageShown (state cleared)
+NIGHT_NO_rotation_again
+A state-held SHOWN 'state-held #2' (lifecycle=RESUMED)          <- A again, a second time
+                                                                  (no C line for #2: the event was lost)
+```
+
+| الناقل | إرسال واحد ثم تدوير | إرسال والتطبيق متوقف |
+|---|---|---|
+| A: رسالة في الحالة لا تُمسح | تُعرض من جديد بعد التدوير (وبعد التدوير التالي أيضًا) | تُعرض عند العودة |
+| D: رسالة في الحالة تُمسح بـ `messageShown()` | تُعرض مرة واحدة | تُعرض مرة واحدة عند العودة |
+| B: `Channel` مخزَّن | تُعرض مرة واحدة | تُحفظ ثم تُسلَّم مرة واحدة عند العودة |
+| C: `SharedFlow` بلا replay | تُعرض مرة واحدة | تضيع |
+
+الناقل A هو فخ C14 والنظير الدقيق لمشكلة `effectRevision` في المستودع: القيمة تعيش في الحالة، والحالة تعيش أطول من الـ Activity، فيراها الـ collector الجديد جديدة. أما D فهو ما توصي به وثائق Android: أحداث الـ ViewModel يجب أن تنتهي دائمًا بتحديث لحالة الواجهة، وحين تعرض الواجهة الرسالة تخبر الـ ViewModel لتُمسح الحالة. وتسمّي الوثائق الدالة في مثالها `userMessageShown()`؛ وفي تجربتي `messageShown()`. وضاع الحدث في C لأن أحدًا لم يكن يجمع، وهذا معنى `replay = 0`. وعمل B في هذه التجربة: حفظ `Channel` المخزَّن الحدث إلى أن عادت دورة الحياة. وأريد أن أنصفه: الوثائق التي فتحتها تحذّر من `Channel` وأمثاله لأحداث الـ ViewModel، وتقول إنها لا تضمن التسليم حين يعيش المنتِج (الـ ViewModel) أطول من المستهلك (الواجهة)، ولم أبنِ حالة يفشل فيها B (مثل collector يُلغى بين الاستلام والمعالجة). فالتجربة تُظهر B يعمل في سيناريوهين، ويبقى التحذير ادعاءً من الوثائق. <Verify />
+
+### 6. نقل Cubits في lnastaqim
+
+في المستودع (قُرئ عند `53fe292` على `v3`، والأعداد في اللقطة أدناه) 59 Cubit ولا `Bloc` بأحداث. هذا هو النقل الذي ستستعمله في كل ترحيل:
+
+- `class ThemeCubit extends Cubit<ThemeState>` يصبح `class ThemeViewModel : ViewModel()` مع `private val _state = MutableStateFlow(ThemeState(...))` و`val state = _state.asStateFlow()`.
+- `emit(state.copyWith(...))` يصبح `_state.update { it.copy(...) }`. وحالات المستودع المبنية على `Equatable` تصبح `data class` في Kotlin، ودالة `equals` فيها مولَّدة (data classes الجزء B).
+- `BlocBuilder<ThemeCubit, ThemeState>` يصبح `val s by vm.state.collectAsStateWithLifecycle()` ثم قراءة `s.preference` في الـ composable. و`buildWhen` يصبح `derivedStateOf` أو `map { }.distinctUntilChanged()` على الـ flow بحسب المكان الذي تريد الترشيح فيه؛ لم أبنِ هذا المثال. <Verify />
+- `BlocProvider(create: ...)` فوق مسار يصبح `viewModel()` داخل الشاشة (المالك هو الـ Activity أو عنصر التنقّل، C20). و`context.read<Cubit>().method()` يصبح `vm.method()` من `onClick` تمرره الشاشة لأسفل كـ lambda.
+- فحص `isClosed` بعد `await`، أي `if (isClosed) return` في المستودع (23 سطرًا)، لا مقابل له: `viewModelScope` يلغي الـ coroutine عنك فلا تبلغ أبدًا الـ `emit` الذي يأتي بعد مسح الـ ViewModel.
+- تعريفات `Future<void> close()` التي تلغي المؤقتات والاشتراكات (17 في المستودع) تصبح `onCleared()`، أو لا شيء إن كان العمل في `viewModelScope`.
+- `effectRevision` مع `BlocListener(listenWhen: ...)` يصبح الناقل D في الخطوة 5.
+- يقرأ `ThemeCubit` السمة المحفوظة من `SharedPreferences` في الـ constructor. والـ ViewModel بيت مناسب لهذا، لكن تفضيلًا يجب أن يبقى شهورًا ليس من اختصاص `SavedStateHandle`: الـ handle للحالة العابرة لشاشة قد يستعيدها النظام، لا للتخزين (تصفه الوثائق بأنه حالة محفوظة تذهب إلى `Bundle`).
+
+وما لا ينتقل: يجب ألا يحمل الـ ViewModel `Context` ولا `View` ولا `Resources`، لأنه قد يعيش أطول من الـ Activity فيسرّبها. هذه هي أفضل ممارسات الوثائق، وهنا تؤذيك عادة `BuildContext` القادمة من Flutter: لا تمرر `Context` الخاص بـ Android إلى الـ ViewModel لتجلب نصوصًا؛ اعرض حالة أو معرّفًا ودع الـ composable يحلّه بـ `stringResource` (C17). <Verify />
+
+حقن الاعتماديات للـ ViewModel (factory بوسائط، وHilt، وKoin) هو درس C21. في التجربة احتاج `FlowVm` إلى وسيط في الـ constructor، واستعملت التجربة `viewModel(factory = viewModelFactory { initializer { FlowVm(policy) } })` وقد بُني وعمل. أما `CounterVm(SavedStateHandle)` فلم يحتج إلى factory مع الـ factory الافتراضي. وكيف يجد الـ factory الافتراضي وسيط `SavedStateHandle` في الـ constructor فلم أبحث عنه. <Verify />
+
+## شاهده
+
+<Mermaid
+	caption="كم تحتفظ كل خانة بقيمة، كما أظهرتها سجلّات الخطوة 1. يجلس الـ ViewModel مع مالكه، خارج الـ Activity التي يُعاد بناؤها؛ وموت العملية يأخذ كل ما في الذاكرة ولا يترك إلا ما كُتب في الحالة المحفوظة."
+	chart={`flowchart TB
+    subgraph PROC[Process]
+        subgraph OWNER[ViewModelStoreOwner: the Activity]
+            VM[ViewModel: StateFlow, plain fields, viewModelScope]
+        end
+        ACT1[Activity instance 1: remember]
+        ACT2[Activity instance 2: remember]
+    end
+    ACT1 -->|configuration change: destroyed, recreated| ACT2
+    VM --- ACT1
+    VM --- ACT2
+    SAVED[Saved instance state: rememberSaveable, SavedStateHandle]
+    PROC -->|process killed in the background| SAVED
+    SAVED -->|next launch| NEW[New process: new ViewModel, restored values]`}
+/>
+
+<Mermaid
+	caption="اختيار ناقل لحدث يحدث مرة واحدة. ابدأ بما يجب ألا يفوت المستخدم."
+	chart={`flowchart TB
+    Q[The ViewModel needs the UI to react once] --> A{Must it survive being in the background or a rotation?}
+    A -->|yes| B[Put it in UI state, show it, tell the ViewModel it was shown, clear it]
+    A -->|no, losing it is fine| C[A SharedFlow without replay can do]
+    B --> D[Tested in the lab: shown once, no replay]
+    C --> E[Tested in the lab: lost while stopped]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['screen-state-holder', 'viewmodel-lifetime', 'view-model-scope', 'saved-state-handle', 'state-flow', 'observe-state-in-ui', 'sharing-policy', 'event-as-state']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): a Cubit, its state, a builder"
+class CounterState extends Equatable {
+  const CounterState({this.count = 0, this.message});
+  final int count;
+  final String? message;
+  CounterState copyWith({int? count, String? message}) =>
+      CounterState(count: count ?? this.count, message: message ?? this.message);
+  @override
+  List<Object?> get props => [count, message];
+}
+
+class CounterCubit extends Cubit<CounterState> {
+  CounterCubit() : super(const CounterState());
+  Timer? _timer;
+  void inc() => emit(state.copyWith(count: state.count + 1));   // equal state: ignored
+  Future<void> loadLater() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (isClosed) return;                                       // nothing cancels this for you
+    emit(state.copyWith(count: 99));
+  }
+  @override
+  Future<void> close() { _timer?.cancel(); return super.close(); }
+}
+
+BlocBuilder<CounterCubit, CounterState>(
+  builder: (context, s) => Text('count=${s.count}'),
+);
+```
+
+يعيش الـ Cubit حيث يعيش الـ `BlocProvider`: إعادة بناء الأب لم تعد إنشاءه، وإزالة الـ provider أغلقته. ولا توجد خطوة لموت العملية ما لم تضف حزمة لذلك.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the same screen with a ViewModel"
+data class CounterUi(val count: Int = 0, val userMessage: String? = null)
+
+class CounterViewModel(private val handle: SavedStateHandle) : ViewModel() {
+    private val _ui = MutableStateFlow(CounterUi())
+    val ui: StateFlow<CounterUi> = _ui.asStateFlow()
+    fun inc() = _ui.update { it.copy(count = it.count + 1) }        // atomic
+    fun messageShown() = _ui.update { it.copy(userMessage = null) } // consume the one-time event
+    fun loadLater() = viewModelScope.launch {                       // cancelled by the ViewModel
+        delay(2000)
+        _ui.update { it.copy(count = 99) }
+    }
+}
+
+@Composable fun CounterScreen(vm: CounterViewModel = viewModel()) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    Text("count=${ui.count}")
+    ui.userMessage?.let { m -> LaunchedEffect(m) { show(m); vm.messageShown() } }
+}
+```
+
+شغّلت التجربة `viewModel()` و`collectAsStateWithLifecycle` و`SavedStateHandle` و`viewModelScope` وسياسات `stateIn` في السجلّات أعلاه؛ أما شكل `CounterUi` مع `userMessage` فهو نسخة الدرس المختصرة من الناقل D في التجربة، ولم يُبنَ كما هو مكتوب هنا. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+@MainActor @Observable
+final class CounterModel {
+    private(set) var count = 0
+    private(set) var message: String?
+    func inc() { count += 1 }
+    func notify(_ text: String) { message = text }
+    func messageShown() { message = nil }
+}
+
+struct CounterView: View {
+    @State private var model = CounterModel()
+    @SceneStorage("counter.draft") private var draft = ""
+    var body: some View {
+        VStack {
+            Text("count=\(model.count)")
+            TextField("draft", text: $draft)
+            Button("INC") { model.inc() }
+        }
+        .task(id: model.message) {
+            guard let m = model.message else { return }
+            print("show", m)
+            model.messageShown()
+        }
+    }
+}
+```
+
+يتتبّع `@Observable` (iOS 17) الخصائص التي يقرؤها `body` في الـ view، ويُبقي `@State` النموذج مع هوية الـ view؛ و`@SceneStorage` هو القيمة الصغيرة المستعادة عند Apple، وأقرب شيء إلى `rememberSaveable` و`SavedStateHandle`. لم يُشغَّل شيء من هذا، وليس عند Apple كائن مالك مثل `ViewModelStoreOwner`، فلا مقابل مباشر لعبارة "ينجو من تغيّر الإعدادات".
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="الـ ViewModel ينجو من التدوير، لا من موت العملية">
+عاد `StateFlow` والحقل العادي في التجربة إلى 0 بعد `am kill`، بينما عادت قيمة `rememberSaveable` وقيمة `SavedStateHandle` (4). كل ما سيغضب المستخدم إن ضاع (نموذج نصف مكتوب، التبويب المختار) مكانه `SavedStateHandle` أو `rememberSaveable`، وكل ما هو كبير أو دائم مكانه قاعدة بيانات. وفي Flutter لا توجد خطوة كهذه افتراضيًا: العملية المقتولة تبدأ التطبيق من أوله.
+</Callout>
+
+<Callout type="pitfall" title="collectAsState يواصل العمل في الخلفية">
+مع upstream من `stateIn` أبقى `collectAsState` العادي الـ upstream حيًّا عشر ثوانٍ من Home، بينما أوقفه `collectAsStateWithLifecycle` بعد 5.0 ثوانٍ من `onStop`. حسّاس أو socket أو استعلام قاعدة بيانات في الخلفية لم تقصد إبقاءه هو خطأ يستهلك البطارية. استعمل نسخة دورة الحياة لجمع الواجهة ما لم تستطع أن تقول لماذا لا.
+</Callout>
+
+<Callout type="gotcha" title="WhileSubscribed بلا مهلة يعيد التشغيل مع كل تدوير">
+مع المهلة الافتراضية 0 توقف الـ upstream وأُعيد تشغيله من الصفر عند تبديل الوضع الداكن. المهلة القصيرة (استعملت التجربة 5000) تسمح للـ Activity الجديدة بإعادة الاتصال قبل أن يتوقف العمل. هذه مقايضة لا قاعدة: اختر الرقم بحسب كلفة الـ upstream عندك.
+</Callout>
+
+<Callout type="pitfall" title="رسالة بقيت في الحالة ولم تُمسح تعود">
+أعاد الناقل A عرض رسالته بعد كل تدوير، وهو فخ `effectRevision` نفسه: يقرؤه listener جديد على أنه جديد. امسح الرسالة حين تعرضها الواجهة (الناقل D)، أو اقبل أنها ستُعاد. ولا تثق في `SharedFlow` بلا replay لما يجب ألا يفوت المستخدم: ضاع حدثه في التجربة وقت توقف التطبيق.
+</Callout>
+
+<Callout type="gotcha" title="value = value + 1 ليست ذرّية">
+مئة coroutine تنفّذ كلٌّ منها ألف `value = value + 1` وصلت إلى 88608 بدل 100000؛ و`update { }` وصلت إلى 100000. في المستودع، للسطر `emit(state.copyWith(count: state.count + 1))` الشكل نفسه، ويسلم لأن دوال الـ Cubit تعمل على خيط واحد. أما في `viewModelScope` الذي يبدّل الـ dispatchers فلا تفترض ذلك؛ استعمل `update`.
+</Callout>
+
+<Callout type="tip" title="عادتان من Flutter تستطيع تركهما">
+لا `if (isClosed) return` بعد `await`: الإلغاء يتولى الأمر. ولا `close()` يلغي المؤقتات والاشتراكات: ابدأها في `viewModelScope`، أو اجمعها بـ `stateIn` وسياسة مشاركة. واحتفظ بـ `onCleared()` لما ليس coroutines.
+</Callout>
+
+<Callout type="verify" title="غير المتحقَّق منه في هذا الدرس">
+أن Channel قد يفقد حدثًا (تحذير الوثائق؛ وأظهرت التجربة أنه يسلّم)؛ وقواعد أفضل الممارسات في الوثائق للـ ViewModel (لا Context، لا تمرره لأسفل، على مستوى الشاشة فقط)؛ و`rememberViewModelStoreOwner` وربط ViewModel بجزء من شاشة؛ وواجهة المفوّض `saved { }` في SavedStateHandle؛ وكيف يملأ الـ factory الافتراضي وسيط SavedStateHandle في الـ constructor؛ وما حجم الحالة المحفوظة قبل أن تفشل؛ وبديل `buildWhen` في Compose (`derivedStateOf` أو `distinctUntilChanged`، لم يُبنَ)؛ وحالة التعديل في المكان مع StateFlow؛ ولماذا 5000 رقم جيد للمهلة (قراءتي للسجلّات)؛ وLiveData وفروقه عن StateFlow فيما يتجاوز ما تقوله صفحة StateFlow؛ وسلوك SwiftUI (فُحصت الأنواع فقط)؛ وسلوك Compose أو lifecycle أو Flutter في إصدارات غير المذكورة في `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['viewmodel_state_usage', 'state_management_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. اقرأ الأعداد بنفسك: `grep -rn 'extends Cubit<' lib | wc -l`، ثم `BlocBuilder<` و`BlocListener<` و`BlocProvider.value` و`isClosed` و`Future<void> close()` و`effectRevision`. وللتوأم، في مجلد scratch خارج المستودع نفّذ `flutter create --empty --platforms=android c18flutter` ثم `flutter pub add flutter_bloc equatable` هناك، وضع الـ Cubit والـ `BlocBuilder` من تبويب Flutter في `lib/`، واكتب widget test يوفّر الـ Cubit بـ `BlocProvider` ويستدعي `inc()` ثم يُصدر حالة مساوية ويعيد بناء الأب ويزيل الـ provider ويجرّب `emit` أخيرًا.
+
+**Android**: استعمل مشروع scratch من C9 (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف `androidx.lifecycle:lifecycle-viewmodel-compose` و`androidx.lifecycle:lifecycle-runtime-compose` (استعملت التجربة 2.10.0 مع Compose BOM من C9) إلى وحدة التطبيق. أضف ViewModels التجربة وشاشاتها، ودع `MainActivity` تختار واحدًا عبر extra في الـ intent: `adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp life`، و`--es exp flow --es started while5000 --es collect lifecycle` للخطوة 4.
+2. دوّن قيمة الوضع الداكن الأصلية (`adb -s emulator-5554 shell cmd uimode night`). ثبّت بـ `adb -s emulator-5554 install -r`، ونفّذ `logcat -c`، واقرأ `logcat -d -s VmLab:I`. اعثر على إحداثيات الضغط بـ `uiautomator dump` ثم `input tap x y`. وأضف أسطر علامات بنفسك بـ `adb -s emulator-5554 shell log -t VmLab -p i MARKER_NAME` (استعمل الشرطة السفلية، دون مسافات أو أقواس).
+3. تغيّر الإعدادات: `adb -s emulator-5554 shell cmd uimode night yes`، واقرأ السجلّ، ثم أعد القيمة التي دوّنتها.
+4. موت العملية: اضغط Home (`input keyevent KEYCODE_HOME`)، وانتظر بضع ثوانٍ، ثم نفّذ `adb -s emulator-5554 shell am kill <pkg>` (لا يقتل إلا عملية في الخلفية؛ و`pidof <pkg>` يجب ألا يطبع شيئًا)، ثم شغّل التطبيق من جديد بـ `am start -n <pkg>/.MainActivity` واقرأ السجلّ.
+5. إن ظهر في المحاكي مربع "System UI isn't responding" فهو يحجب تطبيقك عن `uiautomator`. اضبط `settings put global hide_error_dialogs 1` أثناء التجربة واحذفه بعدها (`settings delete global hide_error_dialogs`). وتأكد أنه يقرأ `null` من جديد.
+6. أزل حزمة التجربة، وتأكد أن `adb -s emulator-5554 shell pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد أن لا عملية `qemu` باقية. استعمل `-s emulator-5554` في كل أمر كي لا يُمسّ هاتف حقيقي أبدًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم SwiftUI ولاحظ أي سطر يقابل `ViewModel`، وأيها يقابل `rememberSaveable`، وأي فكرة في Compose بلا مقابل في Swift.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أين تعيش؟">
+لكل قيمة، قل أين مكانها (`remember` أو `rememberSaveable` أو `StateFlow` في الـ ViewModel أو `SavedStateHandle` أو قاعدة بيانات) وماذا يرى المستخدم بعد التدوير وبعد أن يقتل النظام التطبيق: (أ) هل القائمة المنسدلة مفتوحة؛ (ب) النص في مربع البحث؛ (ج) قائمة النتائج المحمّلة من الشبكة؛ (د) السمة التي اختارها المستخدم.
+
+<Criteria>
+- (أ) `remember` (أو `rememberSaveable` إن أردت أن تبقى)، مع النتيجة الصادقة لكل حدث.
+- (ب) `rememberSaveable` أو `SavedStateHandle`، ولماذا لا يكفي حقل عادي في الـ ViewModel.
+- (ج) `StateFlow` في الـ ViewModel، يُعاد تحميلها بعد موت العملية ما لم تكن مخزَّنة مؤقتًا.
+- (د) مخزن تفضيلات (لا `SavedStateHandle`)، مع جملة تقول لماذا.
+- قلت إن هذه قراءة للتجربة لا تشغيل لكودك.
+</Criteria>
+
+<Hint>ارسم جدول الخطوة 1 واملأ صف كل قيمة.</Hint>
+
+<Solution>
+(أ) `remember { mutableStateOf(false) }`: تضيع عند التدوير، وهذا مقبول عادة لقائمة منسدلة، أو `rememberSaveable` إن أردتها أن تبقى. (ب) `rememberSaveable` (أو `savedStateHandle.getStateFlow`): يجب أن تنجو من الحدثين؛ والحقل العادي في الـ ViewModel سيعود فارغًا بعد موت العملية. (ج) `StateFlow` في الـ ViewModel: تنجو من التدوير فلا إعادة جلب، وبعد موت العملية يحمّل الـ ViewModel الجديد من جديد (أو يقرأ من cache). (د) تفضيل مخزَّن يقرؤه الـ ViewModel عند البدء، لأنه يجب أن ينجو أكثر بكثير مما تنجو منه حالة شاشة محفوظة.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج الأعمار والتكرار">
+في مشروع scratch عندك، أعد على محاكٍ: (1) جدول الخطوة 1 (ViewModel فيه `StateFlow` وحقل عادي وقيمة في `SavedStateHandle`، مع `remember` و`rememberSaveable`)، عبر تبديل الوضع الداكن و`am kill` وزر الرجوع؛ و(2) رسالة باقية في الحالة تتكرر بعد التدوير، ثم الإصلاح باستدعاء `messageShown()`. سجّل إصدار Android وأعد أي شيء غيّرته.
+
+<Criteria>
+- دوّنت الوضع الداكن قبل التجربة وتحققت منه بعدها، وحذفت أي إعداد أضفته.
+- يُظهر سجلّك نسخة الـ ViewModel نفسها بعد التدوير ونسخة جديدة بعد `am kill`.
+- يُظهر سجلّك أي القيم الخمس نجت من كل حدث، مطابقًا للجدول أو مفسّرًا أي اختلاف.
+- يُظهر سجلّك الرسالة معروضة من جديد بعد التدوير، ومرة واحدة فقط بعد الإصلاح.
+- أزلت حزمة التجربة وأغلقت المحاكي وتأكدت أن لا عملية `qemu` باقية.
+</Criteria>
+
+<Hint>أعطِ الـ ViewModel اسم نسخة مع رقم العملية في سطر السجلّ، فتصبح "النسخة نفسها" شيئًا تقرؤه لا تخمّنه.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: بعد تبديل الوضع الداكن كان `remember` صفرًا وكل ما عداه 3؛ وبعد `am kill` سجّل الـ ViewModel `init` من جديد مع `handle saved=4` ولم يكن 4 إلا `rememberSaveable` والـ handle؛ وسجّل زر الرجوع `viewModelScope cancelled` ثم `onCleared`. تكررت الرسالة غير المصلحة بعد كل تدوير؛ ومع `messageShown()` عُرضت مرة واحدة. وقد يسجّل إصدار آخر من Android أو lifecycle نتيجة مختلفة؛ اذكر أي إصدار استعملت.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل Cubit من lnastaqim على الورق">
+اختر Cubit في المستودع له صنف حالة ودالة async تفحص `isClosed`، وإما `BlocListener` أو `effectRevision` (Cubit كتب الحديث واحد منها؛ اقرأه فقط). اكتب على الورق: `data class` لحالة الواجهة، وأي الحقول تمر عبر `SavedStateHandle` ولماذا، وكيف يصبح كل `emit` استدعاء `update`، وأين يختفي فحص `isClosed`، وكيف يُسلَّم الأثر الذي يحدث مرة واحدة ويُمسح، وسياسة `stateIn` إن كان جزء من حالته يأتي من stream. لا تكتب الـ ViewModel كله.
+
+<Criteria>
+- نقلت كل حقل حالة وكل دالة إلى مكانها الجديد، أو قلت لماذا يزول.
+- اخترت لكل حقل بين حالة الـ ViewModel و`SavedStateHandle` و`rememberSaveable` وقاعدة بيانات، مع سبب.
+- قلت كيف يُمسح الأثر لمرة واحدة بعد عرضه وما الذي سيعيده لو لم تفعل.
+- أعطيت سياسة مشاركة ومهلة لأي حالة مصدرها stream وبرّرت الرقم، أو قلت إنها لا تنطبق.
+- قلت ما لم تتحقق منه.
+</Criteria>
+
+<Hint>اكتب الحقول والدوال في عمودين قبل أن تكتب أي Kotlin.</Hint>
+
+<Solution>
+لا جواب وحيد. رسم سليم: تصبح حالة `Equatable` الـ `data class`؛ وتمر معرّفات العناصر المحددة ونص البحث عبر `SavedStateHandle`؛ وتبقى القائمة المحمّلة في `StateFlow` الخاص بالـ ViewModel وتُعاد تحميلها بعد موت العملية؛ ويختفي `isClosed` لأن التحميل يجري في `viewModelScope`؛ ويصبح عدّاد `effectRevision` رسالة يمكن أن تكون null ويمسحها `messageShown()`؛ ويتحول `Flow` المستودع إلى حالة بـ `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)`. وعلّم كل ما لم تشغّله.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في التجربة أُعيدت إنشاء الـ Activity بتبديل الوضع الداكن. ماذا حدث للـ ViewModel ولقيمة remember العادية؟"
+	options={['أُعيد إنشاء كليهما', 'عادت نسخة الـ ViewModel نفسها وعاد remember إلى 0', 'صُفِّر الـ ViewModel وحافظ remember على قيمته', 'احتفظ كلاهما بقيمته']}
+	answer={1}
+	explain="لم يُظهر السجلّ init ثانيًا للـ ViewModel وعدّاداته عند 3، وعاد remember إلى 0."
+/>
+<Question
+	id="q2"
+	prompt="بعد قتل العملية بـ am kill وتشغيل التطبيق من جديد، ما القيم التي عادت؟"
+	options={['StateFlow الخاص بالـ ViewModel فقط', 'قيمة rememberSaveable وقيمة SavedStateHandle؛ وأُنشئ ViewModel جديد', 'كلها', 'لا شيء منها']}
+	answer={1}
+	explain="كلتاهما كُتبتا في الحالة المحفوظة؛ وأنشأت العملية الجديدة ViewModel جديدًا عاد StateFlow وحقله إلى 0."
+/>
+<Question
+	id="q3"
+	prompt="مع stateIn(viewModelScope, WhileSubscribed(5000)) وcollectAsStateWithLifecycle، ماذا فعل Home بالـ upstream؟"
+	options={['لا شيء، واصل العمل', 'أوقفه بعد 5.0 ثوانٍ من onStop، وبدأ من جديد حين عاد التطبيق', 'أوقفه فورًا', 'أعاد تشغيله كل ثانية']}
+	answer={1}
+	explain="أظهر السجلّ STOP عند 44.575، أي بعد 5.0 ثوانٍ من onStop عند 39.551، وSTART عند العودة."
+/>
+<Question
+	id="q4"
+	prompt="لماذا يكون StateFlow ناقلًا سيئًا لـ 'كل حدث'؟"
+	options={['لأنه بطيء', 'لأنه يتجاهل القيم المتساوية ولا يرى الـ collector البطيء إلا الأحدث', 'لأنه لا يحمل String', 'لأنه يحتاج Context']}
+	answer={1}
+	explain="أظهر تشغيل JVM خمس كتابات تصل إلى collector بطيء على هيئة 0 و5، وقيم data class المتساوية تُصدَر مرة واحدة."
+/>
+<Question
+	id="q5"
+	prompt="كم مرة عُرضت رسالة بقيت في الحالة ولم تُمسح بعد تدويرين؟"
+	options={['مرة واحدة', 'من جديد بعد كل تدوير', 'لا مرة', 'فقط بعد موت العملية']}
+	answer={1}
+	explain="سجّل الناقل A سطر SHOWN جديدًا بعد كل إعادة إنشاء، وهو فخ effectRevision بثوب Compose."
+/>
+<Question
+	id="q6"
+	prompt="أي عادة من Flutter تجعلها viewModelScope غير ضرورية؟"
+	options={['استعمال Equatable', 'if (isClosed) return بعد await، وإلغاء المؤقتات يدويًا في close()', 'تسمية الحالات بلاحقة', 'استعمال const constructors']}
+	answer={1}
+	explain="تُلغى coroutines المطلقة في viewModelScope حين يُمسح الـ ViewModel؛ أما Timer الـ Cubit فعمل حتى ألغاه close()."
+/>
+<Question
+	id="q7"
+	prompt="ما الذي فعلته update { } أفضل من value = value + 1 في تشغيل JVM؟"
+	options={['كانت أسرع', 'لم تضيّع تحديثات مع كتّاب متزامنين (100000 مقابل 88608)', 'سمحت بـ null', 'تخطّت القيم المتساوية']}
+	answer={1}
+	explain="update قراءة وتعديل وكتابة ذرّية؛ والنسخة العادية ضيّعت زيادات."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [ViewModel overview (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel)
+- [Saved state module for ViewModel (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate)
+- [Save UI states (Android)](https://developer.android.com/topic/libraries/architecture/saving-states)
+- [Save UI state in Compose (Android)](https://developer.android.com/develop/ui/compose/state-saving)
+- [UI events (Android)](https://developer.android.com/topic/architecture/ui-layer/events)
+- [State holders and UI state (Android)](https://developer.android.com/topic/architecture/ui-layer/stateholders)
+- [Kotlin coroutines with Architecture Components (Android)](https://developer.android.com/topic/libraries/architecture/coroutines)
+- [StateFlow and SharedFlow (Android)](https://developer.android.com/kotlin/flow/stateflow-and-sharedflow)
+- [collectAsStateWithLifecycle (Android)](https://developer.android.com/reference/kotlin/androidx/lifecycle/compose/collectAsStateWithLifecycle.composable)
+- [StateFlow (Kotlin)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-state-flow/)
+- [WhileSubscribed (Kotlin)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-sharing-started/-companion/-while-subscribed.html)
+- [Cubit (bloc, Dart)](https://pub.dev/documentation/bloc/latest/bloc/Cubit-class.html)
+- [BlocBase.emit (bloc, Dart)](https://pub.dev/documentation/bloc/latest/bloc/BlocBase/emit.html)
+- [flutter_bloc (pub.dev)](https://pub.dev/packages/flutter_bloc)
+- [hydrated_bloc (pub.dev)](https://pub.dev/packages/hydrated_bloc)
+- [State (Apple)](https://developer.apple.com/documentation/swiftui/state)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+- [Observable() (Apple)](https://developer.apple.com/documentation/observation/observable())
+- [Managing model data in your app (Apple)](https://developer.apple.com/documentation/swiftui/managing-model-data-in-your-app)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل الأولى، ستحصل كل شاشة على ViewModel يحمل حالة واجهتها كـ `StateFlow`، وتُقرأ بـ `collectAsStateWithLifecycle`، ويحفظ ما يجب ألا يخسره المستخدم في `SavedStateHandle`، ويحوّل الأحداث لمرة واحدة إلى حالة تمسحها الواجهة بعد عرضها. اختر سياسة المشاركة لكل stream عن قصد، وابدأ العمل في `viewModelScope`، ودع الدرس C19 يتعمق في الـ coroutines وFlow على Android، والدرس C21 في كيف يحصل الـ ViewModel على اعتمادياته.
+</FeedsInto>

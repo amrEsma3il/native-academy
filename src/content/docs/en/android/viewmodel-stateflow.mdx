@@ -1,0 +1,641 @@
+---
+title: "ViewModel + StateFlow (vs Cubit)"
+description: "What a ViewModel keeps and for how long (a configuration change, the Back key, a killed process), how StateFlow and collectAsStateWithLifecycle carry its state to Compose, and four ways to deliver a one-time event, shown with logs from a real lab on an emulator next to a Cubit and BlocBuilder twin run in widget tests and a SwiftUI twin."
+kind: lesson
+goal: "Decide what belongs in a ViewModel, in remember, in rememberSaveable and in SavedStateHandle, predict what each survives (a rotation or dark-mode switch, the Back key, process death), expose state as a StateFlow and collect it safely, choose a stateIn sharing policy, deliver one-time events without replaying them, and map lnastaqim's Cubit, BlocBuilder, BlocListener and effectRevision habits onto them."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/resources-locales-rtl]
+status: stable
+appliesTo:
+  flutter: "3.29+ with flutter_bloc 9.x (the Dart twin was analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01, androidx.lifecycle 2.10.0 (lifecycle-viewmodel-compose and lifecycle-runtime-compose), kotlinx.coroutines 1.10.2 for the JVM run; the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file with an @Observable model type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-18
+concepts: [screen-state-holder, viewmodel-lifetime, view-model-scope, saved-state-handle, state-flow, observe-state-in-ui, sharing-policy, event-as-state]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A `ViewModel` is a small object that the system keeps alive for a screen while the Activity is destroyed and rebuilt, and a `StateFlow` is the value it holds that the UI watches; in Flutter you would reach for a `Cubit` and a `BlocBuilder`, which look alike but do not live as long and do not meet the same enemies (a rotation, a killed process).
+
+## Why it exists, and a short history
+
+In C8 you saw that Android may destroy and recreate your Activity at any time (a rotation, a dark-mode switch, a language change), and that the system may also kill the whole process while the app sits in the background. Anything the screen held in plain fields is gone after either event. In C10 you met the first answer inside Compose: `remember` survives recomposition, and `rememberSaveable` also survives recreation. Both are tied to the composition of one screen and fit small UI values, such as whether a menu is open.
+
+The Android docs name the job that is left: the screen needs an owner for its state and business logic that is not the UI itself, outlives a configuration change and is easy to test. That is the `ViewModel`. The docs add that a `ViewModel` does not survive process death, and that for this you pair it with `SavedStateHandle`. Flutter has no twin of the problem: a `StatefulWidget` is not destroyed by a rotation, so a Cubit created above it just keeps going, and the framework has no process-death story unless you add one (a package such as hydrated_bloc, or `RestorationMixin`). The lnastaqim repo uses neither. So this lesson has two jobs: show what a `ViewModel` really keeps, from a lab that was run, and translate the Cubit habits you already have.
+
+I will not tell the history of the Architecture Components here, because none of the pages I opened gives dates for it. What the pages do say, and the lab confirms, is the lifetime rule in the next section.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **UI state**: one object (usually a `data class`) that describes everything the screen needs to draw itself.
+- **ViewModel**: a class that holds the UI state and the screen's business logic. The system keeps it in a `ViewModelStore` that belongs to an owner.
+- **ViewModelStoreOwner**: the thing a ViewModel is scoped to: an Activity, a navigation entry, or a composable you scope on purpose. The ViewModel stays in memory until its owner goes away (an Activity that finishes, an entry removed from the back stack, a composable that leaves the Composition: the docs' list).
+- **StateFlow**: a hot flow that always holds a value (you give it an initial one) and that tells collectors when the value changes. `MutableStateFlow` is the one you can write to.
+- **SavedStateHandle**: a key-value map the ViewModel receives in its constructor, written into the saved instance state of C8, so it survives process death.
+- **viewModelScope**: a coroutine scope that belongs to the ViewModel; its coroutines are cancelled when the ViewModel is cleared.
+- **Configuration change**: the system destroys and recreates the Activity because something about the device changed (C8).
+
+### 1. The lab, and what each kind of state survives
+
+The lab (a scratch project built like the one in C9, never your repo) has one ViewModel and one screen with a button `INC`. Each tap increases five different counters, so one run shows five lifetimes side by side. The ViewModel:
+
+```kotlin title="Lab (built and run on an Android 17 emulator): one ViewModel, three places for state"
+class CounterVm(private val handle: SavedStateHandle) : ViewModel() {
+    val id = nextId("")                                  // instance name plus the process id, for the log
+    private val _count = MutableStateFlow(0)             // 1. a StateFlow inside the ViewModel
+    val count: StateFlow<Int> = _count.asStateFlow()
+    var plainField = 0                                   // 2. a plain field of the ViewModel
+    val saved: StateFlow<Int> = handle.getStateFlow("saved", 0)   // 3. SavedStateHandle
+
+    init {
+        Log.i(T, "VM#$id init, handle saved=${handle.get<Int>("saved")}, keys=${handle.keys()}")
+        viewModelScope.launch {
+            try { while (true) { delay(1000); ticks++; Log.i(T, "VM#$id tick $ticks") } }
+            finally { Log.i(T, "VM#$id viewModelScope cancelled at tick $ticks") }
+        }
+    }
+    fun inc() {
+        _count.value++
+        plainField++
+        handle["saved"] = (handle.get<Int>("saved") ?: 0) + 1
+    }
+    override fun onCleared() { Log.i(T, "VM#$id onCleared") }
+}
+```
+
+The composable reads the ViewModel with `viewModel()` and adds two Compose-only counters, `remember` and `rememberSaveable`:
+
+```kotlin title="Lab: the screen"
+@Composable fun LifeScreen() {
+    val vm: CounterVm = viewModel()                       // scoped to the Activity here
+    val count by vm.count.collectAsStateWithLifecycle()
+    val saved by vm.saved.collectAsStateWithLifecycle()
+    var remembered by remember { mutableIntStateOf(0) }
+    var saveable by rememberSaveable { mutableIntStateOf(0) }
+    Text("vm#${vm.id} count=$count remember=$remembered saveable=$saveable handle=$saved plain=${vm.plainField}")
+    Button(onClick = { vm.inc(); remembered++; saveable++ }) { Text("INC") }
+}
+```
+
+The run: three taps, then the dark-mode switch (`cmd uimode night yes`, a configuration change, so the Activity is recreated), one more tap, then Home and `am kill` (what the system does to a background process: a new process starts on the next launch), then the Back key. This is the real log (timestamps removed; the `tick` lines left out except where they matter):
+
+```text title="Log, part 1: three taps, then the configuration change"
+Activity#A1@pid7113 onCreate exp=life saved=false
+VM#2@pid7113 init, handle saved=0, keys=[exp, saved]
+compose: vm#2@pid7113 count=0 remember=0 saveable=0 handle=0 plain=0
+VM#2@pid7113 inc: count=1 plain=1 saved=1
+VM#2@pid7113 inc: count=2 plain=2 saved=2
+VM#2@pid7113 inc: count=3 plain=3 saved=3
+NIGHT_YES_configuration_change
+Activity onStop
+Activity#A1@pid7113 onDestroy changing=true finishing=false
+Activity#A3@pid7113 onCreate exp=life saved=true
+composable scope cancelled at tick 18
+compose: vm#2@pid7113 count=3 remember=0 saveable=3 handle=3 plain=3
+```
+
+Read the last line. After the Activity was destroyed and rebuilt, the **same ViewModel** (`vm#2@pid7113`, no second `init`) came back with its three counters intact, `rememberSaveable` also kept its 3, and plain `remember` was back at 0. That is the whole difference between the lifetimes of C10 and this lesson: `remember` lives with a composition, and a ViewModel lives with its owner. (The `exp` key in `keys=` is the Intent extra that started the lab Activity: the handle starts with the Intent's extras as defaults. I read it from the log; I did not look it up in the docs.)
+
+```text title="Log, part 2: Home, then am kill, then the next launch"
+VM#2@pid7113 inc: count=4 plain=4 saved=4
+HOME_then_am_kill
+Activity onStop
+RELAUNCH
+Activity#A1@pid7276 onCreate exp=life saved=true
+VM#2@pid7276 init, handle saved=4, keys=[exp, saved]
+compose: vm#2@pid7276 count=0 remember=0 saveable=4 handle=4 plain=0
+```
+
+The process id changed (`pid7113` to `pid7276`), and so did everything that lived only in memory: a new ViewModel was created (it logged `init` again), its `StateFlow` and plain field were back at 0, and `remember` too. What survived: the `rememberSaveable` value (4) and the `SavedStateHandle` value (4), because both are written into the saved instance state before the process dies, and the system hands it to the new process (`saved=true` in `onCreate`). The docs say the same: `SavedStateHandle` persists data across configuration changes and process death, and what it stores goes into a `Bundle`, so it must stay small. <Verify />
+
+```text title="Log, part 3: the Back key (the user leaves the screen for good)"
+BACK_press_finish
+Activity onStop
+VM#2@pid7276 viewModelScope cancelled at tick 14
+VM#2@pid7276 onCleared
+Activity#A1@pid7276 onDestroy changing=false finishing=true
+```
+
+This is the other end of the lifetime: `finishing=true` means the owner is going away for good, so the `ViewModel` is cleared (`onCleared`), and `viewModelScope` is cancelled (its `finally` ran).
+
+Putting the three parts together, the table that the lab produced:
+
+| Where the value lives | Dark-mode switch (Activity recreated) | Process killed in the background | Back key |
+|---|---|---|---|
+| `remember` | lost (`remember=0`) | lost | lost |
+| `rememberSaveable` | kept | kept | lost |
+| field or `StateFlow` in the ViewModel | kept (same instance) | lost (new ViewModel) | lost (`onCleared`) |
+| `SavedStateHandle` in the ViewModel | kept | kept | lost |
+
+(The last column is the app being closed by the user. The log shows the ViewModel cleared; I did not launch the app again after the Back key to read the saved values, so the other rows of that column follow from the docs' remark that losing transient state after a user-initiated close is generally reasonable. The process-death column is a real run of `am kill` on an emulator; a real device may differ in when it kills.)
+
+### 2. `viewModelScope` and the other scope
+
+Look again at the part 1 log: the line `composable scope cancelled at tick 18` came from a coroutine started with `LaunchedEffect(Unit)` in the screen (C14). It was cancelled by the configuration change, and the screen started a new one. The ViewModel's loop did not notice the change: its ticks ran 17, 18, 19, 20 across the dark-mode switch (the lab log has no gap or restart). It stopped only at the Back key, with `viewModelScope cancelled at tick 14` just before `onCleared`. So, for work that must outlive a rotation (a request, a save), start it in `viewModelScope`; for work that is only about showing something, a composable scope is fine. The docs say a coroutine launched in `viewModelScope` is cancelled automatically when the ViewModel is cleared.
+
+The Flutter twin has no scope to give. The Dart widget test (Flutter 3.44.9, flutter_bloc 9.x) has a `Cubit` that starts a `Timer.periodic` in its constructor:
+
+```text title="Dart twin, widget test: a Cubit with a Timer, provided by BlocProvider, then removed from the tree"
+Cubit init
+BlocBuilder build count=0
+--- inc
+BlocBuilder build count=1
+--- same state
+--- parent rebuild (like a rotation of the widget tree)
+--- tick 2 s
+timer tick
+timer tick
+--- remove provider
+Cubit close
+isClosed=true
+--- 3 s after removal
+--- emit after close
+error: StateError
+```
+
+Four facts in this log (the log also has a second test, not shown: a `loadLater()` that was still waiting when the Cubit was closed logged `loadLater: closed, skip emit` because of the `isClosed` check, and the state stayed at count 0). The parent rebuilt and the Cubit stayed (no second `Cubit init`): a `BlocProvider` high enough in the tree is Flutter's version of "survives configuration changes", and the problem Android's ViewModel solves is simply not there. Removing the provider closed the Cubit (`Cubit close`), and `emit` after that threw a `StateError`. The timer stopped only because the `close()` override cancelled it by hand: nothing cancels it for you. And `same()` emitted a state equal to the current one and the builder did not run again (no new `build` line after `--- same state`): `emit` "does nothing if the state being emitted is equal to the current state", as the bloc docs say. Step 3 shows `StateFlow` doing the same.
+
+### 3. StateFlow: what it promises
+
+A ViewModel exposes its state as a read-only `StateFlow` and keeps the writable one private. The usual shape is the one in the lab (`_count` private, `count` public through `asStateFlow()`), and the Kotlin docs show the same pattern. Three promises of `StateFlow` are worth seeing in numbers. I ran them on the JVM with `kotlinc` and kotlinx.coroutines 1.10.2 (not on the emulator, because they do not depend on Android):
+
+```text title="JVM run, kotlinx.coroutines 1.10.2"
+equal values ignored: seen=[UiState(count=0), UiState(count=1), UiState(count=2)]
+slow collector saw: [0, 5]
+value=value+1 -> 88608, update{} -> 100000 (expected 100000)
+late collector: SharedFlow -> null, StateFlow -> 5
+```
+
+- **Equal values are ignored.** The collector saw count 0, 1, 2: the second write of `UiState(1)` did not emit, because a data class is equal to its twin. The docs say state flow compares with `equals`, like `distinctUntilChanged`. This is the same rule as the Cubit above. The consequence is the same in both worlds: if you change a list in place and emit the same list again, nothing happens; emit a new object. (That sentence follows from the `equals` rule; I did not run an in-place mutation.) <Verify />
+- **A slow collector skips the middle.** Five writes in a row reached a slow collector as `[0, 5]`. That is conflation: you get the latest state, not the history, so a `StateFlow` is a bad carrier for "every event" (step 6).
+- **`value = value + 1` from many coroutines lost updates; `update { }` did not.** A hundred coroutines each did a thousand increments on two flows: the plain read-modify-write ended at 88608 and `update` at 100000. Use `update` whenever the new state depends on the old one. The Kotlin docs show `update` as the atomic, concurrent-safe way.
+- **A late collector gets the current value at once**, while a `SharedFlow` with no replay gives it nothing (`null` after a timeout). A state flow always has something to draw; that is why it needs an initial value, and why it fits UI state and not events.
+
+### 4. Collecting in Compose: `collectAsState` against `collectAsStateWithLifecycle`
+
+A flow does not stop on its own when the screen goes to the background. The StateFlow docs say it plainly: unlike `LiveData`, collecting from a `StateFlow` does not stop collecting when the view is STOPPED, and to get that you must collect inside a `repeatOnLifecycle` block. In Compose the shortcut is `collectAsStateWithLifecycle()`: the docs say it collects while the lifecycle is at least `STARTED` (the default `minActiveState`) and stops when it falls below. For a plain `collectAsState()` there is no such rule.
+
+That matters most when the ViewModel's `StateFlow` is made from a cold flow with `stateIn`, because then the collector decides whether the upstream work (a database query, a socket, a sensor) runs. The lab's second ViewModel makes a ticker and logs when the upstream starts and stops:
+
+```kotlin title="Lab: an upstream that logs when it starts and stops, shared with stateIn"
+class FlowVm(started: SharingStarted) : ViewModel() {
+    val ticks: StateFlow<Int> = flow {
+        Log.i(T, "FlowVm upstream START")
+        var i = 0
+        try { while (true) { emit(i++); delay(1000) } }
+        finally { Log.i(T, "FlowVm upstream STOP at i=$i") }
+    }.stateIn(viewModelScope, started, -1)
+}
+// in the screen, one of:
+val ticks by vm.ticks.collectAsStateWithLifecycle()
+val ticks by vm.ticks.collectAsState()
+```
+
+`SharingStarted.WhileSubscribed(stopTimeoutMillis)` is the policy: the upstream starts with the first collector and stops `stopTimeoutMillis` after the last one leaves (the Kotlin docs: default 0, stop at once). I ran the same script three times: dark-mode switch, then Home for 10 seconds, then back to the app, then the Back key. Real logs (clock time kept, to show the gaps):
+
+```text title="WhileSubscribed(5000) with collectAsStateWithLifecycle"
+20:25:26.559 upstream START
+20:25:31.914 NIGHT_YES_rotation
+20:25:32.350 Activity onStart            <- the new Activity; no STOP or START of the upstream
+20:25:38.015 HOME_pressed
+20:25:39.551 Activity onStop
+20:25:44.575 upstream STOP at i=18       <- 5.0 s after onStop
+20:25:49.300 Activity onStart
+20:25:49.303 upstream START              <- the collector is back, the upstream starts again
+20:25:55.505 BACK_press_finish
+20:25:57.011 upstream STOP at i=8
+20:25:57.013 FlowVm onCleared
+```
+
+```text title="WhileSubscribed(5000) with plain collectAsState"
+20:26:07.105 upstream START
+20:26:13.385 NIGHT_YES_rotation          <- no STOP or START
+20:26:19.406 HOME_pressed
+20:26:20.819 Activity onStop             <- and no STOP for the next ten seconds
+20:26:29.798 RETURN_to_app
+20:26:36.479 BACK_press_finish
+20:26:38.467 upstream STOP at i=31       <- stopped only because the ViewModel was cleared
+```
+
+```text title="WhileSubscribed() (timeout 0) with collectAsStateWithLifecycle"
+20:26:54.763 upstream START
+20:27:00.577 NIGHT_YES_rotation
+20:27:00.976 Activity#A3 onCreate
+20:27:01.111 upstream STOP at i=7        <- the rotation briefly had no collector
+20:27:01.500 upstream START              <- restarted from zero
+```
+
+The three runs say: with `collectAsStateWithLifecycle` and a 5-second timeout, a rotation costs nothing (the new Activity collects within the grace period) and the upstream is paid for only while the screen is visible, plus 5 seconds; with plain `collectAsState` the upstream ran through ten seconds of Home; and with the default timeout of 0, the rotation stopped and restarted the upstream, which is exactly the cost the grace period exists to avoid. The 5000 is a choice, not a law (the number, and the five seconds being "enough for a rotation", are my reading of these logs; the docs I opened do not give a number). A JVM run confirmed the other half of the rule: a second collector that arrived inside the timeout did not restart the upstream (one `START`, one `STOP` 300 ms after the last collector left). <Verify />
+
+Two details of the logs. The ViewModel (`FlowVm`) was the same across the rotation, so `stateIn(viewModelScope, ...)` had somewhere to keep its value. And the hidden cost: the 5 seconds after Home are timed from the Activity's `onStop`, not from the key press (the press was at `38.015`, `onStop` at `39.551`; the emulator was slow).
+
+### 5. One-time events: four carriers, one lab
+
+Some things happen once: show a snackbar, navigate. In C14 you saw them as a trap; now you can test the trap. The lab's `EventVm` sends the same event, "message number k", through four carriers at once, and the screen logs when each one "shows" it:
+
+```kotlin title="Lab: one event, four carriers"
+class EventVm : ViewModel() {
+    private val _msg = MutableStateFlow<String?>(null)                  // A: message in state, never cleared
+    val msg: StateFlow<String?> = _msg.asStateFlow()
+    private val _msg2 = MutableStateFlow<String?>(null)                 // D: message in state, cleared when shown
+    val msg2: StateFlow<String?> = _msg2.asStateFlow()
+    fun messageShown() { _msg2.value = null }
+    private val channel = Channel<String>(Channel.BUFFERED)             // B: a Channel
+    val channelEvents = channel.receiveAsFlow()
+    private val _shared = MutableSharedFlow<String>()                   // C: a SharedFlow, no replay
+    val sharedEvents = _shared.asSharedFlow()
+
+    fun send(delayMs: Long) = viewModelScope.launch {
+        if (delayMs > 0) delay(delayMs)
+        _msg.value = "state-held"; _msg2.value = "state+consume"
+        channel.send("channel"); _shared.emit("shared")
+    }
+}
+```
+
+In the screen, A and D are `collectAsStateWithLifecycle()` read by a `LaunchedEffect(msg)` (D calls `vm.messageShown()` after showing); B and C are collected inside `repeatOnLifecycle(STARTED)`. Two scenarios. First `SEND_NOW`, then a dark-mode switch. Second `SEND_IN_4S`, then Home at once so the event is sent while the Activity is stopped, then back to the app, then another dark-mode switch. The real log:
+
+```text title="Log (timestamps removed; the extra mark lines trimmed)"
+TAP_SEND_NOW
+SEND #1
+B channel SHOWN 'channel #1'
+C shared SHOWN 'shared #1'
+A state-held SHOWN 'state-held #1' (lifecycle=RESUMED)
+D state+consume SHOWN 'state+consume #1' (lifecycle=RESUMED)
+messageShown (state cleared)
+NIGHT_YES_rotation
+Activity onDestroy changing=true
+Activity onCreate saved=true
+A state-held SHOWN 'state-held #1' (lifecycle=RESUMED)          <- A again, after a rotation
+TAP_SEND_IN_4S_then_HOME
+Activity onStop
+SEND #2                                                           <- sent while the Activity is stopped
+RETURN_to_app
+Activity onStart
+B channel SHOWN 'channel #2'                                      <- B delivered late, once
+A state-held SHOWN 'state-held #2' (lifecycle=RESUMED)
+D state+consume SHOWN 'state+consume #2' (lifecycle=RESUMED)
+messageShown (state cleared)
+NIGHT_NO_rotation_again
+A state-held SHOWN 'state-held #2' (lifecycle=RESUMED)          <- A again, a second time
+                                                                  (no C line for #2: the event was lost)
+```
+
+| Carrier | One send, then a rotation | Sent while the app was stopped |
+|---|---|---|
+| A: message in state, never cleared | shown again after the rotation (and again after the next one) | shown on return |
+| D: message in state, cleared with `messageShown()` | shown once | shown once, on return |
+| B: buffered `Channel` | shown once | held, then delivered once on return |
+| C: `SharedFlow`, no replay | shown once | lost |
+
+Carrier A is the trap of C14 and the exact analogue of the repo's `effectRevision` problem: the value lives in state, the state outlives the Activity, so a new collector sees it as new. D is what the Android docs recommend: ViewModel events should always result in a UI state update, and when the UI has shown the message it tells the ViewModel so the state is cleared. The docs call the callback in their own example `userMessageShown()`; mine is `messageShown()`. C lost the event while nobody collected, which is what `replay = 0` means. B worked in this lab: a buffered `Channel` held the event until the lifecycle came back. I want to be fair to it: the docs I opened warn against `Channel` and similar streams for ViewModel events, saying they do not guarantee delivery when the producer (the ViewModel) outlives the consumer (the UI), and I did not construct a case where B fails (for example a collector cancelled between receiving and handling). So this lab shows B working in two scenarios, and the warning stays a docs claim. <Verify />
+
+### 6. Mapping lnastaqim's Cubits
+
+The repo (read at `53fe292` on `v3`, counts in the snapshot below) has 59 Cubits and no `Bloc` with events. The mapping you will use in every port:
+
+- `class ThemeCubit extends Cubit<ThemeState>` becomes `class ThemeViewModel : ViewModel()` with `private val _state = MutableStateFlow(ThemeState(...))` and `val state = _state.asStateFlow()`.
+- `emit(state.copyWith(...))` becomes `_state.update { it.copy(...) }`. The repo's `Equatable` states become Kotlin `data class`es, whose `equals` is generated (the data classes of Part B).
+- `BlocBuilder<ThemeCubit, ThemeState>` becomes `val s by vm.state.collectAsStateWithLifecycle()` and then reading `s.preference` in the composable. `buildWhen` becomes `derivedStateOf` or a `map { }.distinctUntilChanged()` on the flow, depending on where you want to filter; I did not build that example. <Verify />
+- `BlocProvider(create: ...)` above a route becomes `viewModel()` inside the screen (the owner is the Activity or the navigation entry, C20). `context.read<Cubit>().method()` becomes `vm.method()` from an `onClick` that the screen passes down as a lambda.
+- `isClosed` after an `await`, the repo's `if (isClosed) return` (23 lines), has no counterpart: `viewModelScope` cancels the coroutine for you, and it never reaches the `emit` after the ViewModel is cleared.
+- `Future<void> close()` overrides that cancel timers and subscriptions (17 in the repo) become `onCleared()`, or nothing at all, if the work lives in `viewModelScope`.
+- `effectRevision` plus `BlocListener(listenWhen: ...)` becomes carrier D of step 5.
+- `ThemeCubit` reads `SharedPreferences` for the saved theme in the constructor. A ViewModel is a good home for that, but a preference that must survive months is not `SavedStateHandle` territory: the handle is for the transient UI state of a screen that the system may restore, not for storage (the docs describe it as saved instance state that goes into a `Bundle`).
+
+What does not move: the ViewModel should not hold a `Context`, a `View` or a `Resources`, because it can outlive the Activity and would leak it. That is the docs' best practice, and it is where a `BuildContext` habit from Flutter hurts: do not pass the Android `Context` into the ViewModel to get strings; expose a state or an id and let the composable resolve it with `stringResource` (C17). <Verify />
+
+Dependency injection for a ViewModel (a factory with arguments, Hilt, Koin) is lesson C21. In the lab, `FlowVm` needed a constructor argument, and the lab used `viewModel(factory = viewModelFactory { initializer { FlowVm(policy) } })`, which compiled and ran. `CounterVm(SavedStateHandle)` needed no factory with the default one. How the default factory finds a `SavedStateHandle` constructor parameter, I did not look up. <Verify />
+
+## See it
+
+<Mermaid
+	caption="How long each place keeps a value, as the logs of step 1 showed it. The ViewModel sits with its owner, outside the Activity that is being rebuilt; process death takes everything in memory and leaves only what was written into the saved instance state."
+	chart={`flowchart TB
+    subgraph PROC[Process]
+        subgraph OWNER[ViewModelStoreOwner: the Activity]
+            VM[ViewModel: StateFlow, plain fields, viewModelScope]
+        end
+        ACT1[Activity instance 1: remember]
+        ACT2[Activity instance 2: remember]
+    end
+    ACT1 -->|configuration change: destroyed, recreated| ACT2
+    VM --- ACT1
+    VM --- ACT2
+    SAVED[Saved instance state: rememberSaveable, SavedStateHandle]
+    PROC -->|process killed in the background| SAVED
+    SAVED -->|next launch| NEW[New process: new ViewModel, restored values]`}
+/>
+
+<Mermaid
+	caption="Choosing a carrier for a one-time event. Start with what the user must not miss."
+	chart={`flowchart TB
+    Q[The ViewModel needs the UI to react once] --> A{Must it survive being in the background or a rotation?}
+    A -->|yes| B[Put it in UI state, show it, tell the ViewModel it was shown, clear it]
+    A -->|no, losing it is fine| C[A SharedFlow without replay can do]
+    B --> D[Tested in the lab: shown once, no replay]
+    C --> E[Tested in the lab: lost while stopped]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['screen-state-holder', 'viewmodel-lifetime', 'view-model-scope', 'saved-state-handle', 'state-flow', 'observe-state-in-ui', 'sharing-policy', 'event-as-state']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): a Cubit, its state, a builder"
+class CounterState extends Equatable {
+  const CounterState({this.count = 0, this.message});
+  final int count;
+  final String? message;
+  CounterState copyWith({int? count, String? message}) =>
+      CounterState(count: count ?? this.count, message: message ?? this.message);
+  @override
+  List<Object?> get props => [count, message];
+}
+
+class CounterCubit extends Cubit<CounterState> {
+  CounterCubit() : super(const CounterState());
+  Timer? _timer;
+  void inc() => emit(state.copyWith(count: state.count + 1));   // equal state: ignored
+  Future<void> loadLater() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (isClosed) return;                                       // nothing cancels this for you
+    emit(state.copyWith(count: 99));
+  }
+  @override
+  Future<void> close() { _timer?.cancel(); return super.close(); }
+}
+
+BlocBuilder<CounterCubit, CounterState>(
+  builder: (context, s) => Text('count=${s.count}'),
+);
+```
+
+The Cubit lives where the `BlocProvider` lives: a rebuild of the parent did not recreate it, and removing the provider closed it. There is no process-death step unless you add a package for it.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the same screen with a ViewModel"
+data class CounterUi(val count: Int = 0, val userMessage: String? = null)
+
+class CounterViewModel(private val handle: SavedStateHandle) : ViewModel() {
+    private val _ui = MutableStateFlow(CounterUi())
+    val ui: StateFlow<CounterUi> = _ui.asStateFlow()
+    fun inc() = _ui.update { it.copy(count = it.count + 1) }        // atomic
+    fun messageShown() = _ui.update { it.copy(userMessage = null) } // consume the one-time event
+    fun loadLater() = viewModelScope.launch {                       // cancelled by the ViewModel
+        delay(2000)
+        _ui.update { it.copy(count = 99) }
+    }
+}
+
+@Composable fun CounterScreen(vm: CounterViewModel = viewModel()) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    Text("count=${ui.count}")
+    ui.userMessage?.let { m -> LaunchedEffect(m) { show(m); vm.messageShown() } }
+}
+```
+
+The lab ran `viewModel()`, `collectAsStateWithLifecycle`, `SavedStateHandle`, `viewModelScope` and the `stateIn` policies of the logs above; the `CounterUi` shape with `userMessage` is the lesson's own condensed version of the lab's D carrier and was not built as written. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+@MainActor @Observable
+final class CounterModel {
+    private(set) var count = 0
+    private(set) var message: String?
+    func inc() { count += 1 }
+    func notify(_ text: String) { message = text }
+    func messageShown() { message = nil }
+}
+
+struct CounterView: View {
+    @State private var model = CounterModel()
+    @SceneStorage("counter.draft") private var draft = ""
+    var body: some View {
+        VStack {
+            Text("count=\(model.count)")
+            TextField("draft", text: $draft)
+            Button("INC") { model.inc() }
+        }
+        .task(id: model.message) {
+            guard let m = model.message else { return }
+            print("show", m)
+            model.messageShown()
+        }
+    }
+}
+```
+
+`@Observable` (iOS 17) tracks the properties the view's `body` reads, and `@State` keeps the model with the view's identity; `@SceneStorage` is Apple's small restored value, the nearest thing to `rememberSaveable` and `SavedStateHandle`. None of this was run, and Apple has no owner object like `ViewModelStoreOwner`, so "survives a configuration change" has no direct counterpart.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A ViewModel survives a rotation, not the death of the process">
+The lab's `StateFlow` and plain field were back at 0 after `am kill`, while `rememberSaveable` and the `SavedStateHandle` value (4) came back. Anything the user would be angry to lose (a half-typed form, the selected tab) belongs in `SavedStateHandle` or `rememberSaveable`, and anything big or permanent in a database. Flutter has no such step by default: a killed process starts the app from the beginning.
+</Callout>
+
+<Callout type="pitfall" title="collectAsState keeps working in the background">
+With a `stateIn` upstream, plain `collectAsState` kept the upstream alive through ten seconds of Home, while `collectAsStateWithLifecycle` stopped it 5.0 seconds after `onStop`. A background sensor, socket or database query that you did not mean to keep is a battery bug. Use the lifecycle version for UI collection unless you can say why not.
+</Callout>
+
+<Callout type="gotcha" title="WhileSubscribed with no timeout restarts on every rotation">
+With the default timeout of 0 the upstream stopped and restarted from zero at a dark-mode switch. A short timeout (the lab used 5000) lets the new Activity reconnect before the work stops. This is a trade, not a rule: pick the number for your upstream's cost.
+</Callout>
+
+<Callout type="pitfall" title="A message kept in state and never cleared comes back">
+Carrier A re-showed its message after each rotation, the same trap as an `effectRevision` that a new listener reads as new. Clear the message when the UI has shown it (carrier D), or accept that it will replay. And do not trust a `SharedFlow` with no replay for anything the user must not miss: the lab lost its event while the app was stopped.
+</Callout>
+
+<Callout type="gotcha" title="value = value + 1 is not atomic">
+A hundred coroutines doing a thousand `value = value + 1` each reached 88608 instead of 100000; `update { }` reached 100000. In the repo, `emit(state.copyWith(count: state.count + 1))` has the same shape and gets away with it because a Cubit's methods run on one thread. In a `viewModelScope` that switches dispatchers, do not assume that; use `update`.
+</Callout>
+
+<Callout type="tip" title="Two Flutter habits you can drop">
+No `if (isClosed) return` after an `await`: cancellation handles it. No `close()` that cancels timers and subscriptions: start them in `viewModelScope`, or collect them with `stateIn` and a sharing policy. Keep `onCleared()` for things that are not coroutines.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+That a Channel can lose an event (the docs' warning; the lab showed it delivering); the docs' best-practice rules for ViewModels (no Context, do not pass them down; screen level only); `rememberViewModelStoreOwner` and scoping a ViewModel to part of a screen; the `saved { }` delegate API for SavedStateHandle; how the default factory fills a SavedStateHandle constructor parameter; how large saved state may be before it fails; `buildWhen`'s Compose replacement (`derivedStateOf` or `distinctUntilChanged`, not built); the in-place mutation case of StateFlow; why the stop timeout of 5000 is a good number (my reading of the logs); LiveData and its differences from StateFlow beyond what the StateFlow page says; the SwiftUI behaviour (type-checked only); and Compose, lifecycle or Flutter behaviour on versions other than the ones named in `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['viewmodel_state_usage', 'state_management_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Read the counts yourself: `grep -rn 'extends Cubit<' lib | wc -l`, then `BlocBuilder<`, `BlocListener<`, `BlocProvider.value`, `isClosed`, `Future<void> close()` and `effectRevision`. For the twin, in a scratch folder outside the repo, run `flutter create --empty --platforms=android c18flutter`, then `flutter pub add flutter_bloc equatable` there, put the Cubit and the `BlocBuilder` of the Flutter tab in `lib/`, and write a widget test that provides the Cubit with `BlocProvider`, calls `inc()`, then `emit`s an equal state, rebuilds the parent, removes the provider and tries one more `emit`.
+
+**Android**: use your scratch project from C9 (never the lnastaqim repo) and an emulator.
+
+1. Add `androidx.lifecycle:lifecycle-viewmodel-compose` and `androidx.lifecycle:lifecycle-runtime-compose` (the lab used 2.10.0 with the Compose BOM of C9) to the app module. Add the lab's ViewModels and screens, and let `MainActivity` pick one by an intent extra: `adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp life`, and `--es exp flow --es started while5000 --es collect lifecycle` for step 4.
+2. Note the original dark-mode value (`adb -s emulator-5554 shell cmd uimode night`). Install with `adb -s emulator-5554 install -r`, run `logcat -c`, and read `logcat -d -s VmLab:I`. Find tap coordinates with `uiautomator dump`, then `input tap x y`. Add your own marker lines with `adb -s emulator-5554 shell log -t VmLab -p i MARKER_NAME` (use underscores, no spaces or parentheses).
+3. Configuration change: `adb -s emulator-5554 shell cmd uimode night yes`, read the log, then restore the value you noted.
+4. Process death: press Home (`input keyevent KEYCODE_HOME`), wait a few seconds, run `adb -s emulator-5554 shell am kill <pkg>` (it only kills a background process; `pidof <pkg>` should print nothing), then start the app again with `am start -n <pkg>/.MainActivity` and read the log.
+5. If the emulator shows a "System UI isn't responding" dialog, it hides your app from `uiautomator`. Set `settings put global hide_error_dialogs 1` for the lab and delete it afterwards (`settings delete global hide_error_dialogs`). Check it reads `null` again.
+6. Uninstall the lab package, check `adb -s emulator-5554 shell pm list packages <pkg>` is empty, shut the emulator down and check no `qemu` process remains. Use `-s emulator-5554` on every command so a real phone is never touched.
+
+**iOS**: create nothing. Read the SwiftUI twin and note which line matches `ViewModel`, which matches `rememberSaveable`, and which Compose idea has no Swift counterpart.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Where does it live?">
+For each value, say where it belongs (`remember`, `rememberSaveable`, the ViewModel's `StateFlow`, `SavedStateHandle`, or a database) and what the user sees after a rotation and after the system kills the app: (a) whether a dropdown is open; (b) the text in a search box; (c) the list of results loaded from the network; (d) the user's chosen theme.
+
+<Criteria>
+- (a) `remember` (or `rememberSaveable` if you want it to survive), with the honest consequence for each event.
+- (b) `rememberSaveable` or `SavedStateHandle`, and why a ViewModel field alone is not enough.
+- (c) a ViewModel `StateFlow`, refetched or reloaded after process death unless cached.
+- (d) a preference store (not `SavedStateHandle`), with a sentence on why.
+- You said this is a reading of the lab, not a run of your code.
+</Criteria>
+
+<Hint>Draw the table of step 1 and fill the row for each value.</Hint>
+
+<Solution>
+(a) `remember { mutableStateOf(false) }`: lost on rotation, which is usually acceptable for a dropdown, or `rememberSaveable` if you want it kept. (b) `rememberSaveable` (or `savedStateHandle.getStateFlow`): it must survive both; a plain ViewModel field would come back empty after the process dies. (c) the ViewModel's `StateFlow`: it survives a rotation, so no refetch, and after process death the new ViewModel loads again (or reads a cache). (d) a stored preference read by the ViewModel at start-up, because it must survive far more than a screen's saved state.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the lifetimes and the replay">
+In your scratch project, reproduce on an emulator: (1) the table of step 1 (a ViewModel with a `StateFlow`, a plain field and a `SavedStateHandle` value, plus `remember` and `rememberSaveable`), through a dark-mode switch, `am kill` and the Back key; and (2) a message kept in state that replays after a rotation, then the fix with a `messageShown()` call. Record the Android version and restore anything you changed.
+
+<Criteria>
+- You recorded dark mode before the lab and verified it afterwards, and deleted any setting you added.
+- Your log shows the same ViewModel instance after the rotation and a new one after `am kill`.
+- Your log shows which of the five values survived each event, matching or explaining any difference from the table.
+- Your log shows the message shown again after a rotation, and only once after the fix.
+- You uninstalled the lab package, killed the emulator and checked no `qemu` process remains.
+</Criteria>
+
+<Hint>Give the ViewModel an instance name plus the process id in its log line, so "same instance" is something you can read, not guess.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: after the dark-mode switch `remember` was 0 and everything else was 3; after `am kill` the ViewModel logged `init` again with `handle saved=4` and only `rememberSaveable` and the handle were 4; the Back key logged `viewModelScope cancelled` then `onCleared`. The unfixed message replayed after each rotation; with `messageShown()` it was shown once. A different Android or lifecycle version may log differently; say which one you used.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port one lnastaqim Cubit on paper">
+Pick one Cubit in the repo with a state class, an async method that checks `isClosed`, and either a `BlocListener` or an `effectRevision` (the hadith books Cubit is one; read it only). Write, on paper: the UI state `data class`, which fields go through `SavedStateHandle` and why, how each `emit` becomes `update`, where the `isClosed` check disappears, how the one-time effect is delivered and cleared, and the `stateIn` policy if any of its state comes from a stream. Do not write the whole ViewModel.
+
+<Criteria>
+- You mapped every state field and every method to its new place, or said why it goes away.
+- You chose, for each field, among ViewModel state, `SavedStateHandle`, `rememberSaveable` and a database, with a reason.
+- You said how the one-time effect is cleared after it has been shown and what would replay it if you did not.
+- You gave a sharing policy and timeout for any stream-backed state and justified the number, or said none applies.
+- You said what you did not verify.
+</Criteria>
+
+<Hint>List the fields and the methods in two columns before you write any Kotlin.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: the `Equatable` state becomes a `data class`; selected ids and a search query go through `SavedStateHandle`; the loaded list stays in the ViewModel's `StateFlow` and is reloaded after process death; `isClosed` disappears because the load runs in `viewModelScope`; the `effectRevision` counter becomes a nullable message cleared by `messageShown()`; a repository `Flow` is turned into state with `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initial)`. Mark anything you did not run.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, the Activity was recreated by a dark-mode switch. What happened to the ViewModel and to a plain remember value?"
+	options={['Both were recreated', 'The same ViewModel instance returned and remember was reset to 0', 'The ViewModel was reset and remember kept its value', 'Both kept their values']}
+	answer={1}
+	explain="The log showed no second init for the ViewModel, with its counters at 3, and remember back at 0."
+/>
+<Question
+	id="q2"
+	prompt="After the process was killed with am kill and the app was launched again, which values came back?"
+	options={['Only the ViewModel StateFlow', 'The rememberSaveable value and the SavedStateHandle value; a new ViewModel was created', 'All of them', 'None of them']}
+	answer={1}
+	explain="Both were written into the saved instance state; the new process created a new ViewModel whose StateFlow and field were 0."
+/>
+<Question
+	id="q3"
+	prompt="With stateIn(viewModelScope, WhileSubscribed(5000)) and collectAsStateWithLifecycle, what did Home do to the upstream?"
+	options={['Nothing, it kept running', 'It stopped it 5.0 seconds after onStop, and it started again when the app came back', 'It stopped it at once', 'It restarted it every second']}
+	answer={1}
+	explain="The log showed STOP at 44.575, 5.0 s after onStop at 39.551, and START on return."
+/>
+<Question
+	id="q4"
+	prompt="Why is a StateFlow a poor carrier for 'every event'?"
+	options={['It is slow', 'It ignores equal values and a slow collector sees only the latest', 'It cannot hold a String', 'It needs a Context']}
+	answer={1}
+	explain="The JVM run showed five writes reaching a slow collector as 0 and 5, and equal data class values emitting once."
+/>
+<Question
+	id="q5"
+	prompt="A message kept in state and never cleared was shown how often after two rotations?"
+	options={['Once', 'Again after each rotation', 'Never', 'Only after process death']}
+	answer={1}
+	explain="Carrier A logged a new SHOWN line after each recreation, the effectRevision trap in Compose clothing."
+/>
+<Question
+	id="q6"
+	prompt="Which Flutter habit does viewModelScope make unnecessary?"
+	options={['Using Equatable', 'if (isClosed) return after an await, and cancelling timers by hand in close()', 'Naming states with a suffix', 'Using const constructors']}
+	answer={1}
+	explain="Coroutines launched in viewModelScope are cancelled when the ViewModel is cleared; a Cubit's Timer ran until close() cancelled it."
+/>
+<Question
+	id="q7"
+	prompt="What did update { } do better than value = value + 1 in the JVM run?"
+	options={['It was faster', 'It lost no updates under concurrent writers (100000 against 88608)', 'It allowed null', 'It skipped equal values']}
+	answer={1}
+	explain="update is an atomic read-modify-write; the plain version lost increments."
+/>
+</Quiz>
+
+## Further reading
+
+- [ViewModel overview (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel)
+- [Saved state module for ViewModel (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate)
+- [Save UI states (Android)](https://developer.android.com/topic/libraries/architecture/saving-states)
+- [Save UI state in Compose (Android)](https://developer.android.com/develop/ui/compose/state-saving)
+- [UI events (Android)](https://developer.android.com/topic/architecture/ui-layer/events)
+- [State holders and UI state (Android)](https://developer.android.com/topic/architecture/ui-layer/stateholders)
+- [Kotlin coroutines with Architecture Components (Android)](https://developer.android.com/topic/libraries/architecture/coroutines)
+- [StateFlow and SharedFlow (Android)](https://developer.android.com/kotlin/flow/stateflow-and-sharedflow)
+- [collectAsStateWithLifecycle (Android)](https://developer.android.com/reference/kotlin/androidx/lifecycle/compose/collectAsStateWithLifecycle.composable)
+- [StateFlow (Kotlin)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-state-flow/)
+- [WhileSubscribed (Kotlin)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/-sharing-started/-companion/-while-subscribed.html)
+- [Cubit (bloc, Dart)](https://pub.dev/documentation/bloc/latest/bloc/Cubit-class.html)
+- [BlocBase.emit (bloc, Dart)](https://pub.dev/documentation/bloc/latest/bloc/BlocBase/emit.html)
+- [flutter_bloc (pub.dev)](https://pub.dev/packages/flutter_bloc)
+- [hydrated_bloc (pub.dev)](https://pub.dev/packages/hydrated_bloc)
+- [State (Apple)](https://developer.apple.com/documentation/swiftui/state)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+- [Observable() (Apple)](https://developer.apple.com/documentation/observation/observable())
+- [Managing model data in your app (Apple)](https://developer.apple.com/documentation/swiftui/managing-model-data-in-your-app)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, every screen gets a ViewModel that holds its UI state as a `StateFlow`, is read with `collectAsStateWithLifecycle`, keeps what the user must not lose in `SavedStateHandle`, and turns one-time events into state that the UI clears after showing. Choose the sharing policy of each stream on purpose, start work in `viewModelScope`, and let lesson C19 go deeper into coroutines and Flow on Android, and C21 into how a ViewModel gets its dependencies.
+</FeedsInto>

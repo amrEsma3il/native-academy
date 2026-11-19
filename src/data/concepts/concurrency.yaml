@@ -275,3 +275,105 @@
     - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/concurrency/
     - https://developer.apple.com/documentation/swift/cancellationerror
     - https://kotlinlang.org/docs/coroutines-cancellation.html
+
+- id: coroutine-scope-job
+  area: concurrency
+  flutter: "no scope object: a State's mounted flag or a Cubit's isClosed guard, checked by hand after each await"
+  android: "CoroutineScope and Job: lifecycleScope (Main.immediate, cancelled with the lifecycle), viewModelScope, LaunchedEffect; SupervisorJob for independent children"
+  ios: "a Task tree: child tasks of a task group, and a .task modifier cancelled with its view (the lifecycle part not run)"
+  notes_en: "A scope owns the coroutines started in it and cancelling it cancels them all. In the C19 lab the lifecycleScope coroutine was cancelled right before onDestroy at a dark-mode switch and at the Back key. In a plain Job scope a failing child cancelled its sibling and ended the scope; under a SupervisorJob the sibling finished and the scope stayed active. A Dart Future has no scope and no cancel; the Dart column is a design analogy, not an API."
+  notes_ar: "النطاق (scope) يملك الـ coroutines التي بدأت فيه، وإلغاؤه يلغيها كلها. في مختبر C19 أُلغيت coroutine في lifecycleScope قبيل onDestroy عند تبديل الوضع الداكن وعند زر الرجوع. وفي نطاق Job عادي ألغى الابن الفاشل شقيقه وأنهى النطاق، أما مع SupervisorJob فأكمل الشقيق وبقي النطاق نشطًا. أما الـ Future في Dart فلا نطاق له ولا cancel؛ وعمود Dart هنا تشبيه تصميمي وليس واجهة برمجية."
+  status: stable
+  lessonSlug: android/coroutines-on-android
+  verified_on: 2026-11-18
+  verify: [ios]
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/coroutines
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-supervisor-job.html
+    - https://kotlinlang.org/docs/exception-handling.html
+
+- id: dispatcher-main-safety
+  area: concurrency
+  flutter: "one isolate runs the UI; heavy work goes to Isolate.run, which copies its data"
+  android: "Dispatchers.Main (Main.immediate), Default (cores, at least two) and IO (64 threads or the number of cores); a main-safe suspend function moves its own blocking work with withContext"
+  ios: "@MainActor for UI work; a non-isolated async function for the rest"
+  notes_en: "In the C19 lab lifecycleScope.launch ran its first lines before the call returned (Main.immediate) while launch(Dispatchers.Main) ran afterwards; withContext(IO) came back to main on its own. Eight 200 ms blocking tasks used 8 threads on IO and 4 on Default (4 cores). Thread.sleep(1500) in a coroutine on Main froze a ticker for 1504 ms, the same sleep on Default did not, and a 9 s block with taps pending produced a genuine ANR. The Android docs say suspend functions should be main-safe and dispatchers should be injected (not run)."
+  notes_ar: "في مختبر C19 نفّذت lifecycleScope.launch أسطرها الأولى قبل أن تعود الدالة (Main.immediate) بينما نفّذ launch(Dispatchers.Main) جسمه بعد ذلك؛ وعاد withContext(IO) إلى الخيط الرئيسي من تلقاء نفسه. واستعملت ثماني مهام حاجبة مدة كل منها 200 ms ثمانية خيوط على IO وأربعة على Default (4 أنوية). وجمّد Thread.sleep(1500) داخل coroutine على Main مؤقتًا 1504 ms، ولم يفعل ذلك على Default، وأنتج حجب 9 ثوانٍ مع لمسات معلّقة ANR حقيقيًّا. وتقول وثائق Android إن دوال suspend ينبغي أن تكون آمنة للخيط الرئيسي (main-safe) وإن الـ dispatchers تُحقن (لم يُجرَّب)."
+  status: stable
+  lessonSlug: android/coroutines-on-android
+  verified_on: 2026-11-18
+  verify: [ios, notes]
+  sources:
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-main-coroutine-dispatcher/immediate.html
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-default.html
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-i-o.html
+    - https://developer.android.com/kotlin/coroutines/coroutines-best-practices
+    - https://dart.dev/language/concurrency
+
+- id: coroutine-cancellation
+  area: concurrency
+  flutter: "a Future has no cancel (the Dart Future class page lists none, and the twin showed an unguarded loop running on); a StreamSubscription can be cancelled"
+  android: "Job.cancel() is cooperative: ensureActive(), isActive, and the suspension points of delay and withContext react; catch (e: Exception) without a rethrow of CancellationException keeps a cancelled coroutine running; withContext(NonCancellable) lets a short cleanup suspend"
+  ios: "Task.cancel() is cooperative: Task.isCancelled, and Task.sleep throws CancellationError"
+  notes_en: "In the C19 lab a loop with no check ran 10.7 s after cancel(); with ensureActive() or an isActive check it ended in about 5 ms. A catch-all that did not rethrow let steps 3 to 5 run after cancel(). A suspending save in finally was skipped (cancelled) unless wrapped in NonCancellable. The Android best-practices page says do not consume CancellationException. On the JVM a cancellation is also an IllegalStateException, so a catch of that type can swallow it (seen in the lab)."
+  notes_ar: "في مختبر C19 واصلت حلقة بلا فحص العمل 10.7 ثانية بعد cancel()، ومع ensureActive() أو فحص isActive انتهت في نحو 5 ms. وسمح catch شامل بلا إعادة رمي بتنفيذ الخطوات 3 إلى 5 بعد cancel(). وتُخطّي حفظ يعلّق (suspend) داخل finally لأنه أُلغي إلا إذا لُفّ بـ NonCancellable. وتقول صفحة أفضل الممارسات في Android ألا تبتلع CancellationException. وعلى JVM تكون الـ cancellation أيضًا من نوع IllegalStateException، فقد يبتلعها catch من هذا النوع (رُئي في المختبر)."
+  status: stable
+  lessonSlug: android/coroutines-on-android
+  verified_on: 2026-11-18
+  verify: [notes]
+  sources:
+    - https://kotlinlang.org/docs/coroutines-cancellation.html
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/ensure-active.html
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-non-cancellable/
+    - https://developer.android.com/kotlin/coroutines/coroutines-best-practices
+    - https://api.dart.dev/dart-async/Future-class.html
+
+- id: coroutine-exception-propagation
+  area: concurrency
+  flutter: "an unawaited Future's error goes to the zone or PlatformDispatcher.onError; a try/catch around it does not catch it"
+  android: "launch: the failure goes up to the parent, then to a CoroutineExceptionHandler on the ROOT, else it crashes the process; async: held until await(); coroutineScope rethrows to its caller; SupervisorJob isolates children"
+  ios: "a throwing child of a task group is rethrown when you iterate the group, and the siblings are then cancelled (run on macOS, not on an iPhone)"
+  notes_en: "In the C19 lab try/catch around launch caught nothing, try/catch around coroutineScope did, and async threw only at await(). A handler on the root launch kept the process alive; the same handler on a child launch did nothing and the process died with FATAL EXCEPTION. An async that nobody awaited in a plain scope cancelled the scope without telling the handler. The Dart twin showed an unawaited failure reaching the zone handler."
+  notes_ar: "في مختبر C19 لم يلتقط try/catch حول launch شيئًا، والتقطه حول coroutineScope، ورمى async عند await() فقط. وأبقى handler على الـ launch الجذري العملية حيّة؛ أما الـ handler نفسه على launch ابن فلم يفعل شيئًا ومات التطبيق بـ FATAL EXCEPTION. وألغى async لم ينتظره أحد في نطاق عادي النطاق دون إخبار الـ handler. وأظهر توأم Dart فشلًا غير مُنتظَر يصل إلى معالج الـ zone."
+  status: stable
+  lessonSlug: android/coroutines-on-android
+  verified_on: 2026-11-18
+  verify: [ios]
+  sources:
+    - https://kotlinlang.org/docs/exception-handling.html
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-coroutine-exception-handler/
+    - https://developer.android.com/kotlin/coroutines/coroutines-best-practices
+    - https://dart.dev/language/concurrency
+    - https://developer.apple.com/documentation/swift/taskgroup
+
+- id: lifecycle-aware-collection
+  area: concurrency
+  flutter: "a StreamSubscription that you pause or cancel yourself in didChangeAppLifecycleState or dispose"
+  android: "lifecycleScope.launch { repeatOnLifecycle(STARTED) { flow.collect { } } } or flow.flowWithLifecycle(lifecycle, STARTED); in Compose collectAsStateWithLifecycle (C18)"
+  ios: "a .task modifier that starts when the view appears and is cancelled when it disappears (not run in C19)"
+  notes_en: "In the C19 lab a plain collect in lifecycleScope produced 6 values while the app was in the background; the repeatOnLifecycle and flowWithLifecycle collectors produced none, stopped their producer at onStop and restarted it at onStart (a cold flow starts from its beginning each time). All three were cancelled when the Activity was destroyed. The Android page says a flow is not stopped by the STOPPED state on its own."
+  notes_ar: "في مختبر C19 أنتج collect عادي في lifecycleScope ست قيم والتطبيق في الخلفية؛ أما collectors من نوع repeatOnLifecycle وflowWithLifecycle فلم تنتج شيئًا، وأوقفت منتجها عند onStop وأعادته عند onStart (الـ flow البارد يبدأ من أوله كل مرة). وأُلغيت الثلاثة حين دُمّرت الـ Activity. وتقول صفحة Android إن الـ flow لا يتوقف من تلقاء نفسه عند حالة STOPPED."
+  status: stable
+  lessonSlug: android/coroutines-on-android
+  verified_on: 2026-11-18
+  verify: [ios, flutter]
+  sources:
+    - https://developer.android.com/kotlin/flow/stateflow-and-sharedflow
+    - https://developer.android.com/reference/kotlin/androidx/lifecycle/package-summary
+    - https://developer.android.com/topic/libraries/architecture/coroutines
+
+- id: callback-flow
+  area: concurrency
+  flutter: "a StreamController whose onCancel unregisters the listener"
+  android: "callbackFlow { register; trySend(value); awaitClose { unregister } }"
+  ios: "AsyncStream with continuation.onTermination"
+  notes_en: "callbackFlow turns a callback API into a Flow; awaitClose keeps it open and runs the cleanup when the collector is cancelled, and the block throws IllegalStateException if it returns without closing the channel. In the C19 lab a battery BroadcastReceiver was registered at onStart, unregistered by awaitClose at Home and at Back, and the new registration received the current sticky value. The StreamController row is a design analogy, not tested."
+  notes_ar: "تحوّل callbackFlow واجهة callbacks إلى Flow؛ و awaitClose يبقيه مفتوحًا وينفذ التنظيف حين يُلغى الـ collector، وتُلقي الكتلة IllegalStateException إن انتهت دون إغلاق القناة. في مختبر C19 سُجّل BroadcastReceiver للبطارية عند onStart، وأزاله awaitClose عند Home وعند Back، واستقبل التسجيل الجديد القيمة اللاصقة (sticky) الحالية. وصف StreamController تشبيه تصميمي ولم يُختبر."
+  status: stable
+  lessonSlug: android/coroutines-on-android
+  verified_on: 2026-11-18
+  verify: [flutter]
+  sources:
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/callback-flow.html
+    - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.channels/await-close.html
+    - https://developer.apple.com/documentation/swift/asyncstream

@@ -1,0 +1,561 @@
+---
+title: "Animation in Compose"
+description: "Which Compose animation API to reach for, how tween and spring really differ, why where you read an animated value decides what re-runs, what happens when an animation is interrupted or its composable leaves, and how the system animation scale reaches Compose: measured on an emulator and set next to a Flutter twin (AnimationController, AnimatedContainer) run in widget tests and a SwiftUI twin."
+kind: lesson
+goal: "Choose the right Compose animation API for a given need, pick tween, spring or keyframes on purpose, keep a per-frame value out of composition, predict what an interrupted or cancelled animation does, respect the system animation scale, and map lnastaqim's AnimationController, AnimatedContainer and TweenAnimationBuilder habits onto Compose."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-material3-theming]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes with an iOS 17 target; not run"
+verified_on: 2026-11-18
+concepts: [implicit-animation, explicit-animation, animation-spec, enter-exit-animation, shared-clock-transition, infinite-animation, animation-interruption, deferred-state-read, animation-duration-scale]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+An animation in Compose is a value that changes over time while the screen reads it, so the real questions are which door gives you that value (a state-driven helper, an `Animatable` you drive yourself, a transition, an infinite loop), what shape the change has (a timed curve or a spring), and in which phase of the frame you read it; Flutter splits the same job between implicit widgets such as `AnimatedContainer` and an explicit `AnimationController`, and the two toolkits agree on most of it.
+
+## Why it exists, and a short history
+
+Android had animation long before Compose: the Animator-based classes change a property of a `View` over time, and the system has a global switch for how fast they run (more on it below). Compose threw that model away for the same reason it threw away views: you do not poke a property, you describe the UI for a given state, so an animation has to become part of that description. The result is a handful of functions that hand you a changing value, and the rule of the whole lesson: the value is a `State`, and what re-runs depends on where you read it.
+
+Flutter reached the same place from another side. `AnimationController` plus `Tween` is the explicit, low-level pair; `AnimatedContainer`, `AnimatedOpacity` and `TweenAnimationBuilder` are the implicit wrappers on top, where you change a target and the widget animates for you. Compose has the same two floors: `animate*AsState`, `AnimatedVisibility` and friends on the implicit floor, `Animatable` and `Transition` on the explicit one. Where they differ is the default curve (a spring in Compose, a duration and a curve in Flutter) and what happens when you change your mind mid-animation, which is where this lesson spends most of its numbers.
+
+Every number below comes from a lab on an Android 17 emulator or from the Flutter widget tests, not from the documentation, unless the text says so. The emulator renders in software and drops frames, so its on-screen timings are noisy; the curve shapes come from the animation library evaluating its own formula at fixed times, which does not depend on frames.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **Animation**: a value that is a function of time; you re-read it every frame.
+- **Spec (`AnimationSpec`)**: the rule that turns "from A to B" into a curve: `tween`, `spring`, `keyframes`, `snap`.
+- **Easing**: the shape of a timed curve: linear, or ease in and out.
+- **Spring**: a physical model (a mass on a spring) that has no fixed duration; it settles.
+- **Retarget**: change the target while the animation runs.
+- **Phase**: composition, layout or draw, the three steps of building a frame (C9, C10).
+
+### 1. Pick the door
+
+The Android docs give a decision tree for the API choice. Read as a list, the doors that matter for an app like lnastaqim are these:
+
+| You want to… | Compose door | Flutter twin |
+|---|---|---|
+| change one property when a state changes (colour, size, alpha) | `animate*AsState` | `AnimatedContainer`, `AnimatedOpacity`, `TweenAnimationBuilder` |
+| show or hide content | `AnimatedVisibility` | `AnimatedSwitcher`, `AnimatedCrossFade`, `FadeTransition` |
+| swap content for other content | `AnimatedContent`, `Crossfade` | `AnimatedSwitcher` |
+| animate several values from one state, in lock step | `updateTransition` | one `AnimationController` driving several `Tween`s |
+| drive a value yourself (gestures, sequences) | `Animatable` with `animateTo` and `snapTo` | `AnimationController` with `forward` and `animateTo` |
+| loop for ever | `rememberInfiniteTransition` | `controller.repeat()` |
+| animate list items | `Modifier.animateItem()` | `AnimatedList` |
+| art that is not a value (SVG, Lottie) | `AnimatedVectorDrawable`, a library | `Lottie`, `Rive` |
+
+Most of the lab below uses `Animatable`, because it lets one program print what every other door is doing underneath; the `animate*AsState` helpers were not run on their own. <Verify />
+
+### 2. A spec turns "A to B" into a curve
+
+A `tween` is a duration and an easing. A `spring` has no duration: you give it a damping ratio and a stiffness, and it settles when the motion is small enough. `keyframes` lists values at times, and `snap` jumps. The question "what does each one look like?" is easy to answer in code: build a `TargetBasedAnimation` and ask for its value at fixed times. That is the library's own formula, with no frame in the way.
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the value of each spec every 50 ms"
+val anim = TargetBasedAnimation(spec, Float.VectorConverter, 0f, 1f)
+println("durationMillis=${anim.durationNanos / 1_000_000}")
+for (t in 0..600 step 50) println("$t:${anim.getValueFromNanos(t * 1_000_000L)}")
+```
+
+```text title="Real output, 0 to 1, value at 0, 50, 100, ... ms (shortened to the interesting rows)"
+tween(500, LinearEasing)           durationMillis=500  0:0.000 50:0.100 100:0.200 150:0.300 200:0.400 ... 500:1.000
+tween(500, FastOutSlowInEasing)    durationMillis=500  0:0.000 50:0.026 100:0.134 150:0.367 200:0.614 250:0.776 300:0.876 ... 500:1.000
+tween()                            durationMillis=300  0:0.000 50:0.085 100:0.457 150:0.776 200:0.921 250:0.983 300:1.000
+spring()                           durationMillis=171  0:0.000 50:0.577 100:0.899 150:0.980 200:1.000
+spring(High bouncy, Medium stiff.) durationMillis=597  0:0.000 50:1.087 100:1.423 150:0.776 200:0.903 250:1.146 300:0.981 ... 600:1.000
+spring(No bounce, Low stiffness)   durationMillis=469  0:0.000 50:0.158 100:0.413 150:0.626 200:0.774 ... 500:1.000
+keyframes 0 to 0.8 at 200, 0.6 at 350, 1 at 500   0:0.000 50:0.200 ... 200:0.800 250:0.733 300:0.667 350:0.600 400:0.733 ... 500:1.000
+snap()                             durationMillis=0    0:1.000
+```
+
+Four things to read from it:
+- A bare `tween()` is 300 ms with a fast-out-slow-in easing, not the 500 ms most people write by habit.
+- The default `spring()` is much faster than a 500 ms tween: the library says it is done at 171 ms. A spring does not take a duration; you tune its feel with the damping ratio (how much it overshoots) and the stiffness (how fast it pulls).
+- The bouncy spring goes to 1.423, far past the target, and needs 597 ms to settle. That overshoot is the "spring" look, and it is why you must not feed an animated value straight into something that has to stay inside 0 to 1 (an alpha, a progress).
+- `snap` is a spec too: no duration, no frames.
+
+The Flutter twin gives the same picture. In a widget test an `AnimationController` of 500 ms was pumped every 50 ms:
+
+```text title="Flutter 3.44.9 widget test (flutter test): CurvedAnimation values every 50 ms"
+linear         0:0.000 50:0.100 100:0.200 150:0.300 200:0.400 250:0.500 ... 500:1.000
+fastOutSlowIn  0:0.000 50:0.026 100:0.135 150:0.367 200:0.613 250:0.776 300:0.875 ... 500:1.000
+elasticOut     0:0.000 50:1.000 100:1.250 150:1.000 200:0.938 250:1.000 300:1.016 ... 500:1.000
+spring (ratio 0.3, stiffness 100)  0:0.000 100:0.381 200:1.019 300:1.355 400:1.294 500:1.057 600:0.888 700:0.872 ...
+```
+
+`Curves.fastOutSlowIn` and Compose's `FastOutSlowInEasing` are the same Material curve: the two columns differ by at most 0.001. And a Flutter spring overshoots the same way a Compose one does. What differs is the default: in Flutter the default is "a duration and a curve", so every implicit widget asks you for a `duration`; in Compose the helpers default to a spring, and the docs say so for `animate*AsState` and `updateTransition`. <Verify />
+
+### 3. Which phase reads the value?
+
+An animated value changes every frame. If you read it in the body of a composable, Compose must run that composable again every frame (C10). If you read it in a layout lambda or a draw lambda, it only has to redo that later phase. The lab put the same `Animatable` (0 to 200 over one second) behind three boxes and counted how many times each composable ran:
+
+```kotlin title="Lab (built and run): the same value read in three phases"
+@Composable fun ReadInComposition(x: Animatable<Float, AnimationVector1D>) {
+    SideEffect { Rec.hit("A-composition") }
+    Box(Modifier.padding(start = x.value.dp).size(30.dp).background(Color.Red))   // read in the body
+}
+@Composable fun ReadInLayout(x: Animatable<Float, AnimationVector1D>) {
+    SideEffect { Rec.hit("B-layout") }
+    Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.size(30.dp).background(Color.Green))   // read in the layout phase
+}
+@Composable fun ReadInDraw(x: Animatable<Float, AnimationVector1D>) {
+    SideEffect { Rec.hit("C-draw") }
+    Box(Modifier.graphicsLayer { translationX = x.value }.size(30.dp).background(Color.Blue))   // read in the draw phase
+}
+```
+
+```text title="Real counts after one 1-second animation, three runs (frames the run saw: 6, 7, 8)"
+run 1: frames=6 counts={A-composition=5, B-layout=1, C-draw=1, parent=1}
+run 2: frames=7 counts={A-composition=6, B-layout=1, C-draw=1, parent=1}
+run 3: frames=8 counts={A-composition=7, B-layout=1, C-draw=1, parent=1}
+```
+
+The composable that read the value in its body ran once for the start and then once per frame of the animation; the ones that read it in a lambda ran once, ever, and their parent never re-ran. This is exactly the "defer reads" advice of the Android performance pages: pass a lambda or use a lambda-based modifier (`offset { }`, `graphicsLayer { }`, `drawBehind { }`) for a value that changes every frame. The count of frames is small because the emulator drops frames; on a phone it is about one per 16 ms (60 Hz) or 8 ms (120 Hz).
+
+The Flutter version of the same idea is the `child` parameter of `AnimatedBuilder`. In a widget test with one controller driving two widgets for ten 100 ms frames:
+
+```text title="Flutter widget test: build counts after 10 frames of one controller"
+after first build:            {builder-parent: 1, builder-inner: 1, builder-child: 1, setstate-parent: 1, setstate-child: 1}
+after 10 frames of animation: {builder-parent: 1, builder-inner: 12, builder-child: 1, setstate-parent: 12, setstate-child: 1}
+```
+
+`AnimatedBuilder` rebuilt only its inner builder (12 times) and kept the parent and the `child` untouched; the `addListener(() => setState(...))` version rebuilt the whole parent 12 times. Same lesson, same shape: keep the part that changes small.
+
+### 4. Interrupting an animation
+
+Users change their minds. What an animation does when its target changes while it runs depends on its spec. The lab ran `Animatable.animateTo(1000)` and, 300 ms later, `animateTo(-1000)`, once with a spring and once with a linear tween, and printed the value and velocity at the moment of the change:
+
+```text title="Real log (emulator; velocity in units per second; shortened)"
+spring  before second animateTo(-1000)  v=327.9  vel=5132.6
+spring  run1 interrupted (MutationInterruptedException)   vel=0.0
+spring  run2 first sample               v=327.9  vel=5132.6      <- the new animation starts with the old velocity
+
+tween   before second animateTo(-1000)  v=250.0  vel=1000.0
+tween   run1 interrupted (MutationInterruptedException)   vel=0.0
+tween   run2 first sample               v=250.0  vel=1000.0
+tween   run2 next frames                v=20.8, -250.0, -458.3 ...  vel=-1250.0   <- a linear tween ignores it
+```
+
+Three things are visible. First, a second `animateTo` on the same `Animatable` cancels the first one (it throws a `MutationInterruptedException`, a kind of `CancellationException`, inside the first coroutine), and the new animation starts from the current value, so there is never a jump of position. Second, the new animation is handed the old velocity (5132.6 in the spring row, 1000.0 in the tween row). Third, what it does with that velocity depends on the spec: the tween's very next sample already has a velocity of -1250 (the constant slope of its own curve), a jump of 2250 units per second, while a spring is built to carry the velocity into its own motion. The Android docs say this in words: a spring "guarantees the continuity of velocity when target value changes amid animations", and duration-based specs do not. The curve model confirms the tween half (a velocity of 1000 becomes -1250 and a constant slope); its 50 ms steps are too coarse to show the spring's smooth turn, so for that half rely on the docs and on the start velocity above.
+
+The emulator's frame times are irregular (one of my runs stalled for about 850 ms), so read the velocities and the order of events in these rows, not the timestamps.
+
+The Flutter twin has the same split. `AnimatedContainer` retargets from the current value but restarts a full-duration linear tween:
+
+```text title="Flutter widget test: AnimatedContainer, 1000 ms linear, width 100 to 1100, retargeted back to 100 after 300 ms"
+t300 width=400.0 (target 1100)
+retarget to 100 at width=400.0
++100ms width=370.0
++500ms width=250.0
++1000ms width=100.0
+```
+
+It starts from 400 (no jump), then takes the whole 1000 ms again for a 300-unit trip, so it moves slowly (30 units in 100 ms) after having moved fast, whatever speed it had before the change. To get velocity in Flutter you drive a controller yourself with `animateWith(SpringSimulation(...))`, as the first widget test did. <Verify />
+
+### 5. Showing and hiding: the content stays composed while it leaves
+
+`AnimatedVisibility` and `AnimatedContent` animate the arrival and the departure of content. The departure is the surprising part: the content cannot be removed from the Composition until its exit animation ends, so it stays composed, and anything with an `onDispose` (C14) runs late. The lab put a `DisposableEffect` probe in every branch and flipped the state:
+
+```text title="Real log (emulator; clock in ms; visibility, AnimatedContent and Crossfade, 500 ms fades)"
+step hide at 38522
+probe visibility left composition at 39779             <- 1257 ms later (500 ms fade, slow frames)
+step show at 40029
+probe visibility entered composition at 40157
+step page=2 at 41587
+probe content-2 entered composition at 41689           <- the new content enters at once ...
+probe crossfade-2 entered composition at 41690
+probe crossfade-1 left composition at 42618            <- ... and the old one lives on through the fade
+probe content-1 left composition at 42619
+```
+
+So during a transition both the old and the new content exist, and that has consequences: a probe, a listener or a request inside the old content keeps running until the animation ends. Put work that must stop immediately outside the animated content, or key it to the state, not to the content's lifetime. I did not check whether Flutter's `AnimatedSwitcher` keeps the old child in the tree while it fades out in the same way. <Verify />
+
+### 6. Several values from one state, and loops
+
+`updateTransition` gives you one clock for many values. The lab animated a size and a colour component from one state and sampled them each frame:
+
+```text title="Real log (emulator): one transition, two values"
+trans t=183 current=Small target=Big running=true  size=100.0 red=0.000
+trans t=216 current=Small target=Big running=true  size=106.7 red=0.067
+trans t=383 current=Small target=Big running=true  size=140.0 red=0.400
+trans t=599 current=Small target=Big running=true  size=183.3 red=0.833
+trans t=1116 current=Big  target=Big running=false size=200.0 red=1.000
+```
+
+At every sample the two values are at the same fraction of their journey (106.7 of 100 to 200 is 0.067 of the way, as is red 0.067), because they share the transition's clock; `currentState` flips from `Small` to `Big` only when the transition ends, while `targetState` changes at once. That is the property you pay for: with two independent `animate*AsState` calls the values are only in step when their specs are.
+
+`rememberInfiniteTransition` with `infiniteRepeatable` loops without a state change. A 1000 ms linear loop with `RepeatMode.Reverse` was sampled for about 3 s:
+
+```text title="Real log (emulator, shortened)"
+inf t=849 v=0.650   inf t=1116 v=0.917   inf t=1233 v=0.967   inf t=1316 v=0.883   inf t=2216 v=0.017   inf t=2349 v=0.150   inf t=3233 v=0.967
+```
+
+It climbs to about 1, turns back down to about 0 at 2.2 s and climbs again: a triangle wave with a period of 2 s (up and back). An infinite animation never ends by itself, so use it only for a loop that has to keep running (a spinner), and remember the scale and reduced-motion points in step 8.
+
+### 7. Cancellation: leaving the Composition stops the animation where it is
+
+An `Animatable` animated inside a `LaunchedEffect` is a coroutine, so when its composable leaves, the coroutine is cancelled (C14):
+
+```text title="Real log: child with animateTo(1, tween(3000)) removed after about 1.8 s"
+cancel: child animateTo(1, tween 3000) start
+cancel: removing the child
+cancel: LeftCompositionCancellationException at v=0.872 isRunning=false
+```
+
+The value stays where it was (here 0.872) and the cancellation is a `CancellationException`, so a `try/finally` or a `catch` that rethrows (never one that swallows it) is the place for cleanup. Nothing resets and nothing is left running. In Flutter the equivalent is the controller's `dispose`: forget it and the framework tells you. In a widget test with a 3-second controller that is never disposed:
+
+```text title="Flutter widget test: a State that forgets controller.dispose()"
+leak without dispose -> FlutterError: _LeakyState#2f5f7(ticker active) was disposed with an active Ticker.
+leak with dispose    -> exception=null
+```
+
+In the lab the coroutine scope owned the animation, so nothing like this could be forgotten; Flutter makes you the owner, and the exception is its way of saying so.
+
+### 8. The system animation scale and reduced motion
+
+Android has a developer option, "Animator duration scale", stored as `Settings.Global.ANIMATOR_DURATION_SCALE`; the Settings reference says it scales the start delay and duration of Animator-based animations. Compose has its own interface for the same idea, `MotionDurationScale`, which the docs describe as "when the duration `scaleFactor` is 0, the motion will end in the next frame callback", otherwise a multiplier. Whether Compose connects the two is a question the docs pages I opened do not answer, so the lab asked the device: it set the setting (original value: unset, so the default 1.0), restarted the app, and timed a 1000 ms linear tween:
+
+```text title="Real log (emulator; wall-clock including slow frames, so read the ratios)"
+scale=1.0  tween-linear-1000 took 1149 ms  frames=7
+scale=0.0  tween-linear-1000 took  133 ms  frames=2
+scale=0.5  tween-linear-1000 took  766 ms  frames=6
+scale=3.0  tween-linear-1000 took 3350 ms  frames=17
+```
+
+Compose does follow the system setting: at 0 the animation ends at the next frame, at 0.5 it is faster, at 3 it is about three times slower. A spring was also run (`spring-default`, 849, 199, 466 and 899 ms) and those numbers are too noisy to interpret (the library says the spring needs 171 ms at scale 1), so I only claim the tween. The setting was restored by deleting it, and it reads back as unset. <Verify />
+
+Why it matters for you: at scale 0 an animation finishes in a frame, so any code that waits for "the animation finished" still works but any code that assumes it takes 500 ms does not. And reduced motion for users is a separate preference in the accessibility settings (A17): Android does not turn motion off for you in your own code, and Flutter exposes the signal as `MediaQuery.disableAnimationsOf(context)`, iOS as the `accessibilityReduceMotion` environment value. How Compose exposes the accessibility preference was not looked up here. <Verify />
+
+The Flutter twin of the scale is `timeDilation`, a debug global:
+
+```text title="Flutter widget test: a 500 ms controller under timeDilation"
+timeDilation=1.0: value after 500 ms = 1.000, after 1000 ms = 1.000, status=AnimationStatus.completed
+timeDilation=2.0: value after 500 ms = 0.500, after 1000 ms = 1.000, status=AnimationStatus.forward
+timeDilation=0.5: value after 500 ms = 1.000, after 1000 ms = 1.000, status=AnimationStatus.completed
+```
+
+### 9. Testing, and what this lesson did not run
+
+Compose tests can take control of time: `ComposeTestRule.mainClock` with `autoAdvance = false` and `advanceTimeBy` lets a test check intermediate values (the docs also say the clock moves in whole frames). That is the docs' description only; no Compose test was written here, and C40 covers testing. <Verify />
+
+<Callout type="verify" title="Not run in this lesson">
+`animate*AsState`, `animateContentSize`, `animateItem`, `animateDecay` and Compose-side tests were not run; the spring default of `animate*AsState` and `updateTransition` is from the docs. The accessibility reduce-motion preference in Compose, `MotionDurationScale` as the mechanism behind the scale result, how the spring numbers behave under a scale other than 1, and everything about SwiftUI beyond type-checking.
+</Callout>
+
+## See it
+
+<Mermaid
+	caption="The doors of this lesson, by what you need. Start from the need, not the API name; the Android docs' own decision tree has more branches (art-based animation, Navigation transitions, list items)."
+	chart={`flowchart TB
+    Q[What animates?] --> A[One value after a state change]
+    Q --> B[Content appears, disappears or is swapped]
+    Q --> C[Several values, one state, in step]
+    Q --> D[A value you drive: gesture, sequence]
+    Q --> E[A loop]
+    A --> A1[animate*AsState]
+    B --> B1[AnimatedVisibility, AnimatedContent, Crossfade]
+    C --> C1[updateTransition]
+    D --> D1[Animatable: animateTo, snapTo]
+    E --> E1[rememberInfiniteTransition]`}
+/>
+
+<Mermaid
+	caption="Where an animated value is read decides what re-runs. The lab counted this: 5 to 7 runs of the composable that read it in its body against 1 for the ones that read it in a layout or draw lambda."
+	chart={`flowchart LR
+    V[Animated value changes every frame] --> R1[Read in the body]
+    V --> R2[Read in offset or layout lambda]
+    V --> R3[Read in graphicsLayer or draw lambda]
+    R1 --> P1[Composition, layout and draw run again]
+    R2 --> P2[Layout and draw run again]
+    R3 --> P3[Only draw runs again]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['implicit-animation', 'explicit-animation', 'animation-spec', 'enter-exit-animation', 'shared-clock-transition', 'infinite-animation', 'animation-interruption', 'deferred-state-read', 'animation-duration-scale']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): explicit, implicit and the cost of setState"
+// explicit: you own a controller and must dispose it
+final c = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+final anim = CurvedAnimation(parent: c, curve: Curves.fastOutSlowIn);
+c.forward();                                   // c.dispose() in State.dispose
+
+// keep the changing part small: the child is built once
+AnimatedBuilder(
+  animation: controller,
+  builder: (context, child) => Transform.translate(offset: Offset(controller.value * 200, 0), child: child),
+  child: const SizedBox(width: 30, height: 30),
+);
+
+// implicit: change the target, the widget animates (restarts from the current value)
+AnimatedContainer(duration: const Duration(milliseconds: 1000), curve: Curves.linear, width: w, height: 20);
+
+// a spring needs a simulation
+controller.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: 1, stiffness: 100, ratio: 0.3), 0, 1, 0));
+```
+
+Every implicit widget wants a `duration`; a spring is a separate object. Dispose what you create, and put the changing part in a builder so the rest does not rebuild.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): one line per door"
+val size by animateDpAsState(if (big) 200.dp else 100.dp)                    // state-driven; spring by default (docs)
+val a = remember { Animatable(0f) }
+LaunchedEffect(Unit) { a.animateTo(1f, spring()) }                            // you drive it
+a.animateTo(1f, tween(500, easing = FastOutSlowInEasing))                     // timed curve
+a.animateTo(1f, keyframes { durationMillis = 500; 0.8f at 200; 0.6f at 350; 1f at 500 })
+Box(Modifier.graphicsLayer { translationX = a.value * 300f })                 // read in the draw phase
+AnimatedVisibility(show, enter = fadeIn(tween(500)), exit = fadeOut(tween(500))) { Content() }
+AnimatedContent(page, transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(500)) }) { p -> Page(p) }
+val t = updateTransition(state, label = "box")
+val w by t.animateDp(label = "size") { if (it == Size.Big) 200.dp else 100.dp }
+val v = rememberInfiniteTransition(label = "inf").animateFloat(0f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "x")
+```
+
+A coroutine owns the animation, so leaving the Composition cancels it; a spring is a spec like any other; the lambda forms (`graphicsLayer { }`, `offset { }`) keep the read out of composition.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iOS 17 target; not run)"
+RoundedRectangle(cornerRadius: 8)
+    .fill(big ? Color.red : Color.blue)
+    .frame(width: big ? 200 : 100, height: 40)
+    .animation(.easeInOut(duration: 0.5), value: big)          // implicit: changes of `big` animate
+
+Button("toggle") {
+    withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.3)) { big.toggle() }   // explicit
+}
+
+if big { Text("visible").transition(.opacity) }                // enter and exit
+Text("page \(page)").id(page).transition(.opacity)             // swap by identity
+
+PhaseAnimator([0.2, 1.0]) { phase in Circle().opacity(phase).frame(width: 30, height: 30) } animation: { _ in .linear(duration: 1) }
+```
+
+`@Environment(\.accessibilityReduceMotion)` is where SwiftUI gives you the user's preference (iOS 13.0 per Apple's page). `.animation(_:value:)` and `withAnimation` are the implicit and explicit pair; `PhaseAnimator` loops through phases. None of this was run.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="pitfall" title="Reading the animated value in the body">
+The same animation ran the composable that read it in its body 5, 6 and 7 times in three runs and the lambda readers once. If an animation stutters, look for `x.value` or `by animate…AsState` in a parent that is big, and pass a lambda or use `graphicsLayer { }` and `offset { }` instead. This is Compose's version of "put the `child` in `AnimatedBuilder`".
+</Callout>
+
+<Callout type="gotcha" title="A tween ignores the velocity you hand it; a spring uses it">
+When a target changes mid-animation, Compose starts the new animation from the current value with the old velocity. A linear tween throws the velocity away on its next frame (1000 became -1250 in the log), a spring keeps it. For anything the user can interrupt (a drag, a toggle tapped twice) a spring feels continuous. A Flutter `AnimatedContainer` always restarts a full-duration tween from the current value.
+</Callout>
+
+<Callout type="gotcha" title="Exiting content is still composed">
+An `AnimatedVisibility` child that is leaving stayed in the Composition for about 1.26 s on a slow emulator (a 500 ms fade); its `onDispose` ran only then. Do not rely on `onDispose` to stop work the moment the state changes.
+</Callout>
+
+<Callout type="pitfall" title="A spring can leave the range">
+`spring-bouncy` reached 1.423 for a 0-to-1 move. If the value goes into an alpha, a progress or a colour channel, it must be clamped (`coerceIn`), or you use a spring with `DampingRatioNoBouncy`.
+</Callout>
+
+<Callout type="tip" title="Let the system scale reach your animations">
+Compose followed the animator duration scale in the lab (1149 ms at 1, 133 ms at 0, 3350 ms at 3 for a 1000 ms tween). Do not write your own `Thread.sleep` or fixed delays to time a visual effect, and test your screens once with the scale at 0: nothing should depend on an animation lasting a fixed time. For people who ask for less motion, check the accessibility preference as well (A17): the repo's Flutter code reads `MediaQuery.disableAnimationsOf` in four files.
+</Callout>
+
+<Callout type="gotcha" title="Frame-sampled numbers on an emulator are noisy">
+The emulator dropped frames (5 to 8 frames for a 500 ms animation, one stall of about 850 ms), and the lab's wall-clock timestamps of frame callbacks lag the frame clock the animation uses. That is why the curve shapes above come from the library's formula at fixed times, and the on-device logs are used only for counts, orders and velocities. On a real phone at 60 Hz you would get a sample about every 16 ms.
+</Callout>
+
+<RepoSnapshot keys={['animation_usage']} />
+
+<Callout type="verify" title="Not verified in this lesson">
+The default spring of `animate*AsState` and `updateTransition` (docs only); the exact mechanism that connects the system animator scale to Compose; the spring's behaviour under a scale other than 1; how Compose exposes the accessibility reduce-motion preference; `animateContentSize`, `animateItem`, `animateDecay`; Compose animation tests; the SwiftUI behaviour (type-checked only); whether SwiftUI springs preserve velocity on interruption; and Compose, Flutter or Android behaviour on versions other than those in `appliesTo`. <Verify />
+</Callout>
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Count what animates: `grep -rn 'AnimationController(' lib`, then `AnimatedContainer(`, `TweenAnimationBuilder`, `disableAnimations`. For the twins, in a scratch folder outside the repo, run `flutter create --empty --platforms=android c16flutter`, put the widgets of the Flutter tab in `lib/anim.dart` with a global `builds` map, and write widget tests that pump a controller every 50 ms and print the values, change an `AnimatedContainer`'s width mid-animation, count builds of an `AnimatedBuilder` against a `setState` listener, and dispose or forget a controller (read the exception with `tester.takeException()`).
+
+**Android**: use a scratch Compose project (never the lnastaqim repo) and an emulator.
+
+1. Add the experiments as functions picked by an intent extra (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp curves`). Log under one tag, and log inside the `animateTo { }` block for per-frame values (the block runs with this frame's value).
+2. For the curve table use `TargetBasedAnimation(spec, Float.VectorConverter, 0f, 1f).getValueFromNanos(...)`: no frames needed.
+3. For the phase counts, put a `SideEffect { counter++ }` in each reader composable and print the counters when the animation ends.
+4. For the scale: note the original with `adb -s emulator-5554 shell settings get global animator_duration_scale` (an unset value prints `null`), set it with `settings put global animator_duration_scale 0`, restart the app, and finish with `settings delete global animator_duration_scale`.
+5. Uninstall the lab package, check `pm list packages <pkg>` is empty, shut the emulator down and check no `qemu` process remains. Use `-s emulator-5554` on every command so a real phone is never touched.
+
+**iOS**: create nothing. Read the SwiftUI twin and name which modifier matches each Compose door.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Choose the door">
+For each need, name the Compose API: (a) a card's background colour changes when it is selected; (b) a banner slides in when an error appears and out when it clears; (c) a refresh icon that spins while loading; (d) a bottom sheet that follows the finger and then flings; (e) a counter that shows 3, then 4, with the old digit leaving.
+
+<Criteria>
+- (a) `animateColorAsState` (an `animate*AsState` helper).
+- (b) `AnimatedVisibility` with `slideInVertically` and `slideOutVertically`.
+- (c) `rememberInfiniteTransition` (or an `Animatable` looped in an effect while `loading`).
+- (d) `Animatable` with `snapTo` while dragging and `animateTo` or `animateDecay` on release.
+- (e) `AnimatedContent` keyed by the number.
+- You said which of your answers you did not run.
+</Criteria>
+
+<Hint>Ask first: is it driven by a state, by a finger, or by the clock?</Hint>
+
+<Solution>
+(a) `val bg by animateColorAsState(if (selected) a else b)`. (b) `AnimatedVisibility(visible = error != null, enter = slideInVertically() + fadeIn(), exit = slideOutVertically() + fadeOut())`. (c) `val t = rememberInfiniteTransition(); val angle by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)))` and rotate with `graphicsLayer { rotationZ = angle }`. (d) one `Animatable` for the offset; `snapTo` in the drag handler, `animateTo` or `animateDecay` with the release velocity. (e) `AnimatedContent(targetState = count) { n -> Text("$n") }`. These are the docs' doors; this lesson's lab did not run (a), (b)'s slide variants, (c)'s rotation, (d) or (e).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Measure the phases and the interruption yourself">
+In your scratch project, reproduce two results on an emulator: (1) one `Animatable` read in the body, in an `offset { }` lambda and in a `graphicsLayer { }` lambda, with a recomposition counter on each; (2) an `animateTo(1000)` interrupted after about 300 ms by `animateTo(-1000)`, once with `spring()` and once with `tween(1000, easing = LinearEasing)`, printing value and velocity before and after. Restore anything you changed.
+
+<Criteria>
+- Your counts show the body reader running about once per frame and the lambda readers once.
+- Your log shows `MutationInterruptedException` (or a cancellation) for the first animation.
+- You compared the velocity of the first sample of the second animation with the velocity just before the change, for both specs.
+- You said that timestamps on a software emulator are unreliable and read order and velocity instead.
+- You uninstalled the lab package, killed the emulator and checked no `qemu` process remains.
+</Criteria>
+
+<Hint>Log inside the `animateTo(target, spec) { ... }` block: it runs with the value of that frame, which a separate sampler coroutine does not.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: counts like `A-composition=5 to 7, B-layout=1, C-draw=1` for a 1-second animation; the second animation starting with the first one's velocity (5132.6 for the spring, 1000.0 for the tween); the tween's next sample at -1250. Frame counts and timestamps differ from run to run; the pattern does not.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port one lnastaqim animation">
+Pick one animation in the Flutter repo (the khatma progress ring's `TweenAnimationBuilder`, the qibla compass dial, or the undo countdown ring; read only). Write, on paper: which Compose door replaces it and why; its spec (a timed curve or a spring) and what would happen if the user changed the target mid-animation; in which phase the value should be read; what the screen does for a user who asked for less motion; and what you could not verify without running it.
+
+<Criteria>
+- You named a door from the lesson and justified it (state-driven, driven by you, or loop).
+- You chose tween or spring, and said what interruption does with it.
+- You named the phase the value is read in, and used a lambda form if it changes every frame.
+- You said how reduced motion is handled in the Flutter code and what the Compose version would do.
+- You marked what you did not run.
+</Criteria>
+
+<Hint>Open the Flutter file first and write down the duration, curve and what triggers the change before choosing an API.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch for a progress ring that animates its value when the progress changes: `animateFloatAsState(progress, animationSpec = tween(400, easing = FastOutSlowInEasing))`, read in a `drawBehind` or `Canvas` lambda through a lambda parameter so the body does not re-run each frame; a spring instead if progress can change faster than the animation; and a branch that uses `snap()` when the user asked for less motion. Mark what you did not run, and the reduce-motion lookup as unverified.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What is the duration of a bare tween() with no arguments?"
+	options={['100 ms', '300 ms', '500 ms', '1000 ms']}
+	answer={1}
+	explain="The library reported durationMillis=300 for tween(); the 500 in the lesson's other rows was written out."
+/>
+<Question
+	id="q2"
+	prompt="The default spring() was done at 171 ms and spring(High bouncy) at 597 ms. Which is true?"
+	options={['A spring takes the duration you pass', 'A spring has no duration parameter; damping ratio and stiffness decide how long it takes to settle', 'Both took 500 ms', 'The bouncy one stayed below 1']}
+	answer={1}
+	explain="A spring is a physical model. The bouncy one also overshot to 1.423."
+/>
+<Question
+	id="q3"
+	prompt="The same Animatable was read in the body, in an offset lambda and in a graphicsLayer lambda. How often did each composable run?"
+	options={['All once', 'The body reader about once per frame, the lambda readers once', 'The lambda readers once per frame, the body reader once', 'All once per frame']}
+	answer={1}
+	explain="The counts were A-composition 5, 6 and 7 over 6, 7 and 8 frames, and 1 for the layout and draw readers."
+/>
+<Question
+	id="q4"
+	prompt="A second animateTo is called on an Animatable while the first runs. What happens to the first?"
+	options={['Both run at once', 'It is cancelled with a MutationInterruptedException and the new one starts from the current value', 'The second waits', 'The value resets to 0']}
+	answer={1}
+	explain="The log shows run1 interrupted, then run2 starting at the same value with the old velocity."
+/>
+<Question
+	id="q5"
+	prompt="Why does a spring feel smoother than a tween when the user interrupts it?"
+	options={['It is faster', 'It carries the old velocity into the new motion, while a linear tween drops it on the next frame', 'It ignores the target', 'It uses less memory']}
+	answer={1}
+	explain="The docs say springs guarantee continuity of velocity; the lab's tween went from 1000 to -1250 units per second at once."
+/>
+<Question
+	id="q6"
+	prompt="An AnimatedVisibility child is hidden with a 500 ms fade. When does its DisposableEffect's onDispose run?"
+	options={['Immediately', 'After the exit animation ends', 'Never', 'Before the state changes']}
+	answer={1}
+	explain="The log showed the probe leaving the Composition about 1.26 s later on a slow emulator, after the fade."
+/>
+<Question
+	id="q7"
+	prompt="With the system animator duration scale at 0, what did the 1000 ms tween do in the lab?"
+	options={['Ran at normal speed', 'Ended in the next frame', 'Never finished', 'Crashed']}
+	answer={1}
+	explain="It took 133 ms and 2 frames at scale 0, against 1149 ms at 1; the docs for MotionDurationScale say a factor of 0 ends the motion in the next frame callback."
+/>
+<Question
+	id="q8"
+	prompt="In the Flutter widget test, how often was the parent rebuilt during the 10 frames: with AnimatedBuilder and a child, against a setState listener?"
+	options={['1 time against 12 times', '12 times against 12 times', '12 times against 1 time', '1 time against 1 time']}
+	answer={0}
+	explain="builder-parent stayed at 1 and only the inner builder ran (12); setstate-parent was rebuilt 12 times. It is the Flutter version of reading the value in a lambda."
+/>
+</Quiz>
+
+## Further reading
+
+- [Animations in Compose (Android)](https://developer.android.com/develop/ui/compose/animation/introduction)
+- [Choose an animation API (Android)](https://developer.android.com/develop/ui/compose/animation/choose-api)
+- [Value-based animations (Android)](https://developer.android.com/develop/ui/compose/animation/value-based)
+- [Animation modifiers and composables (Android)](https://developer.android.com/develop/ui/compose/animation/composables-modifiers)
+- [Customize animations (Android)](https://developer.android.com/develop/ui/compose/animation/customize)
+- [Advanced animation example: gestures (Android)](https://developer.android.com/develop/ui/compose/animation/advanced)
+- [Test animations (Android)](https://developer.android.com/develop/ui/compose/animation/testing)
+- [Jetpack Compose phases (Android)](https://developer.android.com/develop/ui/compose/phases)
+- [Compose phases and performance (Android)](https://developer.android.com/develop/ui/compose/performance/phases)
+- [MotionDurationScale reference (Android)](https://developer.android.com/reference/kotlin/androidx/compose/ui/MotionDurationScale)
+- [Settings.Global: ANIMATOR_DURATION_SCALE (Android)](https://developer.android.com/reference/android/provider/Settings.Global)
+- [AnimationController (Flutter)](https://api.flutter.dev/flutter/animation/AnimationController-class.html)
+- [Curves (Flutter)](https://api.flutter.dev/flutter/animation/Curves-class.html)
+- [AnimatedContainer (Flutter)](https://api.flutter.dev/flutter/widgets/AnimatedContainer-class.html)
+- [AnimatedBuilder (Flutter)](https://api.flutter.dev/flutter/widgets/AnimatedBuilder-class.html)
+- [TweenAnimationBuilder (Flutter)](https://api.flutter.dev/flutter/widgets/TweenAnimationBuilder-class.html)
+- [SpringSimulation (Flutter)](https://api.flutter.dev/flutter/physics/SpringSimulation-class.html)
+- [timeDilation (Flutter)](https://api.flutter.dev/flutter/scheduler/timeDilation.html)
+- [MediaQueryData.disableAnimations (Flutter)](https://api.flutter.dev/flutter/widgets/MediaQueryData/disableAnimations.html)
+- [withAnimation(_:_:) (Apple)](https://developer.apple.com/documentation/swiftui/withanimation(_:_:))
+- [animation(_:value:) (Apple)](https://developer.apple.com/documentation/swiftui/view/animation(_:value:))
+- [PhaseAnimator (Apple)](https://developer.apple.com/documentation/swiftui/phaseanimator)
+- [accessibilityReduceMotion (Apple)](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, every screen change, every sheet and every loading indicator will use these doors. Choose the door from the need, give an interruptible thing a spring, read per-frame values in a lambda, keep exit animations from carrying work that must stop at once, and let the system animation scale and the user's reduced-motion preference reach your screens; lesson C20 (navigation transitions) builds on the same specs.
+</FeedsInto>

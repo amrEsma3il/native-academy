@@ -1,0 +1,384 @@
+---
+title: "A history of Android development"
+description: "How Android went from a 2007 alliance and a Java SDK to Kotlin, Jetpack and Compose, what an API level is and why every Gradle file has three SDK numbers, with the SDK platforms installed on this machine read for real and Flutter's place on top of it all."
+kind: lesson
+goal: "Tell the story of Android development from 2007 to today with dated official sources, read an API level, a version and a codename off a real SDK folder, say what minSdk, targetSdk and compileSdk are for, and explain why a Flutter app is an Android app."
+level: beginner
+timeMinutes: 25
+prerequisites: []
+status: stable
+appliesTo:
+  dart: "lab: Dart 3.12.2"
+  kotlin: "lab: kotlinc 2.3.20 against android.jar of API 36"
+  android: "history covers API 1 to 37; the lab read the SDK platforms installed here (API 31 to 37) and no device was used"
+  swift: "lab: Swift 6.2.4, typecheck only"
+verified_on: 2026-11-13
+concepts: [api-level, androidx, app-runtime, app-language, ui-toolkit]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+Android is a city that grows by adding districts without demolishing the old ones: every new release adds a district numbered with an API level, old streets stay open, and each app tells the city which districts it needs and which one it was designed for.
+
+## Why it exists, and a short history
+
+Before Android, mobile software was mostly closed and tied to one maker. On 5 November 2007 the Open Handset Alliance announced "the development of Android, the first truly open and comprehensive platform for mobile devices", with Google, T-Mobile, HTC, Qualcomm, Motorola "and others" (Open Handset Alliance press release, opened 2026-11-13). The first SDK for developers, the Android 1.0 SDK, came on 23 September 2008, on the day the first Android phone, the T-Mobile G1, was announced (Android Developers Blog). Part A's [history lesson](/en/fundamentals/history-of-mobile-os/) already told you how apps were written then: in Java, against the Android framework, on a virtual machine.
+
+Flutter did not exist yet. Its first stable release, Flutter 1.0, came on 4 December 2018 (Google Developers Blog), ten years after Android 1.0. That is the first thing to hold on to as a Flutter developer: Flutter arrived when Android was already a mature platform, and it was built to sit on top of what Android had become, not to replace it.
+
+The path between the two dates is a series of replacements, each one fixing a pain of the previous era:
+
+| Date | What happened | Source (all opened 2026-11-13) |
+|---|---|---|
+| 2007-11-05 | Open Handset Alliance announces Android | Open Handset Alliance press release |
+| 2008-09-23 | Android 1.0 SDK, release 1 (API level 1) | Android Developers Blog; API level from the AOSP build-numbers table |
+| 2012-03-06 | Android Market, Google Music and the Google eBookstore become Google Play | Official Google Blog |
+| 2013-05-15 | Android Studio announced as an early access preview, built with JetBrains on IntelliJ IDEA, with a Gradle-based build system | Android Developers Blog |
+| 2014-12-08 | Android Studio 1.0, "the official Integrated Development Environment (IDE) from the Android team" | Android Developers Blog |
+| Android 5.0 (API level 21) | ART replaces Dalvik as the runtime | Platform architecture page |
+| 2017-05-17 | Google "officially adding support for the Kotlin programming language" | Android Developers Blog |
+| 2018-12-04 | Flutter 1.0 | Google Developers Blog |
+| 2019-05-07 | Google I/O 2019: Android development will be "increasingly Kotlin-first" | Kotlin-first page; date from the timeline data |
+| 2021-07-28 | Jetpack Compose 1.0 | Android Developers Blog; date from the timeline data |
+
+Four of those rows are worth a sentence each, because they explain things you will meet in every project:
+
+- **The runtime.** Android apps are not machine code when you ship them. They are DEX bytecode. Before Android 5.0 (API level 21) the runtime that ran it was Dalvik; from 5.0 it is ART. The runtime page says ART "introduces ahead-of-time (AOT) compilation" and that at install time ART compiles apps with the on-device `dex2oat` tool. A release Flutter build takes a different road to the same end: Dart is compiled ahead of time to machine code (the runtime row in the concept table below says so for release builds).
+- **The tools.** The 2013 announcement says Android Studio uses "a new build system based on Gradle", and in the same post: "We will continue to support Eclipse as a primary platform for development." A year and a half later Studio 1.0 was the official IDE and the post gave Eclipse users migration steps. That is why old tutorials show Eclipse and every new project shows Gradle, the tool that also builds your Flutter app's `android/` folder.
+- **The libraries.** The framework changes only when the user updates the phone. AndroidX solves that: the docs say libraries in the `androidx` namespace "ship separately from the Android platform and provide backward compatibility across Android releases", and that AndroidX replaces the older Android Support Library, which "is no longer maintained". Flutter has the same idea in its own world: a pub.dev package updates with your app, not with the OS.
+- **The languages and the UI.** Java was first, Kotlin became officially supported in 2017 and "Kotlin-first" in 2019 (lesson B1 told that story), and Compose 1.0 in 2021 made a declarative UI the main way to write screens, the same idea Flutter's widgets have used since its 1.0 in 2018.
+
+<Callout type="verify" title="What this lesson does not tell, and why">
+How Android Inc. was founded and when Google acquired it is part of the usual Android story, but no official source for it was opened for this lesson, so it is left out instead of repeated from memory. The same goes for release dates of individual versions: the official table used here gives API levels and codenames, not dates. <Verify />
+</Callout>
+
+## Step by step
+
+### 1. One release, three names
+
+Every Android release has three identifiers, and mixing them is the most common beginner mistake:
+
+- the **version** people say out loud (Android 16),
+- the **API level**, an integer that code and the Play Store compare (36),
+- up to Android 9, a **codename** from a dessert, alphabetical (Pie).
+
+The Android Open Source Project page "Codenames, tags, and build numbers" lists them together. A selection (read 2026-11-13):
+
+| Version | Codename in the table | API level |
+|---|---|---|
+| 1.0 | none | 1 |
+| 1.5 | Cupcake | 3 |
+| 2.2 | Froyo | 8 |
+| 4.0.1 to 4.0.2 | Ice Cream Sandwich | 14 |
+| 5.0 | Lollipop | 21 |
+| 7.0 | Nougat | 24 |
+| 9 | Pie | 28 |
+| 10 | none | 29 |
+| 12 | none | 31 |
+| 12L | none | 32 |
+| 13 | none | 33 |
+| 14 | none | 34 |
+| 15 | none | 35 |
+| 16 | none | 36 |
+| 16 QPR2 | none | 36.1 |
+| 17 | none | 37 |
+
+Two things stand out. The codename column stops at Pie 9: from Android 10 the table has none. And the API level of "16 QPR2" is **36.1**, not an integer: the page also has a quarterly release name column (for example 25Q4 for 16 QPR2), which suggests the platform now ships updates between the yearly releases. That reading is ours; the page only lists the rows. <Verify />
+
+<Callout type="verify" title="Why and when the dessert names stopped">
+The official table above is evidence that names stop at Pie 9. The date (August 2019) and Google's stated reason (names that are not understood in every language) come from press articles describing a Google post; the original post was not found, so those two details are unconfirmed here. <Verify />
+</Callout>
+
+### 2. The API level is the number your app talks to the system with
+
+An app declares its relation to the platform with three numbers. The first two are in Android's reference for the `<uses-sdk>` element:
+
+- `minSdkVersion`: "The Android system prevents the user from installing the application if the system's API level is lower than the value specified in this attribute."
+- `targetSdkVersion`: "the API level on which the application is designed to run". It lets the app use behavior defined at that level instead of being limited to the minimum.
+- `compileSdk` is a build setting of the Gradle plugin. The `<uses-sdk>` page does not define it, and we did not open another page for this lesson, so what follows is our reading of the lab: it picks which `android.jar` your code is compiled against (the lab compiled a Kotlin file against the API 36 jar). Lesson C3 (planned) covers Gradle properly. <Verify />
+
+In lnastaqim these are the numbers in `android/app/build.gradle.kts`:
+
+<RepoSnapshot keys={['compile_sdk', 'min_sdk', 'target_sdk']} />
+
+A phone whose API level is lower than `minSdk` cannot install the app, and the table above tells you which Android version your `minSdk` is. Flutter hides almost none of this: it is the same Gradle file you edit in any Android app.
+
+### 3. A Flutter app is an Android app
+
+The Flutter architecture page says the embedder is "written in a language that is appropriate for the platform: currently Java and C++ for Android", and that Flutter code can be "the entire content of the application". Concretely, an Android app needs an Activity (a screen the system starts, lesson C8, planned), and Flutter's is `FlutterActivity`. lnastaqim's native entry is:
+
+<RepoSnapshot keys={['main_activity']} />
+
+`AudioServiceActivity` comes from the `audio_service` package, and in the copy of that package in the local pub cache it is declared as `public class AudioServiceActivity extends FlutterActivity`. So the chain is: the system starts the app, the app starts `MainActivity`, which is a `FlutterActivity` through that class, and it hosts the Flutter engine and your Dart code.
+
+### 4. How much of the platform the app itself touches
+
+<RepoSnapshot keys={['android_api_level_usage']} />
+
+The app's own Android code is tiny: one Kotlin file, with no API-level checks. That is typical for a Flutter app and is the reason this course has a whole Part C: the day you build lnastaqim natively, every screen, every service and every `if (SDK_INT >= ...)` moves from "somebody else's plugin" to your code.
+
+## See it
+
+<Mermaid
+	caption="Android grows by layers. The OS, the libraries that ship with the app and the language each have their own release rhythm, and a Flutter app uses all of them plus its own engine."
+	chart={`flowchart TD
+    OS[Android release: version + API level, ships with the phone] --> RT[Runtime: Dalvik, then ART from API 21]
+    OS --> FW[Framework: Activity, Manifest, system services]
+    AX[AndroidX / Jetpack: ships with the app] --> APP[Your app]
+    FW --> APP
+    RT --> APP
+    K[Kotlin / Java: the language of native code] --> APP
+    APP --> FE[Flutter app: MainActivity is a FlutterActivity]
+    FE --> ENG[Flutter engine + your Dart code, AOT compiled in release]`}
+/>
+
+The next block was printed by a small script (`sdk_levels.sh`, in the lab below) that reads the `source.properties` file of every SDK platform installed on this machine. These nine folders are real; the machine has no others:
+
+```text title="sdk_levels.sh (run on this machine)"
+android-31     api=31    android=12  revision=1
+android-32     api=32    android=12  revision=1
+android-33     api=33    android=13  revision=3
+android-34     api=34    android=14  revision=3
+android-35     api=35    android=15  revision=2
+android-36     api=36    android=16  revision=2
+android-36-ext18 api=36    android=16  revision=1
+android-36.1   api=36.1  android=16  revision=1
+android-37.0   api=37.0  android=17  revision=2
+```
+
+Notice that one Android version (16) has three folders. The platform folder is an SDK package, and a package can have a revision and an extension: `android-36` has `AndroidVersion.ExtensionLevel=17`, the `android-36-ext18` folder is level 18, and `android-36.1` is the minor API level 36.1. The lesson reads those facts from the files; what extension levels are for is not covered here.
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['api-level', 'androidx', 'app-runtime', 'app-language', 'ui-toolkit']} />
+
+Every output below was printed by a tool on this machine. No device was attached and none was touched.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="guard.dart (dart analyze: no issues; run on the Mac host)"
+import 'dart:io' show Platform;
+
+// Flutter does not hide the platform: dart:io tells you which OS you run on.
+void main() {
+  print(Platform.isAndroid ? 'android' : 'not android');
+}
+```
+
+Output on the Mac host: `not android`. The snippet reads the OS name. The API level number is not one of the members it uses, and this lesson did not look for another way to read it in Dart. In the repo the SDK numbers live in Gradle, not in Dart:
+
+```kotlin title="android/app/build.gradle.kts (read-only excerpt; values are in the snapshot above)"
+compileSdk = <a number>
+// ...
+minSdk = <a number>
+targetSdk = flutter.targetSdkVersion
+```
+
+`flutter.targetSdkVersion` is a value that Flutter's Gradle plugin supplies (the snapshot above shows the value it resolves to). That is the Flutter-specific part: one of the three numbers is chosen for you.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Guard.kt (kotlinc 2.3.20 against android.jar of API 36: compiled; not run)"
+import android.os.Build
+
+// Use a newer API only when the device is new enough.
+fun describe(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        "API ${Build.VERSION.SDK_INT}: notification permission exists (API 33+)"
+    } else {
+        "API ${Build.VERSION.SDK_INT}: older than API 33"
+    }
+```
+
+It compiled, but it was not run: it needs a device or emulator, and none was started for this lesson. The "notification permission exists (API 33+)" text in the string is a claim of ours, not checked against a page here. <Verify />
+
+The SDK itself ties names to numbers. `javap` on `android.jar` prints the constants of `android.os.Build.VERSION_CODES` (selection, from the API 36 and API 37 jars on this machine):
+
+```text title="javap -constants 'android.os.Build$VERSION_CODES' (the values as printed, re-laid out in columns)"
+BASE = 1            CUPCAKE = 3          FROYO = 8           KITKAT = 19
+BASE_1_1 = 2        DONUT = 4            GINGERBREAD = 9     LOLLIPOP = 21
+ECLAIR = 5          HONEYCOMB = 11       JELLY_BEAN = 16     M = 23, N = 24
+ICE_CREAM_SANDWICH = 14                  O = 26, P = 28, Q = 29, R = 30, S = 31
+S_V2 = 32           TIRAMISU = 33        UPSIDE_DOWN_CAKE = 34
+VANILLA_ICE_CREAM = 35                   BAKLAVA = 36     CINNAMON_BUN = 37 (API 37 jar only)
+```
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="guard.swift (swiftc -typecheck on the macOS SDK, Swift 6.2.4: passed; not run)"
+import Foundation
+
+// iOS asks "is this version available?" instead of comparing an integer.
+func describe() -> String {
+    if #available(iOS 17, *) { return "iOS 17 or newer" } else { return "older than iOS 17" }
+}
+print(describe())
+```
+
+iOS has no API-level integer. You state a minimum iOS version (the deployment target, whose value in this repo is in the snapshot below) and ask `#available` for newer features. This snippet was only type-checked, never run on a simulator. How the deployment target is set is the job of lesson D4 (planned).
+
+<RepoSnapshot keys={['ios_deployment_target']} />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="history" title="The dessert names live on inside the SDK">
+The public table dropped codenames after Pie 9, but the SDK constants kept them: in the API 36 jar, `VERSION_CODES.BAKLAVA` is 36, and in the API 37 jar `VERSION_CODES.CINNAMON_BUN` is 37 (observed with `javap` on this machine; constant names are not a documented promise and may change). Do not be surprised when code or an error message says `VANILLA_ICE_CREAM` for Android 15.
+</Callout>
+
+<Callout type="gotcha" title="Three numbers in Gradle, three different jobs">
+`minSdk` filters who may install, `targetSdk` says which behavior set the app opts into, and `compileSdk` selects the API the compiler sees. Raising `compileSdk` does not change which devices can run the app (this is our reading of the lab; the `<uses-sdk>` page only describes the other two <Verify />). In Flutter projects `flutter.targetSdkVersion` can change when you upgrade Flutter, so a Flutter upgrade can change your app's target level without a line of yours changing.
+</Callout>
+
+<Callout type="pitfall" title="Old tutorials describe a dead stack">
+A page that starts with Eclipse, `AsyncTask`, the Support Library or XML layouts is describing an earlier era of the table above. Everything is still readable, and Part C ends with four "legacy" lessons (XML Views, Fragments, RecyclerView, AsyncTask and LiveData) for exactly that reason, but do not start new code from them.
+</Callout>
+
+## Run it yourself
+
+**Flutter**: create a scratch project outside the repository (`flutter create --empty --platforms=android android_history_lab`), open `android/app/build.gradle.kts` and find the three SDK numbers. Do not run `flutter pub get` in lnastaqim; only read its Gradle file.
+
+**Android**: no emulator is needed. In a terminal run a loop over `~/Library/Android/sdk/platforms/*/source.properties` (the lab script printed `AndroidVersion.ApiLevel`, `Pkg.Desc` and `Pkg.Revision`; if your SDK is elsewhere, use your `ANDROID_HOME`). Then run `javap -constants 'android.os.Build$VERSION_CODES'` with `-cp` set to the `android.jar` of one platform folder. With the Kotlin compiler you can compile `Guard.kt` by passing `-cp` with the same jar.
+
+**iOS**: put the Swift snippet in `guard.swift` and run `swiftc -typecheck guard.swift`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the table">
+Using the table in step 1: which Android version is API level 24, which is API level 31, and what is the lowest version that can install a hypothetical app with `minSdk = 24`?
+
+<Criteria>
+- You answered 7.0 (Nougat) for 24 and 12 for 31.
+- You said the lowest installable version is 7.0, and that Android 6.0 (API level 23) is refused.
+- You named the page that says the system prevents installation below `minSdkVersion`.
+</Criteria>
+
+<Hint>Find the row, then compare the integers: 23 is lower than 24.</Hint>
+
+<Solution>
+API level 24 is Android 7.0 (Nougat) and 31 is Android 12. An app with `minSdk = 24` installs on Android 7.0 and later; Android 6.0 is API level 23, so the system refuses the installation. The sentence comes from the Android reference for the `<uses-sdk>` element.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Your own SDK table">
+On your machine, list the SDK platforms you have installed (the folders under `platforms/` in your Android SDK) and print the API level, the version and the revision for each. Then run `javap -constants` on one `android.jar` and write a five-row table that matches API level, version and `VERSION_CODES` name.
+
+<Criteria>
+- Your table is made from output you ran, not copied from this lesson.
+- At least one row has a codename-style constant (for example `P`) and one row has a dessert-style constant from a newer release.
+- You noticed whether any platform folder has a minor API level or an extension, and said which file told you.
+</Criteria>
+
+<Hint>`source.properties` has `AndroidVersion.ApiLevel` and `Pkg.Desc`. The class to inspect is `android.os.Build$VERSION_CODES`; quote the dollar sign for the shell.</Hint>
+
+<Solution>
+On this machine the script printed nine folders (API 31 to 37.0) and the 36.1 folder has `ApiLevel=36.1`. A valid row looks like `API 34 | Android 14 | UPSIDE_DOWN_CAKE`. Your folders will differ if you installed other platforms; that is the point of running it yourself.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="What would raising minSdk change in lnastaqim?">
+Read lnastaqim's `android/app/build.gradle.kts` and its native sources (read-only). Write a short note: what would raising `minSdk` to API level 26 take away, what would it let you delete, and what in the app's own native code would have to change?
+
+<Criteria>
+- You named which Android versions lose the ability to install (everything between the current `minSdk` in the snapshot and API 25) using the AOSP table.
+- You searched the native sources for `SDK_INT` and `Build.VERSION` and reported the count.
+- You said that the answer for plugins is unknown from this search, and how you would find out (their own documentation or Gradle files).
+</Criteria>
+
+<Hint>`grep -rn "SDK_INT" android/app/src` from the repo root. A plugin's code is not in `android/app/src`.</Hint>
+
+<Solution>
+Raising `minSdk` to 26 drops every version below Oreo 8.0 that the current `minSdk` still allowed; if the snapshot shows 24, that is Android 7.0 and 7.1 (API 24 and 25, Nougat in the table). At the HEAD recorded in the snapshot, `SDK_INT` and `Build.VERSION` have 0 matches under `android/app/src`, so no native code of the app branches on the API level and there is nothing to delete there. What plugins do cannot be told from this search; the plugin's own Gradle file and docs say which minimum it needs, and a higher app minimum can only make that easier. Whether it matters depends on how many users still run those versions, which is a product question.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which of these is the API level of Android 16, according to the AOSP table used in this lesson?"
+	options={['16', '35', '36', '37']}
+	answer={2}
+	explain="Android 16 is API level 36. 35 is Android 15 and 37 is Android 17. The version number and the API level are different numbers."
+/>
+<Question
+	id="q2"
+	prompt="What does the Android reference say happens if a device's API level is lower than the app's minSdkVersion?"
+	options={['The app runs with reduced features', 'The system prevents the user from installing the app', 'The app installs but crashes at start', 'Google Play converts the app']}
+	answer={1}
+	explain="The page for the uses-sdk element says the system prevents installation if the API level is lower than minSdkVersion."
+/>
+<Question
+	id="q3"
+	prompt="From which Android version did ART replace Dalvik as the runtime?"
+	options={['Android 1.0 (API 1)', 'Android 4.0 (API 14)', 'Android 5.0 (API 21)', 'Android 10 (API 29)']}
+	answer={2}
+	explain="The platform architecture page says that before Android 5.0 (API level 21) Dalvik was the runtime."
+/>
+<Question
+	id="q4"
+	prompt="What does the androidx namespace give an app, according to Android's documentation?"
+	options={['Libraries that ship separately from the platform and give backward compatibility across releases', 'The Android kernel', 'A replacement for Gradle', 'Only UI widgets']}
+	answer={0}
+	explain="The AndroidX page says androidx libraries ship separately from the Android platform and provide backward compatibility across Android releases."
+/>
+<Question
+	id="q5"
+	prompt="Why is a Flutter app also an Android app?"
+	options={['Flutter converts Dart to Java', 'Its native entry is an Activity that hosts the Flutter engine, and the Gradle project, manifest and SDK numbers are ordinary Android ones', 'Flutter apps run only on Android', 'Flutter replaces the Android runtime']}
+	answer={1}
+	explain="lnastaqim's MainActivity extends AudioServiceActivity, which extends FlutterActivity. The app still has a Gradle project, a manifest and the three SDK numbers."
+/>
+<Question
+	id="q6"
+	prompt="What did the lesson observe about dessert names after Android 9?"
+	options={['They were removed from the SDK constants too', 'The public table has no codename for Android 10 onward, but the SDK constants still use names such as BAKLAVA', 'Android 10 was named Quince Tart', 'The API level stopped being an integer']}
+	answer={1}
+	explain="The AOSP table has no codename after Pie 9, while javap showed BAKLAVA = 36 and CINNAMON_BUN = 37 in the SDK jars on this machine (an observation, not a documented promise)."
+/>
+</Quiz>
+
+## Further reading
+
+- [Open Handset Alliance: Industry Leaders Announce Open Platform for Mobile Devices (2007)](https://www.openhandsetalliance.com/press_110507.html)
+- [Announcing the Android 1.0 SDK, release 1 (Android Developers Blog)](https://android-developers.googleblog.com/2008/09/announcing-android-10-sdk-release-1.html)
+- [Introducing Google Play (Official Google Blog)](https://googleblog.blogspot.com/2012/03/introducing-google-play-all-your.html)
+- [Android Studio: An IDE built for Android (Android Developers Blog, 2013)](https://android-developers.googleblog.com/2013/05/android-studio-ide-built-for-android.html)
+- [Android Studio 1.0 (Android Developers Blog, 2014)](https://android-developers.googleblog.com/2014/12/android-studio-10.html)
+- [Codenames, tags, and build numbers (Android Open Source Project)](https://source.android.com/docs/setup/reference/build-numbers)
+- [Platform architecture (Android)](https://developer.android.com/guide/platform)
+- [Android runtime and Dalvik (Android Open Source Project)](https://source.android.com/docs/core/runtime)
+- [AndroidX overview (Android)](https://developer.android.com/jetpack/androidx)
+- [The uses-sdk element (Android)](https://developer.android.com/guide/topics/manifest/uses-sdk-element)
+- [Android announces support for Kotlin (Android Developers Blog, 2017)](https://android-developers.googleblog.com/2017/05/android-announces-support-for-kotlin.html)
+- [Android's Kotlin-first approach (Android)](https://developer.android.com/kotlin/first)
+- [Jetpack Compose is now 1.0 (Android Developers Blog, 2021)](https://android-developers.googleblog.com/2021/07/jetpack-compose-announcement.html)
+- [Flutter 1.0: Google's Portable UI Toolkit (Google Developers Blog)](https://developers.googleblog.com/flutter-10-googles-portable-ui-toolkit/)
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you create the native Android project and choose its three SDK numbers. This lesson is where those numbers come from: pick `minSdk` from the table with a reason, let `targetSdk` follow the current platform, and keep the AndroidX, Kotlin and Compose choices you make in the next lessons consistent with the era the table puts them in.
+</FeedsInto>

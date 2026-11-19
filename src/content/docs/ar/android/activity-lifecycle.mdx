@@ -1,0 +1,530 @@
+---
+title: "دورة حياة الـ Activity وتغيّر الإعدادات"
+description: "الاستدعاءات التي ينفّذها النظام حين تظهر الـ Activity وتغادر وتُتلَف، ولماذا يُتلفها تدوير الشاشة أو تبديل الوضع الداكن ثم يعيد إنشاءها، وما الذي ينجو (حقل، قيمة محفوظة، ViewModel، ملف)، وما الذي يتغيّر عند موت العملية، مع مختبر حقيقي سُجّلت نتائجه على محاكي Android، وملف الـ manifest في lnastaqim، والمقابل في Flutter وiOS."
+kind: lesson
+goal: "تقرأ سجلّ دورة حياة Activity وتشرح لماذا نُفّذ كل استدعاء، وتتوقع ما يفعله تغيّر الإعدادات أو موت العملية بحقل عادي وبقيمة محفوظة، وتشرح ما الذي يغيّره android:configChanges فعلًا، وتختار أين تعيش كل قطعة من حالة الواجهة."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/app-components-intents]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the manifest of a fresh flutter create with Flutter 3.44.9 and the repo's Kotlin and Dart files were read; the Dart snippet passes flutter analyze but was not run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36; the lab APK was installed and logged on an Android 17 (API 37) emulator only. A physical phone refused the install (a vendor restriction on installs over adb), so it was not used. Older Android versions were not run"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-16
+concepts: [activity-lifecycle, configuration-change, saved-instance-state, launch-mode, app-lifecycle-events, state-restoration]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الـ Activity ديكور مسرح يبنيه النظام ويفكّكه متى شاء: الأغراض على الخشبة (حقولك) تُرمى كل مرة، ودفتر التلقين (الـ Bundle المحفوظ) يحتفظ به مدير المسرح، وحده الأرشيف (ملف أو قاعدة بيانات) ينجو إذا أُغلق المسرح كله.
+
+## لماذا وُجد، وتاريخ مختصر
+
+درس [دورة حياة التطبيق وموت العملية](/ar/fundamentals/app-lifecycle-process-death/) أعطاك الخريطة: الهاتف قليل الذاكرة، فقد ينهي النظام تطبيقًا في الخلفية، وFlutter يقدّم التغيّرات الأصلية كلها في `AppLifecycleState` واحدة. هذا الدرس يفتح نصف Android من تلك الخريطة. موضوعه class واحد هو `Activity`، لأن الشاشة في Android هي ذلك الـ class، والنظام يستدعي دوالّه بترتيب ثابت.
+
+قوتان تجعلان الترتيب مهمًا:
+
+- **المستخدم يجيء ويذهب.** المكالمات والإشعارات والشاشة المقسومة وزر الرئيسية كلها تُدخل شاشتك وتُخرجها من الرؤية. تذكر صفحة دورة الحياة في Android Developers ما تتجنبه الاستدعاءات الجيدة: الانهيار عند مكالمة، وإهدار الموارد في الخلفية، وضياع تقدّم المستخدم حين يغادر ويعود، وضياعه عند تدوير الشاشة.
+- **الجهاز يتغيّر من تحتك.** تعدّد صفحة runtime-changes: حجم العرض والكثافة والاتجاه وحجم الخط وسُمكه واللغة والسمة الداكنة وتوفّر لوحة المفاتيح. ولهذه التغيّرات آلية مخصّصة في المنصة تسمّى "Activity recreation" (إعادة إنشاء الـ Activity): يُتلف النظام النسخة ويبني نسخة جديدة بالإعدادات الجديدة.
+
+المفاجأة لمطوّر Flutter هي الثانية. في Flutter يعيد تدوير الشاشة أو تبديل الوضع الداكن بناء الـ widgets، ولا يُرمى أي `State` بسببه. أما الافتراض في Android فأقسى: يُرمى كائن الـ Activity كله. تطبيق lnastaqim الذي بُني بـ Flutter يتفادى ذلك بإخبار Android أنه يتولى هذه التغيّرات بنفسه، ولهذا نقرأ ملف الـ manifest عنده بدقة في هذا الدرس.
+
+<Callout type="verify" title="لا تواريخ في هذا الدرس">
+لا صفحة من الصفحات المفتوحة لهذا الدرس تحدد متى ظهرت هذه الاستدعاءات أو قاعدة إعادة الإنشاء، فلا ندّعي تاريخًا. والسلوك المرتبط بإصدار معيّن يُنقل كما تصيغه الوثائق فقط. <Verify />
+</Callout>
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **Lifecycle callback (استدعاء دورة الحياة)**: دالة في `Activity` ينفّذها النظام، مثل `onResume`. تعيد تعريفها ولا تستدعيها أنت.
+- **Configuration change (تغيّر الإعدادات)**: تغيّر في `Configuration` الجهاز أثناء التشغيل (انظر أعلاه).
+- **Recreation (إعادة الإنشاء)**: إتلاف نسخة Activity وإنشاء نسخة جديدة للشاشة نفسها.
+- **Saved state (الحالة المحفوظة)**: `Bundle` صغير يحتفظ به النظام نيابةً عنك ما دامت الـ Activity غائبة، ويعيده إلى `onCreate`.
+- **Process death (موت العملية)**: ينهي النظام عملية التطبيق كلها والمستخدم بعيد (شُرح في درس الأساسيات).
+
+### 1. الاستدعاءات، مع سجلّ حقيقي
+
+تقول صفحة دورة الحياة إن الـ class `Activity` يوفّر "مجموعة أساسية من ستة استدعاءات: onCreate وonStart وonResume وonPause وonStop وonDestroy"، ومعها `onRestart` إذا عادت الـ activity بعد أن توقفت. باختصار: تُنشأ، ثم تصير مرئية، ثم تنال التركيز، ثم الخطوات نفسها بالعكس.
+
+| الاستدعاء | ينفّذه النظام حين | عمل نموذجي (من الصفحة) |
+|---|---|---|
+| `onCreate(savedInstanceState)` | تُنشأ الـ Activity أول مرة؛ والـ `Bundle` يكون `null` "إذا لم تكن الـ activity موجودة من قبل" | إعداد يحدث مرة واحدة في عمر النسخة |
+| `onStart` | تصير الـ Activity مرئية | تهيئة الكود الذي يحافظ على الواجهة |
+| `onResume` | تأتي إلى المقدمة ويستطيع المستخدم التفاعل | تشغيل ما يحتاج التركيز، كمعاينة الكاميرا |
+| `onPause` | يُسحب التركيز (مكالمة، Activity أخرى، إطفاء الشاشة) | التراجع عمّا بدأه `onResume` |
+| `onStop` | لم تعد مرئية | تحرير موارد الواجهة؛ تفضّل الصفحة `onStop` لهذا في وضع النوافذ المتعددة |
+| `onRestart` | تعود بعد `onStop` | نادرًا ما تحتاجه |
+| `onDestroy` | توشك أن تُتلف، إما لأنها انتهت وإما بسبب تغيّر إعدادات | تنظيف؛ و`isFinishing` يفرّق بين الحالتين |
+
+كتبت تطبيقًا مختبريًا صغيرًا (مشروع تجريبي مثل مشاريع الدروس C5 إلى C7، وليس مستودعك أبدًا) يسجّل `MainActivity` فيه كل استدعاء بـ `Log.i` تحت وسم واحد. وفيه عدّادان: حقل عادي `memoryTaps`، و`savedTaps` الذي ينسخه إلى `Bundle` الحالة المحفوظة. كل ضغطة على الشاشة تزيد العدّادين. هذه شيفرة Kotlin الكاملة لجزء دورة الحياة:
+
+```kotlin title="Scratch project, MainActivity.kt (compiled; trimmed to the lifecycle part)"
+open class MainActivity : Activity() {
+    private var memoryTaps = 0   // lives only in this instance
+    private var savedTaps = 0    // copied into the Bundle below
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        savedTaps = savedInstanceState?.getInt("savedTaps") ?: 0
+        log("onCreate savedState=${if (savedInstanceState == null) "null" else "present(savedTaps=$savedTaps)"}")
+        /* builds a TextView; each tap does memoryTaps++ and savedTaps++ */
+    }
+    override fun onStart() { super.onStart(); log("onStart") }
+    override fun onResume() { super.onResume(); log("onResume") }
+    override fun onPause() { super.onPause(); log("onPause isFinishing=$isFinishing isChangingConfigurations=$isChangingConfigurations") }
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putInt("savedTaps", savedTaps)
+        log("onSaveInstanceState wrote savedTaps=$savedTaps")
+    }
+    override fun onStop() { super.onStop(); log("onStop isChangingConfigurations=$isChangingConfigurations") }
+    override fun onDestroy() { super.onDestroy(); log("onDestroy isFinishing=$isFinishing isChangingConfigurations=$isChangingConfigurations") }
+}
+```
+
+ثبّته على محاكي Android 17 (API 37)، وشغّلته من الصفر، وقرأت `logcat` مفلترًا بوسمي. أول أسطر التشغيل من الصفر:
+
+```text title="Real output: cold start (adb logcat filtered to the lab tag; times removed, the pid is the process id)"
+MainActivity@806558 pid=4041 onCreate savedState=null night=false fontScale=1.0
+MainActivity@806558 pid=4041 onStart
+MainActivity@806558 pid=4041 onResume
+```
+
+الجزء `@806558` هو الـ identity hash للنسخة، وضعته أنا لتفرّق بين النسخ؛ أرقامه بلا معنى. و`savedState=null` هي حالة "لم تكن موجودة من قبل".
+
+مقابل Flutter: `onCreate` تشبه `initState` لكن تقريبًا فقط. كائن `State` يُبنى مرة لكل widget، أما الـ Activity فقد تُبنى مرات كثيرة للشاشة نفسها. و`onResume` و`onPause` أقرب شيء إلى الحالتين `resumed` و`inactive` اللتين يسلّمهما `WidgetsBindingObserver` في Dart. جدول المطابقة في درس الأساسيات فلا نكرّره.
+
+### 2. الرئيسية ثم العودة: الإيقاف المؤقت ليس موتًا
+
+ضغط زر الرئيسية ثم إعادة فتح التطبيق من intent المشغّل أعطى، على النسخة نفسها والعملية نفسها:
+
+```text title="Real output: HOME, then reopen (the same instance and pid)"
+MainActivity@806558 pid=4888 onPause isFinishing=false isChangingConfigurations=false
+MainActivity@806558 pid=4888 onStop isChangingConfigurations=false
+MainActivity@806558 pid=4888 onSaveInstanceState wrote savedTaps=1
+        ... the user is somewhere else ...
+MainActivity@806558 pid=4888 onRestart
+MainActivity@806558 pid=4888 onStart
+MainActivity@806558 pid=4888 onResume
+```
+
+ثلاثة أشياء تستحق النظر. النسخة هي نفسها، فالحقول احتفظت بقيمها: لم يُتلف شيء. وجاء `onPause` قبل `onStop` بنحو ثانيتين في تشغيلي (يتوقف ذلك على الانتقال وعلى الجهاز، ولا وعد بفاصل معيّن). وطُبع `onSaveInstanceState` بعد `onStop`. صفحات الوثائق التي فتحتها لا تذكر هذا الترتيب، فاعتبره ملاحظة على API 37 لا قاعدة، ولا تكتب كودًا يعتمد عليه. <Verify />
+
+أما الضغط على **رجوع (back)** في الـ Activity الوحيدة في المهمة فمختلف:
+
+```text title="Real output: BACK on the root Activity, then launch again (same process, new instance)"
+MainActivity@806558 pid=4888 onPause isFinishing=true isChangingConfigurations=false
+MainActivity@806558 pid=4888 onStop isChangingConfigurations=false
+MainActivity@806558 pid=4888 onDestroy isFinishing=true isChangingConfigurations=false
+MainActivity@c71fdcf pid=4888 onCreate savedState=null night=false fontScale=1.0
+```
+
+`isFinishing=true` يعني أن المستخدم أنهى الشاشة: لم يُنفَّذ `onSaveInstanceState`، وأُتلفت النسخة، وحصل الإطلاق التالي على `savedState=null` ونسخة جديدة، مع أن العملية (`pid=4888`) كانت ما زالت حيّة. وهذا يوافق صفحة saving-states التي تقول إن المستخدم حين ينهي الشاشة إنهاءً كاملًا (وتذكر `finish()` والسحب من Recents والإغلاق القسري وإعادة التشغيل) تُتلف النسخة مع حالتها المحفوظة لأن المستخدم يتوقع بدايةً نظيفة. الصفحة لا تذكر زر الرجوع بالاسم، فلا أدّعي إلا ما يظهره السجلّ، على إصدار Android هذا. <Verify />
+
+والدرس لمطوّر Flutter: `AppLifecycleState.detached` ليس شيئًا تنتظره قبل أن تحفظ. قد ينهي Android الـ Activity بـ `isFinishing=true` دون أي استدعاء حفظ، وقد ينهي العملية كلها دون أي استدعاء.
+
+### 3. المهام والـ back stack والـ `launchMode` باختصار
+
+الـ Activities في تدفق واحد تشكّل **task (مهمة)** تظهر للمستخدم مدخلًا واحدًا في Recents، وتتكدّس داخلها بترتيب الفتح: هذا هو الـ **back stack**. افتراضيًا (`launchMode="standard"`) كل بدء ينشئ نسخة جديدة؛ وتعرض صفحة المهام مكدّسًا ينمو إلى `A-B-C-D-D` حين تبدأ D نفسها. مع `"singleTop"` إذا كانت النسخة في القمة أصلًا فإن النظام "يوجّه الـ intent إلى تلك النسخة باستدعاء onNewIntent() بدل إنشاء نسخة جديدة".
+
+الـ `MainActivity` في lnastaqim هي `singleTop`، وكذلك الـ manifest الذي يكتبه `flutter create` الجديد. ولهذا يعيد Kotlin عندها تعريف `onNewIntent` لروابط `qr://` في الدرس C7. وهناك ثلاثة أنماط أخرى (`singleTask` و`singleInstance` و`singleInstancePerTask`)؛ لم أقرأ تفاصيلها، فلا يشرحها هذا الدرس.
+
+### 4. تغيّر الإعدادات يُتلف ويعيد الإنشاء افتراضيًا
+
+بدّلت الوضع الداكن والمختبر في المقدمة بالأمر `adb shell cmd uimode night yes`. هذا ما فعله النظام بـ Activity افتراضية:
+
+```text title="Real output: dark mode turned on while the Activity is in the foreground"
+MainActivity@806558 pid=4041 onPause isFinishing=false isChangingConfigurations=true
+MainActivity@806558 pid=4041 onStop isChangingConfigurations=true
+MainActivity@806558 pid=4041 onSaveInstanceState wrote savedTaps=2
+MainActivity@806558 pid=4041 onDestroy isFinishing=false isChangingConfigurations=true
+MainActivity@e8eca56 pid=4041 onCreate savedState=present(savedTaps=2) night=true fontScale=1.0
+MainActivity@e8eca56 pid=4041 onStart
+MainActivity@e8eca56 pid=4041 onRestoreInstanceState
+MainActivity@e8eca56 pid=4041 onResume
+```
+
+النسخة القديمة (`@806558`) أُتلفت مع `isChangingConfigurations=true`، وأُنشئت نسخة جديدة (`@e8eca56`) في العملية نفسها، وهي تقرأ الآن `night=true`. هذه هي الآلية الموثّقة بالضبط: "يستدعي النظام onDestroy ويُتلف نسخة الـ Activity الحالية، ثم ينشئ نسخة جديدة بـ onCreate". والـ `Bundle` الذي كُتب قبل الإتلاف وصل إلى `onCreate` الجديدة، ونُفّذ `onRestoreInstanceState` أيضًا.
+
+الآن نكتة العدّادين. ضغطة واحدة على النسخة الجديدة سجّلت:
+
+```text title="Real output: one tap on the NEW instance"
+MainActivity@e8eca56 pid=4041 tap memoryTaps=1 savedTaps=3
+```
+
+العدّاد المحفوظ انتقل من 2 إلى 3 وتابع. أما الحقل العادي فبدأ من 0 ووصل إلى 1: كان يعيش في الكائن القديم. وتقول الوثائق الشيء نفسه بالكلام: إعادة الإنشاء "تمسح أيضًا أي حالة محفوظة في حقول الـ Activity". وتغيير مقياس الخط إلى 1.3 (`settings put system font_scale 1.3`) أحدث الإتلاف وإعادة الإنشاء نفسهما (`fontScale=1.3` في `onCreate` الجديدة)، وإعادتي الإعدادين إلى قيمتيهما الأصليتين سببت إعادتي إنشاء أخريين، واحدة لكل إعداد.
+
+إذن تبديل الوضع الداكن وتغيير حجم الخط كلاهما يستبدل الكائن. مقابل Flutter: في تطبيق Flutter يعيد هذان التغيّران بناء الـ widgets وتبقى كائنات الـ `State` وحقولها (هذا سلوك Flutter المعتاد، ولم أشغّله هنا). وإن خزّنت يومًا قيمة في حقل `State` ووثقت بها عبر تغيّر السمة، فقد اعتمدت على هذا، وفي lnastaqim يصحّ ذلك لأن الـ manifest يرفض إعادة الإنشاء (الخطوة 5).
+
+### 5. `android:configChanges`: أخبر النظام أنك تتولى الأمر
+
+تقول صفحة runtime-changes: "إذا أعلنت أن الـ Activity تتولى تغيّر الإعدادات بنفسها، فإن النظام يمنع ذلك. وبدلًا منه يتحدّث كائن Configuration فقط". تسرد التغيّرات في الـ manifest، وتحذّر الصفحة أيضًا أنه "حتى إذا عطّلت إعادة إنشاء الـ activity لتغيّر معيّن، يستمر التغيّر نفسه في الحدوث": فأنت تتحمل تحديث كل ما كان يعتمد على الإعدادات.
+
+في المختبر Activity ثانية، `HandledActivity`، هي الـ class نفسه بهذا المدخل في الـ manifest (القيمة `uiMode` موثّقة بأنها تشمل "تغيّر الوضع الليلي"، و`fontScale` بأنه "تغيّر حجم الخط العام"):
+
+```xml title="Scratch project, AndroidManifest.xml (the lab, compiled into the APK)"
+<activity
+    android:name=".HandledActivity"
+    android:exported="true"
+    android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|locale|layoutDirection" />
+```
+
+التغيّران نفسهما، الآن:
+
+```text title="Real output: HandledActivity, dark mode on, then font scale 1.3 (same instance every time)"
+HandledActivity@806558 pid=5281 onConfigurationChanged night=true fontScale=1.0
+HandledActivity@806558 pid=5281 onConfigurationChanged night=true fontScale=1.3
+```
+
+لا `onPause` ولا `onDestroy` ولا نسخة جديدة: `onConfigurationChanged` فقط بالقيم الجديدة. هذا هو الفرق كله.
+
+**لماذا تعلنه تطبيقات Flutter.** في الـ manifest عند lnastaqim على `MainActivity`: `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode`. شغّلت `flutter create` في مجلد تجريبي خارج المستودع، وفي الـ manifest الناتج السلسلة نفسها حرفيًا، فالمستودع لم يختر هذه القائمة بل القالب. أما السبب كما أفهمه (الصفحات المفتوحة لهذا الدرس لا تذكر سبب Flutter): يرسم Flutter كل شيء بنفسه ويعرف الحجم والسطوع ومقياس النص الجديدة من المحرّك، فإعادة إنشاء الـ Activity ستهدم وتعيد بناء الـ view الذي يستضيف المحرّك بلا فائدة. <Verify />
+
+<Callout type="pitfall" title="الـ configChanges لا ينقذك من ضياع الحالة">
+الانسحاب يغطي التغيّرات المسرودة فقط. والوثائق صريحة: "من المستحيل تعطيل إعادة إنشاء الـ Activity كليًا في تطبيق Android، لذلك يبقى ضروريًا حفظ الحالة بشكل صحيح". موت العملية يُتلف كل شيء رغم ذلك، وكذلك أي إعادة إنشاء لا تغطيها قائمتك. والتطبيق الأصلي الذي يضيف `configChanges` ليكفّ عن فقدان الحالة أخفى الخلل عند التدوير ولم يصلحه.
+</Callout>
+
+<Callout type="verify" title="Android 17 يغيّر أي التغيّرات تعيد الإنشاء">
+تقول صفحة runtime-changes إنه ابتداءً من Android 17 (API 37) لم يعد النظام يعيد تشغيل الـ activities افتراضيًا عند تغيّر لوحة المفاتيح وإخفائها والتنقل واللمس ووضع الألوان (وعند `uiMode` فقط إذا تغيّر إلى وضع المكتب أو منه)، وأن السمة `android:recreateOnConfigChanges` تعيد الخيار القديم. محاكيي كان Android 17، فنتائج المختبر (الوضع الداكن يعيد الإنشاء، ومقياس الخط يعيد الإنشاء) صحيحة هناك لهذين التغيّرين؛ أما بقية التغيّرات في تلك القائمة فلم أجرّبها. وفي تشغيل أول واحد بعد التثبيت مباشرة تلقّت `MainActivity` (التي لا تعلن شيئًا) استدعاء `onConfigurationChanged` مرة واحدة؛ لم يظهر في التشغيلات اللاحقة من الصفر ولم أتحرَّ السبب. <Verify />
+</Callout>
+
+### 6. أين يجب أن تعيش الحالة
+
+تقارن صفحة saving-states بين ثلاثة أماكن. هذا جدولها، مقروءًا مع نتائج المختبر إلى جانبه:
+
+| | ينجو من تغيّر الإعدادات | ينجو من موت العملية | ينجو حين ينهي المستخدم الشاشة | الحدود |
+|---|---|---|---|---|
+| حقل عادي (`var` في الـ Activity) | لا (المختبر: عاد إلى 0) | لا | لا | أي كائن |
+| `ViewModel` | نعم | لا | لا | الذاكرة فقط |
+| الحالة المحفوظة (`Bundle` في `onSaveInstanceState` أو `SavedStateHandle` أو `rememberSaveable`) | نعم (المختبر: بقي) | نعم | لا | قيم صغيرة وبسيطة؛ تُسلسَل |
+| تخزين دائم (ملف، DataStore، Room) | نعم | نعم | نعم | سرعة القرص أو الشبكة |
+
+وتقول الصفحة أيضًا إن الحالة المحفوظة تُستعمل لـ "أقل قدر لازم من البيانات، مثل معرّف"، وإن "معظم التطبيقات ينبغي أن تطبّقها للتعامل مع موت العملية الذي يبدأه النظام". وتقول صفحة Flutter لاستعادة الحالة على Android إن حالة النسخة محدودة بـ 1 MB وإن ما يتجاوزها "ينهار بـ TransactionTooLargeException". كلاهما نصيحة بإبقائها صغيرة.
+
+الصيغ الثلاث لهذه الفكرة في Android، من الأدنى إلى الأعلى مستوى:
+
+```kotlin title="Android: three spellings of the same idea (the first is the lab's code; the other two are docs-only, not compiled here)"
+// 1) Views and plain Activity: the Bundle (compiled and run in the lab, see the logs above)
+override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("savedTaps", savedTaps) }
+
+// 2) ViewModel: SavedStateHandle (androidx, docs-only: the offline lab could not resolve androidx)
+class TapsViewModel(private val handle: SavedStateHandle) : ViewModel() {
+    var taps: Int
+        get() = handle["taps"] ?: 0
+        set(v) { handle["taps"] = v }
+}
+
+// 3) Compose: rememberSaveable (docs-only)
+var taps by rememberSaveable { mutableIntStateOf(0) }
+```
+
+الدرس C18 يغطي `ViewModel` و`StateFlow`؛ وكل ما يلزمك هنا أن تعرف أن الحالة المحفوظة موجودة في كل مستوى، وأن صيغة الـ `Bundle` هي التي شغّلها المختبر. <Verify />
+
+### 7. موت العملية: النظام يقتل العملية ويعود الـ Bundle
+
+التجربة الأخيرة هي التي يخفيها Flutter أحسن إخفاء. شغّلت التطبيق وضغطت ثلاث مرات ثم ضغطت الرئيسية (فتوقف وحُفظت حالته)، وأنهيت عمليته بـ `adb shell am kill`، وهو أمر يقتل عملية التطبيق. ثم أعدت فتحه:
+
+```text title="Real output: process death, then reopening the app"
+MainActivity@806558 pid=5629 onStop isChangingConfigurations=false
+MainActivity@806558 pid=5629 onSaveInstanceState wrote savedTaps=3
+    ... am kill: the old process is gone, no callback ran ...
+MainActivity@806558 pid=5839 onCreate savedState=present(savedTaps=3) night=false fontScale=1.0
+MainActivity@806558 pid=5839 onStart
+MainActivity@806558 pid=5839 onRestoreInstanceState
+MainActivity@806558 pid=5839 onResume
+```
+
+الـ pid تغيّر من 5629 إلى 5839: عملية جديدة. و`onDestroy` لم يُنفَّذ في القديمة أبدًا. و`savedState=present(savedTaps=3)`: احتفظ خادم النظام بالـ Bundle خارج عمليتك وسلّمه إلى `onCreate` الجديدة، فعاد عدّاد المستخدم بينما رجع `memoryTaps` إلى 0. هذه هي القصة الموثّقة: النظام "قد يُتلف عملية التطبيق والمستخدم بعيد يتفاعل مع تطبيقات أخرى"، والحالة المحفوظة هي الجسر.
+
+لم أجد `am kill` في صفحة adb، فمدى محاكاته لما يفعله النظام فهمٌ مني لا حقيقة موثّقة. <Verify /> ولا تقرأ هذا على أنه "النظام يفعل دائمًا هذا بالضبط": تقول صفحة process-lifecycle إن النظام يقرر بحسب أهمية المكوّنات العاملة وضغط الذاكرة، وإن العملية المخبّأة (cached)، أي التي لا يحتاجها النظام حاليًا، "حرّة ليقتلها" عند حاجته إلى الذاكرة.
+
+### 8. Compose ودورة الحياة
+
+تنصح صفحة دورة الحياة في Compose بتجنب وضع منطق العمل أو إعداد المراقبين يدويًا في استدعاءات مثل `onStart` و`onResume`؛ واستعمال تأثيرات تدرك دورة الحياة و`collectAsStateWithLifecycle` الذي "يبدأ الجمع تلقائيًا حين تدخل الواجهة حالة Started ويتوقف حين تذهب إلى الخلفية". الدرس C14 يغطي التأثيرات، والدرسان C18 وC19 جانب الـ Flow. الفكرة التي تأخذها الآن هي التي علّمك إياها Flutter: راقب دورة الحياة حيث يقع العمل، لا في الكائن المضيف الكبير الواحد.
+
+### 9. ماذا تفعل lnastaqim
+
+قياس للقراءة فقط؛ والبطاقة أدناه تعرض الحقائق نفسها:
+
+- `MainActivity` هي الـ activity الوحيدة المعلنة. وهي `singleTop` وتعلن سلسلة `configChanges` ذات القيم الإحدى عشرة من قالب Flutter. فتدوير الشاشة وتبديل الوضع الداكن وتغيير الخط واللغة لا تعيد إنشاءها أبدًا: Flutter يعلم بها من المحرّك.
+- `MainActivity.kt` يعيد تعريف `onCreate` و`onNewIntent` (لقراءة روابط `qr://`) ولا يعيد تعريف أي استدعاء آخر لدورة الحياة ولا `onSaveInstanceState`. فالجانب الأصلي لا يحفظ شيئًا.
+- في جانب Dart، 8 ملفات تراقب دورة حياة التطبيق (`WidgetsBindingObserver` أو `AppLifecycleListener`)، لأمور مثل جدولة الأذان والبوصلة والتقويم. ولا ملف يستعمل `RestorationMixin` أو `restorationScopeId`.
+- بقراءة الأمرين معًا: لا شيء في المستودع يطلب من Flutter استعادة حالة الواجهة بعد أن ينهي Android العملية. فبعد موت العملية يعود المستخدم إلى بداية جديدة لا إلى الصفحة التي تركها. لم أشغّل هذا على التطبيق: إنها قراءة للكود. <Verify />
+
+## شاهدها
+
+<Mermaid
+	caption="ما يفعله النظام بالـ Activity، من سجلّات المختبر. تغيّر الإعدادات على Activity افتراضية يمرّ بالإتلاف والإنشاء مع Bundle محفوظ؛ والرجوع ينهيها ويُسقط الـ Bundle؛ وموت العملية يحدث بلا أي استدعاء ويبقى الـ Bundle خارج العملية."
+	chart={`flowchart TD
+    C[onCreate with Bundle or null] --> S[onStart]
+    S --> R[onResume: in focus]
+    R -->|focus lost| P[onPause]
+    P -->|focus back| R
+    P -->|not visible| T[onStop, then onSaveInstanceState]
+    T -->|user returns| RS[onRestart then onStart]
+    RS --> R
+    T -->|process killed, no callback| K[process gone, Bundle kept by the system]
+    K -->|user reopens| C
+    R -->|configuration change| D1[onPause, onStop, onSaveInstanceState, onDestroy]
+    D1 --> C
+    R -->|back or finish| F[onPause, onStop, onDestroy with isFinishing true: no Bundle]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['activity-lifecycle', 'configuration-change', 'saved-instance-state', 'launch-mode', 'app-lifecycle-events', 'state-restoration']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project: the same two counters (flutter analyze: no issues; not run)"
+class _CounterPageState extends State<CounterPage>
+    with WidgetsBindingObserver, RestorationMixin {
+  int _memoryTaps = 0; // plain field: gone when the State object is gone
+  final RestorableInt _savedTaps = RestorableInt(0); // kept by the restoration system
+
+  @override
+  String? get restorationId => 'counter_page';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_savedTaps, 'saved_taps');
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint('lifecycle: $state');
+  }
+  // initState adds the observer, dispose removes it; MaterialApp(restorationScopeId: 'app')
+}
+```
+
+يجب على التطبيق أيضًا ضبط `restorationScopeId` على `MaterialApp`، كما تصف صفحة استعادة الحالة في Flutter. بدونه لا يُحفظ `RestorableInt`. وعند تدوير شاشة تطبيق lnastaqim لا ينفّذ أي من هذا لأن الـ activity لا تُعاد إنشاؤها أبدًا (الخطوة 5). أما هل ينجو مقطع الاستعادة فعلًا من موت عملية Android فلم يُشغَّل هنا. <Verify />
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (compiled, installed on an emulator and logged): a field versus a Bundle value"
+private var memoryTaps = 0   // lost on recreation and on process death
+private var savedTaps = 0    // restored from the Bundle on both
+
+override fun onSaveInstanceState(out: Bundle) {
+    super.onSaveInstanceState(out)
+    out.putInt("savedTaps", savedTaps)
+}
+// onCreate: savedTaps = savedInstanceState?.getInt("savedTaps") ?: 0
+```
+
+```kotlin title="Compose (docs-only, not compiled here)"
+var taps by rememberSaveable { mutableIntStateOf(0) }
+```
+
+جانب الـ manifest: لا تضف اسمًا إلى `android:configChanges` إلا بعد أن تفكر فيما سيلزمك تحديثه يدويًا.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="LifecycleLab: ScenePhase and SceneStorage (type-checked in Swift 5 and 6 modes, not run)"
+import SwiftUI
+import os
+
+@main
+struct LifecycleLabApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    private let log = Logger(subsystem: "dev.example.lifecyclelab", category: "C8LAB")
+
+    var body: some Scene {
+        WindowGroup { CounterView() }
+            .onChange(of: scenePhase) { _, newPhase in
+                log.info("scenePhase: \(String(describing: newPhase))")
+            }
+    }
+}
+
+struct CounterView: View {
+    @State private var memoryTaps = 0                        // lives with the view
+    @SceneStorage("savedTaps") private var savedTaps = 0     // kept per scene by the system
+    var body: some View {
+        VStack { Text("memory taps: \(memoryTaps)"); Text("saved taps: \(savedTaps)") }
+            .contentShape(Rectangle())
+            .onTapGesture { memoryTaps += 1; savedTaps += 1 }
+    }
+}
+```
+
+تصف صفحات Apple الـ `ScenePhase` بأنه "مؤشر على الحالة التشغيلية للمشهد (scene)"، والـ `SceneStorage` بأنه "نوع property wrapper يقرأ ويكتب في تخزين دائم لكل مشهد"، والـ scene delegate بأنه "الدوال الأساسية التي تستعملها للاستجابة لأحداث دورة الحياة داخل المشهد". أي استدعاءات iOS تُنفَّذ عند التدوير أو عند تبديل الوضع الداكن لم أشغّله ولم أبحث عنه هنا، فعمود iOS في الجدول جزء منه من الذاكرة. <Verify />
+
+</TabItem>
+</Tabs>
+
+## أخطاء شائعة لمطوّر Flutter
+
+<Callout type="gotcha" title="الحقل ليس حالة تنجو">
+كل ما تحفظه في حقل عادي في Activity (أو في `var` عادي داخل composable بلا `remember`) هو غرض على خشبة قد يفكّكها النظام. عاد `memoryTaps` في المختبر إلى 0 بعد تبديل الوضع الداكن. وحقول `State` المقابلة في تطبيق Flutter عند lnastaqim تنجو من ذلك فقط لأن الـ manifest فيه يرفض إعادة الإنشاء.
+</Callout>
+
+<Callout type="gotcha" title="الـ onPause ليس مغادرة">
+ينفَّذ `onPause` عند مكالمة أو نافذة حوار أو تغيّر تركيز في الشاشة المقسومة كما ينفَّذ عند المغادرة. إيقاف تسجيل هناك وإعادة تشغيله في `onResume` صحيح؛ أما حفظ عمل المستخدم هناك وحده فغير صحيح، لأن لا شيء يضمن `onStop` أو `onDestroy` بعده.
+</Callout>
+
+<Callout type="pitfall" title="لا تحفظ في onDestroy وحده">
+في المختبر لم يطبع تشغيل موت العملية أي `onDestroy`، وطبع تشغيل الرجوع `isFinishing=true` بلا أي استدعاء حفظ. اكتب القطع الصغيرة من الحالة عند تغيّرها أو في واجهات الحالة المحفوظة، والبيانات الحقيقية إلى التخزين فورًا.
+</Callout>
+
+<Callout type="tip" title="اختبر بتغيّرات حقيقية، في الاتجاهين">
+تطلب منك صفحة runtime-changes أن تتحقق من الحالة بعد التدوير وتغيير السمة وحجم الخط وما شابه، وأنت في المقدمة وأنت في الخلفية. أما موت العملية فاقتل العملية الخلفية كما فعل المختبر وأعد فتح التطبيق.
+</Callout>
+
+### كيف يبدو الجانب الأصلي في lnastaqim
+
+<RepoSnapshot keys={['activity_lifecycle_usage', 'manifest_setup']} />
+
+## جرّبها بنفسك
+
+**Flutter**: انظر ولا تبنِ. `grep -n "configChanges\|launchMode" android/app/src/main/AndroidManifest.xml`؛ `grep -rlE "WidgetsBindingObserver|AppLifecycleListener" lib`؛ `git grep -nE "RestorationMixin|restorationScopeId" -- lib`. لا تشغّل `flutter` داخل المستودع.
+
+**Android**: استعمل مشروعك التجريبي من الدرس C7 ومحاكيًا (أو هاتفًا يسمح بالتثبيت عبر adb؛ بعض الهواتف ترفض، كما رفض الهاتف المتصل أثناء هذا الدرس، وتغيير ذلك الإعداد قرارك أنت).
+
+1. أضف الـ `MainActivity` أعلاه وActivity ثانية `HandledActivity` ترثها وتعلن `configChanges` كما هو معروض. شغّل `gradle :app:assembleDebug`.
+2. دوّن القيم الأصلية أولًا: `adb shell cmd uimode night` و`adb shell settings get system font_scale`. ثبّت بـ `adb install` ثم `adb logcat -c`.
+3. ابدأها (`adb shell am start -n <package>/.MainActivity`)، واضغط على الشاشة، ثم `adb logcat -d -s <your tag>:I` بعد كل خطوة: زر الرئيسية، إعادة الفتح، الرجوع، الوضع الداكن (`adb shell cmd uimode night yes`)، مقياس الخط (`adb shell settings put system font_scale 1.3`).
+4. كرّر الإعدادين على `HandledActivity`. ثم ضع التطبيق في الخلفية ونفّذ `adb shell am kill <package>`، وأعد فتحه واقرأ `onCreate`.
+5. أعد الإعدادين إلى القيمتين اللتين دوّنتهما وتحقق منهما، ثم `adb uninstall <package>` وتأكد أن `adb shell pm list packages <package>` فارغ.
+
+**iOS**: لا تنشئ شيئًا. اقرأ `ios/Runner/Info.plist` و`ios/Runner/AppDelegate.swift` للقراءة فقط ولاحظ كيف يتعامل التطبيق مع أحداث المشهد أو الخلفية هناك.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع السجلّ">
+Activity في المقدمة. تُفتح فوقها Activity أخرى بشكل نافذة حوار (تبقى الشاشة خلفها ظاهرة)، ثم تُغلق. بعد ذلك يضغط المستخدم الرئيسية ثم، بعد عشر دقائق، يضغط أيقونة التطبيق. اكتب الاستدعاءات التي تتوقعها بالترتيب لكل من الانقطاعين، وقل هل يمكن أن تكون النسخة نفسها.
+
+<Criteria>
+- حالة الـ Activity بشكل الحوار موصوفة بـ `onPause` ثم `onResume` عند الإغلاق (تقول صفحة process-lifecycle إن الـ Activity المرئية لكن غير الأمامية نُفّذ فيها `onPause`)، لا بـ stop ولا destroy.
+- الرئيسية موصوفة بـ `onPause` ثم `onStop` مع كتابة الحالة المحفوظة، ثم عند العودة `onRestart` و`onStart` و`onResume`.
+- قلت إن النسخة هي نفسها ما لم ينهِ النظام العملية في الأثناء، وعندها يُنفَّذ `onCreate` مع Bundle محفوظ.
+</Criteria>
+
+<Hint>اسأل سؤالين عن كل انقطاع: هل ما زالت الـ Activity مرئية؟ وهل ما زالت عمليتها حيّة؟</Hint>
+
+<Solution>
+الـ Activity الحوارية فوقها: `onPause` ثم `onResume` عند إغلاقها، النسخة نفسها، دون stop. الرئيسية: `onPause` و`onStop` وتُكتب الحالة المحفوظة، ثم عند العودة `onRestart` و`onStart` و`onResume`، النسخة والعملية نفسهما. وإن أنهى النظام العملية خلال العشر دقائق فالعودة تنفّذ `onCreate` في عملية جديدة مع الـ Bundle المحفوظ، ونسخة جديدة. لم أشغّل حالة الحوار؛ إنها تتبع وصف صفحة process-lifecycle للـ Activity المرئية غير الأمامية. <Verify />
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج العدّادين">
+في مشروعك التجريبي ابنِ الـ Activity ذات العدّادين وأعد إنتاج ثلاث نتائج على محاكٍ: العدّاد العادي يعود إلى الصفر والعدّاد في الـ Bundle ينجو من تبديل الوضع الداكن؛ وكلاهما ينجو من الرئيسية والعودة؛ والعدّاد في الـ Bundle وحده ينجو من `am kill`. ثم أضف `HandledActivity` وأظهر أن تبديل الوضع الداكن يعطيها `onConfigurationChanged` ولا يتغيّر أي عدّاد.
+
+<Criteria>
+- سجّلت قيم الوضع الداكن ومقياس الخط الأصلية قبل تغييرها، وأعدتها وتحققت منها بعد ذلك.
+- يُظهر سجلّك `isChangingConfigurations=true` قبل إعادة الإنشاء ونسخة مختلفة في `onCreate` التالية.
+- أزلت حزمة المختبر وتأكدت أنها اختفت.
+- قلت أي النتائج حقيقية على جهازك وأي إصدار Android يشغّل.
+</Criteria>
+
+<Hint>اضغط على الشاشة عدة مرات أولًا ليكون العدّادان غير صفريين قبل كل تجربة.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: بعد الوضع الداكن، `memoryTaps=1 savedTaps=3` عند أول ضغطة على النسخة الجديدة؛ وبعد الرئيسية والعودة يبقى العدّادان كما هما؛ وبعد `am kill` يُستعاد `savedTaps` ويعود `memoryTaps` إلى 0؛ و`HandledActivity` تسجّل `onConfigurationChanged` وتحتفظ بـ identity hash نفسه. وإن اختلفت أرقامك على إصدار Android آخر فاذكر ذلك وسببه؛ ولا تفترض أن المختبر يصحّ هناك.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أين تعيش الحالة في lnastaqim الأصلية؟">
+قرّر لـ lnastaqim الأصلية أين تعيش كل قطعة مما يلي ولماذا: صفحة القرآن الحالية التي يقرؤها المستخدم، والنص المكتوب في حقل بحث التذكير بالمتوفى، وموضع تشغيل الصوت، وقائمة القرّاء المحمّلة، وموضع تمرير قائمة السور. اختر بين حقل عادي وViewModel وحالة محفوظة وتخزين دائم، وقل ما يراه المستخدم بعد التدوير، وبعد وضع التطبيق في الخلفية وقتله، وبعد أن يسحبه من Recents.
+
+<Criteria>
+- لكل بند من الخمسة مكان واحد مختار وجملة تعليل تستشهد بالنجاة من تغيّر الإعدادات وموت العملية والإنهاء.
+- موضع القراءة وموضع التشغيل في تخزين دائم (يتوقعهما المستخدم بعد السحب من Recents)؛ ونص البحث وموضع التمرير حالة محفوظة أو `rememberSaveable`.
+- قلت إن قائمة القرّاء يمكن إعادة تحميلها وقد تعيش في ViewModel مع ذاكرة مؤقتة.
+- قلت ما يتغيّر إن أعلنت الـ Activity `configChanges` للتدوير، وما لا يتغيّر.
+</Criteria>
+
+<Hint>استعمل جدول الخطوة 6: لكل بند، أي الأحداث الثلاثة يجب أن ينجو منها؟</Hint>
+
+<Solution>
+موضع القراءة: تخزين دائم (DataStore لاحقًا في الجزء C)، لأن سحب التطبيق من Recents يجب ألا يضيّعه. نص البحث: حالة محفوظة، نص صغير يتوقعه المستخدم بعد التدوير أو بعد قتل العملية في الخلفية، لا بعد الإنهاء. موضع التشغيل: تخزين دائم يُحدَّث أثناء التشغيل، لأن المشغّل قد يعيش بعد الشاشة. قائمة القرّاء: ViewModel مع الذاكرة المؤقتة من دروس التخزين، فهي كبيرة ورخيصة إعادة التحميل. موضع تمرير قائمة السور: `rememberSaveable` أو الـ saver الخاص بحالة القائمة. ومع `configChanges` للتدوير لا تُعاد إنشاء الـ Activity عند التدوير، فتنجو حتى الحقول العادية من تلك الحالة وحدها، لكن موت العملية والإنهاء يبقيان ولا يتغيّر شيء آخر.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Activity افتراضية في المقدمة وبدّل المستخدم الهاتف إلى الوضع الداكن. ماذا يحدث للنسخة؟"
+	options={['لا شيء: الألوان فقط تتغيّر', 'تُتلف وتُنشأ نسخة جديدة بالإعدادات الجديدة', 'تُوقَف مؤقتًا ثم تُستأنف', 'تُعاد تشغيل العملية']}
+	answer={1}
+	explain="تصف صفحة runtime-changes إعادة إنشاء الـ Activity. وفي المختبر نُفّذ onDestroy مع isChangingConfigurations=true ووصلت نسخة جديدة إلى onCreate."
+/>
+<Question
+	id="q2"
+	prompt="بعد إعادة الإنشاء تلك، أي قيمة ما زالت موجودة: حقل Kotlin عادي أم قيمة كُتبت في onSaveInstanceState؟"
+	options={['الحقل العادي', 'القيمة المحفوظة', 'كلتاهما', 'لا واحدة منهما']}
+	answer={1}
+	explain="الحقول تعيش في الكائن القديم. والـ Bundle الذي كُتب في onSaveInstanceState يصل إلى onCreate الجديدة. عدّادا المختبر أظهرا 1 مقابل 3 بعد ضغطة."
+/>
+<Question
+	id="q3"
+	prompt="ماذا يغيّر android:configChanges=uiMode|fontScale على activity؟"
+	options={['يمنع حدوث هذين التغيّرين', 'لا تُعاد إنشاء الـ activity لهما وتتلقى onConfigurationChanged بدلًا من ذلك', 'يحفظ الحالة تلقائيًا', 'يؤثر على Compose فقط']}
+	answer={1}
+	explain="تقول الوثائق إن التغيّر نفسه يستمر في الحدوث. وسجّلت HandledActivity في المختبر onConfigurationChanged فقط للوضع الداكن ومقياس الخط."
+/>
+<Question
+	id="q4"
+	prompt="ضغط المستخدم رجوع في الـ Activity الوحيدة ثم أعاد فتح التطبيق لاحقًا. ماذا أظهر المختبر؟"
+	options={['استُعيد الـ Bundle المحفوظ', 'كانت isFinishing صحيحة، ولم يجرِ أي حفظ، وبدأت النسخة الجديدة بـ Bundle فارغ (null)', 'استُؤنفت النسخة نفسها', 'نُفّذ onRestart']}
+	answer={1}
+	explain="الإنهاء إنهاء كامل. وعلى Android 17 أظهر السجلّ onDestroy مع isFinishing=true ثم onCreate التالية مع savedState=null."
+/>
+<Question
+	id="q5"
+	prompt="أي مكان ينجو حين ينهي النظام العملية والتطبيق في الخلفية، لكنه لا ينجو حين ينهي المستخدم الشاشة؟"
+	options={['حقل عادي', 'ViewModel', 'الحالة المحفوظة (Bundle أو SavedStateHandle أو rememberSaveable)', 'ملف']}
+	answer={2}
+	explain="جدول saving-states: الحالة المحفوظة تنجو من تغيّر الإعدادات وموت العملية لكن لا من الإنهاء. والـ ViewModel لا ينجو من موت العملية، والملف ينجو من كل شيء."
+/>
+<Question
+	id="q6"
+	prompt="MainActivity في lnastaqim تعلن configChanges للتدوير والوضع الداكن والخط واللغة. هل يجعل ذلك الحالة المحفوظة غير لازمة؟"
+	options={['نعم، لا شيء يعيد إنشاءها الآن', 'لا: موت العملية والتغيّرات غير المسرودة ما زالت تُتلفها', 'نعم، لكن على Android 17 فقط', 'لا، لكن للإضافة الصوتية فقط']}
+	answer={1}
+	explain="تقول الوثائق إن تعطيل إعادة الإنشاء كليًا مستحيل، وموت العملية لا يستدعي أي استدعاء. والتطبيق بلا إعداد استعادة، فالعملية المقتولة تعني بدايةً جديدة (قراءة للكود لا تشغيل)."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Understand the Activity lifecycle (Android)](https://developer.android.com/guide/components/activities/activity-lifecycle)
+- [Processes and app lifecycle (Android)](https://developer.android.com/guide/components/activities/process-lifecycle)
+- [Handle configuration changes (Android)](https://developer.android.com/guide/topics/resources/runtime-changes)
+- [Save UI states (Android)](https://developer.android.com/topic/libraries/architecture/saving-states)
+- [Tasks and the back stack (Android)](https://developer.android.com/guide/components/activities/tasks-and-back-stack)
+- [The activity element, including launchMode and configChanges (Android)](https://developer.android.com/guide/topics/manifest/activity-element)
+- [AppLifecycleState (Flutter)](https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html)
+- [Restore state on Android (Flutter)](https://docs.flutter.dev/platform-integration/android/restore-state-android)
+- [RestorationMixin (Flutter)](https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html)
+- [ScenePhase (Apple)](https://developer.apple.com/documentation/swiftui/scenephase)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+- [UISceneDelegate (Apple)](https://developer.apple.com/documentation/uikit/uiscenedelegate)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، ستكون `MainActivity` الأصلية عندك أول ما يجب أن ينجو من هذه القواعد. قرّر من اليوم الأول أي حالة تذهب إلى `rememberSaveable` أو `SavedStateHandle`، وأيها إلى التخزين، وهل تعلن `configChanges` أصلًا (وإن فعلت فسجّل ما سيلزمك تحديثه يدويًا). اختبر بتجارب المختبر الثلاث قبل أن تضيف شاشة ثانية.
+</FeedsInto>

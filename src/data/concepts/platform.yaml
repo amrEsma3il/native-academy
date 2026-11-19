@@ -445,3 +445,140 @@
   verify: [flutter, android]
   sources:
     - https://docs.swift.org/swift-book/documentation/the-swift-programming-language/opaquetypes/
+
+- id: api-level
+  area: platform
+  flutter: "compileSdk, minSdk and targetSdk in android/app/build.gradle.kts (targetSdk comes from flutter.targetSdkVersion)"
+  android: "an integer API level per platform release, declared in the Gradle build and <uses-sdk>"
+  ios: "a deployment target (minimum iOS version) plus #available checks in code"
+  notes_en: "Every Android release has a marketing version (such as 16), an API level (36) and, up to Android 9, a dessert codename. The API level is what code and the Play Store compare. minSdkVersion is the lowest level the app runs on (the system refuses to install below it) and targetSdkVersion is the level the app is designed for. Since Android 16 an API level can have a minor part (36.1)."
+  notes_ar: "لكل إصدار Android رقم تسويقي (مثل 16) ومستوى API (36)، وحتى Android 9 كان له أيضًا اسم حلوى. مستوى الـ API هو ما يقارنه الكود ومتجر Play. `minSdkVersion` أدنى مستوى يعمل عليه التطبيق (يرفض النظام التثبيت تحته)، و`targetSdkVersion` المستوى الذي صُمّم له التطبيق. ومنذ Android 16 قد يكون لمستوى الـ API جزء ثانوي (36.1)."
+  since: { android: "API level 1: Android 1.0 (2008)" }
+  status: stable
+  lessonSlug: android/history-of-android
+  repo: "android/app/build.gradle.kts"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/guide/topics/manifest/uses-sdk-element
+    - https://source.android.com/docs/setup/reference/build-numbers
+
+- id: androidx
+  area: platform
+  flutter: "pub.dev packages (Dart packages, a different system from androidx)"
+  android: "androidx.* Jetpack libraries, versioned separately from the OS"
+  ios: "Apple frameworks ship with the OS; Swift packages ship with the app"
+  notes_en: "Android's documentation says libraries in the androidx namespace ship separately from the Android platform and provide backward compatibility across Android releases, and that AndroidX replaces the older Android Support Library, which is no longer maintained. In lnastaqim the only native Kotlin file imports androidx.annotation.NonNull."
+  notes_ar: "توثيق Android يقول إن مكتبات الـ namespace المسمى androidx تُشحن منفصلة عن منصة Android وتوفّر التوافق مع الإصدارات الأقدم، وإنها تحل محل Android Support Library القديمة التي لم تعد تُصان. وفي lnastaqim يستورد ملف Kotlin الوحيد الخاص بالتطبيق `androidx.annotation.NonNull`."
+  since: { android: "AndroidX replaces the Support Library" }
+  status: stable
+  lessonSlug: android/history-of-android
+  repo: "android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/jetpack/androidx
+
+- id: android-sdk
+  area: platform
+  flutter: "the Android SDK that flutter doctor finds; android/local.properties in the project points Gradle at it"
+  android: "an SDK folder of packages (platforms, build-tools, platform-tools, cmdline-tools, emulator, system images) managed by the SDK Manager"
+  ios: "Xcode bundles the SDKs and the simulator runtimes, managed in Xcode settings"
+  notes_en: "The Android SDK is not one download but a set of packages in one folder. The platform package holds android.jar for one API level, build-tools hold the packaging tools, platform-tools hold adb, cmdline-tools hold sdkmanager and avdmanager, and the emulator and system images are packages too. Studio's SDK Manager and the sdkmanager tool install them; the sdkmanager page now calls the tool deprecated in favour of the Android CLI."
+  notes_ar: "الـ Android SDK ليس تنزيلًا واحدًا بل مجموعة حزم في مجلد واحد. حزمة الـ platform فيها android.jar لمستوى API واحد، وحزمة build-tools فيها أدوات التغليف، وplatform-tools فيها adb، وcmdline-tools فيها sdkmanager وavdmanager، والـ emulator وصور النظام حزم أيضًا. يثبّتها SDK Manager في Studio وأداة sdkmanager، وصفحة sdkmanager تصف الأداة الآن بأنها مهجورة لصالح Android CLI."
+  since: { android: "Android 1.0 SDK (2008)" }
+  status: stable
+  lessonSlug: android/studio-sdk-emulator
+  repo: "android/local.properties (not tracked)"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/tools
+    - https://developer.android.com/tools/sdkmanager
+    - https://developer.android.com/tools/releases/platform-tools
+    - https://developer.android.com/tools/releases/build-tools
+    - https://docs.flutter.dev/platform-integration/android/setup
+
+- id: avd
+  area: platform
+  flutter: "flutter emulators lists, launches and creates emulators; flutter devices lists what is running"
+  android: "an AVD (Android Virtual Device): a configuration of a device to simulate, run by the Android Emulator"
+  ios: "a simulator device (a device type plus a runtime) in Xcode's Simulator"
+  notes_en: "An AVD is a saved configuration (device hardware profile, system image, screen size and density, RAM), not a running machine. The emulator runs an AVD, adb talks to it like a phone, and the Android Emulator simulates devices so you can test on many devices and API levels without owning each one."
+  notes_ar: "الـ AVD إعداد محفوظ (ملف تعريف الجهاز وصورة النظام وحجم الشاشة وكثافتها والذاكرة) وليس جهازًا يعمل. يشغّل الـ emulator الـ AVD ويتحدث معه adb كما مع هاتف، والـ Android Emulator يحاكي الأجهزة لتختبر على أجهزة ومستويات API كثيرة دون أن تملك كلًا منها."
+  since: { android: "Android SDK (AVD Manager and emulator, early SDK releases; exact first release not checked)" }
+  status: stable
+  lessonSlug: android/studio-sdk-emulator
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/studio/run/managing-avds
+    - https://developer.android.com/studio/run/emulator
+    - https://developer.android.com/studio/run/emulator-commandline
+    - https://docs.flutter.dev/reference/flutter-cli
+
+- id: app-component
+  area: platform
+  flutter: "no Dart-level concept: the Flutter app is one FlutterActivity (an Activity) plus plugin services and receivers; you never create them yourself"
+  android: "one of four kinds of entry point the system can start in your app: Activity, Service, BroadcastReceiver, ContentProvider; each is a class declared in the manifest and created by the system, not by your code"
+  ios: "no equivalent set of components: the app has a delegate or an App struct, scenes, and optional extension targets; the system calls these, but there is no manifest listing them"
+  notes_en: "There is no main() in an Android app: the system starts the process and instantiates the component class the intent points at. You never write `MainActivity()`; you ask the system to start it."
+  notes_ar: "لا توجد main() في تطبيق Android: النظام يبدأ الـ process وينشئ كائن الـ component الذي يشير إليه الـ intent. لا تكتب أبدًا MainActivity() بنفسك، بل تطلب من النظام تشغيله."
+  status: stable
+  lessonSlug: android/app-components-intents
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verify: [flutter, ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/components/fundamentals
+    - https://developer.apple.com/documentation/swiftui/app
+
+- id: intent
+  area: platform
+  flutter: "no direct class: MethodChannel messages go to your own native code, url_launcher and share_plus build Intents for you on Android, and Navigator pushes route objects inside Dart"
+  android: "Intent: an asynchronous message object (an action, data, extras, optionally a component name) that you pass to startActivity, startService or sendBroadcast; explicit intents name the target class, implicit intents name only an action and data"
+  ios: "no single object: UIApplication.open(_:) and a custom URL scheme open another app, ShareLink or UIActivityViewController share content, NSUserActivity and App Intents hand work to the system"
+  notes_en: "An intent activates three of the four component types: activities, services and broadcast receivers. Content providers are reached through a ContentResolver instead. An explicit intent is always delivered to its target, whatever filters the target declares."
+  notes_ar: "الـ intent ينشّط ثلاثة من أنواع الـ components الأربعة: الـ activities والـ services والـ broadcast receivers. أما الـ content providers فيُوصل إليها عبر ContentResolver. الـ intent الصريح (explicit) يصل دائمًا إلى هدفه مهما كانت الـ filters التي يعلنها الهدف."
+  status: stable
+  lessonSlug: android/app-components-intents
+  repo: "android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt"
+  verify: [flutter]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/components/intents-filters
+    - https://developer.android.com/guide/components/fundamentals
+    - https://developer.apple.com/documentation/uikit/uiapplication/open(_:options:completionhandler:)
+    - https://developer.apple.com/documentation/swiftui/sharelink
+
+- id: intent-filter
+  area: platform
+  flutter: "none in Dart; the generated Android manifest of lnastaqim holds a VIEW filter for its deep link and the MAIN/LAUNCHER filter, and Flutter code only sees the resulting link"
+  android: "an <intent-filter> in the manifest: lists actions, categories and data (scheme, host, MIME type) a component accepts; an implicit intent is delivered only if it passes all three tests of one filter"
+  ios: "the closest pieces are CFBundleURLTypes in Info.plist for a custom scheme and the associated-domains entitlement for universal links, delivered to onOpenURL or the scene delegate"
+  notes_en: "Activities need CATEGORY_DEFAULT in a filter to receive implicit intents from startActivity, which adds that category itself. A filter is not a security barrier: another app can still use an explicit intent unless the component is not exported."
+  notes_ar: "الـ activity تحتاج فئة CATEGORY_DEFAULT داخل الـ filter كي تستقبل intents ضمنية من startActivity (التي تضيف هذه الفئة بنفسها). الـ filter ليس حاجز أمان: يمكن لتطبيق آخر استخدام intent صريح ما دام المكوّن exported."
+  status: stable
+  lessonSlug: android/app-components-intents
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verify: [flutter, ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/components/intents-filters
+    - https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app
+    - https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:)
+
+- id: pending-intent
+  area: platform
+  flutter: "flutter_local_notifications builds PendingIntents inside its plugin code when you schedule a notification; Dart never sees one"
+  android: "PendingIntent: a token wrapping an Intent that another process (the notification manager, the alarm manager, an app widget) may fire later with your app's identity; created with getActivity, getService or getBroadcast and, from Android 12, must declare FLAG_IMMUTABLE or FLAG_MUTABLE"
+  ios: "no direct equivalent: a local notification carries a payload that the system hands back to your delegate when the user taps it"
+  notes_en: "Prefer FLAG_IMMUTABLE unless another app must fill in the intent. The page says that without either mutability flag on an app that targets Android 12 or higher the system throws an IllegalArgumentException; this was not run here."
+  notes_ar: "فضّل FLAG_IMMUTABLE إلا إذا كان على تطبيق آخر أن يملأ الـ intent. تقول الصفحة إن إنشاء PendingIntent بلا أي من علامتي القابلية للتغيير في تطبيق يستهدف Android 12 أو أعلى يرمي IllegalArgumentException؛ ولم نشغّل هذا هنا."
+  status: stable
+  lessonSlug: android/app-components-intents
+  verify: [flutter, ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/components/intents-filters
+    - https://developer.apple.com/documentation/usernotifications/unusernotificationcenterdelegate

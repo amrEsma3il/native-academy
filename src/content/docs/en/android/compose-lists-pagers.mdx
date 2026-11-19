@@ -1,0 +1,464 @@
+---
+title: "Lazy lists and pagers"
+description: "LazyColumn, LazyRow and LazyVerticalGrid next to Flutter's ListView.builder, item keys next to ValueKey, LazyListState next to ScrollController, sticky headers, HorizontalPager next to PageView and how both follow the layout direction, with composition counts, key and state-restoration results from a real emulator lab next to a Flutter twin run in widget tests, and the lnastaqim Mushaf reader as the running example."
+kind: lesson
+goal: "Choose between a lazy list, a lazy grid and a pager, explain why only the visible items exist, give every dynamic item a stable key, hold and restore scroll position with LazyListState and PagerState, avoid the infinite-height crash, and sketch the lnastaqim Mushaf reader as a right-to-left pager."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-modifiers-layouts]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Foundation 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator at 420 dpi only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [lazy-list, list-item-key, list-scroll-state, sticky-header, nested-scroll-constraints, pager, layout-direction]
+feedsInto: [M7]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import stickyShot from '../../../../assets/lessons/compose-lists-sticky.png';
+
+## In one sentence
+
+A lazy list is Flutter's `ListView.builder` with a different spelling: you say how many items there are and how to show item `i`, and the list keeps only the items near the screen alive, with `key` playing the part of `ValueKey`, `LazyListState` the part of `ScrollController`, and `HorizontalPager` the part of `PageView`.
+
+## Why it exists, and a short history
+
+A plain `Column` composes all of its children, however many there are, so a long feed built that way pays for every row before it shows the first one. The Android docs say the lazy components are different from other Compose layouts: instead of a content block you hand them a `LazyListScope` block (a small DSL, a domain-specific language), and the component adds each item "as required by the layout and scroll position". Flutter's docs say the same about `ListView.builder`: it suits a large or infinite number of children because the builder runs only for the children that are actually visible.
+
+The lazy list is also the Compose answer to `RecyclerView`, the View-system list that needs an adapter and view holders (lesson C45 covers it as legacy). The lists page says lazy layouts animate item reordering like `RecyclerView` does, through the `animateItem` modifier, and that it needs a stable key to find an item's new position.
+
+The pager has the same shape. The pager page says `HorizontalPager` and `VerticalPager` work like `ViewPager` in the View system, take the whole width or height by default, fling one page at a time, and compose pages lazily.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **Lazy**: items are composed (and measured) only when the layout needs them, which is when they are near the visible area.
+- **Item key**: a stable, unique value you give each item so its remembered state follows the item, not its position.
+- **`contentType`**: a label saying which items have the same structure, so Compose may reuse a composition between items of the same type.
+- **`LazyListState`**: the object that holds and controls a lazy list's scroll position.
+- **Pager**: a list whose items are full pages that snap into place; `PagerState` holds the current page.
+
+The lab for this lesson is a scratch Compose app on an Android 17 emulator. Every item logs when it enters and leaves the composition, and a button logs the totals. The Dart twin runs the same ideas in Flutter widget tests on a 411 by 800 surface. Numbers below are copied from those runs.
+
+### 1. A lazy list is not a Column that scrolls
+
+```kotlin title="CountLab, built and run on the emulator: 1000 rows, lazy and eager"
+LazyColumn(Modifier.weight(1f)) {
+    items(1000, key = { it }) { i -> RowItem(i) }          // lazy
+}
+Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    for (i in 0 until 1000) RowItem(i)                      // eager
+}
+```
+
+With the lazy list the totals after launch were `entered=18 left=0 alive=18`. After five swipes of about 1200 px each they were `entered=45 left=21 alive=24`, and the first row on screen was `Item 26`: items that scrolled away left the composition and new ones entered. With the eager column they were `entered=1000 alive=1000`, and the first frame took about 15 seconds against 1.5 to 4.5 seconds for the lazy list across the runs (an observation on a software-rendered emulator, not a benchmark). The lists page says to measure scroll performance only in release builds with R8 on, so treat the timings as a sign, not a number.
+
+The Flutter twin gives the same picture, with one subtlety:
+
+| Widget (411 by 800 test surface) | State objects built at start |
+|---|---|
+| `ListView.builder`, 1000 items | 22 |
+| `ListView(children: [...1000 prebuilt widgets])` | 22 |
+| `SingleChildScrollView` with a `Column` of 1000 | 1000 |
+
+After five 600 px drags the builder had built 85 states in total, disposed 57 and kept 28 alive. The second row is the subtlety: `ListView(children:)` also builds only the visible elements, but your code has already constructed all 1000 widget objects. Flutter's constructor page says exactly that this form suits a small number of children because constructing the list does work for every child that could be displayed. The count that matters is not the same in the two systems: in Flutter the cost you control is how many widgets your `build` creates; in Compose, a lazy block runs per item as it is needed, so the cost you control is how many items the block declares and composes.
+
+Why 18 and not just the visible rows? The lists page says all lazy collections use a cache window as the default prefetch strategy, so a few items beyond the edge are composed ahead of time. The exact number depends on the screen, the item height and the Compose version: I measured it only on this emulator.
+
+### 2. The scope is a DSL, not composable content
+
+Inside `LazyColumn { }` you are not in a composable. You call `item { }`, `items(count) { i -> }`, `items(list) { x -> }` and `itemsIndexed(list)`, and only the lambdas you pass are composable. The same block can mix kinds:
+
+```kotlin title="One LazyColumn with a header, rows and a footer (the docs' pattern, not run as shown: the lab used only items)"
+LazyColumn {
+    item { Header() }
+    items(data) { row -> RowView(row) }
+    item { Footer() }
+}
+```
+
+A Flutter `ListView` takes a flat list of children or a builder, so the nearest habit is a single builder with an `if` on the index. Here you declare sections as separate calls and the list does the index arithmetic.
+
+`LazyRow` is the same list laid out horizontally. `LazyVerticalGrid(GridCells.Adaptive(96.dp))` is the grid: the docs say `Fixed(n)` gives n columns and `Adaptive` lets you give an item width and fits as many columns as possible. The repo's home grid is a `GridView.count` with three columns. I built the grid lab but did not run it, so its behaviour is the docs' word, not mine. <Verify />
+
+### 3. Keys: state follows the item, not the position
+
+```kotlin title="KeysLab, built and run: three rows, tap B, then insert a row at the top"
+items(list, key = { e -> e.id }) { e -> KeyRow(e) }   // keyed
+items(list) { e -> KeyRow(e) }                         // default key: the position
+```
+
+Each row remembers a `tapped` flag. I tapped `B`, then added `N4` at the top. The screen after the insert:
+
+- without a key: `N4 -`, `A X`, `B -`, `C -`. The mark stayed in the second row, which is now `A`;
+- with a key: `N4 -`, `A -`, `B X`, `C -`. The mark followed `B`.
+
+The lists page says exactly this: by default an item's state is keyed to its position, so items that change position lose remembered state. It adds that the key's type must be one a `Bundle` can save (primitives, enums, `Parcelable`), because a `rememberSaveable` inside an item must survive recreation and scrolling away and back.
+
+The Dart twin prints the same two lists: with `null` keys `[N4 -, A X, B -, C -]`, with `ValueKey(name)` `[N4 -, A -, B X, C -]`. Flutter's rule is the same, the spelling differs: a `StatefulWidget` with a `ValueKey` keeps its `State` when it moves. The repo mentions `ValueKey`, `ObjectKey`, `UniqueKey` or `GlobalKey` on 103 lines (see the snapshot), but I read only three of those uses, all for tests and search rows, so I cannot say whether the list rows have keys. <Verify />
+
+`contentType` is the second argument that matters for performance. The lists page says that, from Compose 1.2, giving each kind of item a `contentType` lets Compose reuse compositions only between items of the same kind, which is cheaper than composing a row of type A on top of a row of type B. In the lab I ran the same ten swipes with and without a `contentType` and the counters did not separate them (89 against 93 items entered, within the noise of the swipe timing), so my counters cannot show the benefit. The claim is the docs' only. <Verify />
+
+### 4. Never nest a same-direction scroll with no bound
+
+```kotlin title="NestedLab, built and run: a LazyColumn inside a vertically scrollable Column"
+Column(Modifier.verticalScroll(rememberScrollState())) {
+    Text("header")
+    LazyColumn { items(50) { Text("Item $it") } }
+}
+```
+
+The app crashed on launch. The crash buffer held `IllegalStateException: Vertically scrollable component was measured with an infinity maximum height constraints, which is disallowed.` and went on to name the common cause (nesting `LazyColumn` and `Column(Modifier.verticalScroll())`), suggest a header as a separate `item()` and list other causes, such as a weighted `ComposeView` or `wrapContentSize(unbounded = true)`. Think back to lesson C11: a scrollable gives its child unbounded height, a lazy list needs a bounded height to know how many items fit, and the two collide.
+
+The lists page lists the safe shapes: one `LazyColumn` with `item { }` for the header and footer; a parent scrolling in the other direction; or a child with a fixed height (`Modifier.height(200.dp)`). It also warns about two quieter traps: an item of 0 px height (an image that has not loaded yet) lets the list compose every item on the first measurement, so give loading items a default size; and several composables in one `item { }` are composed together, so one visible element composes them all.
+
+Flutter has the same wall with a different message. A `ListView` inside a `Column` without `Expanded` reported `Vertical viewport was given unbounded height.` (14 reports in the widget test). The fixes are the same ideas: give it a bound (`Expanded`, `SizedBox`), or use `shrinkWrap: true`, which makes the list measure all its children and so gives up the laziness. The repo has `shrinkWrap: true` on 6 lines and `NeverScrollableScrollPhysics` on 6, which is the shape of that trade; whether any of those lists is long I did not check. <Verify />
+
+### 5. LazyListState: reading and setting the scroll position
+
+```kotlin title="StateLab, built and run: hoisted state, jumps, and recreation (dark mode toggled while it ran)"
+val state = rememberLazyListState()            // saveable
+// val state = remember { LazyListState() }     // the plain twin
+Button(onClick = { scope.launch { state.scrollToItem(500) } }) { Text("jump") }
+Button(onClick = { scope.launch { state.animateScrollToItem(300) } }) { Text("animate") }
+LazyColumn(state = state) { /* ... */ }
+```
+
+`scrollToItem(500)` snapped at once (`firstVisibleItemIndex` 500). `animateScrollToItem(300)` animated: the index went `500, 493, 400, 347, 341, 300` in that run. Both are suspending functions, so they need a coroutine scope; the lists page says so and so does the lab, where a first version launched them from a `LaunchedEffect` keyed on the very flag it reset, and the animated scroll never finished (I read that as the effect restarting when the flag changed; moving the launch into `onClick` fixed it).
+
+Then I switched the emulator to dark mode, which recreates the Activity (lesson C8). The result:
+
+- `rememberLazyListState()`: the list came back at index 300;
+- `remember { LazyListState() }`: the list came back at index 0.
+
+That is lesson C10's `remember` against `rememberSaveable`, now with a list. The docs' example, hiding a "scroll to top" button, reads `firstVisibleItemIndex` through `derivedStateOf`. The lab counted the recompositions of the reader over three swipes: reading `firstVisibleItemIndex > 5` directly recomposed it 5 times (counting the first composition), reading it through `derivedStateOf { ... > 5 }` only 2, at the start and when the answer flipped. For an effect that is not UI (an analytics event when the user passes the first item) the docs use `snapshotFlow` inside `LaunchedEffect`, which is lesson C14's subject.
+
+Flutter's counterpart is `ScrollController` (`position.pixels`, `jumpTo`, `animateTo`). Its docs describe `PageStorageKey` as a key that persists widget state across destruction and restoration, and `PageController` has `keepPage`, which saves the current page with `PageStorage`. I did not run any Flutter restoration, so which of those preserves a scroll offset after an Activity recreation in a real Flutter app is not something I verified. <Verify />
+
+### 6. Sticky headers
+
+```kotlin title="StickyLab, built and run: five groups of ten rows, each with a header"
+LazyColumn(state = state) {
+    for (g in 0 until 5) {
+        stickyHeader(key = "h$g") { Text("Group $g", Modifier.fillMaxWidth().padding(8.dp)) }
+        items(10, key = { "g${g}_$it" }) { Text("g$g item $it", Modifier.fillMaxWidth().height(48.dp).padding(8.dp)) }
+    }
+}
+```
+
+After `scrollToItem(15, 20)` (index 15 is the fourth row of group 1, 20 px scrolled), the header of group 1 was at the top of the list (210 px) although its own place in the list was above the screen, and the header of group 2 was at 1072 px on its way up to replace it.
+
+<figure>
+	<img src={stickyShot.src} width={stickyShot.width} height={stickyShot.height} alt="The sticky header lab on the emulator: the text Group 1 is drawn on top of the text g1 item 3 at the top of the list, so the two overlap, followed by g1 item 4 to 9, then Group 2 and g2 item 0 to 4." loading="lazy" />
+	<figcaption>The header is pinned, but it has no background: it is drawn over the row beneath it (the overlapping text at the top). Give the header a background colour.</figcaption>
+</figure>
+
+Flutter's twin is `SliverPersistentHeader(pinned: true)` inside a `CustomScrollView`; SwiftUI's is `LazyVStack(pinnedViews: [.sectionHeaders])` with a `Section` header. The repo's one `CustomScrollView` (the khatma schedule) uses `SliverFixedExtentList` with an `itemExtent`, the Flutter way to tell the list that every row is the same height; Compose lazy lists have no such parameter in what I read, and I did not look for an equivalent. <Verify />
+
+### 7. Pagers: HorizontalPager and PageView
+
+```kotlin title="PagerLab, built and run: ten pages, with a log of which pages exist"
+val pager = rememberPagerState(pageCount = { 10 })
+LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { L("currentPage=$it") } }
+HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 0) { p ->
+    DisposableEffect(Unit) { L("page $p enters"); onDispose { L("page $p leaves") } }
+    Box(Modifier.fillMaxSize()) { Text("Page $p") }
+}
+```
+
+At start only `page 0 enters` was logged. On the first swipe `page 1 enters` and `page 2 enters` came first (page 2 is prepared while page 1 is being dragged in), then `currentPage=1` and `page 0 leaves`. Swiping back entered page 0 and removed pages 1 and 2. With `beyondViewportPageCount = 1`, pages 0 and 1 were composed at start, and after the first swipe pages 2 and 3 entered while page 0 was still alive. The pager page says pages are composed lazily and that you can load more off-screen, but it names the parameter `beyondBoundsPageCount`; the 1.10.0 lab compiled with `beyondViewportPageCount`, so the docs text is older than the code. I did not test whether the old name still compiles.
+
+`PagerState` has three page properties, per the docs: `currentPage` (the closest page to the snap position, updating as soon as the page is close enough), `settledPage` (changes only when scrolling and animation have stopped) and `targetPage` (where a scroll is heading). The twin is Flutter's `PageController` (`page`, `jumpToPage`, `animateToPage`) with `onPageChanged` for the event.
+
+### 8. Direction: lists and pagers follow the layout direction
+
+The lab ran the pager four ways and logged which page was current after a swipe with the finger moving right to left (x from 900 to 200) and one with the finger moving left to right:
+
+| Run | finger right to left | finger left to right |
+|---|---|---|
+| Left to right (default) | page 1 | page 0 (back) |
+| `LayoutDirection.Rtl` forced | stays on page 0 | page 1 |
+| Real Arabic app locale, nothing forced | stays on page 0 | page 1 |
+| `reverseLayout = true`, left to right | stays on page 0 | page 1 |
+
+So an Arabic app gets a pager that moves forward when the finger moves left to right, with no code, and the real locale and the forced direction gave the same answer. The Flutter twin, run in widget tests, agreed in the three rows it has (default, `Directionality(rtl)` and `reverse: true`) and added a fourth case: `Directionality(rtl)` and `reverse: true` cancel each other (finger right to left gave page 1, then back to 0, like the default). That case is exactly what the lnastaqim Mushaf reader does, as the snapshot below describes.
+
+### 9. The Mushaf reader, sketched as a pager
+
+The Flutter reader is one `PageView.custom` over 604 pages, `reverse: true`, inside a `Directionality` forced to RTL, with the page number computed as 604 minus the index. The code comment says the app root stays left to right until a later group of changes, so the reader forces RTL itself to put page 1 on the right and its next page on the left. In a native Compose app whose layout direction is already right to left (lesson C17), `HorizontalPager(pageCount = { 604 })` would already put page 0 on the right and move forward on a left-to-right swipe, per the table above, so the sketch needs neither `reverseLayout` nor the 604-minus-index arithmetic: `page = index + 1`. That is my reading of the table and the code, not something I built: the Mushaf screen was not written, and a pager under a forced direction inside an LTR app was not run in Compose. <Verify />
+
+Two more ideas carry over from the repo. The reader records the page in `onPageChanged`, and it loads the surrounding page fonts only when a scroll ends (a `ScrollEndNotification` listener, so a font load does not stall a swipe that is still moving, as its comment says). The Compose counterpart of "when the scroll ends" is, by my reading of the pager docs, `settledPage` rather than `currentPage`; I did not test it. <Verify /> Paging 3, the library for loading a long list from a network or database in chunks, plugs into `LazyColumn` through `collectAsLazyPagingItems()`; this lesson does not cover it and I did not build it. <Verify />
+
+## See it
+
+<Mermaid
+	caption="What a lazy list keeps in the composition. The visible items are composed, a few more beyond the edge are prepared, the rest do not exist. When you scroll, items leave on one side and enter on the other."
+	chart={`flowchart LR
+    A[Items 0 to 999 declared by items] --> B[Layout asks: which fit the viewport?]
+    B --> C[Compose visible items]
+    B --> D[Prefetch a few beyond the edge]
+    C --> E[Scroll]
+    D --> E
+    E --> F[Items that left are disposed or reused]
+    E --> G[New items enter]
+    F --> B
+    G --> B`}
+/>
+
+<Mermaid
+	caption="Position or key as the identity of an item. The remembered state belongs to the identity: with the position as identity, inserting at the top moves the state to the wrong item; with an id, it travels with its item."
+	chart={`flowchart TB
+    subgraph Position
+      P1[slot 0 holds state of A] --> P2[insert N at the top]
+      P2 --> P3[slot 0 is now N, slot 1 is A and holds B's state]
+    end
+    subgraph Key
+      K1[key A holds state of A] --> K2[insert N at the top]
+      K2 --> K3[key N is new, key A and key B keep their state]
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['lazy-list', 'list-item-key', 'list-scroll-state', 'sticky-header', 'nested-scroll-constraints', 'pager', 'layout-direction']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): the Dart twins"
+ListView.builder(itemCount: 1000, itemBuilder: (c, i) => Cell(i))   // 22 states built at start
+ListView(children: [for (var i = 0; i < 1000; i++) Cell(i)])        // 22 states, but 1000 widgets constructed
+ListView(children: [for (final n in names) Tick(n, key: ValueKey(n))])  // state follows the key
+PageView.builder(controller: c, reverse: true, itemCount: 10, itemBuilder: ...)
+Directionality(textDirection: TextDirection.rtl, child: pageView)   // rtl + reverse cancel
+```
+
+Laziness here is at the element level: widgets in a `children:` list exist, but only the visible ones get a `State`. Keys are objects you put on the widget. Direction is a widget (`Directionality`) you may force locally, which is what the repo's Mushaf does.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the same ideas in Compose"
+LazyColumn(state = rememberLazyListState()) {
+    stickyHeader(key = "h$g") { Header(g) }
+    items(list, key = { it.id }, contentType = { it.kind }) { RowFor(it) }
+}
+val pager = rememberPagerState(pageCount = { 10 })
+HorizontalPager(pager, beyondViewportPageCount = 1, reverseLayout = false) { page -> Page(page) }
+```
+
+One scope block per list, `key` and `contentType` on `items`, state hoisted into `rememberLazyListState` or `rememberPagerState`, direction taken from the composition's layout direction.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+ScrollView { LazyVStack { ForEach(entries) { TickRow(entry: $0) } } }       // Identifiable: the id is the key
+LazyVStack(pinnedViews: [.sectionHeaders]) { Section { rows } header: { Text("Group") } }
+ScrollViewReader { proxy in /* proxy.scrollTo(500, anchor: .top) */ }
+TabView(selection: $page) { /* pages */ }.tabViewStyle(.page(indexDisplayMode: .never))
+ScrollView(.horizontal) { LazyHStack(spacing: 0) { /* pages */ }.scrollTargetLayout() }
+    .scrollTargetBehavior(.paging)
+```
+
+Apple's pages say `LazyVStack` does not create items until it needs to render them, that `ForEach` needs `Identifiable` elements or an `id` key path and that `PageTabViewStyle` and `pinnedViews` are iOS 14 while `scrollTargetBehavior` and `scrollPosition(id:)` are iOS 17. I did not run this file, so I did not check how many rows `LazyVStack` creates, whether its state follows the id after an insert, how `ScrollViewReader` restores position after recreation, or how the pagers mirror in right to left. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Eager Column inside verticalScroll composes everything">
+`Column(Modifier.verticalScroll(...))` over 1000 items composed all 1000 (`alive=1000`) and took about 15 s to the first frame in the lab; the lazy list had 18 alive. It is Flutter's `SingleChildScrollView` plus `Column`, which built 1000 states in the Dart twin. Use a lazy list for anything long or unknown in length.
+</Callout>
+
+<Callout type="pitfall" title="No key means state tied to position">
+Inserting at the top moved a row's tapped mark from `B` to `A` in both Compose and Flutter. Give every item whose list can change a stable, unique key. In Compose it must be a type a `Bundle` can save.
+</Callout>
+
+<Callout type="pitfall" title="A LazyColumn in a verticalScroll Column crashes at launch">
+The exception text in the crash buffer says it all, and names the fix: put the header inside the `LazyColumn` as an `item { }`. Flutter's equivalent is `Vertical viewport was given unbounded height`.
+</Callout>
+
+<Callout type="gotcha" title="remember loses the scroll position, rememberLazyListState keeps it">
+After a dark-mode recreation the saveable state came back at item 300 and `remember { LazyListState() }` at item 0. `rememberLazyListState()` is the default; do not replace it with a plain `remember` unless you want the reset.
+</Callout>
+
+<Callout type="tip" title="Read scroll position through derivedStateOf">
+`firstVisibleItemIndex > 5` read directly recomposed the reader 5 times in three swipes; through `derivedStateOf` it was 2. For an event rather than UI, use `snapshotFlow` in a `LaunchedEffect`.
+</Callout>
+
+<Callout type="pitfall" title="A sticky header needs a background">
+In the lab the pinned header was drawn over the row under it (see the figure). Give it a background colour.
+</Callout>
+
+<Callout type="gotcha" title="Under right to left the pager flips for you, and a forced Flutter RTL plus reverse cancels">
+In Compose a forced or real right-to-left direction moved forward on a left-to-right swipe with no pager code. In Flutter, `Directionality(rtl)` and `reverse: true` together behave like the left-to-right default; that is what the repo's Mushaf reader relies on, and it is why a native rewrite should not copy the two switches.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+What `contentType` buys (my counters could not show it); the lazy grid, which I built but did not run; whether the repo's list rows have keys, and whether its `shrinkWrap` lists are long; Flutter scroll restoration with `PageStorageKey` or `keepPage` in a real recreation; a Compose pager under a forced direction inside an LTR app; the old pager parameter name `beyondBoundsPageCount`; a `LazyColumn` equivalent of `itemExtent`; Paging 3; every SwiftUI behaviour (the file was only type-checked); the timings (software emulator, one run each); and other Compose, Flutter or Android versions than those in `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['list_and_pager_usage', 'layout_widget_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Count the habits (`grep -rF 'ListView.separated' lib | wc -l`, then `ListView.builder`, `PageView`, `shrinkWrap: true`) and open `moshaf_view.dart` around the `PageView.custom`. For the twins, in a scratch folder outside the repo, run `flutter create --empty --platforms=android c13flutter`, write widget tests that pump a `ListView.builder` and a `SingleChildScrollView` with a `Column` of 1000 `StatefulWidget`s that count `initState` and `dispose`, and a `PageView` under `Directionality` and `reverse`, and run `flutter test`.
+
+**Android**: use your scratch Compose project (never the lnastaqim repo) and an emulator.
+
+1. Add a counter: a composable that does `DisposableEffect(Unit) { entered++; onDispose { left++ } }`, a "report" button that logs the totals, and one `MainActivity` that picks an experiment from an intent extra (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp count`). Keep content inside the safe area (`safeDrawingPadding()`), or taps on the top buttons land under the status bar.
+2. Build with `gradle :app:assembleDebug`, install with `adb -s emulator-5554 install -r`, `adb -s emulator-5554 logcat -c`, start an experiment, wait for the first log line, then drive it with `adb -s emulator-5554 shell input swipe 540 1800 540 600 150` and read `logcat -d -s <tag>:I`. Find button positions in `uiautomator dump` and tap them with `input tap`.
+3. For recreation, `adb -s emulator-5554 shell cmd uimode night yes`, then `night no` afterwards, and read the log.
+4. For the crash, run the nested experiment and read `adb logcat -d -b crash`.
+5. For right to left, force `LayoutDirection.Rtl`, or set the app locale (`adb shell cmd locale set-app-locales <pkg> --user 0 --locales ar`, manifest `android:supportsRtl="true"`), then clear it with `--locales ""` and read it back.
+6. If the screen goes black while the app is running and taps do nothing, the emulator's rendering is wedged (it happened once in this lab); restart the emulator instead of trusting the logs.
+7. Restore night mode, uninstall the lab package, check `adb shell pm list packages <pkg>` is empty, kill the emulator and check no `qemu` process remains. Use `-s emulator-5554` on every command so a real phone is never touched.
+
+**iOS**: create nothing. Read the SwiftUI twin and say which view plays the part of the key and which of the sticky header.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict what stays alive">
+A `LazyColumn` of 1000 rows of 48 dp fits about 17 rows on a screen. Without running anything, say (a) roughly how many rows are in the composition at start, (b) how many for the same data in `Column(Modifier.verticalScroll())`, (c) what happens to a row's `remember { mutableStateOf(false) }` when you scroll it out of sight and back, and (d) what changes if you add `key`.
+
+<Criteria>
+- (a) about the visible rows plus a few prepared ahead, not 1000 and not exactly the visible number (the lab had 18 for roughly 17 visible).
+- (b) all 1000.
+- (c) you said a plain `remember` value is created again when the row enters the composition, and that `rememberSaveable` is the docs' answer for surviving a scroll away and back; you said what you read and what you ran.
+- (d) state follows the key when the list changes, and the key must be a type a Bundle can save.
+</Criteria>
+
+<Hint>Ask who owns the item once it scrolls away: the composition, or nobody.</Hint>
+
+<Solution>
+(a) about 18 (the lab, one emulator); (b) 1000; (c) in the lab a `remember { counter++ }` ran once for every item that entered (45 created for 45 entered), so remembered values are made again for each entry; the docs name `rememberSaveable` for restoring state when you scroll away and back. I only scrolled forward, so the scroll-back case is the docs' claim. (d) with a key the state follows the item when the list is reordered or something is inserted above it (lab: the mark stayed on B).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the key bug and the restore difference">
+In your scratch project, reproduce two results on an emulator: (1) tap the second of three keyed or unkeyed rows, insert a row at the top, and see where the mark lands in each case; (2) scroll a list to item 300, toggle dark mode, and compare `rememberLazyListState()` with `remember { LazyListState() }`. Restore anything you changed.
+
+<Criteria>
+- Your log or screen dump shows the mark on `A` without a key and on `B` with one.
+- You logged `firstVisibleItemIndex` after the recreation: 300 for the saveable state, 0 for the plain one.
+- You used the animated scroll from a coroutine scope, not from a `LaunchedEffect` that cancels itself, and said what happens otherwise.
+- You restored night mode, uninstalled the lab package, killed the emulator and checked no `qemu` process remains.
+</Criteria>
+
+<Hint>Launch the scroll from the button's `onClick` with `rememberCoroutineScope()`.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: unkeyed `N4 -, A X, B -, C -`, keyed `N4 -, A -, B X, C -`; after `scrollToItem(500)` and `animateScrollToItem(300)` the saveable list returned at 300 and the plain one at 0. Another device or a different swipe distance changes the intermediate indices, not the endpoints.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Sketch the Mushaf reader as a pager">
+On paper, design the native Mushaf screen's paging for lnastaqim: which pager, how many pages, how a page index maps to a Mushaf page, which state is hoisted, what is saved across process death, when the page is recorded, and what you do about forcing the direction. Say which statements you ran and which come from the docs or from reading the repo.
+
+<Criteria>
+- You chose a horizontal pager with 604 pages and a key or stable page identity, and said whether `reverseLayout` is needed given an RTL app (the lab says no; a forced direction inside an LTR app is unverified).
+- You mapped index to page number (`index + 1` in a natively RTL app) and described how the Flutter code does it (604 minus the index).
+- You hoisted `PagerState`, saved the current page with `rememberSaveable` or a saved-state handle (lesson C8) and named what happens on recreation.
+- You observed page changes with `snapshotFlow` on `settledPage` rather than `currentPage`, and explained why for font loading and page recording.
+- You labelled what you did not verify.
+</Criteria>
+
+<Hint>Read `moshaf_view.dart` around `PageView.custom` and the `Directionality` comment first, then decide what the native app's layout direction already gives you.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch (not compiled): `HorizontalPager(rememberPagerState(initialPage = saved) { 604 })`, `key = { it }`, page content composed by an item that loads its page font when `settledPage` reaches it; `pageIndex + 1` as the Mushaf page; `rememberSaveable` for the last page plus the app's own storage for resume; `LaunchedEffect` collecting `snapshotFlow { pager.settledPage }` to record reading progress. Mark as unverified: the RTL behaviour of a pager inside an LTR host, the page-font loading timing and any benchmark of 604 pages.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A Column(Modifier.verticalScroll()) holds 1000 items and a LazyColumn holds the same 1000. In the lab, how many items were alive at start?"
+	options={['1000 and 1000', '1000 and 18', '18 and 18', '18 and 1000']}
+	answer={1}
+	explain="The eager column composed all of them, the lazy list only the visible ones and a few prepared ahead; Flutter's SingleChildScrollView with a Column built 1000 states against 22 for ListView.builder."
+/>
+<Question
+	id="q2"
+	prompt="You tap row B, then insert a new row at the top. Without a key, where does the tapped mark end up?"
+	options={['On B', 'On A, the new second row', 'On the new row', 'It disappears']}
+	answer={1}
+	explain="Without a key the identity is the position, so the state of slot 1 stays in slot 1; with a key it followed B, in Compose and in Flutter alike."
+/>
+<Question
+	id="q3"
+	prompt="What does a LazyColumn inside Column(Modifier.verticalScroll()) do in the lab?"
+	options={['Shows only the first item', 'Scrolls twice as fast', 'Throws IllegalStateException about an infinite maximum height', 'Composes all items and works']}
+	answer={2}
+	explain="The crash buffer held the exception text, which names this nesting as the usual cause and suggests an item header inside the LazyColumn."
+/>
+<Question
+	id="q4"
+	prompt="After scrolling to item 300 and toggling dark mode, which state restored the list at item 300?"
+	options={['remember { LazyListState() }', 'rememberLazyListState()', 'Both', 'Neither']}
+	answer={1}
+	explain="The saveable default came back at 300; the plain remember started again at 0, as in lesson C10's remember against rememberSaveable."
+/>
+<Question
+	id="q5"
+	prompt="Why did reading firstVisibleItemIndex through derivedStateOf recompose the reader fewer times?"
+	options={['It runs on a background thread', 'It only recomposes when the derived answer changes', 'It caches the list', 'It skips the first composition']}
+	answer={1}
+	explain="The reader changed only when firstVisibleItemIndex crossed 5: 2 compositions against 5 for the direct read in three swipes."
+/>
+<Question
+	id="q6"
+	prompt="Under a real Arabic app locale with no code in the pager, which swipe moved a HorizontalPager forward?"
+	options={['Finger right to left', 'Finger left to right', 'Both', 'Neither']}
+	answer={1}
+	explain="In the lab, right to left stayed on page 0 and left to right went to page 1, the same result as a forced LayoutDirection.Rtl."
+/>
+<Question
+	id="q7"
+	prompt="In the Flutter reader, what do Directionality(rtl) and reverse: true do together?"
+	options={['Double the flip', 'Cancel each other, so swipes behave like left to right', 'Throw an error', 'Disable paging']}
+	answer={1}
+	explain="The widget test gave page 1 after a right-to-left drag, like the default; that is why the repo maps the page number as 604 minus the index."
+/>
+</Quiz>
+
+## Further reading
+
+- [Lists and grids (Android)](https://developer.android.com/develop/ui/compose/lists)
+- [Pager in Compose (Android)](https://developer.android.com/develop/ui/compose/layouts/pager)
+- [ListView.builder (Flutter)](https://api.flutter.dev/flutter/widgets/ListView/ListView.builder.html)
+- [ListView (Flutter)](https://api.flutter.dev/flutter/widgets/ListView-class.html)
+- [PageView (Flutter)](https://api.flutter.dev/flutter/widgets/PageView-class.html)
+- [PageController (Flutter)](https://api.flutter.dev/flutter/widgets/PageController-class.html)
+- [PageStorageKey (Flutter)](https://api.flutter.dev/flutter/widgets/PageStorageKey-class.html)
+- [ValueKey (Flutter)](https://api.flutter.dev/flutter/foundation/ValueKey-class.html)
+- [SliverPersistentHeader (Flutter)](https://api.flutter.dev/flutter/widgets/SliverPersistentHeader-class.html)
+- [LazyVStack (Apple)](https://developer.apple.com/documentation/swiftui/lazyvstack)
+- [ForEach (Apple)](https://developer.apple.com/documentation/swiftui/foreach)
+- [ScrollViewReader (Apple)](https://developer.apple.com/documentation/swiftui/scrollviewreader)
+- [PageTabViewStyle (Apple)](https://developer.apple.com/documentation/swiftui/pagetabviewstyle)
+- [PinnedScrollableViews (Apple)](https://developer.apple.com/documentation/swiftui/pinnedscrollableviews)
+
+## Feeds into
+
+<FeedsInto>
+In **M7**, the Mushaf reader milestone, the whole screen is a 604-page pager. Decide four habits on day one: keep the pager state hoisted and saved, give every page a stable identity, observe the settled page (not the current one) for font loading and progress, and let the layout direction flip the pager instead of copying the Flutter code's two switches. Lessons C14 (side effects) and C18 (ViewModel) supply the effect and the state holder for this screen.
+</FeedsInto>

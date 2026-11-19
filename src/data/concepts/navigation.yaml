@@ -4,13 +4,13 @@
   flutter: "Navigator + onGenerateRoute"
   android: "NavHost (Navigation Compose)"
   ios: "NavigationStack"
-  notes_en: "A stack of screens with push and pop. lnastaqim uses named routes with a switch in `onGenerateRoute`; go_router is declared but not used."
-  notes_ar: "مكدّس شاشات تدفع إليه وتسحب منه. lnastaqim يستخدم مسارات بأسماء مع switch داخل `onGenerateRoute`، وgo_router مذكور في pubspec لكنه غير مستخدم."
+  notes_en: "A stack of screens with push and pop. lnastaqim uses named routes with a switch in `onGenerateRoute` (36 case branches); no routing package such as go_router is in pubspec.yaml. On Android the stack is held by a NavController, which the C20 lab printed after every call."
+  notes_ar: "مكدّس شاشات تدفع إليه وتسحب منه. lnastaqim يستخدم مسارات بأسماء مع switch داخل `onGenerateRoute` (36 حالة case)، ولا توجد في pubspec.yaml أي حزمة توجيه مثل go_router. في Android يمسك المكدّس كائن NavController، وطبعه مختبر C20 بعد كل استدعاء."
   since: { ios: "iOS 16" }
   status: stable
   lessonSlug: android/navigation-compose
   repo: "lib/config/routing/app_routingconfig/app_router_configuration.dart"
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/widgets/Navigator-class.html
     - https://developer.android.com/guide/navigation
@@ -21,12 +21,12 @@
   flutter: "Scaffold.bottomNavigationBar"
   android: "NavigationBar (Material 3)"
   ios: "TabView"
-  notes_en: "Top-level sections that keep their own history. lnastaqim's layout has 5 tabs: Home, Calendar, Library, Community, Challenges."
-  notes_ar: "أقسام رئيسية يحتفظ كل منها بتاريخه. تخطيط lnastaqim فيه 5 تبويبات: الرئيسية، التقويم، المكتبة، المجتمع، المسابقات."
+  notes_en: "Top-level sections that keep their own history. lnastaqim's layout keeps five pages in a PageView and draws four bar items (Home, Calendar, Library, Challenges); the Community item is commented out. The C20 lab compared three ways to switch tabs and showed which one keeps a tab's state."
+  notes_ar: "أقسام رئيسية يحتفظ كل منها بتاريخه. تخطيط lnastaqim يحتفظ بخمس صفحات داخل PageView ويرسم أربعة عناصر في الشريط (الرئيسية، التقويم، المكتبة، التحديات)، وعنصر المجتمع معلّق في الكود. وقارن مختبر C20 بين ثلاث طرق للتبديل بين التبويبات وبيّن أيّها يحفظ حالة التبويب."
   status: stable
   lessonSlug: android/navigation-compose
   repo: "lib/features/layout"
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/material/Scaffold/bottomNavigationBar.html
     - https://developer.android.com/develop/ui/compose/components/navigation-bar
@@ -120,3 +120,210 @@
     - https://api.flutter.dev/flutter/services/RestorationManager-class.html
     - https://developer.android.com/topic/libraries/architecture/saving-states
     - https://developer.apple.com/documentation/swiftui/scenestorage
+
+- id: activity-lifecycle
+  area: lifecycle
+  flutter: "no Activity of your own: FlutterActivity hosts the engine, and Flutter reports the result as AppLifecycleState through WidgetsBindingObserver or AppLifecycleListener"
+  android: "Activity callbacks onCreate, onStart, onResume, onPause, onStop, onRestart, onDestroy; the system calls them as the screen enters and leaves the foreground, and onDestroy can mean either finishing or a recreation (isFinishing tells them apart)"
+  ios: "UIViewController appearance callbacks (viewDidAppear and others) and the scene delegate's willConnect, didEnterBackground and willResignActive; SwiftUI exposes ScenePhase"
+  notes_en: "Android documents six callbacks plus onRestart. The lab logged them on an Android 17 emulator: onSaveInstanceState was printed after onStop when the app went to the background. The documentation pages opened for this lesson do not state that order, so treat it as an observation. <Verify /> for older versions."
+  notes_ar: "توثّق Android ستة استدعاءات إضافة إلى onRestart. سجّل المختبر هذه الاستدعاءات على محاكي Android 17: ظهر onSaveInstanceState بعد onStop عند ذهاب التطبيق إلى الخلفية. الصفحات التي فُتحت لهذا الدرس لا تذكر هذا الترتيب، فاعتبره ملاحظة وليس قاعدة موثّقة، ولم يُتحقق منه في الإصدارات الأقدم."
+  status: stable
+  lessonSlug: android/activity-lifecycle
+  verify: [flutter, ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/components/activities/activity-lifecycle
+    - https://developer.android.com/guide/components/activities/process-lifecycle
+    - https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html
+    - https://developer.apple.com/documentation/uikit/uiscenedelegate
+    - https://developer.apple.com/documentation/swiftui/scenephase
+
+- id: configuration-change
+  area: lifecycle
+  flutter: "the engine reads the new window metrics and platform settings and rebuilds the widget tree; the Android activity is not recreated because the manifest declares the changes itself"
+  android: "a runtime change of orientation, display size, density, font size, locale, dark theme or keyboard; by default the system destroys the Activity and creates a new instance with the new Configuration, unless android:configChanges names the change, in which case onConfigurationChanged runs on the same instance"
+  ios: "the system resizes and re-lays out the existing view hierarchy and calls trait and size callbacks (traitCollectionDidChange, viewWillTransition); the scene and its view controllers are not recreated"
+  notes_en: "Activity recreation clears fields. The lab's dark mode and font scale changes each destroyed and recreated the default activity, while an activity that declared the same changes got only onConfigurationChanged. The iOS column is not verified in this lesson. The documentation says it is impossible to disable recreation entirely, so state must still be saved."
+  notes_ar: "إعادة إنشاء الـ Activity تمسح الحقول. كل تغيير للوضع الداكن وحجم الخط في المختبر أتلف الـ Activity الافتراضي وأنشأ نسخة جديدة، أما الـ Activity الذي أعلن التغييرين نفسيهما فتلقّى onConfigurationChanged فقط. عمود iOS لم يُتحقق منه في هذا الدرس. وتقول الوثائق إن منع إعادة الإنشاء كليًا مستحيل، لذلك يجب حفظ الحالة رغم ذلك."
+  status: stable
+  lessonSlug: android/activity-lifecycle
+  verify: [ios]
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/topics/resources/runtime-changes
+    - https://developer.android.com/guide/topics/manifest/activity-element
+
+- id: saved-instance-state
+  area: lifecycle
+  flutter: "RestorationMixin with RestorableProperty values, switched on by restorationScopeId; Flutter's own docs describe it as the way to survive Android process death"
+  android: "the saved-state Bundle written in onSaveInstanceState, wrapped by SavedStateHandle in a ViewModel and by rememberSaveable in Compose; it survives configuration changes and process death but not finish(), and holds small primitive-like values only"
+  ios: "SceneStorage in SwiftUI (per-scene, persisted by the system) and the older state-restoration APIs in UIKit"
+  notes_en: "Three layers exist: ViewModel (survives configuration change only), saved state (survives configuration change and system-initiated process death), persistent storage (survives everything including finish). The lab proved the first two for a plain field and a Bundle value; ViewModel and rememberSaveable were not compiled here."
+  notes_ar: "توجد ثلاث طبقات: ViewModel (يصمد أمام تغيير الإعدادات فقط)، والحالة المحفوظة (تصمد أمام تغيير الإعدادات وموت العملية الذي يبدأه النظام)، والتخزين الدائم (يصمد أمام كل شيء حتى finish). أثبت المختبر الأوليين لحقل عادي وقيمة في Bundle، أما ViewModel وrememberSaveable فلم يُترجما هنا."
+  status: stable
+  lessonSlug: android/activity-lifecycle
+  verify: [ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/saving-states
+    - https://docs.flutter.dev/platform-integration/android/restore-state-android
+    - https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html
+    - https://developer.apple.com/documentation/swiftui/scenestorage
+
+- id: launch-mode
+  area: lifecycle
+  flutter: "android:launchMode=\"singleTop\" in the Flutter template's manifest, so a second intent reaches the existing MainActivity through onNewIntent"
+  android: "the launchMode attribute: standard (a new instance on every start), singleTop (reuse the instance if it is on top of the task, through onNewIntent) and three more (singleTask, singleInstance, singleInstancePerTask)"
+  ios: "no counterpart: a scene is reused or created by the system, and URLs arrive in a scene delegate or onOpenURL"
+  notes_en: "Only standard and singleTop were read for this lesson. The back stack is a stack of activity instances, per task."
+  notes_ar: "لم يُقرأ في هذا الدرس إلا standard وsingleTop. حزمة الرجوع (back stack) هي مكدّس من نسخ الـ activities داخل كل مهمة (task)."
+  status: stable
+  lessonSlug: android/activity-lifecycle
+  verify: [ios]
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/components/activities/tasks-and-back-stack
+    - https://developer.android.com/guide/topics/manifest/activity-element
+
+- id: type-safe-route
+  area: navigation
+  flutter: "a route name string plus an untyped Object? argument: Navigator.pushNamed('/detail', arguments: 7), read back as settings.arguments and checked by hand"
+  android: "a @Serializable object or data class is the route: composable<Detail> declares it, navigate(Detail(7)) goes there, backStackEntry.toRoute() or SavedStateHandle.toRoute() rebuilds it"
+  ios: "a Hashable value (often an enum with associated values) appended to a NavigationStack and matched by navigationDestination(for:)"
+  notes_en: "In the C20 lab a string route that does not exist (a typo, or legacy/abc where an Int was declared) threw IllegalArgumentException at the navigate call, at run time; the typed route made the compiler check the argument names and types. The Dart twin passed a String where the destination expected an int and nothing complained until the cast. The type-safe APIs need Navigation 2.8.0 or newer (the Android page says so) and the Kotlin serialization plugin."
+  notes_ar: "في مختبر C20 رمى route نصي غير موجود (خطأ إملائي، أو legacy/abc حيث أُعلن Int) الاستثناء IllegalArgumentException عند استدعاء navigate أثناء التشغيل، بينما جعل الـ route الموجَّه بالنوع المترجم (compiler) يفحص أسماء الوسائط وأنواعها. وفي النسخة Dart مُرِّر String حيث توقعت الوجهة int ولم يشتكِ شيء حتى حدث الـ cast. واجهات الأنواع الآمنة تحتاج Navigation 2.8.0 أو أحدث (تقول ذلك صفحة Android) وإضافة Kotlin serialization."
+  since: { android: "type-safe routes: Navigation 2.8.0", ios: "NavigationStack: iOS 16" }
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [ios]
+  repo: "lib/config/routing/app_routingconfig/app_router_configuration.dart"
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/navigation/design/type-safety
+    - https://developer.android.com/guide/navigation
+    - https://docs.flutter.dev/ui/navigation
+    - https://developer.apple.com/documentation/swiftui/navigationstack
+    - https://developer.apple.com/documentation/swiftui/navigationpath
+
+- id: back-stack-state-saving
+  area: navigation
+  flutter: "no built-in equivalent: popping a route disposes its State; a tab inside a PageView is kept only if its State uses AutomaticKeepAliveClientMixin (the Dart twin ran both)"
+  android: "navigate(route) { popUpTo(start) { saveState = true }; launchSingleTop = true; restoreState = true }: pop the tab's entries but save their state, avoid a copy on top, restore the saved state when the tab is selected again"
+  ios: "one NavigationStack per tab inside a TabView, so each tab keeps its own path"
+  notes_en: "The C20 lab switched between three tabs three ways. With all three options both a rememberSaveable counter and the ViewModel instance came back when a tab was reselected; with popUpTo alone the start tab kept its state but the other tabs were popped, got a new ViewModel (the old one was cleared) and started from 0; with no options the stack grew (TabA > TabB > TabC > TabA ...) and every visit made a new entry. The Dart twin: a PageView that jumps from page 0 to page 2 disposed page 0 and rebuilt it with its counter reset, and kept it only with AutomaticKeepAliveClientMixin."
+  notes_ar: "بدّل مختبر C20 بين ثلاثة تبويبات بثلاث طرق. مع الخيارات الثلاثة عاد كل من عدّاد rememberSaveable ونسخة الـ ViewModel عند إعادة اختيار التبويب. ومع popUpTo وحده احتفظ التبويب الأول (start) بحالته لكن سُحبت بقية التبويبات وأخذت ViewModel جديدًا (وأُفرغ القديم) وبدأت من 0. ومع غياب الخيارات كبر المكدّس (TabA > TabB > TabC > TabA ...) وأنشأت كل زيارة عنصرًا جديدًا. وفي النسخة Dart: PageView يقفز من الصفحة 0 إلى 2 يتخلص من الصفحة 0 ويعيد بناءها بعدّاد صفر، ولا يحتفظ بها إلا مع AutomaticKeepAliveClientMixin."
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [ios]
+  repo: "lib/features/layout/presentation/view/layout.dart"
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/navigation/backstack
+    - https://developer.android.com/develop/ui/compose/components/navigation-bar
+    - https://api.flutter.dev/flutter/widgets/Navigator-class.html
+    - https://developer.apple.com/documentation/swiftui/navigationstack
+
+- id: nested-nav-graph
+  area: navigation
+  flutter: "a nested Navigator widget owns a sub-flow (the Flutter navigation page mentions apps with several Navigator widgets); a Cubit provided above it can be shared by every screen of the flow"
+  android: "navigation<Wizard>(startDestination = Step1) { composable<Step1>... }: a graph inside the graph; you navigate to the graph, and a ViewModel can be scoped to its NavBackStackEntry"
+  ios: "a NavigationStack or a path slice for the sub-flow, with an @Observable model passed down the environment"
+  notes_en: "In the C20 lab the nested graph appeared in the back stack as its own entry ([Wizard]) between Home and Step1. Each step's default viewModel() was a different instance, while a ViewModel scoped to the graph's entry (nav.getBackStackEntry<Wizard>()) was the same instance in all three steps and was cleared when the graph was popped. Those clears ran several seconds after the pop on a slow emulator, after the exit animation."
+  notes_ar: "في مختبر C20 ظهر الرسم المتداخل (nested graph) في الـ back stack كعنصر مستقل ([Wizard]) بين Home وStep1. وكان viewModel() الافتراضي في كل خطوة نسخة مختلفة، أما الـ ViewModel المربوط بعنصر الرسم (nav.getBackStackEntry<Wizard>()) فكان النسخة نفسها في الخطوات الثلاث وأُفرغ عند سحب الرسم. وجاء الإفراغ بعد السحب بعدة ثوانٍ على محاكٍ بطيء، أي بعد انتهاء حركة الخروج."
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/navigation/design/nested-graphs
+    - https://developer.android.com/topic/libraries/architecture/viewmodel
+    - https://developer.apple.com/documentation/swiftui/navigationstack
+
+- id: back-stack-entry-scope
+  area: navigation
+  flutter: "a Route owns its subtree's State objects; there is no per-route object for a Cubit, so BlocProvider is placed above the route that needs it"
+  android: "a NavBackStackEntry is one visit to a destination: it is a ViewModelStoreOwner, has a SavedStateHandle with the route's arguments, and has its own Lifecycle"
+  ios: "no per-destination owner: state lives in the view's identity (@State) or in a model you create and pass down"
+  notes_en: "In the C20 lab a Detail screen reached by process death came back with its back stack (Home > ListScreen > Detail), its route arguments (id=7, tag=x) and its rememberSaveable counter (4), and with a new ViewModel instance that read the arguments from the restored SavedStateHandle. With launchSingleTop and a different argument (Detail(8)) the entry and its ViewModel were reused: the composable's toRoute() gave id=8 while SavedStateHandle.toRoute() inside the ViewModel still gave 7. <Verify />"
+  notes_ar: "في مختبر C20 عادت شاشة Detail بعد موت العملية (process death) مع الـ back stack (Home > ListScreen > Detail) ووسائط الـ route (id=7, tag=x) وعدّاد rememberSaveable (4)، ومع نسخة ViewModel جديدة قرأت الوسائط من الـ SavedStateHandle المستعاد. ومع launchSingleTop ووسيط مختلف (Detail(8)) أُعيد استعمال العنصر والـ ViewModel: أعطى toRoute() في الـ composable القيمة id=8 بينما ظل SavedStateHandle.toRoute() داخل الـ ViewModel يعطي 7. <Verify />"
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/topic/libraries/architecture/viewmodel
+    - https://developer.android.com/guide/navigation/design/type-safety
+    - https://developer.android.com/guide/navigation/use-graph/programmatic
+
+- id: navigation-result
+  area: navigation
+  flutter: "await Navigator.push<T>(...) returns a Future that completes with the value given to Navigator.pop(result), or null if the route is popped without one"
+  android: "the destination writes previousBackStackEntry.savedStateHandle[key] and pops; the caller reads its own savedStateHandle (a StateFlow through getStateFlow); the value stays until someone clears it"
+  ios: "a binding or a closure passed to the pushed view, or a shared model; there is no return value from a push"
+  notes_en: "In the C20 lab the result survived a dark-mode switch and process death. It also stayed: a second Pick screen popped without a result left the old value on Home. remove(key) on the handle did not reset a getStateFlow collector that was already attached (Home kept showing the old value), while set(key, resetValue) did. The Dart twin: pop('blue') completed the Future with blue and a plain pop() completed it with null, so nothing is remembered."
+  notes_ar: "في مختبر C20 نجت النتيجة من تبديل الوضع الداكن ومن موت العملية. وبقيت أيضًا: شاشة Pick ثانية سُحبت دون نتيجة تركت القيمة القديمة في Home. واستدعاء remove(key) على الـ handle لم يُعد ضبط مُجمِّع getStateFlow المتصل أصلًا (ظلت Home تعرض القيمة القديمة)، بينما أعاد set(key, القيمة الابتدائية) ضبطه. وفي النسخة Dart: أكمل pop('blue') الـ Future بالقيمة blue، وأكمل pop() العادي بـ null، فلا شيء يُتذكر."
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/navigation/use-graph/programmatic
+    - https://docs.flutter.dev/cookbook/navigation/returning-data
+    - https://api.flutter.dev/flutter/widgets/Navigator-class.html
+
+- id: nav-deep-link
+  area: navigation
+  flutter: "an intent-filter in the manifest plus a MethodChannel (lnastaqim) or the Router with a routing package such as go_router; the docs say named routes push a new route whatever the user is doing"
+  android: "composable<Detail>(deepLinks = listOf(navDeepLink<Detail>(basePath = ...))) plus a matching intent-filter in the manifest, which a programmatic graph does not generate"
+  ios: "URL types or Universal Links, handled with .onOpenURL"
+  notes_en: "In the C20 lab (Navigation 2.10.2) a cold start from navlab://lab/detail/42?tag=hi ended with the back stack Home > Detail (the Activity was recreated once); a path that is not in the graph and a wrong argument type (detail/abc) were ignored and left Home alone. With launchMode singleTop and a running app the same link only reached onNewIntent and nothing navigated until handleDeepLink(intent) was called by hand; with launchMode standard Navigation handled it. The Android docs recommend the default launchMode, and lnastaqim's MainActivity is singleTop."
+  notes_ar: "في مختبر C20 (Navigation 2.10.2) انتهى البدء البارد من navlab://lab/detail/42?tag=hi بالـ back stack التالي: Home > Detail (أُعيد إنشاء الـ Activity مرة واحدة). أما مسار غير موجود في الرسم ونوع وسيط خاطئ (detail/abc) فتجاهلهما النظام وتُركت Home كما هي. ومع launchMode من نوع singleTop والتطبيق يعمل وصل الرابط نفسه إلى onNewIntent فقط ولم يتنقل شيء حتى استُدعيت handleDeepLink(intent) يدويًا، ومع launchMode من نوع standard عالجه Navigation. وتوصي وثائق Android بالـ launchMode الافتراضي، بينما MainActivity في lnastaqim من نوع singleTop."
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [ios]
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/navigation/design/deep-link
+    - https://docs.flutter.dev/ui/navigation/deep-linking
+    - https://docs.flutter.dev/ui/navigation
+    - https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:)
+
+- id: predictive-back
+  area: navigation
+  flutter: "android:enableOnBackInvokedCallback=\"true\" in the manifest plus PopScope(canPop:, onPopInvokedWithResult:) on the routes that intercept back"
+  android: "android:enableOnBackInvokedCallback=\"true\" plus a NavHost on navigation-compose 2.8.0 or newer, which cross-fades on a back swipe and takes popEnterTransition and popExitTransition"
+  ios: "an edge swipe pops the stack in UIKit and SwiftUI (not read for this lesson)"
+  notes_en: "In the C20 lab a slow edge swipe left both the list and the detail entries STARTED while the finger was down (the detail was still on the stack), then the detail left the stack and the list became RESUMED; a screenshot in the middle of the swipe showed the system back arrow and the two screens blended. The Android pages say the system animations are on by default on Android 15 and higher and that Android 13 and 14 need a developer option. <Verify />"
+  notes_ar: "في مختبر C20 أبقت لمسة سحب بطيئة من الحافة عنصري القائمة والتفاصيل في حالة STARTED طوال بقاء الإصبع على الشاشة (وكانت التفاصيل ما زالت في المكدّس)، ثم غادرت التفاصيل المكدّس وصارت القائمة RESUMED. وأظهرت لقطة شاشة في منتصف السحب سهم الرجوع الخاص بالنظام والشاشتين ممتزجتين. وتقول صفحات Android إن حركات النظام مفعّلة افتراضيًا من Android 15 فما فوق، وإن Android 13 و14 تحتاج خيار مطوّر. <Verify />"
+  since: { android: "system animations on by default: Android 15", flutter: "predictive back on by default for system gestures: Android 14, per Flutter's page" }
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [ios]
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/system/predictive-back-setup
+    - https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture
+    - https://docs.flutter.dev/platform-integration/android/predictive-back
+    - https://api.flutter.dev/flutter/widgets/PopScope-class.html
+
+- id: navigation-3
+  area: navigation
+  flutter: "no direct counterpart; Navigator.pages (the Pages API) and go_router are the closest: a list of pages that your state drives"
+  android: "Navigation 3: you own the back stack as a snapshot-state list of keys, a NavDisplay draws it, and an entryProvider turns each key into content"
+  ios: "NavigationStack(path:) with a path array you own is the closest idea"
+  notes_en: "Docs only, not built in this lesson. The release page lists androidx.navigation3 1.2.0 as stable on 2026-09-23 (1.2.1 on 2026-11-04, 1.2.2 on 2026-11-18, and 1.3.0-alpha05). The guide says the back stack holds keys, not content, that you own it, and that results and deep links have APIs in 1.2. The migration guide asks for compileSdk 36 or later. <Verify />"
+  notes_ar: "من الوثائق فقط ولم يُبنَ شيء منه في هذا الدرس. تسرد صفحة الإصدارات androidx.navigation3 بالإصدار 1.2.0 كإصدار مستقر في 2026-09-23 (و1.2.1 في 2026-11-04، و1.2.2 في 2026-11-18، و1.3.0-alpha05). ويقول الدليل إن الـ back stack يحمل مفاتيح لا محتوى، وإنك تملكه، وإن للنتائج والروابط العميقة واجهات في 1.2. ويطلب دليل الترحيل compileSdk بمستوى 36 فأعلى. <Verify />"
+  status: stable
+  lessonSlug: android/navigation-compose
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/navigation/navigation-3
+    - https://developer.android.com/guide/navigation/navigation-3/basics
+    - https://developer.android.com/guide/navigation/navigation-3/migration-guide
+    - https://developer.android.com/jetpack/androidx/releases/navigation3

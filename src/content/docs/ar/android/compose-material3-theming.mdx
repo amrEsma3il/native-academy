@@ -1,0 +1,492 @@
+---
+title: "تخصيص المظهر بـ Material 3"
+description: "كيف يحوّل MaterialTheme أدوار الألوان وسلّم الخطوط وسلّم الأشكال إلى theme ضمني واحد تقرأه كل المكوّنات، بقيم حقيقية من معمل Compose على محاكي بجانب القيم نفسها من ThemeData في Flutter، مع theme extension مخصص عبر CompositionLocal، والـ dynamic color، وما الذي ستصيره عليه الـ theme المبنية يدويًا في lnastaqim."
+kind: lesson
+goal: "تبني Material 3 theme في Compose (colour scheme وtypography وshapes)، وتختار الوضع الفاتح أو الداكن أو الديناميكي بشكل صحيح، وتوسّع الـ theme بالـ tokens الخاصة بك عبر CompositionLocal، وتشرح ما الذي يغيّره compositionLocalOf وstaticCompositionLocalOf، وتنقل ThemeData وColorScheme وThemeExtension المسمّى AppColors في lnastaqim إلى ما يقابلها."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-side-effects]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twin was analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-18
+concepts: [app-theme, color-roles, seed-color-scheme, dynamic-color, type-scale, shape-scale, composition-local]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import lightShot from '../../../../assets/lessons/compose-theme-default-light.png';
+import darkShot from '../../../../assets/lessons/compose-theme-default-dark.png';
+import dynamicShot from '../../../../assets/lessons/compose-theme-dynamic-dark.png';
+
+## في جملة واحدة
+
+الـ theme مجموعة صغيرة من القيم المسمّاة (أدوار الألوان وأنماط النص وأحجام الزوايا) تقف فوق شاشاتك وتقرأها كل المكوّنات بدل أن تكتب كل واحدة لونها بنفسها؛ في Flutter هي `ThemeData` التي تصل إليها بـ `Theme.of(context)`، وفي Compose هي `MaterialTheme { ... }` التي تنزل أجزاؤها الثلاثة في الشجرة على هيئة `CompositionLocal`.
+
+## لماذا وُجد، وتاريخ مختصر
+
+من دون theme يعرف كل زر لونه الخاص، وتغيير شكل التطبيق يعني تغيير مئات الأماكن. واجه lnastaqim هذه المشكلة في جانب Flutter: كود الـ theme فيه يعرّف 108 tokens لونية دلالية في enum واحد، و738 قراءة تمر عبر `context.appColors` في 133 ملفًا، فصار الوضع الداكن أو لوحة ألوان تأتي من الخادم تبديلًا واحدًا لا إعادة كتابة. ومع ذلك ما زالت الـ widgets خارج مجلد الـ theme تستعمل الكلاس `Colors` في 322 سطرًا، أغلبها أبيض أو شفاف أو أسود، وهنا تتسرب الـ theme.
+
+Material Design هو نظام التصميم خلف الأداتين. صفحة Flutter نفسها تقول إن `useMaterial3` قيمته true افتراضيًا وإنه خيار انسحاب مؤقت، وإن Material 3 وحده سيبقى على المدى الطويل. وفي Android يأتي Material 3 مع Compose كمكتبة (`androidx.compose.material3`)، وتصفه وثائق Android بأنه تطبيق لـ Material You: theme من colour scheme وtypography وshapes، مع dynamic color، وهي ميزة Android 12 (API 31)، كأحد الخيارات. الأرقام في هذا الدرس من معمل عمل على Compose Material 3 بالإصدار 1.4.0 الذي يحلّه الـ BOM في C9 وC10. قد يغيّر BOM أحدث بعض الافتراضيات، وصفحات الوثائق تذكر اتجاهًا أحدث اسمه M3 Expressive لا يغطيه هذا الدرس.
+
+الفكرة التي تحملها من Flutter: لا تمرّر الألوان كوسائط، بل تقرؤها من أقرب theme فوقك. ما يختلف هو الآلية (`InheritedWidget` في Flutter و`CompositionLocal` في Compose) وبعض الافتراضيات التي قاسها المعمل أدناه.
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **دور اللون (colour role)**: اسم للوظيفة التي يؤديها اللون (`primary` و`onPrimary` و`surface` و`outline`) وليس قيمة لون.
+- **الـ colour scheme (مخطط الألوان)**: مجموعة الأدوار الكاملة لمظهر واحد، فاتح أو داكن.
+- **سلّم الخطوط (type scale)**: قائمة ثابتة من أنماط النص المسمّاة (من `displayLarge` إلى `labelSmall`).
+- **سلّم الأشكال (shape scale)**: خمسة أحجام مسمّاة للزوايا (من صغير جدًا إلى كبير جدًا).
+- **الـ CompositionLocal**: قيمة تنزل في الـ Composition من دون أن تكون وسيطًا (C9 وC10).
+- **الـ dynamic color (اللون الديناميكي)**: scheme يشتقها النظام من خلفية شاشة المستخدم (Android 12 وما بعده).
+
+المعمل تطبيق Compose تجريبي (ليس مستودعك أبدًا) فيه شاشة لكل تجربة، تُختار بـ extra في الـ intent، ويسجّل تحت tag واحد. كل رقم أدناه سطر log حقيقي من محاكي Android 17 ما لم يقل callout غير ذلك.
+
+### 1. الأنظمة الثلاثة
+
+تعرّف الوثائق الـ theme في M3 بثلاثة أنظمة فرعية: colour scheme وtypography وshapes، و`MaterialTheme` يأخذ الثلاثة:
+
+```kotlin title="The call every Compose screen sits under"
+MaterialTheme(
+    colorScheme = /* ... */,
+    typography = /* ... */,
+    shapes = /* ... */,
+) {
+    // your content
+}
+```
+
+لكل وسيط قيمة افتراضية، فـ `MaterialTheme { ... }` وحدها تعطيك خط Material الأساسي. وهذا أول فرق ستشعر به عن Flutter: في Flutter تبني كائن `ThemeData` واحدًا يحمل كل شيء (الألوان والنص وtheme لكل مكوّن)، أما Compose فيقسّم قيم التصميم إلى ثلاثة أنظمة ويترك تنسيق المكوّنات لدوال المكوّنات ووسائطها `colors` و`shape`.
+
+### 2. أدوار الألوان بقيم حقيقية
+
+قرأ المعمل `MaterialTheme.colorScheme` تحت الـ scheme الافتراضية الفاتحة والداكنة (الدالتان `lightColorScheme()` و`darkColorScheme()` من دون وسائط) وسجّل الأدوار:
+
+| الدور | فاتح | داكن |
+|---|---|---|
+| `primary` | `#6750A4` | `#D0BCFF` |
+| `onPrimary` | `#FFFFFF` | `#381E72` |
+| `primaryContainer` | `#EADDFF` | `#4F378B` |
+| `secondary` | `#625B71` | `#CCC2DC` |
+| `background` و`surface` | `#FEF7FF` | `#141218` |
+| `outline` | `#79747E` | `#938F99` |
+| `surfaceTint` | `#6750A4` | `#D0BCFF` |
+
+وطبع `ThemeData()` في Flutter داخل widget test القيمتين `primary=#FF6750A4` و`onPrimary=#FFFFFFFF` في الفاتح، و`primary=#FFD0BCFF` و`surface=#FF141218` في الداكن: الخط الأساسي نفسه في الأداتين لأن كلتيهما تطبّق scheme الأساس في Material 3. وطبع `ThemeData().useMaterial3` القيمة `true`.
+
+القاعدة التي تُتعلَّم هي التسمية: للون السطح شريك `on` لما يُرسم عليه (`onPrimary` على `primary` و`onSurface` على `surface`)، ونسخة `container` للتعبئات الأهدأ (`primaryContainer` مع `onPrimaryContainer`). المكوّن يطلب دورًا، فتبديل الـ scheme يعيد تلوينه. اللقطات في قسم «شاهده» تُظهر شاشة واحدة تحت ثلاث scheme.
+
+### 3. بناء scheme: Compose ليس فيه `fromSeed`
+
+في Flutter تكتب `ColorScheme.fromSeed(seedColor: ...)` فتحصل على لوحة كاملة متسقة. وتضيف وثائق Flutter أن لون الـ seed نفسه قد لا يظهر بين الألوان الناتجة. وأظهر التوأم ذلك: مع الـ seed `#1B6B4A` خرج `primary` الفاتح `#246A4B`، مع `onPrimary` `#FFFFFF` و`primaryContainer` `#ABF2CA` و`secondary` `#4D6356` و`surface` `#F5FBF4`، وأعطت الـ scheme الداكنة `primary` `#8FD5AF` مع `onPrimary` `#003823`.
+
+صفحة وثائق Material 3 في Compose لا تعرض دالة كهذه (تحيل إلى أداة Material Theme Builder التي تولّد الأدوار وتصدّر كود Compose)؛ ولم أفتّش API المكتبة كله عن واحدة، فاقرأ العبارة على أنها «الوثائق لا تعرض واحدة». ما يوجد هو `lightColorScheme(...)` و`darkColorScheme(...)` وكل وسائطهما تأخذ الخط الأساسي افتراضيًا. مرّر المعمل primary وحده:
+
+```kotlin title="Lab (built and run): only the roles you pass change"
+lightColorScheme(primary = Color(0xFF1B6B4A))
+darkColorScheme(primary = Color(0xFF1B6B4A))
+```
+
+والـ log:
+
+| الدور | فاتح، primary مخصص | داكن، primary مخصص |
+|---|---|---|
+| `primary` | `#1B6B4A` | `#1B6B4A` |
+| `onPrimary` | `#FFFFFF` | `#381E72` (لم يتغيّر) |
+| `primaryContainer` | `#EADDFF` (ما زال بنفسجيًا) | `#4F378B` (ما زال بنفسجيًا) |
+| `secondary` | `#625B71` (لم يتغيّر) | `#CCC2DC` (لم يتغيّر) |
+
+بقي كل شيء عدا `primary` على الخط الأساسي البنفسجي. وفي الوضع الداكن يجلس `onPrimary` الذي لم يتغيّر (`#381E72`، بنفسجي غامق) فوق `primary` الأخضر الجديد؛ ومن القيم المسجّلة ومعادلة التباين WCAG حسبتُ نسبة تقارب 2.0 (هذه حسابات الدرس نفسه وليست نتيجة أداة)، مقابل نحو 7.7 للزوج الأساسي، فيصعب قراءة النص على زر primary. درس المعمل: إذا غيّرت دورًا واحدًا فعليك أن تراجع شركاءه، أو تولّد الـ scheme كلها من ألوان علامتك بالـ Theme Builder.
+
+<Callout type="gotcha" title="من دون seed أنت المسؤول عن الأزواج">
+في Flutter يبقي `fromSeed` الأدوار `primary` و`onPrimary` والـ containers متسقة نيابةً عنك. في Compose يُبقي `lightColorScheme(primary = ...)` الجزئي الشركاء القدامى بصمت. theme الـ Flutter في lnastaqim تبني `ColorScheme` يدويًا بأدوار مسمّاة (لقطة المستودع أدناه)، فعادتها تطابق طريقة عمل Compose أصلًا؛ والخطر أن تنقل بعض الأدوار فقط.
+</Callout>
+
+### 4. الفاتح والداكن
+
+تقول الوثائق استدعِ `isSystemInDarkTheme()` واختر الـ scheme بناءً عليها. فعل المعمل ذلك، وتبع الـ log إعداد النظام: مع إطفاء night mode طبع سطر `setContent` القيمة `dark=false` والأدوار الفاتحة، وبعد `cmd uimode night yes` طبع `dark=true` والأدوار الداكنة (يُعاد إنشاء الـ Activity، C8). لاحظ أن دالة الـ theme عندك يجب أن تكون المكان الوحيد الذي يقرأها، والشاشات تقرأ الأدوار.
+
+وتذهب theme الـ Flutter في lnastaqim خطوة أبعد: `ThemeCubit` يحفظ تفضيلًا بثلاث قيم (النظام والفاتح والداكن) و`ThemedMaterialApp` يحوّله إلى `ThemeMode`. في Compose لا يوجد وسيط `themeMode`. تحسب قيمة منطقية بنفسك: `val dark = when (pref) { System -> isSystemInDarkTheme(); Light -> false; Dark -> true }` وتمرّرها إلى دالة الـ theme. هذا التحويل مخطط في هذا الدرس وليس كودًا مُترجَمًا، وتخزين التفضيل يعود لدرس DataStore (C27).
+
+### 5. اللون الديناميكي
+
+الـ dynamic color ميزة Android 12 التي تشتق scheme من خلفية الشاشة. نمط الوثائق حارس على مستوى الـ API (فحوص الإصدار في C1) ودالتان:
+
+```kotlin title="Lab (compiled and run): the docs' pattern"
+val dynamicColor = Build.VERSION.SDK_INT >= 31
+val scheme = when {
+    dynamicColor && dark  -> dynamicDarkColorScheme(LocalContext.current)
+    dynamicColor && !dark -> dynamicLightColorScheme(LocalContext.current)
+    dark                  -> darkColorScheme()
+    else                  -> lightColorScheme()
+}
+```
+
+على محاكي API 37 أعطت الـ scheme الديناميكية الفاتحة `primary` `#4E5E8B` و`primaryContainer` `#AFC0F4`، والداكنة `primary` `#BAC5EE` و`surface` `#0D0E12`: رمادي مائل للأزرق بدل البنفسجي الأساسي. القيم من خلفية المحاكي الافتراضية التي لم يغيّرها المعمل، فعلى هاتفك ستختلف. وهذا هو المقصود، وهو أيضًا سبب أن التطبيق ذا العلامة اللونية (مثل lnastaqim: كحلي وذهبي) يُبقي dynamic color مطفأً غالبًا أو يعرضه كإعداد.
+
+لا يوجد في Flutter ما يقابله مدمجًا. حزمة اسمها `dynamic_color` منشورة تحت `material.io` وتذكر Android وLinux وmacOS وWindows تبني `ColorScheme` من لوحة المنصة الديناميكية (قرأت صفحتها على pub.dev ولم أشغّلها)، و`pubspec.yaml` في lnastaqim لا يعتمد عليها. وiOS لا يملك لوحة مشتقة من الخلفية.
+
+### 6. الخطوط والأشكال
+
+سجّل المعمل الأنماط الخمسة عشر في `MaterialTheme.typography` تحت الـ theme الافتراضية. بعضها بجانب `Theme.of(context).textTheme` في Flutter مقروءة داخل widget test:
+
+| النمط | Compose: الحجم / ارتفاع السطر / الوزن | Flutter: الحجم / نسبة الارتفاع / الوزن |
+|---|---|---|
+| `displayLarge` | 57 sp / 64 sp / 400 | 57 / 1.12 / 400 |
+| `headlineMedium` | 28 sp / 36 sp / 400 | 28 / 1.29 / 400 |
+| `titleLarge` | 22 sp / 28 sp / 400 | 22 / 1.27 / 400 |
+| `bodyLarge` | 16 sp / 24 sp / 400 | 16 / 1.5 / 400 |
+| `bodyMedium` | 14 sp / 20 sp / 400 | 14 / 1.43 / 400 |
+| `labelSmall` | 11 sp / 16 sp / 500 | 11 / 1.45 / 500 |
+
+السلّم نفسه بتدوين مختلف: Compose يعطي ارتفاع السطر بوحدة sp (64 لـ 57، أي 1.12 كنسبة) وFlutter يعطي نسبة. وظهر فخ في التوأم: كان `ThemeData().textTheme.bodyLarge?.fontSize` يساوي `null` وحده؛ فالأحجام لا تظهر إلا عند قراءة الـ theme من context، لأن الـ text theme تُكمَّل بخطوط المنصة واللغة. أما `typography` في Compose فكانت أحجامها حقيقية فورًا. وطُبعت عائلة الخط الافتراضية في Compose على أنها `FontFamily.SansSerif`؛ وتضيف الوثائق أن الكلاس `Typography` في M3 لا يملك `defaultFontFamily`، فتضبط `fontFamily` في كل `TextStyle`. theme الـ Flutter في lnastaqim تضبط عائلة واحدة هي `Naskh` في `AppTheme.build`؛ وفي Compose تضبطها على كل نمط، أو تبني `Typography` واحدة بدالة مساعدة. وكيف يُسجَّل خط مضمَّن موضوع درس الموارد (C17).
+
+وسجّل سلّم الأشكال `extraSmall` 4 dp و`small` 8 dp و`medium` 12 dp و`large` 16 dp و`extraLarge` 28 dp. (مثال الوثائق يعرّف `extraLarge` بـ 24 dp لتطبيقه هو؛ هذا اختيار المثال وليس افتراضيًا.) في Flutter لا يوجد سلّم أشكال واحد: كل component theme (مثل `CardThemeData`) تحمل شكلها، ولهذا في lnastaqim دالة مساعدة `popupShape` في الـ extension على `BuildContext`.
+
+### 7. `MaterialTheme` هي ثلاثة `CompositionLocal`
+
+تقولها الوثائق مباشرة: `MaterialTheme` توفّر ثلاث نسخ CompositionLocal هي `colorScheme` وtypography وshapes، و`MaterialTheme.colorScheme` يقرأ أقرب واحدة. والـ CompositionLocal محصورة في جزء من الـ Composition، فيمكن أن يكون لشجرة فرعية قيمة مختلفة. وأثبت المعمل ذلك بتعشيش theme:
+
+```kotlin title="Lab (built and run): a subtree override"
+Text("outer primary=${hex(MaterialTheme.colorScheme.primary)}")
+MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = Color(0xFFB00020))) {
+    Text("inner primary=${hex(MaterialTheme.colorScheme.primary)}")
+}
+```
+
+طبع `#FF6750A4` في الخارج و`#FFB00020` في الداخل. ويفعل Flutter الشيء نفسه بـ `Theme(data: ..., child: ...)` متداخلة؛ وطبع التوأم القيمة الداخلية `#FFB00020` نفسها.
+
+والآن قيمك أنت. هذه نسخة Compose من ThemeExtension المسمّى `AppColors` في lnastaqim: كلاس بسيط وlocal.
+
+```kotlin title="Lab (built and run): extra brand colours through a CompositionLocal"
+data class Brand(val gold: Color, val onGold: Color)
+val LocalBrandDynamic = compositionLocalOf<Brand> { error("No Brand provided (compositionLocalOf)") }
+val LocalBrandStatic  = staticCompositionLocalOf<Brand> { error("No Brand provided (staticCompositionLocalOf)") }
+val LocalBrandSafe    = compositionLocalOf { Brand(Color(0xFF999999), Color.Black) }
+
+CompositionLocalProvider(LocalBrandDynamic provides brand) { Reader("dynamic"); Bystander("under-compositionLocalOf") }
+CompositionLocalProvider(LocalBrandStatic provides brand)  { Reader("static");  Bystander("under-staticCompositionLocalOf") }
+```
+
+ثلاث نتائج من الـ log، لكل منها زر يقلب القيمة ثلاث مرات:
+- **`compositionLocalOf` يتتبّع القرّاء.** سجّل كل قلب تركيبًا جديدًا لـ `Reader(dynamic)` ولم يسجّل تركيبًا جديدًا للـ bystander الذي تحته.
+- **`staticCompositionLocalOf` لا يتتبّعهم.** سجّل كل قلب `Reader(static)` وسجّل أيضًا `Bystander(bystander-under-staticCompositionLocalOf)`: أُعيد تركيب كامل محتوى الـ provider، كما تقول الوثائق. وتوصي الوثائق بالنوع الـ static للقيم التي لا تتغيّر أو نادرًا ما تتغيّر، ولهذا تستعمله الـ locals في Material ومثال `ExtendedColors` في الوثائق.
+- **من دون provider يعمل الـ default factory.** قراءة `LocalBrandSafe` خارج أي provider سجّلت الافتراضي الرمادي `#FF999999`. أما الـ local المنشأ بـ `error(...)` افتراضيًا فأسقط التطبيق عند الإطلاق حين قُرئ من دون provider؛ وأظهر logcat الرسالة `java.lang.IllegalStateException: No Brand provided (compositionLocalOf)` وأعلى إطار فيها هو الـ lambda في ملف المعمل. ونصيحة الوثائق افتراضي معقول مثل `Color.Unspecified`.
+
+ويعطيك `ThemeExtension` في Flutter دالتين لا يعطيهما نمط الـ CompositionLocal: `copyWith` و`lerp`، والثانية تُستعمل للمزج بين themeين أثناء انتقال التطبيق بينهما بحركة. والتوأم `Brand` يطبّقهما. أما هل يحرّك Compose الانتقال بين scheme تلقائيًا فلم يختبره المعمل: بدّل المعمل الـ scheme بإعادة إنشاء الـ Activity (night mode) أو بإعادة قراءة قيمة مقلوبة، ولم أقِس انتقالًا سلسًا، فاعدّ عبارة «Compose لا يعمل lerp للـ theme عنك» غير متحقَّق منها. <Verify />
+
+<Callout type="verify" title="قراءة extension غير موجودة">
+في توأم Flutter أعاد `Theme.of(context).extension<Brand>()` القيمة `null` حين لم يُسجَّل الـ extension، وتعود `context.appColors` في lnastaqim إلى `AppColors.light()` في هذه الحالة. أما الـ local في Compose الذي افتراضيه `error` فيفشل بصوت عالٍ. أيّ الفشلين تريد قرار تصميم وليس حقيقة تحسمها إحدى الأداتين.
+</Callout>
+
+### 8. أشرطة النظام ليست جزءًا من الـ theme
+
+تُظهر لقطة الـ scheme الداكنة أدناه شيئًا لا تفعله الـ theme. صار محتوى المعمل داكنًا، لكن الشريطين في الأعلى (خلف شريط الحالة) وفي الأسفل (خلف شريط الإيماءات) بقيا فاتحين. `MaterialTheme` ترسم الـ composables عندك ولا تضبط النافذة. للـ activity في المعمل theme نافذة فاتحة في XML، والمحتوى داخل safe-drawing padding، فما يظهر في هذين الشريطين هو، بحسب قراءتي، خلفية النافذة الفاتحة نفسها خلف أشرطة نظام شفافة (ساعة شريط الحالة بيضاء على ذلك الشريط الفاتح فيصعب رؤيتها). وتقول صفحة أشرطة النظام في وثائق Android إن التطبيق متى استهدف SDK 35 أو أحدث فُرضت edge-to-edge وصار شريط الحالة وشريط الإيماءات شفافين، وإن `enableEdgeToEdge` تجعل ذلك متوافقًا مع الإصدارات الأقدم؛ وSDK المستهدف في المعمل 36. لم أفحص النافذة لأتأكد من هذه القراءة. وعمل الـ insets يعود إلى C12. أما كود Flutter في lnastaqim فيضبط لون شريط الحالة في theme الـ app bar (`statusBarColor` في `AppTheme.build`) ويذكر `SystemChrome` أو `AnnotatedRegion` أو `SystemUiOverlayStyle` في 7 أسطر، وهذا جانب Flutter من العمل نفسه. <Verify />
+
+## شاهده
+
+<figure>
+	<img src={lightShot.src} width={lightShot.width} height={lightShot.height} alt="شاشة هاتف بعنوان Prayer times فيها بطاقة رمادية وبطاقة بيضاء مرتفعة وثلاثة أزرار (مملوء بنفسجي ومخفف ليلكي ومحدّد بخط) وشريحة وحاويتان ملونتان على خلفية ليلكية فاتحة." loading="lazy" />
+	<figcaption>الشاشة نفسها تحت الـ scheme الفاتحة الافتراضية (الخط الأساسي البنفسجي، محاكي API 37، الجزء العلوي من الشاشة).</figcaption>
+</figure>
+
+<figure>
+	<img src={darkShot.src} width={darkShot.width} height={darkShot.height} alt="شاشة Prayer times نفسها على خلفية سوداء تقريبًا مع بطاقة رمادية داكنة وزر مملوء ليلكي وحاويات داكنة؛ والشريطان في الأعلى والأسفل ما زالا فاتحين." loading="lazy" />
+	<figcaption>الـ scheme الداكنة الافتراضية: تغيّرت الـ scheme فقط ولم يتغيّر سطر واحد من الشاشة. انظر إلى الشريطين في الأعلى والأسفل: بقيا فاتحين (الخطوة 8).</figcaption>
+</figure>
+
+<figure>
+	<img src={dynamicShot.src} width={dynamicShot.width} height={dynamicShot.height} alt="الشاشة نفسها في الوضع الداكن بأدوار رمادية مائلة للأزرق: زر primary أزرق باهت وحاوية زرقاء رمادية وحاوية خطأ حمراء داكنة." loading="lazy" />
+	<figcaption>الـ dynamic color على المحاكي نفسه في الوضع الداكن: رمادي مائل للأزرق من خلفية المحاكي بدل البنفسجي الأساسي. كود الشاشة هو نفسه.</figcaption>
+</figure>
+
+<Mermaid
+	caption="كيف تصل قيمة الـ theme إلى المكوّن. دالة الـ theme عندك تبني الـ schemes مرة واحدة وتوفّرها؛ وكل مكوّن تحتها يقرأ أقرب قيمة موفَّرة، والـ theme المتداخلة تستبدلها لشجرتها الفرعية فقط."
+	chart={`flowchart TB
+    APP[Your theme function] --> CHOOSE{dark? dynamic? API 31+?}
+    CHOOSE --> SCHEME[ColorScheme]
+    APP --> TYPE[Typography]
+    APP --> SHAPE[Shapes]
+    APP --> BRAND[Your own locals, e.g. Brand]
+    SCHEME --> MT[MaterialTheme provides three CompositionLocals]
+    TYPE --> MT
+    SHAPE --> MT
+    MT --> COMP[Button, Card, Text read MaterialTheme.colorScheme and friends]
+    BRAND --> COMP
+    NEST[Nested MaterialTheme] --> COMP`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-theme', 'color-roles', 'seed-color-scheme', 'dynamic-color', 'type-scale', 'shape-scale', 'composition-local']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: only avoid_print infos in the test; run in widget tests): theme and extension"
+class Brand extends ThemeExtension<Brand> {
+  const Brand({required this.gold, required this.onGold});
+  final Color gold;
+  final Color onGold;
+  @override
+  Brand copyWith({Color? gold, Color? onGold}) => Brand(gold: gold ?? this.gold, onGold: onGold ?? this.onGold);
+  @override
+  Brand lerp(Brand? other, double t) => other == null
+      ? this
+      : Brand(gold: Color.lerp(gold, other.gold, t)!, onGold: Color.lerp(onGold, other.onGold, t)!);
+}
+
+ThemeData themeFor(Brightness b) => ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B6B4A), brightness: b),
+      extensions: const [Brand(gold: Color(0xFFD4AF37), onGold: Color(0xFF000000))],
+    );
+
+// reading: Theme.of(context).colorScheme.primary,  Theme.of(context).extension<Brand>()!
+// nested override: Theme(data: Theme.of(c).copyWith(colorScheme: ...), child: ...)
+```
+
+`ThemeData` واحدة تحمل كل شيء، و`Theme.of(context)` تشترك الـ widget في تغيّراتها: في التوأم بُني القارئ مرة، ثم مرة ثانية (بنائان في المجموع) بعد أن تحوّل سطوع المنصة إلى الداكن. وتعيد `extension<T>()` القيمة null حين لا يكون شيء مسجَّلًا.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the theme function and a local"
+setContent {
+    val dark = isSystemInDarkTheme()
+    val scheme = when {
+        dyn && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
+    MaterialTheme(colorScheme = scheme) {                    // typography and shapes: defaults
+        CompositionLocalProvider(LocalBrandStatic provides brand) {
+            Surface { Text("x", color = MaterialTheme.colorScheme.primary) }
+        }
+    }
+}
+```
+
+قيم التصميم مقسّمة إلى ثلاثة أنظمة وتُقرأ عبر `MaterialTheme.colorScheme` و`.typography` و`.shapes`. أما tokens الخاصة بك فهي data class مع local، كما في الخطوة 7.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct Brand { var gold: Color; var onGold: Color }
+
+private struct BrandKey: EnvironmentKey {
+    static let defaultValue = Brand(gold: .gray, onGold: .black)    // a default, no crash
+}
+extension EnvironmentValues {
+    var brand: Brand {
+        get { self[BrandKey.self] }
+        set { self[BrandKey.self] = newValue }
+    }
+}
+
+struct BrandBadge: View {
+    @Environment(\.brand) private var brand
+    @Environment(\.colorScheme) private var scheme            // like isSystemInDarkTheme()
+    var body: some View {
+        Text(scheme == .dark ? "dark" : "light").foregroundStyle(brand.onGold).background(brand.gold)
+    }
+}
+// provide or override for a subtree: BrandBadge().environment(\.brand, Brand(gold: .red, onGold: .white))
+```
+
+لا يوجد في SwiftUI شيء اسمه `MaterialTheme`: الألوان من قيم `Color` الدلالية وألوان الـ asset catalog، والنص من أنماط `Font` الدلالية، وtokens الخاصة بك تنتقل عبر الـ environment، وهو أقرب مقابل لـ CompositionLocal.
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="ThemeData واحدة تصير ثلاثة أنظمة">
+في Flutter تحمل `ThemeData` أيضًا theme لكل مكوّن (`elevatedButtonTheme` و`appBarTheme`)، و`AppTheme.build` في lnastaqim تملأ كثيرًا منها. وليس في Compose Material 3 حقيبة كهذه: تنسّق عبر الأنظمة الثلاثة وعبر وسائط كل مكوّن (`Button(colors = ButtonDefaults.buttonColors(...))`). توقّع أن تكتب composables صغيرة تغلّف الأنماط التي تضبطها component themes في Flutter اليوم.
+</Callout>
+
+<Callout type="pitfall" title="تغيير دور واحد ونسيان شركائه">
+ترك `lightColorScheme(primary = green)` الأدوار `onPrimary` والـ containers على الخط الأساسي البنفسجي، وقرن الإصدار الداكن `onPrimary` بنفسجيًا غامقًا بالأخضر (نسبة تباين نحو 2.0 بحساباتي). ولّد الـ scheme كاملة، أو غيّر الأدوار أزواجًا واختبر الوضعين.
+</Callout>
+
+<Callout type="gotcha" title="staticCompositionLocalOf يعيد تركيب كل ما تحته">
+أُعيد تركيب الـ bystander تحت `staticCompositionLocalOf` عند كل تغيير ولم يُعَد تحت `compositionLocalOf`. استعمل النوع الـ static للقيم التي لا تتغيّر عمليًا (theme تُختار مرة واحدة)، والنوع العادي للقيم التي تتغيّر والشاشة ظاهرة.
+</Callout>
+
+<Callout type="pitfall" title="local بلا افتراضي يرمي استثناءً">
+قراءة local لم يوفّره أحد أسقطت المعمل عند الإطلاق بـ `IllegalStateException`. وهذه طريقة جيدة لاكتشاف غلاف theme ناقص أثناء التطوير، وسيئة في شاشة تُستعمل أيضًا في الـ previews أو الاختبارات. اختر افتراضيًا مقصودًا.
+</Callout>
+
+<Callout type="tip" title="الـ dynamic color والعلامة التجارية">
+صار كود الشاشة نفسه رماديًا مائلًا للأزرق تحت dynamic color. إذا كانت ألوان علامتك جزءًا من المنتج فاحفظها في locals خاصة بك (مثل `Brand`) أو أطفئ dynamic color؛ ولا تدع خلفية الشاشة تعيد تلوين لمسة ذهبية.
+</Callout>
+
+<Callout type="verify" title="ما لم يُتحقَّق منه في هذا الدرس">
+ناتج Material Theme Builder (قرأت عن الأداة ولم أشغّلها)؛ سلوك `Typography` و`Shapes` حين تُستبدل بعض الأنماط فقط بما يتجاوز الافتراضي المعروض؛ هل يحرّك Compose الانتقال بين scheme؛ حزمة `dynamic_color` في Flutter (قرأت صفحتها ولم أشغّلها)؛ واجهات Material 3 Expressive التي تذكرها الوثائق؛ هل الشريطان الفاتحان خلف أشرطة النظام هما خلفية النافذة (قراءتي، ولم تُفحص النافذة)؛ الألوان الافتراضية على مستوى المكوّنات (`ButtonDefaults.buttonColors` وغيرها)؛ نقل `AppColors` كاملًا بـ 108 tokens (مخطط فقط)؛ سلوك SwiftUI (فُحص النوع ولم يُشغَّل).
+</Callout>
+
+<RepoSnapshot keys={['theme_setup', 'widget_tree_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ في المستودع. افتح `lib/config/theme/app_colors.dart` واقرأ الدالة `AppTheme.build`: ابحث عن استدعاء `ColorScheme(` واكتب أي أدواره يُملأ من أي tokens في `AppColors`. وعدّ القرّاء بنفسك: `grep -rn 'context.appColors' lib | wc -l` و`grep -rnE '(^|[^A-Za-z])Colors\.' lib | grep -v lib/config/theme | wc -l`. وللتوأم، في مشروع تجريبي (ليس المستودع) الصق الـ extension المسمّى `Brand` واطبع `ThemeData().colorScheme.primary` وscheme مبنية من seed داخل widget test.
+
+**Android**: استعمل مشروعك التجريبي من C9 (وليس مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف `androidx.compose.material3:material3` مع الـ BOM كما في C9، واكتب `MainActivity` تختار تجربة بـ extra في الـ intent (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp roles`، و`--ez dyn true` للـ dynamic color).
+2. دوّن قيمة الوضع الداكن الأصلية (`adb -s emulator-5554 shell cmd uimode night`). ثبّت بـ `adb -s emulator-5554 install -r` ونفّذ `logcat -c` وابدأ تجربة واقرأ الـ tag الخاص بك فقط.
+3. سجّل الأدوار تحت `lightColorScheme()` و`darkColorScheme()`، ثم تحت `lightColorScheme(primary = ...)`، ثم مع `dyn=true`. وقارن بجداول هذا الدرس.
+4. بدّل night mode بـ `cmd uimode night yes` ثم `no` واقرأ الـ log مرة أخرى؛ ثم أعد القيمة التي دوّنتها.
+5. أضف الـ locals المسمّاة `Brand` واقلب قيمة من زر. اعثر على إحداثيات الزر بـ `uiautomator dump` ثم `input tap x y`. قد يكون المحاكي بطيئًا: انتظر سطر الـ log بدل النوم، وأغلق نافذة «System UI isn't responding» إن ظهرت.
+6. أزل حزمة المعمل، وتأكد أن `adb -s emulator-5554 shell pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد أنه لا توجد عملية `qemu`. استعمل `-s emulator-5554` في كل أمر حتى لا يُلمس هاتف حقيقي أبدًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم SwiftUI ولاحظ أي جزء يقابل `MaterialTheme` (لا يوجد) وأيّ جزء يقابل CompositionLocal.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اقرأ الأدوار">
+من دون تشغيل أي شيء، أجب من جداول هذا الدرس: (أ) أي دور يحمل لون النص للمحتوى الموضوع على `primary`، وما قيمته الفاتحة والداكنة في المعمل؛ (ب) لماذا ليست `lightColorScheme(primary = green)` theme منتهية؛ (ج) أي استدعاء في Flutter يعطيك لوحة متسقة من لون واحد، وماذا يعطيك Compose بدلًا منه.
+
+<Criteria>
+- (أ) `onPrimary`: `#FFFFFF` في الفاتح و`#381E72` في الداكن تحت الـ schemes الافتراضية.
+- (ب) تغيّر `primary` وحده؛ وبقيت `onPrimary` والـ containers والأدوار الأخرى على الخط الأساسي، فلم تعد الأزواج متطابقة.
+- (ج) `ColorScheme.fromSeed`؛ ويعطيك Compose `lightColorScheme` و`darkColorScheme` بافتراضيات، وأداة Material Theme Builder، ودوال الألوان الديناميكية.
+- ذكرت أن هذه قراءة للمعمل وليست تشغيلًا لكودك.
+</Criteria>
+
+<Hint>انظر إلى الجدول الثالث: أي خانات لم تتغيّر حين تغيّر primary وحده؟</Hint>
+
+<Solution>
+(أ) `onPrimary`، قيمته `#FFFFFF` في الفاتح و`#381E72` في الداكن. (ب) لأن شركاء `primary` احتفظوا بقيمهم الأساسية: بقي `onPrimary` الداكن بنفسجيًا غامقًا فوق `primary` أخضر، ونسبة التباين نحو 2.0 بحسابات الدرس. (ج) `ColorScheme.fromSeed` في Flutter؛ وفي Compose دوال البناء بافتراضياتها، أو أداة Theme Builder، أو الـ schemes الديناميكية. لم أشغّل شيئًا لهذه الإجابة.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج ثلاث نتائج">
+في مشروعك التجريبي، أعد على محاكي: (1) القيم الافتراضية الفاتحة والداكنة للأدوار `primary` و`onPrimary` و`surface`؛ (2) الفرق بين `compositionLocalOf` و`staticCompositionLocalOf` بـ bystander يسجّل حين يُعاد تركيبه؛ (3) الانهيار الناتج عن قراءة local افتراضيه `error` ولا provider فوقه.
+
+<Criteria>
+- دوّنت الوضع الداكن قبل المعمل وتحققت منه بعده.
+- قيم أدوارك تطابق جدول هذا الدرس، أو شرحت الفرق (BOM مختلف مثلًا).
+- يُظهر الـ log أن الـ bystander يُعاد تركيبه تحت الـ local الـ static ولا يُعاد تحت العادي عند قلب القيمة.
+- التقطت نص `IllegalStateException` من logcat وسمّيت ملف أعلى إطار وسطره.
+- أزلت حزمة المعمل وأغلقت المحاكي وتأكدت أنه لا توجد عملية `qemu`.
+</Criteria>
+
+<Hint>ضع القارئ والـ bystander تحت providerين منفصلين؛ فإذا كان الـ localان في provider واحد أخفى الـ static الفرق.</Hint>
+
+<Solution>
+المتوقع من تشغيل هذا الدرس على API 37 مع Material 3 1.4.0: `primary` الفاتح `#6750A4` والداكن `#D0BCFF`، و`surface` `#FEF7FF` و`#141218`. بعد كل قلب سجّل `Reader(dynamic)` و`Reader(static)` معًا، وسجّل `Bystander(bystander-under-staticCompositionLocalOf)`، ولم يسجّل الـ bystander تحت `compositionLocalOf`. وطبع الانهيار `java.lang.IllegalStateException: No Brand provided (compositionLocalOf)`. قد تعطي إصدارات BOM مختلفة قيمًا افتراضية مختلفة، فقارن أولًا مع تشغيلك الأول.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل theme الـ lnastaqim على الورق">
+اقرأ `lib/config/theme/app_colors.dart` و`theme_context.dart` (للقراءة فقط). ارسم على الورق مقابلها في Compose: أي tokens من الـ 108 تقابل أدوار `ColorScheme` (كود Flutter يربط كثيرًا منها في `AppTheme.build`)، وأيها يبقى في data class خاصة بك اسمها `AppColors` توفَّر عبر local، وهل الـ local من نوع `compositionLocalOf` أم `staticCompositionLocalOf` ولماذا، وكيف يختار التفضيل ثلاثي القيم (النظام والفاتح والداكن) الـ scheme، وماذا ستفعل بألوان الـ seed القادمة من الخادم، وهل ستفعّل dynamic color.
+
+<Criteria>
+- ربطت خمسة أدوار على الأقل (مثل `primary` و`onPrimary` و`primaryContainer` و`surface` و`outline`) وسمّيت الـ tokens التي تبقى في كلاسك.
+- اخترت نوع الـ local وبرّرت اختيارك (هل تتغيّر اللوحة والشاشة مفتوحة؟).
+- كتبت المنطق المنطقي للتفضيل ثلاثي القيم وقلت أين يُخزَّن التفضيل (لا يُقرَّر في هذا الدرس).
+- أعطيت قرارًا بشأن dynamic color وسببه.
+- ذكرت ما لم تتحقق منه (لم يُترجَم شيء هنا ولم يُشغَّل).
+</Criteria>
+
+<Hint>ابدأ من استدعاء `ColorScheme(` في `AppTheme.build`: كل سطر هناك قرار ربط جاهز.</Hint>
+
+<Solution>
+لا توجد إجابة واحدة. مخطط سليم: الأدوار التي تملؤها `AppTheme.build` (primary وonPrimary والـ containers وsurface وonSurface وoutline وerror) تصير وسائط `lightColorScheme` و`darkColorScheme`؛ وبقية الـ tokens (ألوان المشغّل والأيقونات وخطوط النوافذ المنبثقة) تبقى في data class اسمها `AppColors` مع `staticCompositionLocalOf`، لأن اللوحة تتغيّر نادرًا (تبديل theme أو تحديث من الخادم، وكلاهما يعيد التركيب من دالة الـ theme). والتفضيل يعطي `val dark = when (pref) { System -> isSystemInDarkTheme(); Light -> false; Dark -> true }`. وتُطبَّق ألوان الـ seed من الخادم قبل بناء الـ schemes، كما تفعل `applyRemoteTheme` اليوم. ويبقى dynamic color مطفأً لأن العلامة كحلية وذهبية. لم يُترجَم شيء ولم يُشغَّل.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في المعمل، ماذا فعلت lightColorScheme(primary = Color(0xFF1B6B4A)) ببقية الأدوار؟"
+	options={['اشتقت لوحة خضراء متناسقة', 'تركتها على الخط الأساسي البنفسجي، ومنها onPrimary والـ containers', 'رمت خطأ', 'نسخت primary إلى كل دور']}
+	answer={1}
+	explain="الأدوار التي تمرّرها فقط هي التي تتغيّر. بقي onPrimary #FFFFFF في الفاتح و#381E72 في الداكن، وبقيت الـ containers بنفسجية."
+/>
+<Question
+	id="q2"
+	prompt="أي استدعاء في Flutter ليس له مقابل في صفحة وثائق Compose Material 3 التي قرأها هذا الدرس؟"
+	options={['Theme.of(context)', 'ColorScheme.fromSeed', 'ThemeData(brightness: ...)', 'Theme(data: ..., child: ...)']}
+	answer={1}
+	explain="في Compose Material 3 دوال بناء بافتراضيات، وأداة Material Theme Builder، وschemes ديناميكية، لكن لا دالة seed."
+/>
+<Question
+	id="q3"
+	prompt="بعد قلب القيمة، ماذا حدث للـ bystander تحت staticCompositionLocalOf وتحت compositionLocalOf؟"
+	options={['أُعيد تركيب الاثنين', 'أُعيد تركيبه تحت الـ static وتُخطّي تحت العادي', 'تُخطّي تحت الـ static وأُعيد تركيبه تحت العادي', 'لم يُعَد تركيب أي منهما']}
+	answer={1}
+	explain="تغيير local من نوع static يعيد تركيب كامل المحتوى الموفَّر؛ أما العادي فيُبطل القرّاء وحدهم."
+/>
+<Question
+	id="q4"
+	prompt="ماذا تحتاج dynamicLightColorScheme(context)، ومن أين جاءت قيمها في المعمل؟"
+	options={['Android 12 (API 31) أو أحدث؛ خلفية المحاكي', 'أي إصدار من Android؛ اتصال شبكة', 'Android 14 فقط؛ أيقونة التطبيق', 'Compose 2.0؛ XML الخاص بالـ theme']}
+	answer={0}
+	explain="تحرسها الوثائق بـ SDK_INT >= 31. وعلى محاكي API 37 أعطت قيمًا رمادية مائلة للأزرق مشتقة من الخلفية الافتراضية، وتختلف من جهاز إلى آخر."
+/>
+<Question
+	id="q5"
+	prompt="أبقت لقطة الـ scheme الداكنة شريطًا فاتحًا خلف شريط الحالة. ماذا يدل هذا؟"
+	options={['كسرت MaterialTheme النافذة', 'MaterialTheme ترسم المحتوى لا النافذة ولا أشرطة النظام', 'الوضع الداكن غير مدعوم على API 37', 'Flutter يفرض أشرطة فاتحة']}
+	answer={1}
+	explain="أظهر الشريطان خلفية النافذة الفاتحة نفسها. MaterialTheme ترسم المحتوى داخل النافذة لا النافذة (قراءتي للقطة؛ لم تُفحص النافذة)."
+/>
+<Question
+	id="q6"
+	prompt="أي زوج هو الأقرب لـ ThemeExtension المسمّى AppColors في lnastaqim؟"
+	options={['data class توفَّر عبر CompositionLocal', 'Cubit يحمل Color', 'string resource', 'Gradle version catalog']}
+	answer={0}
+	explain="الـ theme extension تحمل tokens إضافية في الشجرة. وفي Compose هي كلاسك مع local، كما أظهر مثال Brand."
+/>
+<Question
+	id="q7"
+	prompt="قراءة CompositionLocal يستدعي default factory فيها error(...)، ولا provider فوقها، فعلت ماذا في المعمل؟"
+	options={['أعادت null', 'أسقطت التطبيق بـ IllegalStateException', 'أعادت آخر قيمة', 'سجّلت تحذيرًا فقط']}
+	answer={1}
+	explain="أظهر logcat الاستثناء IllegalStateException برسالة الـ default factory."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Material Design 3 in Compose (Android)](https://developer.android.com/develop/ui/compose/designsystems/material3)
+- [Anatomy of a theme in Compose (Android)](https://developer.android.com/develop/ui/compose/designsystems/anatomy)
+- [Custom design systems in Compose (Android)](https://developer.android.com/develop/ui/compose/designsystems/custom)
+- [Locally scoped data with CompositionLocal (Android)](https://developer.android.com/develop/ui/compose/compositionlocal)
+- [Dynamic colors, Views guide (Android)](https://developer.android.com/develop/ui/views/theming/dynamic-colors)
+- [About system bar protection (Android)](https://developer.android.com/develop/ui/compose/system/system-bars)
+- [androidx.compose.material3 package reference (Android)](https://developer.android.com/reference/kotlin/androidx/compose/material3/package-summary)
+- [ThemeData (Flutter)](https://api.flutter.dev/flutter/material/ThemeData-class.html)
+- [ThemeExtension (Flutter)](https://api.flutter.dev/flutter/material/ThemeExtension-class.html)
+- [ColorScheme.fromSeed (Flutter)](https://api.flutter.dev/flutter/material/ColorScheme/ColorScheme.fromSeed.html)
+- [useMaterial3 (Flutter)](https://api.flutter.dev/flutter/material/ThemeData/useMaterial3.html)
+- [dynamic_color package (pub.dev)](https://pub.dev/packages/dynamic_color)
+- [EnvironmentKey (Apple)](https://developer.apple.com/documentation/swiftui/environmentkey)
+- [colorScheme (Apple)](https://developer.apple.com/documentation/swiftui/environmentvalues/colorscheme)
+- [Color (Apple)](https://developer.apple.com/documentation/swiftui/color)
+- [Font (Apple)](https://developer.apple.com/documentation/swiftui/font)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، يبدأ التطبيق الأصلي بدالة theme واحدة تختار الفاتح أو الداكن أو الديناميكي، وlocal واحد على طراز `AppColors` لـ tokens العلامة، وشاشات تقرأ الأدوار فقط. انقل الأدوار أزواجًا، واختبر الوضعين، واترك أشرطة النظام (C12) وتخزين التفضيل (C27) قرارين منفصلين.
+</FeedsInto>

@@ -46,7 +46,7 @@ for (const locale of ['ar', 'en'] as const) {
 for (const lesson of LESSONS) {
 	test(`code, diagrams and identifiers stay LTR on ar/${lesson}`, async ({ page }) => {
 		await page.goto(`/ar/${lesson}`);
-		if (await page.locator('.na-mermaid').count()) await page.waitForSelector('.na-mermaid[data-rendered="true"]');
+		if (await page.locator('.na-mermaid').count()) await page.waitForFunction(() => document.querySelectorAll('.na-mermaid').length > 0 && document.querySelectorAll('.na-mermaid:not([data-rendered="true"])').length === 0);
 		const dirs = await page.evaluate(() => {
 			const pick = (sel: string) => [...document.querySelectorAll(sel)].map((el) => getComputedStyle(el).direction);
 			return {
@@ -116,7 +116,7 @@ for (const width of [320, 390, 1280]) {
 				await page.goto(`/${locale}/${path}`);
 				await page.waitForLoadState('networkidle');
 				// Mermaid briefly adds a measuring element to <body> while it renders.
-				if (await page.locator('.na-mermaid').count()) await page.waitForSelector('.na-mermaid[data-rendered="true"]');
+				if (await page.locator('.na-mermaid').count()) await page.waitForFunction(() => document.querySelectorAll('.na-mermaid').length > 0 && document.querySelectorAll('.na-mermaid:not([data-rendered="true"])').length === 0);
 				const [scroll, client] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
 				expect(scroll, `/${locale}/${path}`).toBeLessThanOrEqual(client);
 			});

@@ -1,0 +1,623 @@
+---
+title: "Ktor وkotlinx.serialization"
+description: "كيف يحوّل تطبيق Android الـ JSON إلى كائنات Kotlin مكتوبة الأنواع والعكس: مكتبة kotlinx.serialization (إضافة للمترجم بلا build_runner) مع كائن Json صارم، وعميل Ktor بمحرّك OkHttp أو CIO وإضافات للتفاوض على المحتوى والمهل وإعادة المحاولة وتجديد التوكن والتسجيل، مع سجلات من تطبيق تجريبي على emulator حقيقي يكلّم خادمًا محليًا: ثلاثة عشر مدخلًا سيئًا يفكّكها Kotlin وjson_serializable وCodable، وهرم sealed بنوع مجهول، وجسم JSON يرفضه Ktor ويقبله Retrofit، ومحرّك CIO يتجاهل قاعدة النص الصريح، وإعادة محاولة تتغير بترتيب الإضافات، وتجديد توكن واحد لثلاثة طلبات متوازية، وتسعة اختبارات MockEngine."
+kind: lesson
+goal: "Mark a class @Serializable and configure a Json instance on purpose (ignoreUnknownKeys, coerceInputValues, explicitNulls, encodeDefaults, isLenient), predict which of thirteen bad JSON inputs fail in Kotlin, in json_serializable and in Codable, model a sealed hierarchy with a discriminator and a fallback, write a custom serializer, set up a Ktor client with ContentNegotiation, HttpTimeout, HttpRequestRetry, Auth and Logging in a safe order, choose between the OkHttp and CIO engines, tell a failed status from a body that does not parse, test the client with MockEngine, and map the lnastaqim hand-written fromJson models onto each piece."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/networking-retrofit-okhttp]
+status: stable
+appliesTo:
+  flutter: "Flutter 3.44.9 with Dart 3.12.2, json_annotation 4.12.0, json_serializable 6.15.2, freezed 3.2.5 with freezed_annotation 3.1.0, build_runner 2.15.1 and Dio 5.11.1 (the Dart twin ran with dart run in a scratch project outside the repo against the same local mock server; freezed 4.0.x needs Dart 3.13, so it was not used; the repo was only read)"
+  android: "Ktor 3.6.1 (ktor-client-okhttp, ktor-client-cio, content-negotiation, serialization-kotlinx-json, auth, logging, mock), kotlinx-serialization-json 1.12.0 with the Kotlin serialization compiler plugin 2.3.20, converter-kotlinx-serialization 3.0.0 with Retrofit 3.0.0, on the C22 toolchain: Gradle 9.7.1, Android Gradle plugin 9.2.1 (with android.builtInKotlin and android.newDsl set to false), JDK 21 and compileSdk 37; the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one file built and run as a command-line tool on a macOS 15 host with JSONDecoder, JSONEncoder and URLSession against the same local server (not on an iPhone, and not as an app)"
+verified_on: 2026-11-19
+concepts: [json-mapping, ktor-client-engine, content-negotiation, json-strictness, polymorphic-json, custom-serializer, ktor-plugin-order, ktor-bearer-refresh, parse-failure-model, mock-engine-test, shared-okhttp-client, http-timeouts, retry-backoff, log-redaction]
+feedsInto: [M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+kotlinx.serialization إضافة للمترجم (compiler plugin) تكتب لك أثناء بناء التطبيق كود تحويل JSON لكل class تعلّمه بـ `@Serializable`، وKtor عميل HTTP بلغة Kotlin يتكوّن من محرّك (engine) وإضافات (plugins) تركّبها بنفسك؛ والاثنان معًا يفعلان ما يفعله `Dio` مع `json_serializable` في Flutter، مع فرقين تتعلمهما أولًا: كائن `Json` صارم حتى ترخّيه أنت، وموضع الإضافة في قائمة `install` يغيّر ما تفعله.
+
+## لماذا وُجد، وتاريخ مختصر
+
+Retrofit وOkHttp (الدرس C22) ينقلان البايتات. يبقى من يحوّل البايتات إلى `Profile` والعكس، وفي Java كان ذلك بالـ reflection (التأمل في الـ class أثناء التشغيل): Gson وMoshi ينظران في الـ class وقت التشغيل. توثيق Kotlin يصف الطريق الآخر: عندما تضع `@Serializable` على class تولّد إضافة المترجم `KSerializer` له، فيوجد التحويل قبل أن يبدأ التطبيق، وتدعم المكتبات JVM وJavaScript وNative بإعلان اعتماد واحد. الصفحة نفسها تذكر JSON بوصفه الصيغة المستقرة الوحيدة؛ أما HOCON وProtocol Buffers وCBOR وProperties فمعلَّمة تجريبية.
+
+صفحة عميل Ktor تقول إنه متعدد المنصات: يعمل على JVM وAndroid وJavaScript وNative، وكل منصة تحتاج محرّكًا. على Android الخيارات هي OkHttp وAndroid (محرّك `HttpURLConnection`) وCIO، وهو محرّك Ktor نفسه المبني على الـ coroutines. إذا شاركت يومًا كود الشبكة مع iOS فهذا الزوج سبب تعلّمه: النموذج `@Serializable` نفسه وكود العميل نفسه يعملان على المنصتين بمحرّك مختلف تحتهما (محرّك iOS اسمه Darwin ويغلّف `NSURLSession`). لم أبنِ مشروع Kotlin Multiplatform، فهذا الجزء من التوثيق فقط. <Verify />
+
+في Flutter الزوج هو `json_serializable` (مولّد كود عبر `build_runner` كما تصفه pub.dev) و`Dio`. تطبيق lnastaqim لا يستخدم أيًّا منهما للـ JSON: نماذجه فيها دوال `fromJson` و`toJson` مكتوبة يدويًا. وفي iOS يولّد المترجم `Codable` تلقائيًا ويقوم `JSONDecoder` بالعمل.
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **الـ serializer (المُسلسِل)**: الكائن المولَّد الذي يعرف قراءة class واحد وكتابته. `@Serializable` تطلب من الإضافة أن تصنعه.
+- **كائن `Json`**: الكائن الذي يحمل الإعدادات (صارم أو متسامح). لا يتغير بعد إنشائه، فتبني واحدًا وتعيد استخدامه.
+- **المحرّك (engine)**: الجزء من عميل Ktor الذي يفتح الاتصال. العميل نفسه طبقة رقيقة.
+- **الإضافة (plugin)**: ميزة تضيفها بـ `install(...)` داخل كتلة العميل: التفاوض على المحتوى، المهل، إعادة المحاولة، المصادقة، التسجيل.
+- **الـ discriminator (حقل التمييز)**: حقل الـ JSON (اسمه `type` افتراضيًا) الذي يقول أي class فرعي هو هذا الكائن.
+
+### 1. المختبر
+
+تطبيق Android تجريبي واحد، ليس مستودعك أبدًا، بنكهتين (flavors) من مصدر واحد: `open` (فيها network security config تسمح بالنص الصريح إلى `10.0.2.2` فقط) و`strict` (بلا config، فالنص الصريح مغلق). اسم السيناريو يصل كـ intent extra ويطبع أسطرًا في Logcat مع الميلي ثانية منذ بدء التطبيق. الخادم هو mock الـ Python من C22 بعد توسيعه ببضعة مسارات (`/profile` يعيد إحدى عشرة صيغة من كائن JSON واحد، و`/events` متعدد الأنواع، و`/echo`، و`/ndjson` للبث). يعمل على جهاز التطوير والـ emulator يصله عبر `10.0.2.2`. التوكنات مصطنعة ولا شيء يغادر الجهاز. كان الـ emulator بطيئًا والجهاز مشغولًا، فاقرأ ترتيب الأحداث لا الأزمنة الدقيقة (أول استدعاء في كل سيناريو يتضمن تحميل الـ classes).
+
+الإصدارات، الأحدث بعمر 14 يومًا على الأقل في 2026-11-19: Ktor 3.6.1 (نُشر 2026-10-29)، وkotlinx-serialization-json 1.12.0 (2026-10-19؛ الإصدار 1.13.0 مؤرخ 2026-11-11 فكان حديثًا جدًا)، وإضافة Kotlin وإضافة المترجم للـ serialization بالإصدار 2.3.20، و`converter-kotlinx-serialization` 3.0.0 (إصدار Retrofit 3.0.0 نفسه). أدوات البناء هي نفسها في C22. تقرير الاعتمادات أظهر ثلاثة أمور مهمة: `ktor-client-okhttp` يسحب OkHttp 5.5.1 (الإصدار نفسه في C22، فمتطلب `compileSdk` 37 نفسه)، و`kotlinx-coroutines` انحلّت إلى 1.11.0 رغم أني أعلنت 1.10.2، و`kotlin-stdlib` انحلّت إلى 2.4.10 وهي أحدث من مترجم 2.3.20. نجح البناء مع ذلك؛ والـ version catalog أو الـ BOM هو الطريقة للسيطرة على هذا.
+
+```kotlin title="Lab: dependencies (build.gradle.kts, trimmed) and the plugin"
+plugins {
+    id("com.android.application"); id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.serialization")        // the compiler plugin, same version as Kotlin
+}
+dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
+    implementation("io.ktor:ktor-client-okhttp:3.6.1")      // or ktor-client-cio
+    implementation("io.ktor:ktor-client-content-negotiation:3.6.1")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.1")
+    implementation("io.ktor:ktor-client-auth:3.6.1"); implementation("io.ktor:ktor-client-logging:3.6.1")
+    implementation("com.squareup.retrofit2:converter-kotlinx-serialization:3.0.0")   // the Retrofit bridge
+    testImplementation("io.ktor:ktor-client-mock:3.6.1")
+}
+```
+
+### 2. نموذج، ومعنى "صارم"
+
+```kotlin title="Lab: the model (built and run)"
+@Serializable enum class Role { @SerialName("admin") ADMIN, @SerialName("user") USER }
+
+@Serializable
+data class Profile(
+    val id: Long, val name: String,
+    val nick: String = "none",               // a default: a missing key is fine
+    val age: Int,
+    val role: Role = Role.USER,
+    val tags: List<String> = emptyList(),
+)
+val p = Json.decodeFromString<Profile>(text)  // Json with no settings: the strict one
+```
+
+لا توجد `fromJson` تكتبها ولا `build_runner` تشغّله: الإضافة صنعت الـ serializer أثناء البناء، ونسيان `@Serializable` خطأ وقت البناء أو عند أول استخدام (طبع المختبر `Serializer for class 'Date' is not found. Please ensure that class is marked as '@Serializable'` لـ class بلا العلامة). ثم أطعمت المدخلات نفسها لثلاثة مفككات: Kotlin (`Json`، على الـ emulator) و`json_serializable` (Dart، بـ `dart run`) و`JSONDecoder` (Swift، على جهاز macOS). الـ `Profile` في Dart له الحقول والقيم الافتراضية نفسها؛ وفي Swift بلا قيم افتراضية (الـ struct لا يملك قيمة لمفتاح مفقود) فصار `nick` و`tags` اختياريين.
+
+```text title="Log: thirteen inputs, three decoders (OK = decoded, otherwise the exception)"
+input                              Kotlin Json (default)           Kotlin with a setting          Dart json_serializable          Swift JSONDecoder
+1  extra key "plan"                JsonDecodingException           OK with ignoreUnknownKeys      OK, key ignored                 OK, key ignored
+2  key missing, field has default  OK, default used                -                              OK, default used                OK if the field is optional
+3  key missing, no default         MissingFieldException           -                              TypeError ('Null' is not 'String')   DecodingError.keyNotFound
+4  null for a String, no default   JsonDecodingException           same, even with coerceInputValues   TypeError                  DecodingError.valueNotFound
+5  null for a String with default  JsonDecodingException           OK with coerceInputValues      OK, default used                OK if optional (nil)
+6  age as the string "41"          OK (!)                          -                              TypeError                       DecodingError.typeMismatch
+7  age as 41.0                     JsonDecodingException           -                              OK, 41                          OK, 41
+8  unknown enum value "owner"      SerializationException          OK with coerceInputValues      ArgumentError                   DecodingError.dataCorrupted
+9  trailing comma                  JsonDecodingException           OK with allowTrailingComma     FormatException                 OK on this macOS 15 host
+10 unquoted keys and strings       JsonDecodingException           OK with isLenient              FormatException                 dataCorrupted; OK with allowsJSON5
+11 empty body                      JsonDecodingException           -                              FormatException                 dataCorrupted
+12 HTML body                       JsonDecodingException           -                              FormatException                 dataCorrupted
+13 the error body {"error":...}    JsonDecodingException ("unknown key 'error'")   MissingFieldException with ignoreUnknownKeys   TypeError ('Null' is not 'num')   DecodingError.keyNotFound(id)
+```
+
+اقرأ الجدول بالصفوف لأن المفاجآت صفوف: الصف 1 هو الذي يكسر التطبيقات. يضيف الـ backend حقلًا فيتوقف `Json` الافتراضي في Kotlin عن فك الرد كله، بينما يكمل Dart وSwift؛ وتوثيق Kotlin يقول الشيء نفسه ("by default, unknown keys result in an error") ويعطي `ignoreUnknownKeys = true` علاجًا. الصف 4 يقول إن `coerceInputValues` لا تنقذ قيمة null ليس لها قيمة افتراضية: استدعاء المختبر مع تفعيل الخيار ظل يرمي، بينما null في حقل له قيمة افتراضية (الصف 5) صار القيمة الافتراضية. الصف 6 مفاجأة في الاتجاه المعاكس: `Json` الافتراضي في Kotlin قبل `"41"` لحقل `Int`، وهو ما ترفضه `json_serializable` و`Codable`. والصف 7 عكسه: رفض Kotlin القيمة `41.0` لـ `Int` وقبلتها الأداتان الأخريان. الصف 13 هو شكل أغلب الأعطال الحقيقية في التطبيق: أجاب الخادم بـ 404 مع كائن خطأ، وفكّ الكود الجسم على أنه نوع النجاح. أعطال Dart في الصفوف 3 و4 و6 و13 هي `TypeError`، وهي `Error` في Dart لا `Exception`، فيفوتها `catch (e) on Exception`. الصف 9 يحتاج تنبيهًا: اختبرت جهاز macOS 15 واحدًا ولم أفحص إصدارات نظام أخرى. <Verify />
+
+إعدادان آخران غيّرا ما يخرج على السلك في نصف الترميز من المختبر:
+
+```text title="Log: encoding (Profile with only id, name and age set)"
+Json                                          {"id":1,"name":"x","age":2}
+Json { encodeDefaults = true }                {"id":1,"name":"x","nick":"none","age":2,"role":"user","tags":[]}
+ProfileN(nick: String? = null), plain Json    {"id":1,"name":"x"}
+... with encodeDefaults                       {"id":1,"name":"x","nick":null}
+... with encodeDefaults and explicitNulls=false   {"id":1,"name":"x"}
+required nullable field missing: plain Json threw MissingFieldException; explicitNulls=false gave a = null
+```
+
+السطر الأول هو السلوك الافتراضي الذي تصفه صفحة Kotlin ("the JSON encoder omits default property values"). أما `toJson` المولَّدة في Dart فطبعت كل الحقول بما فيها `nick`. و`explicitNulls = false` غير متماثل كما تحذّر صفحة Kotlin: يغيّر الفك أيضًا، فيصبح الحقل القابل لـ null والمطلوب مسموحًا بغيابه. احتفظ بنسخة `Json` واحدة للتطبيق، وضعها في حاوية C21، وشاركها بين Ktor وRetrofit.
+
+### 3. الهرم المغلق (sealed) والـ serializers المخصصة
+
+```kotlin title="Lab: polymorphism and two custom serializers (built and run)"
+@Serializable sealed interface Event
+@Serializable @SerialName("message") data class Message(val id: Int, val text: String) : Event
+@Serializable @SerialName("call")    data class Call(val id: Int, val seconds: Int) : Event
+@Serializable data class UnknownEvent(val id: Int = -1) : Event
+
+val json = Json {
+    ignoreUnknownKeys = true
+    serializersModule = SerializersModule { polymorphic(Event::class) { defaultDeserializer { UnknownEvent.serializer() } } }
+}
+object EpochSeconds : KSerializer<Instant> { /* decodeLong -> Instant.ofEpochSecond, encodeLong back */ }
+object OneOrMany : JsonTransformingSerializer<List<String>>(ListSerializer(String.serializer())) {
+    override fun transformDeserialize(element: JsonElement) = if (element is JsonArray) element else JsonArray(listOf(element))
+}
+```
+
+```text title="Log: the type field and its failures"
+sealed list [{"type":"message",...},{"type":"call",...}]   OK [Message(id=1, text=hello), Call(id=2, seconds=30)]
+encode a Message as Event                                  {"type":"message","id":1,"text":"hi"}
+encode the same Message as Message                         {"id":1,"text":"hi"}         (no type: the base type is what adds it)
+unknown type "poll", plain Json                            JsonDecodingException: Serializer for subclass 'poll' is not found in the polymorphic scope of 'Event'
+unknown type "poll", defaultDeserializer + ignoreUnknownKeys   OK [UnknownEvent(id=3), Call(id=2, seconds=30)]
+no type field                                              JsonDecodingException: Class discriminator was missing and no default serializers were registered
+discriminator named "kind"                                 fails by default; OK with classDiscriminator = "kind"
+a subclass with a property called type                     JsonEncodingException: ... conflicts with JSON class discriminator 'type'
+epoch seconds in / out                                     Stamped(at=2023-11-14T22:13:20Z) / {"at":1700000000}
+"tags":"a" and "tags":["a","b"] through OneOrMany          Tagged(tags=[a]) / Tagged(tags=[a, b])
+```
+
+صفحة Kotlin عن تعدد الأشكال تسمّي هذا تعدد أشكال مغلقًا (closed polymorphism: النوع الأساسي `sealed` يضمن أن كل الأنواع الفرعية معروفة وقت البناء) وتقول إن مفتاح التمييز هو `type` افتراضيًا ويُغيَّر بـ `classDiscriminator`. والمختبر يُظهر ثمن الإغلاق: نوع جديد من الخادم يكسر التطبيق القديم ما لم تسجّل class افتراضيًا، وهذا قرار عن التوافق مع المستقبل لا تفصيلة. رسالتا الخطأ تستحقان القراءة مرة، فهما ما سترى في Logcat في يوم سيئ. في Dart استخدم التوأم union من `freezed` (`@Freezed(unionKey: 'type')`) ورمى `CheckedFromJsonException ... Invalid union type "poll"` للنوع المجهول و`Invalid union type "null"` للحقل المفقود؛ وSwift احتاج `init(from:)` مكتوبة يدويًا تفحص نص `type` وترمي `dataCorrupted` للنوع المجهول، لأن `Codable` لا يدعم الـ discriminator. الـ serializer المخصص هو جواب Kotlin لحقل واحد غريب: أعاد `JsonTransformingSerializer` كتابة عنصر JSON قبل الفك، وهنا تُعالَج واجهة ترسل أحيانًا نصًّا وأحيانًا قائمة (صفحة "transform JSON" في Kotlin تغطي هذا). كل ما في هذا القسم عمل على الـ emulator.
+
+### 4. عميل Ktor ومحرّكه
+
+```kotlin title="Lab: one client, two engines (built and run)"
+val client = HttpClient(OkHttp) {              // or HttpClient(CIO)
+    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+}
+val items: List<Item> = client.get("http://10.0.2.2:8099/items").body()
+```
+
+```text title="Log: the same two calls on each engine, open flavor, then the strict flavor"
+open:    OkHttp: engine=OkHttpEngine ... server saw headers=[Accept, Accept-Encoding, Connection, Host, User-Agent] UA=ktor-client Accept=application/json AE=gzip
+open:    CIO:    engine=CIOEngine    ... server saw headers=[Accept, Host, User-Agent]                                UA=ktor-client Accept=application/json AE=null
+strict:  OkHttp: THREW java.net.UnknownServiceException: CLEARTEXT communication to 10.0.2.2 not permitted by network security policy
+strict:  CIO:    engine=CIOEngine items=[Item(id=1, name=alpha), Item(id=2, name=beta)]
+```
+
+محرّكان بواجهة واحدة وثلاثة فروق ظهرت في تشغيل واحد. الأول: أرسل محرّك OkHttp الترويسة `Accept-Encoding: gzip` ولم يرسلها CIO. الثاني: عاد الاستدعاء على الـ thread الرئيسي بعد الـ suspend (سطر السجل `thread=main`)، فلا تلفّه بـ `Dispatchers.IO` كما في Retrofit. الثالث، وهو ما يجب أن تتذكره: في بناء `strict` الذي يغلق النص الصريح للتطبيق كله، رفض محرّك OkHttp الاستدعاء تمامًا كما في C22، و**أرسله محرّك CIO**. صفحة مرجع `NetworkSecurityPolicy` تشرح لماذا هذا مسموح: العلم يُحترم "على أساس أفضل جهد"، والمكدسات التي تأتي مع المنصة ترفض النص الصريح عند إغلاقه، والمكتبات الخارجية "يُشجَّع بقوة" أن تحترمه، ولا يُتوقع أن تحترمه واجهة `Socket` لأنها لا تعرف هل حركتها نص صريح. CIO يكتب على sockets عادية. والمختبر يُظهر معنى ذلك عمليًا: قاعدة أمان تضعها في `network_security_config.xml` (في lnastaqim النص الصريح مغلق في الأساس وست نطاقات بث مسموحة) تحمي محرّك OkHttp ولا تفعل شيئًا لـ CIO. على Android استخدم محرّك OkHttp ما لم يكن عندك سبب، ولا أدّعي سلوك CIO مع TLS: المختبر كان نصًا صريحًا فقط. <Verify />
+
+صفحة المحركات تضيف الجدول الذي يحسم الأمر لمشروع Kotlin Multiplatform: OkHttp وAndroid محرّكان لـ JVM وAndroid، وCIO يعمل أيضًا على Native وJavaScript، وDarwin هو محرّك iOS. وتذكر `preconfigured` لمحرّك OkHttp، ومنه جاءت آخر تجربة للمحركات: `OkHttpClient` واحد بـ application interceptor واحد أُعطي لـ Ktor وRetrofit معًا.
+
+```text title="Log: Ktor and Retrofit on one OkHttpClient; then an engine with its own interceptor"
+OK-INTERCEPTOR GET /items        (Ktor, preconfigured = ok)         server: client_port=59197
+OK-INTERCEPTOR GET /items        (Retrofit, .client(ok))            server: client_port=59197
+OK-INTERCEPTOR GET /items        (Ktor again)                       server: client_port=59197
+ENGINE-INTERCEPTOR /items        (a second engine with addInterceptor)   server: client_port=59207
+```
+
+العميل نفسه يعني الاتصال نفسه (ثلاثة طلبات على منفذ عميل واحد) والـ interceptor نفسه والـ pool نفسه. هذا مسار الانتقال لتطبيق عنده Retrofit بالفعل: المكتبتان تعيشان جنبًا إلى جنب على `OkHttpClient` واحد، وقواعد OkHttp من C22 (المهل والـ cache والنص الصريح والـ authenticator) تسري على الاثنتين.
+
+### 5. ContentNegotiation: من يقرر أنه JSON
+
+```text title="Log: eleven responses through client.get(...).body<Profile>() with Json (plain settings)"
+ok                                  Profile(id=7, name=Layla, nick=lay, age=41, role=ADMIN, tags=[a, b])
+extra key                           JsonConvertException: Illegal input: Unexpected JSON token ... unknown key 'plan'
+missing required                    JsonConvertException: Illegal input: Field 'name' is required ...
+unknown enum                        JsonConvertException: Illegal input: Role does not contain element with name 'owner'
+HTML with status 200                NoTransformationFoundException: Expected response body of the type 'class Profile' but was ...
+JSON body labelled text/plain       NoTransformationFoundException (the same)
+empty body, status 200              JsonConvertException: Expected start of the object '{', but had 'EOF' instead
+404 + {"error":...}, default        JsonConvertException ("unknown key 'error'")   <- the parser ran on the error body
+404, expectSuccess = true           ClientRequestException: ... 404 Not Found. Text: "{...}"   (response.body<ApiError>() still readable)
+extra key, ignoreUnknownKeys + coerceInputValues   Profile(...)       unknown enum -> role=USER
+```
+
+الإضافة تضع `Accept: application/json` على الطلب (رآه الخادم)، وفي طريق العودة تفك الجسم فقط إذا كان `Content-Type` للرد من الأنواع التي سجّلتها. وهذا أنتج أحدّ فرق في المختبر: جسم JSON سليم تمامًا بترويسة `text/plain` جعل Ktor يرمي `NoTransformationFoundException`، بينما فكّه مبدّل Retrofit (القسم التالي) أو أعادته Dio (كنص) وURLSession. README الخاص بـ Dio يقول إنه يحلل الرد كـ JSON "when the content-type of response is" JSON، والتوأم أكّد من الجهة الأخرى: بقيت `data` نصًّا للجسم `text/plain` وللـ HTML. أصلح ترويسة الخادم، لأن عميلًا يتسامح مع نوع محتوى خاطئ يخفي خللًا.
+
+أنواع الاستثناءات أهم من رسائلها. فشل التحليل ليس `IOException`: الـ `JsonConvertException` هو `ContentConvertException` وهو `Exception`؛ و`NoTransformationFoundException` هو `UnsupportedOperationException`؛ و`ClientRequestException`، الذي لا يُرمى إلا إذا فعّلت `expectSuccess`، هو `IllegalStateException`. فـ `catch (e: IOException)` المقصود به "فشلت الشبكة" يفوّت كل هذه، ومحوّل أخطاء lnastaqim (`NetworkExceptions.getDioException` الذي يعرف أنواع `DioException` فقط) ليس عنده حالة لجسم لا يُحلَّل. وKtor لا يرمي افتراضيًا لـ 404 بل يسلّمك الرد، فيعمل التعبير `body<Profile>()` على JSON الخطأ، وهذا الصف 13 من الجدول في استدعاء حقيقي. استخدم `expectSuccess = true` (أو افحص `response.status` أولًا) لكي يعمل التحليل على النجاح فقط. <Verify />
+
+وللإرسال صورة مقابلة:
+
+```text title="Log: sending a Profile"
+POST with contentType(Json) and json()            server saw {"id":1,"name":"x","nick":"none","age":2,"role":"user","tags":[]}
+POST without contentType                          IllegalStateException: Fail to prepare request body for sending ...
+POST of the same object with json(Json { encodeDefaults = true })   the same body
+POST of mapOf("a" to 1)                           server saw {"a":1}
+the default Json instance behind json():          encodeDefaults=true isLenient=true ignoreUnknownKeys=false coerceInputValues=false explicitNulls=true
+json() with no arguments, decoding:               "age":"41" OK, unquoted keys and strings OK, extra key and trailing comma still throw
+```
+
+السطران الأخيران فخ لمن قرأ الجدول أعلاه: `json()` بلا معاملات لا تستخدم `Json` العادي. طبع المختبر إعداداتها: `encodeDefaults` و`isLenient` مفعّلان، فالجسم الذي ذهب إلى الخادم حمل كل الحقول الافتراضية وفُكّ مدخل بلا علامات اقتباس. إذا أردت سلوك القسم 2 فمرّر `Json` الخاص بك إلى `json(...)`. توأم Dio: استدعاء `dio.post('echo', data: aProfileObject)` لم يفشل أبدًا. أرسل `toString()` للكائن بلا content type واستلم الخادم `Profile(id: 1, ...)`؛ أما `Map` فأنتج JSON سليمًا. في Ktor ومبدّل Retrofit غياب نوع المحتوى أو نوع غير معروف خطأ صريح.
+
+### 6. المهل، وإعادة المحاولة، والمصادقة، والتسجيل
+
+```text title="Log: HttpTimeout on both engines (1 s socket / request, or 1 s connect), server sleeps 3 s"
+OkHttp socketTimeout 1s, /slow?ms=3000     SocketTimeoutException: Socket timeout has expired [...socket_timeout=1000] ms
+OkHttp requestTimeout 1s                   HttpRequestTimeoutException: Request timeout has expired [... request_timeout=1000 ms]
+OkHttp drip 5 x 700 ms (3.7 s), socketTimeout 1s    status=200   (no exception: each gap is shorter than 1 s)
+OkHttp drip 5 x 700 ms, requestTimeout 2s           HttpRequestTimeoutException after 2059 ms
+OkHttp connect to a port nobody listens on          ConnectException: Failed to connect to /10.0.2.2:8098 in 187 ms
+CIO    (the same five)                              the same exception classes; connect: ConnectException: Connection refused in 144 ms
+no HttpTimeout installed, a 3 s call                waits and returns 200
+```
+
+`HttpTimeout` فيها ساعات C22 الثلاث بأسماء جديدة: `requestTimeoutMillis` (الاستدعاء كله) و`connectTimeoutMillis` و`socketTimeoutMillis` (الفجوة بين الحزم). حالة التقطير (drip) تكرر نتيجة C22 مع Ktor: مهلة الـ socket لا تحدّ ردًّا يتقاطر، ومهلة الطلب وحدها تفعل. صفحة Ktor تقول إن الإضافة ترمي `HttpRequestTimeoutException` أو `ConnectTimeoutException` أو `SocketTimeoutException` وتسرد محركات فيها ثغرات (Darwin بلا مهلة اتصال مثلًا، ولا ثغرة تخص OkHttp أو CIO). لم أجعل محاولة اتصال تنتهي مهلتها (الاتصال المرفوض يفشل فورًا كما في C22)، فصنف `ConnectTimeoutException` لم يُشاهد. <Verify />
+
+```text title="Log: HttpRequestRetry (server /flaky answers 503 with Retry-After: 1 the first time)"
+retryOnServerErrors + exponentialDelay         200 {"attempt": 2} in 3203 ms     (the first call of the app: includes class loading)
+delayMillis(respectRetryAfterHeader = true) { 100 }    200 in 2090 ms
+delayMillis(respectRetryAfterHeader = false) { 100 }   200 in 705 ms
+no plugin                                      503 {"error": "busy"}
+a POST through retryOnServerErrors             the server saw the POST twice, the second got 200
+timeouts + retry, retry installed FIRST (retryOnException(retryOnTimeout = true))   3 requests reached the server, then HttpRequestTimeoutException (3166 ms)
+timeouts + retry, HttpTimeout installed FIRST   1 request reached the server, HttpRequestTimeoutException (1603 ms)
+```
+
+أربع نتائج. افتراضيًا تحترم الإضافة `Retry-After`: مع `respectRetryAfterHeader = true` كان التأخير أطول بنحو ثانية منه مع `false` (2090 مقابل 705 ميلي ثانية على emulator مشغول، فاقرأ الفرق لا الأرقام). وأعادت الإضافة محاولة **POST**: عدّه الخادم مرتين، وهذا خلل دفع مزدوج إذا لم يكن الخادم idempotent (درس `api-design-auth-pagination` يغطي المفاتيح). وترتيب استدعاءات `install` حسم هل تُعاد محاولة المهل أصلًا: صفحة Ktor عن إعادة المحاولة تقول ركّب `HttpRequestRetry` قبل `HttpTimeout`، والمختبر يُظهر الأثر (ثلاثة طلبات مقابل واحد). والصفحة تقول أيضًا إن Ktor لا يعيد المحاولة افتراضيًا عند أخطاء الشبكة أو الخادم، وهذا ما يؤكده سطر "no plugin".
+
+```text title="Log: Auth with a bearer provider (token expired on the server; fake tokens)"
+1 call after the token expired                results=[200]            refresh calls=1   server: 1 x 401, 1 x 200
+3 parallel calls after the token expired      results=[200, 200, 200]  refresh calls=1   server: 3 x 401, 3 x 200
+an endpoint that always answers 401           results=[401]            refresh calls=1   server: 2 x 401
+```
+
+هذه مشكلة الـ Authenticator في C22 محلولة داخل المكتبة. صفحة Ktor تقول إنه عندما تفشل طلبات عدة بـ 401 معًا يجدّد العميل مرة واحدة: الطلب الأول يشغّل `refreshTokens` والباقي ينتظر ويُعاد، وإن Ktor يرسل بيانات الاعتماد بعد 401 فقط ما لم تضف `sendWithoutRequest`. وقد وافق المختبر على كل ذلك: ثلاثة طلبات متوازية سبّبت تجديدًا واحدًا، والمسار الذي يرد دائمًا بـ 401 سبّب تجديدًا واحدًا ثم 401 أخيرًا، لا حلقة الـ 21 تجديدًا التي أنتجها `Authenticator` الخام في OkHttp بلا حارس. علّم طلب التجديد بـ `markAsRefreshTokenRequest()` كي لا يشغّل نفسه. والواجهة نفسها اسمها `Authenticator` في OkHttp و interceptor تكتبه بنفسك في Dio. <Verify />
+
+```text title="Log: Logging plugin with a custom Logger (fake token)"
+level HEADERS            REQUEST: .../secure | -> Accept: application/json | -> Authorization: Bearer fake-token-1
+level HEADERS + sanitizeHeader { it == HttpHeaders.Authorization }   -> Authorization: ***
+level BODY               REQUEST ... BODY START | | BODY END       RESPONSE ... BODY START | {"secret": "fake-data"} | BODY END    (no headers at all)
+```
+
+طبع `LogLevel.HEADERS` ترويسة Authorization كاملة واستبدلتها `sanitizeHeader` بثلاث نجوم. وطبع `LogLevel.BODY` الأجسام بلا ترويسات (تحتاج `ALL` للاثنين، ولم أشغّله). صفحة Ktor عن التسجيل تقول إنه على Android يُستخدم SLF4J Android مع المسجّل الافتراضي؛ أنا استخدمت `Logger` مخصصًا يكتب في Logcat ولم أشغّل `Logger.DEFAULT`. والقاعدة نفسها كما في C22: بناء الإصدار لا يسجّل شيئًا. <Verify />
+
+### 7. البث والإلغاء
+
+```text title="Log: a chunked response read line by line, then cancelled mid-stream"
+headers arrived at 980 ms, status=200 type=application/x-ndjson
+line at 1258 ms: Line(n=0, msg=line0)      line at 1279 ms: Line(n=1 ...)      line at 1279 ms: Line(n=2 ...)   <- three lines at once: emulator batching
+cancelling at 1300 ms  ->  JobCancellationException, job.isCancelled=true
+server: ndjson sent line2, line3, then "client went away: BrokenPipeError" (about 1.6 s after the cancel)
+a plain call cancelled at 500 ms             JobCancellationException; the 3 s handler on the server kept sleeping
+```
+
+`prepareGet(...).execute { response -> ... }` تسلّمك قناة، و`readUTF8Line()` يعطي سطرًا، و`Json.decodeFromString<Line>(line)` يحلله، فواجهة بث أسطر JSON لا تحتاج مكتبة إضافية. إلغاء الـ coroutine ألغى الطلب، وهي الخاصية نفسها مع Retrofit في C22، بينما لا يملكها `Future` في Dart. عرف الخادم بموت العميل عند كتابته التالية لا عند الإلغاء. لم أشغّل تنزيلًا كبيرًا، فلا أدّعي شيئًا عن الذاكرة أو السرعة. <Verify />
+
+### 8. Retrofit مع kotlinx.serialization، والاختبارات
+
+```text title="Log: Retrofit with converter-kotlinx-serialization on the same server"
+profile ok                         Profile(...)
+extra key, plain Json              kotlinx.serialization.json.JsonDecodingException (isIOException=false), thrown from the suspend call on thread main
+missing required field             kotlinx.serialization.MissingFieldException (isIOException=false)
+HTML body / empty body             JsonDecodingException
+JSON body labelled text/plain      Profile(...)   <- Retrofit's converter does not look at the response content type
+404 with the body type             retrofit2.HttpException: HTTP 404 Not Found
+Response<T> over a body that does not parse   MissingFieldException (a Response does not protect you from a parse failure)
+```
+
+`asConverterFactory(MediaType)` هي طريقة حصول Retrofit على `Json` (README الخاص به يُظهر هذا الاستدعاء بالضبط ويقول إن الـ media type يُستخدم كـ `Content-Type` للطلب). كل ما قاله C22 عن Retrofit ما زال صحيحًا. وإضافتان من المختبر: استثناءات الـ serialization تخرج من دالة الـ suspend خامًا وليست `IOException`، والـ `Response<T>` يمنع رمي الحالة السيئة لكنه لا يمنع الجسم السيئ. ويمكن أن يخدم كائن `Json` نفسه المكتبتين.
+
+```text title="Log: nine MockEngine tests on the JVM (all passed; the TEST lines are the tests' own prints)"
+accept header sent: application/json                     500 + expectSuccess -> ServerResponseException status=500
+404 without expectSuccess -> status=404 body=ApiError(error=not_found, ...)    text/plain body -> NoTransformationFoundException
+retry -> status=200 requests=2                            bearer -> status=200 refreshes=1 auth headers=[/secure:Bearer t1, /refresh:null, /secure:Bearer t2]
+request body: {"id":1,"name":"x","nick":"none","age":2,"role":"user","tags":[]} content-type=application/json    (json())
+request body with json(Json): {"id":1,"name":"x","age":2}                       plus a plain encode/decode round trip
+```
+
+يستبدل `MockEngine` الشبكة تحت العميل ويُبقي كل الإضافات: الاختبارات أعلاه تمرّن `ContentNegotiation` و`HttpRequestRetry` و`Auth` وتقرأ `engine.requestHistory`، وهو ما تصفه صفحة الاختبار في Ktor. لا حاجة لـ emulator ولا لخادم mock، وHilt أو Koin من C21 يحقن `HttpClient` نفسه في الـ repository.
+
+### 9. ربط عادات lnastaqim
+
+- الـ 16 constructor من نوع `fromJson` المكتوبة يدويًا و27 دالة `toJson` تصبح data classes بعلامة `@Serializable` وبلا جسم. وما يضيع هو ما يُزال: صبّات `json['key'] as String` (33 سطرًا) والقيم الاحتياطية `?? default` (38 سطرًا) تصبح قيمًا افتراضية في Kotlin، ويفشل الحقل المفقود بصوت عالٍ في مكان واحد بدل `TypeError` حيث يُستخدم النموذج.
+- قرّر الصرامة مرة واحدة. نماذج lnastaqim اليدوية متسامحة (المفتاح المفقود `null`). و`Json` مع `ignoreUnknownKeys = true` و`coerceInputValues = true` أقرب مطابقة، و`explicitNulls = false` يطابق عادة أن `json['x']` تعيد `null`. لا تنسخ بالعمى: الفك الصارم يجد الأخطاء. <Verify />
+- الـ class الوحيد من freezed في التطبيق، `NetworkExceptions`، نوع أخطاء لا نموذج JSON، ويصبح `sealed interface` بلا serialization. ومحولات Hive التسعة (`.g.dart`) تخزين محلي لا JSON، وتحل Room (درس لاحق) محلها.
+- `jsonDecode` و`jsonEncode` (16 و9 أسطر في 12 ملفًا) تصبح `Json.decodeFromString` و`encodeToString`؛ ودوال حمولة الإشعارات أول المرشحين لأنها صغيرة.
+- تحويل الأخطاء يأخذ فرعًا إضافيًا. اليوم يحوّل `getDioException` أنواع `DioException` والحالات. نسخة Android تحتاج `HttpException` أو `ClientRequestException` للحالة، و`IOException` للنقل، و`SerializationException` و`JsonConvertException` و`NoTransformationFoundException` للجسم السيئ، مع إعادة رمي `CancellationException`.
+- جانب Android اليوم بلا أي إشارة إلى Ktor أو kotlinx.serialization، فهذه إضافة لا ترحيل. وإذا انتقل التطبيق إلى Retrofit أولًا (C22) فـ converter-kotlinx-serialization هو المبدّل المناسب، ويمكن أن يأتي Ktor لاحقًا على `OkHttpClient` نفسه.
+
+## شاهده
+
+<Mermaid
+	caption="استدعاء Ktor واحد مع ContentNegotiation وإعادة المحاولة. الإضافات تلفّ المحرّك، وخطوة الفك هي المكان الذي يتحول فيه جسم لا يطابق إلى استثناء."
+	chart={`sequenceDiagram
+    participant C as Coroutine (main)
+    participant P as Plugins (Retry, Auth, ContentNegotiation)
+    participant E as Engine (OkHttp or CIO)
+    participant S as Server
+    C->>P: client.get(url).body of Profile
+    P->>E: request with Accept: application/json
+    E->>S: GET /profile
+    S-->>E: 200 and a JSON body
+    E-->>P: response
+    P->>P: Content-Type matches? then Json.decodeFromString
+    P-->>C: Profile, or JsonConvertException, or NoTransformationFoundException
+    Note over P,E: 503 and Retry-After: the retry plugin sends the request again, 401: Auth refreshes once`}
+/>
+
+<Mermaid
+	caption="أين يظهر كل فشل وما هو. الأولان فقط IOException أو HttpException، والثلاثة الأخيرة هي ما يفوته catch لـ IOException."
+	chart={`flowchart TD
+    A["client call"] --> B{"connection works?"}
+    B -- no --> B1["ConnectException, SocketTimeoutException (an IOException)"]
+    B -- yes --> C{"status 2xx?"}
+    C -- no --> C1["Retrofit HttpException, Ktor ClientRequestException or ServerResponseException (with expectSuccess)"]
+    C -- yes --> D{"Content-Type is JSON?"}
+    D -- no --> D1["Ktor NoTransformationFoundException"]
+    D -- yes --> E{"body matches the class?"}
+    E -- no --> E1["SerializationException, or Ktor JsonConvertException"]
+    E -- yes --> F["your object"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['json-mapping', 'ktor-client-engine', 'content-negotiation', 'json-strictness', 'polymorphic-json', 'custom-serializer', 'ktor-plugin-order', 'ktor-bearer-refresh', 'parse-failure-model', 'mock-engine-test', 'shared-okhttp-client']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (dart run in a scratch project outside the repo: json_serializable 6.15.2, freezed 3.2.5, Dio 5.11.1)"
+@JsonSerializable()
+class Profile {
+  final int id; final String name; final String nick; final int age; final Role role; final List<String> tags;
+  Profile({required this.id, required this.name, this.nick = 'none', required this.age, this.role = Role.user, this.tags = const []});
+  factory Profile.fromJson(Map<String, dynamic> json) => _$ProfileFromJson(json);
+  Map<String, dynamic> toJson() => _$ProfileToJson(this);
+}
+@Freezed(unionKey: 'type', unionValueCase: FreezedUnionCase.none)
+sealed class Event with _$Event {
+  @FreezedUnionValue('message') const factory Event.message({required int id, required String text}) = MessageEvent;
+  @FreezedUnionValue('call')    const factory Event.call({required int id, required int seconds}) = CallEvent;
+  factory Event.fromJson(Map<String, dynamic> json) => _$EventFromJson(json);
+}
+// dart run build_runner build   <- the step the Kotlin plugin does during the normal build
+```
+
+```text title="Dart twin log (the rows of the table above, plus Dio)"
+extra key plan: OK (ignored);  with disallowUnrecognizedKeys: UnrecognizedKeysException: Unrecognized keys: [plan]
+missing name: _TypeError (Error): type 'Null' is not a subtype of type 'String' in type cast
+nick null: OK, default 'none';   age "41": _TypeError;   age 41.0: OK, 41
+role owner: ArgumentError: `owner` is not one of the supported values: admin, user;   with unknownEnumValue: OK
+union: unknown type "poll" and a missing type: CheckedFromJsonException ... Invalid union type "poll"! / "null"!
+dio GET plainjson (JSON labelled text/plain): data is String;  dio GET profile?v=html: data is String;  empty body: data is Null
+dio POST of a Map: server saw application/json {...};  dio POST of the object itself: status 200, content type null, body "Profile(id: 1, ...)"
+```
+
+أعطى `dart analyze` على التوأم "no issues" بعد أن توقفت عن توليد `toJson` حيث لا تُستخدم. الكود المولَّد خطوة بناء يجب أن تتذكرها (`build_runner`) وتلتزم بها أو تعيد توليدها؛ أما في Kotlin فتعمل الإضافة داخل بناء Gradle العادي. ولا ترتيب إضافات في Dio ولا اختيار محرّك مررت به: النقل `dart:io` ما لم تبدّل الـ adapter، ولم أفعل. و`freezed` 4.0.x يحتاج Dart 3.13، فاستخدم التوأم 3.2.5. <Verify />
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): a client with the plugins in a safe order, condensed"
+val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }      // one instance for the app
+val client = HttpClient(OkHttp) {
+    install(HttpRequestRetry) { retryOnServerErrors(maxRetries = 2); retryOnException(maxRetries = 2, retryOnTimeout = true); exponentialDelay() }
+    install(HttpTimeout) { requestTimeoutMillis = 15_000; connectTimeoutMillis = 5_000; socketTimeoutMillis = 10_000 }
+    install(ContentNegotiation) { json(json) }
+    install(Auth) { bearer { loadTokens { tokens.load() }; refreshTokens { tokens.refresh(client) } } }
+    install(Logging) { level = if (BuildConfig.DEBUG) LogLevel.HEADERS else LogLevel.NONE; sanitizeHeader { it == HttpHeaders.Authorization } }
+    expectSuccess = true                                                   // 4xx and 5xx throw, the parser runs on success only
+}
+suspend fun profile(): Profile = client.get("https://example.com/profile").body()
+```
+
+كل إضافة عملت في المختبر في سيناريو خاص بها. أما هذه التركيبة، بإعادة المحاولة أولًا ثم المهلة وكلها مع `expectSuccess`، فلم تُشغَّل كعميل واحد. ومفتاح `BuildConfig.DEBUG` رسم مني وليس من المختبر. إعداد إعادة المحاولة هذا يعيد POST أيضًا: اضبطه لكل طلب إذا كانت عندك كتابات بلا idempotency key. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc, built and run as a command-line tool on macOS 15; also type-checked in Swift 6 mode)"
+struct Profile: Codable { var id: Int64; var name: String; var nick: String?; var age: Int; var role: Role; var tags: [String]? }
+let d = JSONDecoder()                                   // d.allowsJSON5 = true  accepts unquoted keys
+let p = try d.decode(Profile.self, from: data)          // throws DecodingError: keyNotFound, valueNotFound, typeMismatch, dataCorrupted
+enum Event: Decodable { /* init(from:) switches on a "type" string and throws dataCorrupted for an unknown one */ }
+```
+
+```text title="Swift twin log (macOS 15 host, not an iPhone)"
+extra key: OK (ignored)      missing name: DecodingError.keyNotFound(name)      name null: valueNotFound(String) at name
+age "41": typeMismatch(Int) at age      age 41.0: OK, 41      role owner: dataCorrupted: Cannot initialize Role from invalid String value owner
+trailing comma: OK on this host      unquoted keys: dataCorrupted: The given data was not valid JSON.; with allowsJSON5: OK
+encode with nick nil: {"age":2,"id":1,"name":"x","role":"user"}   (a nil optional is left out)
+unknown event type: dataCorrupted: unknown event type poll;  no type: keyNotFound(type)
+URLSession: profile?v=missing_req: status=200 then DecodingError.keyNotFound(name);  plainjson (text/plain): decoded fine
+```
+
+التحويل يولّده المترجم والصرامة ثابتة في معظمها: تغيّرها بخصائص اختيارية أو `init(from:)` مخصصة أو `keyDecodingStrategy` (فكّت `convertFromSnakeCase` المفتاح `first_name`؛ وبدونها رمى المفتاح نفسه `keyNotFound(firstName)`)، لا بكائن إعدادات. ولا دعم للـ discriminator، فنوع متعدد الأشكال يعني فاكًّا مكتوبًا يدويًا. التوأم لم يلمس App Transport Security (أداة سطر أوامر) ولا جهازًا حقيقيًا. <Verify />
+
+</TabItem>
+</Tabs>
+
+## أخطاء شائعة لمطوّر Flutter
+
+<Callout type="gotcha" title="مفتاح مجهول يكسر الرد كله في Kotlin وحدها">
+رمى `Json` الافتراضي `Encountered an unknown key 'plan'` حيث تجاهل json_serializable وCodable المفتاح. عندما يضيف الـ backend حقلًا يتوقف تطبيق قديم بـ `Json` صارم عن العمل. فعّل `ignoreUnknownKeys = true` للردود (وأبقِ الصرامة لتخزينك أنت)، وأضف `coerceInputValues = true` إذا كانت الـ enums قد تكبر. وتذكر أن `coerceInputValues` لا تصلح null بلا قيمة افتراضية (الصف 4 من الجدول).
+</Callout>
+
+<Callout type="pitfall" title="json() بلا معاملات ليس الـ Json الذي اختبرته">
+النسخة الافتراضية في Ktor فيها `encodeDefaults` و`isLenient` مفعّلان: أرسل المختبر كل الحقول الافتراضية إلى الخادم وفكّ رقمًا بين علامتي اقتباس ومفاتيح بلا اقتباس يرفضها `Json` العادي. مرّر `Json` الخاص بك إلى `json(...)` ليأتي الإعداد من مكان واحد، واستخدم النسخة نفسها في Retrofit.
+</Callout>
+
+<Callout type="pitfall" title="الـ 404 يُحلَّل كنوع النجاح ما لم توقفه">
+Ktor لا يرمي لـ 4xx أو 5xx افتراضيًا، فعمل `body<Profile>()` على `{"error":"not_found"}` وفشل برسالة "unknown key" مربكة. فعّل `expectSuccess = true` أو اقرأ `response.status` أولًا، وحلّل جسم الخطأ في class خاص (`ApiError`) في فرع الفشل.
+</Callout>
+
+<Callout type="gotcha" title="نوع المحتوى الخاطئ خطأ صريح هنا ويُتجاهل في غيرها">
+جسم JSON سليم بترويسة `text/plain` رمى `NoTransformationFoundException` في Ktor، وفُكّ في Retrofit وDio (كنص تفكّه أنت) وURLSession. لا "تصلحه" في العميل؛ أصلح ترويسة الخادم، ثم أبقِ الخطأ: لقد كشف غلطة حقيقية.
+</Callout>
+
+<Callout type="pitfall" title="محرّك CIO يتجاهل قاعدة النص الصريح عندك">
+في البناء الذي يُغلق فيه النص الصريح رفض محرّك OkHttp الاستدعاء وأرسله محرّك CIO. المنصة توثّق العلم على أنه أفضل جهد. إذا كانت قاعدة أمان مهمة فاستخدم محرّك OkHttp على Android أو أضف فحصك الخاص، واختبر القاعدة مع كل محرّك تشحنه.
+</Callout>
+
+<Callout type="pitfall" title="HttpRequestRetry تعيد POST، وترتيب الإضافات يحدد ما تعيده">
+رأى الخادم الـ POST مرتين. أضف المحاولات لكل طلب للاستدعاءات idempotent أو أرسل idempotency key. وركّب إضافة المحاولة قبل `HttpTimeout` وإلا لم تُعَد محاولة المهل (ثلاثة طلبات مقابل واحد في المختبر).
+</Callout>
+
+<Callout type="legacy" title="دروس قديمة: Gson وMoshi وKtor 1.x و2.x وتوثيق kotlinx.serialization على GitHub">
+كثير من دروس Android تستخدم Gson أو Moshi (reflection) واستيرادات Ktor 1.x أو 2.x. توثيق kotlinx.serialization انتقل من مجلد `docs` في GitHub إلى kotlinlang.org (ملف `json.md` القديم صار يشير إلى الصفحات الجديدة فقط)، والصفحة `docs/json.md` التي فتحتها تقول ذلك. وصفحة إعادة المحاولة في Ktor عنوانها `client-request-retry.html` (العنوان الأقدم `client-retry.html` يحوّل إليها). افحص اسم الـ artifact والاستيراد قبل أن تنسخ سطرًا. <Verify />
+</Callout>
+
+<Callout type="tip" title="Json واحد، عميل واحد، محوّل أخطاء واحد">
+ضع `Json` واحدًا و`HttpClient` واحدًا في حاوية C21، وأعطِ Ktor وRetrofit الـ `Json` نفسه، واكتب دالة واحدة تحوّل `Throwable` إلى نوع الخطأ في التطبيق: `ClientRequestException` و`ServerResponseException` و`HttpException` للحالات، و`IOException` للنقل، واستثناءات الـ serialization للجسم السيئ، و`CancellationException` تُعاد رميًا.
+</Callout>
+
+<Callout type="verify" title="لم يُتحقَّق منه في هذا الدرس">
+سلوك TLS والشهادات في أي من المحركين (المختبر HTTP/1.1 نص صريح إلى خادم محلي)؛ وصنف `ConnectTimeoutException` (الاتصال المرفوض كان فشل الاتصال الوحيد الذي أنتجته)؛ ومحرّك Android (`HttpURLConnection`) ومحركات Darwin وJS؛ وWebSockets وserver-sent events في Ktor؛ والتنزيلات الكبيرة وتقدّم الرفع؛ وقواعد R8 وProGuard للـ serialization (بنيت إصدارات debug فقط)؛ و`LogLevel.ALL` و`Logger.DEFAULT` مع SLF4J؛ وserializers مخصصة لتعدد الأشكال أبعد من class احتياطي واحد؛ وصيغ kotlinx.serialization غير JSON؛ وبناء Kotlin Multiplatform بنموذج مشترك ومحرّك Darwin؛ وkotlinx-serialization-json 1.13.0 وإصدارات Ktor بعد 3.6.1؛ والسلوك على إصدارات أقدم من Android 17؛ و`JSONDecoder` على إصدارات macOS أو iOS أخرى (صف الفاصلة الزائدة).
+</Callout>
+
+<RepoSnapshot keys={['json_models_usage', 'network_client_usage']} />
+
+## جرّبه بنفسك
+
+**Flutter**: انظر ولا تبنِ في المستودع. اقرأ `lib/core/utilits/models/error_model.dart` و`lib/features/7adis/models/a7adith_model.dart` و`lib/core/errors/network_exceptions.dart`، ثم عُدّ العادات: `git grep -n 'fromJson' lib | wc -l` و`git grep -n "json\['" lib | wc -l` و`git grep -l '@freezed' lib`. وللتوأم أنشئ مشروع Dart تجريبيًا خارج المستودع (`dart create` ثم `dart pub add json_annotation freezed_annotation dio` و`dart pub add --dev build_runner json_serializable freezed` بإصدارات عمرها 14 يومًا على الأقل)، شغّل `dart run build_runner build`، وشغّل خادمًا محليًا صغيرًا يقدّم الصيغ الإحدى عشرة للـ profile.
+
+**Android**: استخدم مشروعًا تجريبيًا (ليس مستودع lnastaqim أبدًا) وemulator.
+
+1. أنشئ تطبيق `Activity` بسيطًا على أدوات C22 (AGP 9.2 أو أحدث و`compileSdk` 37) وأضف إضافة Kotlin serialization بإصدار Kotlin نفسه و`kotlinx-serialization-json` و`ktor-client-okhttp` و`ktor-client-cio` و`ktor-client-content-negotiation` و`ktor-serialization-kotlinx-json` و`ktor-client-auth` و`ktor-client-logging`، وللاختبارات `ktor-client-mock`. تحقق من كل إصدار على Maven Central وأن عمره 14 يومًا على الأقل.
+2. اكتب class الـ `Profile` ودالة تفك ثلاثة عشر مدخلًا بـ `attempt(label) { ... }` تطبع اسم الاستثناء وأول 150 حرفًا من رسالته. قارن نتائجك بالجدول.
+3. شغّل خادمًا محليًا على الجهاز (يكفي سكربت قصير) يعيد صيغ `/profile` و404 بخطأ JSON وجسم JSON بترويسة `text/plain` و503 مع `Retry-After` و`/slow`. استخدم `http://10.0.2.2:PORT/` في التطبيق، و`adb -s emulator-5554` في كل أمر adb حتى لا يُلمس هاتف حقيقي أبدًا، واقرأ `logcat -s YourTag:I`.
+4. استدعِ كل صيغة بـ `client.get(...).body<Profile>()` ودوّن اسم الاستثناء لكل واحدة. ثم فعّل `expectSuccess = true` وكرر الـ 404.
+5. ابنِ العميل نفسه بمحرّك OkHttp ومحرّك CIO. في flavor بلا network security config استدعِ رابط نص صريح على الاثنين.
+6. ركّب `HttpTimeout` ثم `HttpRequestRetry` بالترتيبين على `/slow` وعُدّ الطلبات على الخادم.
+7. ركّب `Auth` بمزوّد bearer، وأنهِ صلاحية التوكن على الخادم، وأطلق ثلاثة استدعاءات معًا وعُدّ التجديدات.
+8. اكتب ثلاثة اختبارات MockEngine (تحليل، وإعادة محاولة، وجسم 404) وشغّلها بـ Gradle.
+9. عند الانتهاء أوقف الخادم، وألغِ تثبيت التطبيق (`adb -s emulator-5554 uninstall <pkg>`)، وافحص `pm list packages`، وأغلق الـ emulator، وتأكد أنه لا توجد عملية `qemu` باقية.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم Swift وقل أي سطر هو إعداد الصرامة للمفاتيح المجهولة، وماذا يفعل Codable مع اختياري مفقود، وماذا ستكتب لفك حدث له حقل `type`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع الفك">
+بافتراض `@Serializable data class User(val id: Int, val name: String, val role: Role = Role.USER)` و`Json` عادي، قل ماذا يفعل كل مدخل: (أ) `{"id":1,"name":"A","extra":true}`؛ (ب) `{"id":1,"name":"A","role":"owner"}` حيث `Role` فيها ADMIN وUSER؛ (ج) `{"id":"1","name":"A"}`؛ (د) `{"id":1,"name":null}`؛ (هـ) `{"id":1}`. قل أي إعداد، إن وُجد، يجعل كلًّا منها يُفك، ثم تحقق من إجاباتك في تطبيق تجريبي.
+
+<Criteria>
+- أعطيت نتيجة للخمسة وسمّيت صنف الاستثناء لكل حالة فاشلة.
+- قلت إن (ج) تُفك في `Json` الافتراضي وشرحت لماذا هذا مفاجئ.
+- قلت إن (د) لا تنقذها `coerceInputValues` لأن `name` بلا قيمة افتراضية.
+- سمّيت الإعداد لـ (أ) ولـ (ب).
+</Criteria>
+
+<Hint>اسأل عن كل حقل: هل المفتاح مفقود أم مجهول أم null أم نوعه خاطئ، وهل للـ class قيمة افتراضية؟</Hint>
+
+<Solution>
+(أ) `JsonDecodingException` لمفتاح مجهول؛ يصلحها `ignoreUnknownKeys = true`. (ب) `SerializationException` لأن الـ enum بلا عنصر `owner`؛ تجعلها `coerceInputValues = true` قيمة `USER`. (ج) تُفك: قبل `Json` الافتراضي في المختبر `"41"` لـ `Int`. (د) `JsonDecodingException` لـ null في `String` غير قابلة لـ null؛ لا تنقذها `coerceInputValues` لأن `name` بلا قيمة افتراضية (ظل استدعاء المختبر يرمي). (هـ) `MissingFieldException` للحقل `name`. دوّن الرسائل الدقيقة التي حصلت عليها.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اجعل الجسم السيئ نفسه يفشل عبر ثلاث مكتبات">
+في تطبيقك التجريبي استدعِ مسارًا جسمه لا يطابق `Profile` (حقل مطلوب مفقود) عبر Ktor بـ `expectSuccess` مغلقة، وعبر Ktor وهي مفتوحة، وعبر Retrofit مع `converter-kotlinx-serialization`. اطبع سلسلة أصناف الاستثناء وهل هو `IOException`. وافعل الشيء نفسه في توأم Dart (`fromJson` بعد Dio) وتوأم Swift.
+
+<Criteria>
+- نتائج Android عندك تختلف عن بعضها كما في القسمين 5 و8 (`JsonConvertException` في Ktor و`MissingFieldException` خامًا في Retrofit) وطبعت الصنف لكل منها.
+- قلت إن أيًّا منها ليس `IOException` وماذا يفعل ذلك بـ `catch (e: IOException)`.
+- كتبت صنف Dart (`_TypeError`) وصنف Swift (`DecodingError.keyNotFound`) بأسمائهما الدقيقة.
+- ألغيت تثبيت حزمة المختبر وأغلقت الـ emulator.
+</Criteria>
+
+<Hint>`generateSequence(e::class.java) { it.superclass }` تطبع سلسلة الأصناف.</Hint>
+
+<Solution>
+من مختبر هذا الدرس: لفّ Ktor الفشل في `JsonConvertException` (وهو `ContentConvertException`)، وأخرج Retrofit `MissingFieldException` خامًا؛ وأيٌّ منهما ليس `IOException`. ورمى Dart `_TypeError` ('Null' is not a subtype of 'String') وهو `Error`؛ ورمى Swift `DecodingError.keyNotFound`. اكتب أرقامك أنت لا هذه.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل نموذجًا مكتوبًا يدويًا ومعالجة أخطائه على الورق">
+اقرأ `lib/features/7adis/models/a7adith_model.dart` و`lib/core/utilits/models/error_model.dart` و`lib/core/errors/network_exceptions.dart` (قراءة فقط). اكتب على الورق: الـ classes من نوع `@Serializable` التي تحل محل `A7adithModel` و`Metadata` و`Chapters` و`Hadiths` (لا تخترع حقلًا لم تقرأه)؛ وإعدادات `Json` التي ستختارها للردود ولماذا، مربوطة بسلوك كود Dart الحالي (المفتاح المفقود null والمجهول يُتجاهل)؛ وأين يعيش `Json` الواحد و`HttpClient` الواحد في حاوية C21؛ والدالة التي تحوّل `Throwable` إلى حالات خطأ التطبيق، مع كل نوع Dio واستثناء Android الذي يحل محله، والحالات الجديدة لجسم لا يُحلَّل؛ وما إعدادات المحاولة والمهلة ولماذا يهم ترتيب الإضافات؛ واختباري MockEngine. لا تكتب العميل كله، وعلّم كل ما لم تشغّله.
+
+<Criteria>
+- كل حقل في classes عندك موجود في ملف Dart الذي قرأته، والحقول القابلة لـ null لها قيمة افتراضية.
+- اخترت `ignoreUnknownKeys` و`explicitNulls` عن قصد وقلت مما يحمي كل منهما.
+- ذكرت `JsonConvertException` و`NoTransformationFoundException` و`ClientRequestException` وقلت إن أيًّا منها ليس `IOException`.
+- قلت إن إعادة المحاولة تُركَّب قبل المهلة، وسببك نتيجة المختبر ثلاثة طلبات مقابل واحد.
+- قلت ما لم تتحقق منه (TLS وقواعد R8 والتنزيلات).
+</Criteria>
+
+<Hint>اكتب أسطر `fromJson` من Dart في عمود وخاصية Kotlin بقيمتها الافتراضية بجانب كل منها؛ حيث يقول Dart `!= null ? ... : null` تقول Kotlin `= null`.</Hint>
+
+<Solution>
+لا جواب واحد. رسم سليم: `data class A7adith(val metadata: Metadata? = null, val chapters: List<Chapter>? = null, val hadiths: List<Hadith>? = null)` بالشكل نفسه للـ classes الداخلية؛ و`Json { ignoreUnknownKeys = true; coerceInputValues = true }` لمطابقة كود Dart المتسامح، و`explicitNulls = false` فقط إذا قبلت غياب حقل مطلوب قابل لـ null؛ و`HttpClient` و`Json` تقدّمهما الحاوية مرة واحدة؛ ودالة `toAppError(t: Throwable)` فيها `HttpException` و`ClientRequestException` بالحالة، و`SocketTimeoutException` و`HttpRequestTimeoutException` للمهل، و`UnknownServiceException` لقاعدة النص الصريح، و`JsonConvertException` و`SerializationException` للجسم السيئ، و`CancellationException` تُعاد رميًا؛ وإعادة محاولة على 5xx والمهل لـ GET فقط، مركّبة قبل `HttpTimeout`. علّم كل ادعاء لم تشغّله بأنه غير متحقق منه.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="يضيف الـ backend حقلًا اسمه plan إلى كائن JSON. يُفك class بلا هذه الخاصية بـ Json عادي من kotlinx.serialization، وبـ json_serializable، وبـ JSONDecoder. ماذا يحدث؟"
+	options={['الثلاثة تتجاهله', 'Kotlin ترمي والأخريان تتجاهلان', 'Dart ترمي والأخريان تتجاهلان', 'الثلاثة ترمي']}
+	answer={1}
+	explain="طبع المختبر 'Encountered an unknown key plan' لـ Json الافتراضي في Kotlin؛ وأعاد json_serializable وJSONDecoder الكائن. وتجعل ignoreUnknownKeys = true بـ Kotlin مثلهما."
+/>
+<Question
+	id="q2"
+	prompt="يفك Json مع coerceInputValues = true النص {&quot;name&quot;:null} إلى class فيها name من نوع String بلا قيمة افتراضية. أي نتيجة أظهر المختبر؟"
+	options={['نص فارغ', 'MissingFieldException', 'ظلت ترمي JsonDecodingException', 'فُكّت إلى null']}
+	answer={2}
+	explain="الصف 4: تعامل coerceInputValues الـ null كخاصية مفقودة، والخاصية المفقودة بلا قيمة افتراضية ما زالت خطأ. ومع قيمة افتراضية (الصف 5) تُفك."
+/>
+<Question
+	id="q3"
+	prompt="ماذا فعل عميل Ktor بجسم JSON سليم تمامًا بترويسة Content-Type: text/plain؟"
+	options={['فكّه', 'أعاد String', 'رمى NoTransformationFoundException', 'أعاد الاستدعاء']}
+	answer={2}
+	explain="ContentNegotiation يفك أنواع المحتوى المسجّلة فقط. أما مبدّل Retrofit وDio (كنص) وURLSession فلم تتوقف عند الترويسة."
+/>
+<Question
+	id="q4"
+	prompt="حركة النص الصريح مغلقة للتطبيق كله. أي محرّك أرسل طلب http:// رغم ذلك؟"
+	options={['محرّك OkHttp', 'محرّك CIO', 'كلاهما', 'لا أحد']}
+	answer={1}
+	explain="رمى محرّك OkHttp الاستثناء UnknownServiceException، وأعاد CIO العناصر. المنصة توثّق العلم على أنه أفضل جهد وتقول إن واجهة Socket لا يُتوقع أن تحترمه."
+/>
+<Question
+	id="q5"
+	prompt="في المختبر أُرسل استدعاء ينتهي بمهلة دائمًا ثلاث مرات مع تركيب HttpRequestRetry أولًا ومرة واحدة مع تركيب HttpTimeout أولًا. ماذا يترتب؟"
+	options={['ترتيب الإضافات لا يهم', 'ركّب HttpRequestRetry قبل HttpTimeout إذا أردت إعادة محاولة المهل', 'HttpTimeout تلغي HttpRequestRetry', 'إعادة المحاولة تخص POST فقط']}
+	answer={1}
+	explain="صفحة Ktor عن إعادة المحاولة تقول ركّبها أولًا، وأكّد المختبر ذلك: ثلاثة طلبات وصلت الخادم مقابل واحد."
+/>
+<Question
+	id="q6"
+	prompt="ثلاثة استدعاءات متوازية تلقت 401 مع مزوّد bearer في Ktor Auth. كم مرة عملت refreshTokens؟"
+	options={['ثلاث مرات', 'مرة واحدة', 'صفر، فالإضافة تجدد في الخلفية', 'يعتمد على المحرّك']}
+	answer={1}
+	explain="مرة واحدة. أول 401 شغّل التجديد وانتظر الباقي ثم أُعيدت بالتوكن الجديد؛ والمسار الذي يرد دائمًا بـ 401 سبّب تجديدًا واحدًا ثم 401 أخيرًا."
+/>
+<Question
+	id="q7"
+	prompt="أي عبارة عن الاستثناءات صحيحة في المختبر؟"
+	options={['JsonConvertException هو IOException', 'catch لـ IOException يمسك أيضًا جسمًا لا يُحلَّل', 'Ktor وRetrofit كلاهما يرمي SerializationException مباشرة', 'فشل التحليل ليس IOException، في Ktor ولا في Retrofit']}
+	answer={3}
+	explain="لفّه Ktor في JsonConvertException (وهو ContentConvertException)؛ وأخرج مبدّل Retrofit الاستثناء MissingFieldException. وكان isIOException بقيمة false في سجل Retrofit."
+/>
+<Question
+	id="q8"
+	prompt="تستدعي json() بلا معاملات في ContentNegotiation. ما الصحيح عن الـ Json الذي تستخدمه؟"
+	options={['هو نفسه Json بلا إعدادات', 'فيه encodeDefaults وisLenient مفعّلان', 'يتجاهل المفاتيح المجهولة', 'يحذف القيم الافتراضية على السلك']}
+	answer={1}
+	explain="طبع المختبر DefaultJson: encodeDefaults=true isLenient=true ignoreUnknownKeys=false. وحمل الـ POST كل الحقول الافتراضية."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Kotlin serialization overview](https://kotlinlang.org/docs/serialization.html)
+- [Customize the Json instance](https://kotlinlang.org/docs/serialization-json-configuration.html)
+- [Polymorphism with kotlinx.serialization](https://kotlinlang.org/docs/serialization-polymorphism.html)
+- [Create and use serializers](https://kotlinlang.org/docs/serialization-create-and-use-serializers.html)
+- [Transform JSON](https://kotlinlang.org/docs/serialization-transform-json.html)
+- [Kotlin Multiplatform](https://kotlinlang.org/docs/multiplatform.html)
+- [Ktor client: create and configure](https://ktor.io/docs/client-create-and-configure.html)
+- [Ktor client engines](https://ktor.io/docs/client-engines.html)
+- [Ktor content negotiation and serialization](https://ktor.io/docs/client-serialization.html)
+- [Ktor timeout](https://ktor.io/docs/client-timeout.html)
+- [Ktor retrying failed requests](https://ktor.io/docs/client-request-retry.html)
+- [Ktor bearer authentication](https://ktor.io/docs/client-bearer-auth.html)
+- [Ktor logging](https://ktor.io/docs/client-logging.html)
+- [Ktor testing](https://ktor.io/docs/client-testing.html)
+- [Ktor responses](https://ktor.io/docs/client-responses.html)
+- [Retrofit (lysine.dev)](https://lysine.dev/retrofit/)
+- [Retrofit kotlinx.serialization converter (GitHub)](https://github.com/lysine-dev/retrofit/tree/trunk/retrofit-converters/kotlinx-serialization)
+- [NetworkSecurityPolicy (Android)](https://developer.android.com/reference/android/security/NetworkSecurityPolicy)
+- [json_serializable (pub.dev)](https://pub.dev/packages/json_serializable)
+- [freezed (pub.dev)](https://pub.dev/packages/freezed)
+- [dio (pub.dev)](https://pub.dev/packages/dio)
+- [JSON and serialization (dart.dev)](https://dart.dev/libraries/serialization/json)
+- [Codable (Apple)](https://developer.apple.com/documentation/swift/codable)
+- [JSONDecoder (Apple)](https://developer.apple.com/documentation/foundation/jsondecoder)
+- [DecodingError (Apple)](https://developer.apple.com/documentation/swift/decodingerror)
+
+## يغذّي
+
+<FeedsInto>
+في **M6**، أول استدعاء شبكة حقيقي، يصير للتطبيق نسخة `Json` واحدة بإعدادات اخترتها عن قصد (المفاتيح المجهولة تُتجاهل، وenums قابلة للنمو، وnull صريحة أو لا)، ونماذج `@Serializable` بدل `fromJson` اليدوية، و`HttpClient` واحد (أو Retrofit على `OkHttpClient` نفسه) مع إعادة محاولة مركّبة قبل المهلة، ومزوّد bearer يجدّد مرة واحدة، ودالة واحدة تحوّل فشل الحالة وفشل النقل وجسمًا لا يُحلَّل إلى نوع الخطأ نفسه. وفي **M8** يعيد بث الصوت استخدام المحرّك نفسه، وتبقى قائمة النص الصريح المسموح قائمة نطاقات صريحة واحدة يفرضها محرّك OkHttp.
+</FeedsInto>

@@ -1,0 +1,683 @@
+---
+title: "الحالة وإعادة التركيب"
+description: "كيف يعرف Compose أن شيئًا تغيّر (الـ State الذي تقرؤه)، وما الذي يعمل من جديد بعدها وما الذي يُتخطّى، ولماذا يهمّ مكان قراءة الحالة، وماذا تفعل المعاملات stable وunstable، ولماذا لا تظهر قائمة عُدّلت في مكانها، وما الذي ينجو حين يُعاد إنشاء الـ Activity، كل ذلك بسجلّات من مختبر حقيقي على محاكٍ بجانب نسخة Flutter شُغّلت في widget tests ونسخة SwiftUI."
+kind: lesson
+goal: "تتوقع من الكود أي composables تعمل من جديد بعد تغيّر الحالة وأيها يُتخطّى، وتشرح لماذا يهمّ تأخير قراءة الحالة واستبدال القوائم بدل تعديلها، وتختار بين remember وrememberSaveable وderivedStateOf وkey()، وتنقل عادات lnastaqim في setState وBlocBuilder وbuildWhen إليها."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-mental-model]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only. Compose runtime 1.13 and newer, mentioned in the docs, was not available in the lab"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [local-ui-state, state-hoisting, recomposition, compose-stability, derived-state, saved-instance-state]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الحالة في Compose قيمة عليها خيط إنذار: كل composable يقرؤها أثناء تشغيله يُسجَّل، وعند تغيّر القيمة يُستدعى هؤلاء القرّاء فقط إلى المسرح من جديد؛ أما `setState` في Flutter فتستدعي `build` الخاص بكائن الـ `State` كله، ثم تعتمد على `const` لإبقاء بقية الممثلين جالسين.
+
+## لماذا وُجد، وتاريخ مختصر
+
+أظهر الدرس C9 أن الـ composable يُخرج الواجهة ولا يعيدها. والسؤال التالي: حين تتغيّر البيانات، كيف يعرف Compose أي دوال يعيد تشغيلها؟ تجيب وثائق Android على مرحلتين. الأولى: تغيّر القيم داخل كائنات يستطيع Compose مراقبتها: "أي تغيير في value يجدول إعادة تركيب أي دوال composable تقرأ value". والثانية: يسجّل الـ compiler والـ runtime ما قرأته كل دالة، فيقتصر العمل على هؤلاء القرّاء.
+
+حلّ Flutter المشكلة نفسها بأداة أخشن. الـ `StatefulWidget` يملك `State`؛ و`setState` تعلّم الـ element بأنه متسخ فيستدعي الإطار `build` الخاص به من جديد؛ والـ widgets المتطابقة كنسخة (widget من نوع `const`) لا يُعاد بناؤها. الإطاران يتجنبان إعادة كل شيء، لكن بقواعد مختلفة، وعادة Flutter "قسّم الـ widget ليصغر الـ rebuild" لا تنتقل كما هي. شحن Compose 1.0 في يوليو 2021 بهذا النموذج (انظر C9)، وتصف الوثائق اليوم الـ strong skipping، الذي يغيّر ما يُتخطّى (الخطوة 5)، بأنه مفعّل افتراضيًا منذ Kotlin 2.0.20.
+
+شيئان في هذا الدرس يتعلقان بالأمانة مع نفسك: سترى أي الدوال عملت من سجلّات حقيقية (لا من رسم)، وسترى الحالات التي **لم** تتحدّث فيها الشاشة، وهذا ما يفاجئ مطوّري Flutter أكثر من غيره.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (النص العربي يشرح كلًّا منها عند أول استعمال):
+- **الـ State (الحالة)**: قيمة محفوظة في كائن قابل للمراقبة (`State<T>`)، فتسجّل قراءتها داخل composable القارئ.
+- **نطاق إعادة التركيب (recomposition scope)**: أصغر قطعة يستطيع Compose تشغيلها من جديد وحدها؛ تقريبًا دالة composable، أو lambda غير inline مثل محتوى الـ `Button`.
+- **التخطّي (skipping)**: ترك composable خارج إعادة التركيب لأن معاملاته تُعدّ دون تغيير.
+- **Stable / unstable (مستقر / غير مستقر)**: كيف يصنّف الـ compiler نوع المعامل لتلك المقارنة (الخطوة 5).
+- **رفع الحالة (state hoisting)**: نقل قيمة خارج الـ composable ليملكها من يستدعيه.
+
+### 1. `State` و`mutableStateOf` و`remember`
+
+تعرّف صفحة الحالة في Android القطع. الدالة `mutableStateOf` "تنشئ `MutableState<T>` قابلًا للمراقبة"؛ و`remember` تخزّن كائنًا "في الـ Composition أثناء التركيب الأول" وتعيد القيمة المخزنة "أثناء إعادة التركيب"، وتنساها حين يغادر الـ composable الذي استدعاها الـ Composition. الطرق الثلاث المتكافئة لتعريف الحالة، من الصفحة نفسها:
+
+```kotlin title="From the Android state page: three equivalent declarations"
+val mutableState = remember { mutableStateOf(default) }
+var value by remember { mutableStateOf(default) }
+val (value, setValue) = remember { mutableStateOf(default) }
+```
+
+صيغة `by` تحتاج استيرادَي `getValue` و`setValue` وهي التي يستعملها المختبر. وللـ `Int` تتجنب `mutableIntStateOf` الـ boxing؛ الفكرة نفسها. المقابل في Flutter ليس واحدًا لواحد: `setState` تجمع "غيّر الحقل" و"أخبر الإطار"، أما في Compose فكائن الحالة نفسه يعلن التغيير، و`remember` هي التي تبقيه حيًّا (حيث يبقيه Flutter في حقل داخل `State`). فأقرب شيء إلى `int taps = 0;` داخل صنف `State` هو `remember { mutableIntStateOf(0) }`.
+
+### 2. ما الذي يعمل من جديد: سجلّ حقيقي
+
+في المختبر (مشروع تجريبي مبني مثل مشروع C9، وليس مستودعك) الدالة `SkipLab`: عدّادان وزران وcomposable اسمه `Reader` لكل عدّاد. كل composable يسجّل تحت وسم واحد من جسمه (للمراقبة فقط؛ شرح C9 لماذا التسجيل داخل الجسم أثر جانبي).
+
+```kotlin title="Lab (built and run on an Android 17 emulator): SkipLab"
+@Composable
+fun SkipLab() {
+    rec("SkipLab body")
+    var a by remember { mutableIntStateOf(0) }
+    var b by remember { mutableIntStateOf(0) }
+    Button(onClick = { a++ }) { Text("A+") }
+    Button(onClick = { b++ }) { Text("B+") }
+    Reader("A", a)   // reads a here, in SkipLab's own body
+    Reader("B", b)
+}
+
+@Composable
+fun Reader(name: String, value: Int) {
+    rec("Reader $name value=$value")
+    Text("$name=$value")
+}
+```
+
+```text title="Real output: adb logcat, cold start, then A+, A+, B+"
+SkipLab body
+Reader A value=0
+Reader B value=0
+TAP A+
+SkipLab body
+Reader A value=1
+TAP A+
+SkipLab body
+Reader A value=2
+TAP B+
+SkipLab body
+Reader B value=1
+```
+
+اقرأه سطرًا سطرًا. `SkipLab` تعمل من جديد عند كل ضغطة لأن جسمها نفسه يقرأ `a` و`b` (تمريرهما معاملين قراءة). و`Reader("A", ...)` تعمل من جديد فقط حين يتغيّر `a`؛ أما `Reader B` التي لم تُمَسّ فقد **تُخطّيت**، لأن معاملاتها مساوية لما كانت عليه. ولا يظهر أي سطر لـ lambda الزرّين لأنهما يقرآن العدّادين عند النقر فقط، لا أثناء التركيب.
+
+والآن نسخة Flutter، الشاشة نفسها `StatefulWidget`، شُغّلت في widget test بـ Flutter 3.44.9:
+
+```text title="Real output: flutter test (Dart twin of SkipLab; one tap on A+, then one on B+)"
+SkipLab build
+Reader A value=0
+Reader B value=0
+ConstReader
+TAP A+
+SkipLab build
+Reader A value=1
+Reader B value=0
+TAP B+
+SkipLab build
+Reader A value=1
+Reader B value=1
+```
+
+بعد `A+` أعاد Flutter بناء `Reader B` أيضًا (`Reader B value=0`): `SkipLab.build` أنشأت كائن `Reader` جديدًا، والكائن الجديد ليس مطابقًا للقديم. الوحيد الذي تُرك هو `const ConstReader()`، النسخة نفسها في كل مرة. إذن Flutter يتخطّى بهوية الكائن وتشترك فيه بكلمة `const`؛ وCompose يتخطّى بمقارنة المعاملات وتخرج منه بكتابة كود يُبطل ذلك (الخطوتان 4 و5).
+
+### 3. مكان القراءة مهم
+
+في صفحة الأداء قسم بعنوان "Defer reads as long as possible" (أجّل القراءات ما استطعت): إذا رُفعت الحالة عاليًا وقُرئت في ابن، فلفّ القراءة في lambda يجعلها تحدث عند الحاجة فقط، فيعيد Compose "أقل كود ممكن". في المختبر `ReadLab` فيها عدّاد يُقرأ في جسم الأب وعدّاد يُقرأ داخل الابن:
+
+```kotlin title="Lab: the same state, read high and read low"
+@Composable
+fun ReadLab() {
+    rec("ReadLab body")
+    var high by remember { mutableIntStateOf(0) }
+    var low by remember { mutableIntStateOf(0) }
+    Button(onClick = { high++ }) { Text("HIGH+") }
+    Button(onClick = { low++ }) { Text("LOW+") }
+    HighReader(high)       // the read happens here, in ReadLab's body
+    LowReader { low }      // the read happens inside LowReader
+    Static()
+}
+
+@Composable
+fun LowReader(v: () -> Int) { rec("LowReader"); Text("low=${v()}") }
+```
+
+```text title="Real output: adb logcat, cold start, then HIGH+, LOW+, LOW+"
+ReadLab body
+HighReader v=0
+LowReader
+Static
+TAP HIGH+
+ReadLab body
+HighReader v=1
+TAP LOW+
+LowReader
+TAP LOW+
+LowReader
+```
+
+`HIGH+` أرسلت الأب كله والقارئ إلى المسرح من جديد؛ و`LOW+` شغّلت `LowReader` وحدها ولم يعمل الأب. أما `Static` التي لا تقرأ شيئًا فعملت عند البدء فقط. المقابل في Flutter للقراءة المتأخرة هو `ValueNotifier` مع `ValueListenableBuilder` (أو `BlocSelector` أو `context.select`)، وسجلّ النسخة الفعلية يُظهر الأثر نفسه:
+
+```text title="Real output: flutter test (Dart twin of ReadLab)"
+ReadLab build
+LowBuilder v=0
+TAP HIGH+
+ReadLab build
+LowBuilder v=0
+TAP LOW+
+LowBuilder v=1
+```
+
+فرقان صادقان. في Flutter كتبتَ `ValueListenableBuilder` لتحصل على النطاق الضيق؛ وفي Compose حصلت عليه بمكان القراءة، بلا widget إضافي. وفي Flutter شغّلت `HIGH+` الـ builder من جديد أيضًا (`LowBuilder v=0`؛ قراءتي أن `build` الأب يسلّمه closure جديدة، ولم أختبر ذلك)؛ أما في Compose فتُخطّيت `LowReader` عند `HIGH+`.
+
+### 4. القوائم: تغيير لا يراه Compose
+
+في صفحة الحالة تحذير: استعمال "كائنات قابلة للتعديل مثل `ArrayList<T>` أو `mutableListOf()` كحالة في Compose يجعل المستخدمين يرون بيانات خاطئة أو قديمة"، لأن الكائنات القابلة للتعديل غير القابلة للمراقبة "لا تطلق إعادة تركيب عند تغيّرها". والمختبر يثبت ذلك. المتغير `bad` هو `mutableStateOf(ArrayList<String>())` والمتغير `snap` هو `mutableStateListOf`:
+
+```kotlin title="Lab: mutated in place, replaced, and an observable list"
+var bad by remember { mutableStateOf(ArrayList<String>()) }
+val snap = remember { mutableStateListOf<String>() }
+Button(onClick = { bad.add("x") }) { Text("MUTATE") }                                  // changes the list, not the state
+Button(onClick = { bad = ArrayList(bad).apply { add("y") } }) { Text("REPLACE") }     // writes new state
+Button(onClick = { snap.add("s") }) { Text("SNAP+") }
+ShowList("bad", bad)
+ShowList("snap", snap)
+```
+
+```text title="Real output: logcat after MUTATE, MUTATE, REPLACE, SNAP+ (and what the screen showed, read with uiautomator)"
+ShowList bad size=0
+ShowList snap size=0
+TAP MUTATE
+TAP MUTATE
+screen: "bad size=0" "snap size=0"
+TAP REPLACE
+ListLab body
+ShowList bad size=3
+TAP SNAP+
+ShowList snap size=1
+```
+
+ضغطتا `MUTATE` غيّرتا محتوى القائمة ولم تنتجا سطر سجلّ ولا نصًّا جديدًا. أما `REPLACE` فكتبت نسخة قائمة جديدة في الحالة، فقفزت الشاشة إلى `size=3` (الـ `x` المخفيان زائد `y`). والـ `SnapshotStateList` لم يحتج استبدالًا: `add` فيه قابلة للمراقبة بنفسها وعملت `ShowList` وحدها. نسخة Dart فيها الفخ نفسه بعلاج مختلف: `bad.add('x')` بلا `setState` تترك الشاشة عند `size=0`، و`setState(() => bad.add('y'))` تُظهر `size=2`. العلاج في Flutter استدعاء `setState`؛ وفي Compose كتابة **قيمة جديدة** في `State` أو استعمال مجموعة قابلة للمراقبة. فضّل قيم `List` غير القابلة للتعديل مع `copy()` أو `+`، وهذا يناسب عادات `Equatable` و`copyWith` التي تعرفها.
+
+### 5. الاستقرار والتخطّي (stability)
+
+التخطّي يحتاج أن يقرر Compose: "هل تغيّر هذا المعامل؟". تقول صفحة الاستقرار في الوثائق إن النوع stable إذا كان Compose يستطيع معرفة هل تغيّرت قيمته بين إعادتَي تركيب، وإنه مع **strong skipping** (الافتراضي منذ Kotlin 2.0.20) تصير composables ذات المعاملات unstable قابلة للتخطّي أيضًا. وتعتمد المقارنة على النوع: "المعاملات unstable تُقارَن بمساواة النسخة (`===`). والمعاملات stable تُقارَن بمساواة الكائن (`Object.equals()`)."
+
+في المختبر الدالة `StabLab` تقرأ عدّاد `tick` في جسمها (فتعمل عند كل ضغطة) وتمرّر خمسة معاملات مختلفة إلى composables أبناء:
+
+```kotlin title="Lab: five parameters, one tap"
+class MutableBox(var n: Int)             // a var property: unstable
+data class StableBox(val n: Int)         // only a val of a stable type: stable
+
+@Composable
+fun StabLab() {
+    var tick by remember { mutableIntStateOf(0) }
+    Button(onClick = { tick++ }) { Text("TICK") }
+    Text("tick=$tick")
+    TakesInt(1)
+    TakesStable(StableBox(1))              // a new, equal instance on every run
+    TakesUnstable(MutableBox(1))           // a new instance on every run
+    TakesListNew(listOf("a"))              // listOf("a") evaluated on every run
+    TakesListCopy(ArrayList(listOf("a")))  // a new ArrayList copy on every run
+    val kept = remember { listOf("a") }
+    TakesListKept(kept)                    // the same List instance
+}
+```
+
+صنّف تقرير الـ compiler (`composeCompiler { reportsDestination = ... }`) الأنواع كما وُصف: `StableBox` و`data class Item(val id: Int, val name: String)` هما `stable class`، و`MutableBox` هو `unstable class`، وكل معامل `List<String>` هو `unstable`. والسجلّ بعد ضغطة واحدة:
+
+```text title="Real output: strong skipping on (Kotlin 2.3.20 default). Start, then one TICK"
+StabLab body
+TakesInt
+TakesStable
+TakesUnstable
+TakesListNew
+TakesListCopy
+TakesListKept
+TAP TICK
+StabLab body
+TakesUnstable
+TakesListCopy
+```
+
+عند الضغطة تُخطّيت `TakesInt` و`TakesStable` (متساويتان بـ `equals()`)، وتُخطّيت `TakesListKept` (النسخة نفسها)، وعملت `TakesUnstable` و`TakesListCopy` (نسخ جديدة، ليست `===`). هذا يطابق الوثائق. نتيجة واحدة لا أستطيع تفسيرها: `TakesListNew(listOf("a"))` **تُخطّيت أيضًا**، مع أن `javap -c` يُظهر أن `CollectionsKt.listOf` تُستدعى عند كل تشغيل لـ `StabLab`. لم أعثر على السبب (تخمين: يعامل الـ compiler هذا الاستدعاء بمعاملات ثابتة على أنه غير متغيّر، ولم يُتحقق منه). <Verify /> فلا تعتمد على "قائمة جديدة تعني إعادة تشغيل" مع استدعاءات `listOf`؛ اعتمد على الأسباب التي تذكرها الوثائق واقرأ التقرير.
+
+ثم بنيت الكود نفسه مع تعطيل strong skipping (علَم ميزة في Gradle لـ Compose compiler plugin، `ComposeFeatureFlag.StrongSkipping.disabled()`) وشغّلته من جديد:
+
+```text title="Real output: strong skipping disabled. Start, then one TICK"
+StabLab body
+TakesInt
+TakesStable
+TakesUnstable
+TakesListNew
+TakesListCopy
+TakesListKept
+TAP TICK
+StabLab body
+TakesUnstable
+TakesListNew
+TakesListCopy
+TakesListKept
+```
+
+الآن أعاد كل composable ذي معامل unstable العمل، حتى `TakesListKept` التي كانت قائمتها النسخة نفسها. واتفق التقرير: فقدت `TakesUnstable` و`TakesListNew` و`TakesListCopy` و`TakesListKept` و`ShowList` كلمة `skippable` في ذلك البناء. هذا هو الفخ الذي تصفه الوثائق: بلا strong skipping فإن "الـ lambdas ذات الالتقاطات unstable تجعل Compose لا يتخطّى composables". لا مقابل لهذا في Flutter لتتعلمه، وهذه هي النقطة: قاعدة "widget جديد يعني تشغيل build" بسيطة وثمنها `const`؛ وقاعدة Compose أذكى وثمنها مفهوم على مستوى الأنواع.
+
+<Callout type="verify" title="حيث تتوقف الوثائق المفتوحة">
+تقول الوثائق إن واجهات المجموعات القياسية (`List` و`Set` و`Map`) unstable لأنها قد تكون قابلة للتعديل، وإنها مع strong skipping تُقارَن بـ `===`. ويتفق المختبر في نسخ `ArrayList` وفي النسخة المحفوظة. وحالة `listOf` أعلاه هي الاستثناء الذي لم أستطع تفسيره. <Verify />
+</Callout>
+
+### 6. رفع الحالة وتدفق البيانات في اتجاه واحد
+
+تسمّي صفحة الحالة النمط: "الحالة تنزل والأحداث تصعد" ويسمى unidirectional data flow (تدفق بيانات أحادي الاتجاه). عمليًا الـ composable الذي يعرض قيمة لا يملكها: يأخذ القيمة وlambda على غرار `onChange`، كما يأخذ widget في Flutter قيمة و`ValueChanged<T>`.
+
+```kotlin title="Lab (compiled with compileDebugKotlin, not run): stateless child, stateful host"
+@Composable
+fun CounterHost() {
+    var count by rememberSaveable { mutableIntStateOf(0) }
+    Counter(count = count, onIncrement = { count++ })      // state down, events up
+}
+
+@Composable
+fun Counter(count: Int, onIncrement: () -> Unit) {
+    Button(onClick = onIncrement) { Text("Taps: $count") }
+}
+```
+
+تقول صفحة الرفع أن ترفع حالة الواجهة "إلى أدنى سلف مشترك بين كل composables التي تقرؤها وتكتبها"، وتضيف أن هذا السلف قد يكون خارج الـ Composition، مثلًا `ViewModel` حين يدخل منطق الأعمال. وهذا النصف الثاني هو الدرس C18: هنا يقع الـ `Cubit` و`BlocBuilder` في Flutter. الـ `Counter` بلا حالة سهل المعاينة والاختبار وإعادة الاستعمال، والسبب نفسه الذي تمرّر لأجله قيمًا وcallbacks إلى widget في Flutter بدل `context.read` داخله.
+
+### 7. `derivedStateOf` و`snapshotFlow`
+
+حين يتغيّر مُدخل كثيرًا وتهمّك إجابة منه فقط، تحدّ `derivedStateOf` من إعادة التركيب. مثال صفحة الأداء: إظهار زر "إلى الأعلى" فقط حين `listState.firstVisibleItemIndex > 0`؛ تقول الوثائق إنها تخبر Compose "أي تغيّرات في الحالة ينبغي فعلًا أن تطلق إعادة تركيب". والمختبر يستعمل عدّادًا وحدًّا `n >= 3`:
+
+```kotlin title="Lab: a direct reader and a derived reader of the same counter"
+var n by remember { mutableIntStateOf(0) }
+val big = remember { derivedStateOf { n >= 3 } }
+LaunchedEffect(Unit) { snapshotFlow { n }.collect { rec("snapshotFlow n=$it") } }
+Button(onClick = { n++ }) { Text("N+") }
+BadgeDirect { n }          // reads n itself
+BadgeDerived(big)          // reads big.value only
+```
+
+```text title="Real output: logcat, four taps on N+"
+DerivedLab body
+BadgeDirect n=0 big=false
+BadgeDerived big=false
+snapshotFlow n=0
+TAP N+
+snapshotFlow n=1
+BadgeDirect n=1 big=false
+TAP N+
+snapshotFlow n=2
+BadgeDirect n=2 big=false
+TAP N+
+snapshotFlow n=3
+BadgeDirect n=3 big=true
+BadgeDerived big=true
+TAP N+
+snapshotFlow n=4
+BadgeDirect n=4 big=true
+```
+
+عملت `BadgeDirect` عند كل ضغطة؛ وعملت `BadgeDerived` عند البدء ومرة واحدة فقط، عند الضغطة الثالثة حين انقلبت الإجابة. وسطر `snapshotFlow` هو النظرة الموجزة الموعودة: يحوّل قراءات الحالة إلى `Flow` يصدر حين تتغيّر القيم المقروءة، وتصفه صفحة الـ side-effects في الوثائق هكذا. تشغيله احتاج `LaunchedEffect` وقواعدها في الدرس C14، فاعدّ ذلك السطر معاينة. وتذكر الوثائق أيضًا `computedStateOf` من Compose runtime 1.13 للاشتقاقات الخفيفة؛ والـ runtime في المختبر 1.10.0 فلم أستطع تجربتها. <Verify />
+
+ليس في Flutter مقابل مدمج لـ `derivedStateOf`. تضيّق `BlocSelector` و`buildWhen` الـ rebuild إلى قيمة مشتقة من حالة bloc، ومساعدات `ValueListenable` تحتاج حزمة. لم أشغّل نسخة مشتقة في Dart.
+
+### 8. `key()`: بقاء الحالة مع العنصر
+
+أظهر الدرس C9 أن الهوية هي موضع الاستدعاء مع الترتيب، وأن `key(...)` تجعلها تتبع بياناتك. و`KeyLab` في المختبر تُظهر ما يغيّره ذلك في `remember`. كل صف يتذكر الـ id الذي أُنشئ له أول مرة؛ قائمة بلا key وقائمة بـ `key(item.id)`؛ ثم يُحذف العنصر الأول.
+
+```kotlin title="Lab: the same list twice, by position and by key"
+items.forEach { RowItem("pos", it) }
+items.forEach { key(it.id) { RowItem("key", it) } }
+
+@Composable
+fun RowItem(label: String, item: Item) {
+    val bornFor = remember { item.id }   // captured once, when this row is first composed
+    rec("Row $label item=${item.id} rememberedFor=$bornFor")
+    Text("$label ${item.name} (remembered for $bornFor)")
+}
+```
+
+```text title="Real output: logcat at start, then DROP (and the screen text afterwards)"
+Row pos item=1 rememberedFor=1
+Row pos item=2 rememberedFor=2
+Row pos item=3 rememberedFor=3
+Row key item=1 rememberedFor=1
+Row key item=2 rememberedFor=2
+Row key item=3 rememberedFor=3
+TAP DROP
+Row pos item=2 rememberedFor=1
+Row pos item=3 rememberedFor=2
+screen: "pos two (remembered for 1)" "pos three (remembered for 2)" "key two (remembered for 2)" "key three (remembered for 3)"
+```
+
+بلا key بقيت الصفوف في مواضعها، فالصف الذي يعرض العنصر 2 الآن ما زال يتذكر `1`: **حالة قديمة ملتصقة بالعنصر الخطأ**. ومع الـ key تبعت القيمة المتذكَّرة العنصر، ولم تعمل الصفوف ذات الـ key من جديد أصلًا. وتُظهر نسخة Flutter الفخ والعلاج نفسيهما، مع فرق واحد: أعاد Flutter تشغيل `build` للصفوف ذات الـ key أيضًا (كائنات widget الخاصة بها جديدة) لكنه أبقى كل `State` مع عنصره:
+
+```text title="Real output: flutter test (Dart twin of KeyLab), after DROP"
+Row pos item=2 rememberedFor=1
+Row pos item=3 rememberedFor=2
+Row key item=2 rememberedFor=2
+Row key item=3 rememberedFor=3
+```
+
+### 9. `remember` مقابل `rememberSaveable`
+
+أظهر الدرس C8 أن الوضع الداكن وتغيّر حجم الخط وما شابههما يعيد إنشاء الـ Activity، وأن الحالة المحفوظة تنجو منه. وتقول صفحة الحالة الشيء نفسه عن Compose: `remember` لا تحتفظ بالحالة عبر تغيّر الإعدادات، و`rememberSaveable` "تحفظ تلقائيًا أي قيمة يمكن حفظها في `Bundle`" (وغيرها يحتاج saver مخصصًا). الدالة `SavedLab` في المختبر:
+
+```kotlin title="Lab: one value in each"
+var plain by remember { mutableIntStateOf(0) }
+var saved by rememberSaveable { mutableIntStateOf(0) }
+Button(onClick = { plain++; saved++ }) { Text("BOTH+") }
+```
+
+```text title="Real output: logcat. Three taps, then cmd uimode night yes, then night no"
+onCreate exp=saved saved=false
+SavedLab plain=0 saved=0
+SavedLab plain=1 saved=1
+SavedLab plain=2 saved=2
+SavedLab plain=3 saved=3
+DARK MODE ON
+onCreate exp=saved saved=true
+SavedLab plain=0 saved=3
+DARK MODE OFF
+onCreate exp=saved saved=true
+SavedLab plain=0 saved=3
+```
+
+كلا التبديلين أعادا إنشاء الـ Activity (`onCreate ... saved=true` تعني أن `Bundle` حالة محفوظة وصل)؛ وعاد `plain` إلى 0 وبقي `saved` عند 3. لم أشغّل موت العملية في هذا المختبر: فعله C8 لقيمة في Bundle، وتقول وثائق Compose إن `rememberSaveable` تستعيد عبر إعادة إنشاء الـ activity والعملية، قرأتُ ذلك ولم أختبره بـ Compose هنا. <Verify /> ونسخة Flutter، المشغَّلة بـ `tester.restartAndRestore()`، تتصرف كذلك مع `RestorableInt` مسجَّل في `RestorationMixin`، وتفقد الحقل العادي:
+
+```text title="Real output: flutter test (Dart twin of SavedLab)"
+SavedLab plain=0 saved=0
+TAP BOTH+
+SavedLab plain=1 saved=1
+TAP BOTH+
+SavedLab plain=2 saved=2
+RESTART AND RESTORE
+SavedLab plain=0 saved=2
+```
+
+المفاجأة لمطوّر Flutter هي الافتراضي: في Flutter استعادة الحالة اختيارية لكل شاشة (`restorationScopeId` و`RestorationMixin`) وlnastaqim لا تستعملها في أي مكان (انظر لقطة المستودع). وفي Compose المقابل تغيير كلمة واحدة عند التعريف، فاستعمل `rememberSaveable` للحالة الصغيرة التي سيضايق المستخدمَ فقدُها (نص مكتوب، تبويب مختار، قسم موسَّع)، وأبقِ `remember` للـ caches والكائنات.
+
+### 10. نقل عادات lnastaqim
+
+لقطة المستودع أدناه تعدّ كيف يتعامل تطبيق Flutter مع الحالة اليوم. خريطة تقريبية لإعادة الكتابة:
+
+- `setState` على حقل في `State` تصير `remember { mutableStateOf(...) }` في الـ composable الذي يملكها.
+- `BlocBuilder` يصير composable يجمع `StateFlow` (C18)، بقاعدة الرفع نفسها أعلاه.
+- `buildWhen` و`BlocSelector` يصيران قراءة متأخرة أو `derivedStateOf` أو ببساطة التخطّي الذي تمنحك إياه المعاملات المتساوية.
+- `Equatable` و`copyWith` يصيران `data class` و`copy()` ويصنعان أنواع معاملات stable.
+- ليس لـ `const` widgets مقابل من سطر واحد؛ المقابل معاملات تتساوى عند المقارنة.
+- استعادة الحالة بعد موت العملية عمل جديد (`rememberSaveable` الآن، و`SavedStateHandle` مع `ViewModel` لاحقًا).
+
+## شاهده
+
+<Mermaid
+	caption="ما يحدث بعد كتابة حالة في المختبر. يجد Compose النطاقات التي قرأت القيمة ويشغّلها وحدها، ثم يقارن معاملات كل ابن بآخر تشغيل: stable بـ equals وunstable بالهوية. الأبناء غير المتغيّرين يُتخطَّون."
+	chart={`flowchart LR
+    W[State value written] --> R[Scopes that read it are invalidated]
+    R --> RUN[Those composables run again]
+    RUN --> CHK{Child parameters changed?}
+    CHK -->|stable: equals| SK1[skip when equal]
+    CHK -->|unstable: ===| SK2[skip when the same instance]
+    CHK -->|changed| RUN2[child runs again]`}
+/>
+
+<Mermaid
+	caption="شكلان للشاشة نفسها بعد ضغطة. يعيد Flutter تشغيل build الخاص بالـ State كاملًا ولا يتخطّى إلا الـ const widgets المتطابقة؛ ويعيد Compose تشغيل النطاق القارئ ويتخطّى الأبناء ذوي المعاملات غير المتغيّرة. مأخوذ من سجلّات الخطوتين 2 و3."
+	chart={`flowchart TB
+    subgraph Flutter
+      F1[setState] --> F2[State.build runs]
+      F2 --> F3[new child widgets built]
+      F2 --> F4[const child: same instance, skipped]
+    end
+    subgraph Compose
+      C1[State written] --> C2[reading scope runs]
+      C2 --> C3[child with changed parameter runs]
+      C2 --> C4[child with equal parameters: skipped]
+    end`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['local-ui-state', 'state-hoisting', 'recomposition', 'compose-stability', 'derived-state', 'saved-instance-state']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): the lab's SkipLab and ReadLab"
+class _SkipLabState extends State<SkipLab> {
+  int a = 0, b = 0;
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      TextButton(onPressed: () => setState(() => a++), child: const Text('A+')),
+      Reader('A', a),        // new widget object every build, so its build runs
+      Reader('B', b),
+      const ConstReader(),   // same instance, skipped
+    ]);
+  }
+}
+
+class _ReadLabState extends State<ReadLab> {
+  final low = ValueNotifier<int>(0);
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: low,                 // rebuilds only this builder when low changes
+        builder: (context, v, _) => Text('low=$v'),
+      );
+}
+```
+
+`setState` تعيد تشغيل `build`؛ وتضييق النطاق شيء تبنيه بـ `ValueNotifier` و`ValueListenableBuilder`، والتخطّي هو `const` (أو نسخة متطابقة). والحالة لا تُستعاد إلا إذا سجّلتها (`RestorableInt` في `RestorationMixin`).
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the three tools side by side"
+var plain by remember { mutableIntStateOf(0) }             // gone when the Activity is recreated
+var saved by rememberSaveable { mutableIntStateOf(0) }     // survives it, via the saved-state Bundle
+val big = remember { derivedStateOf { plain >= 3 } }       // readers rerun only when the answer flips
+val rows = remember { mutableStateListOf<String>() }       // observable list: rows.add(...) is seen
+```
+
+الحالة نفسها تعلن التغيّر، فلا `setState`؛ والقارئ هو من يحدّد النطاق. ارفع القيم والأحداث لكل ما ينبغي أن يملكه المستدعي، واستعمل `key(id)` للصفوف التي يجب أن تتبع حالتها بياناتها.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct Hoist: View {
+    @State private var count = 0                      // state owned here
+    var body: some View { Stepper2(count: $count) }   // Binding down, writes come back up
+}
+struct Stepper2: View {
+    @Binding var count: Int
+    var body: some View { Button("count \(count)") { count += 1 } }
+}
+struct Saved: View {
+    @State private var plain = 0
+    @SceneStorage("saved") private var saved = 0      // persisted per scene, like rememberSaveable
+    var body: some View { Button("plain \(plain) saved \(saved)") { plain += 1; saved += 1 } }
+}
+```
+
+`@State` حالة محلية (iOS 13)، و`@Binding` الرابط ثنائي الاتجاه المرفوع، و`@SceneStorage` النوع المحفوظ (iOS 14)، وكلٌّ مراجَع على صفحة Apple. لم أشغّل الملف، فأي views يعيد SwiftUI تقييمها بعد ضغطة غير معروض هنا. <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="pitfall" title="تعديل قائمة أو كائن لا يراقبه Compose">
+`items.add(x)` على `ArrayList` داخل `mutableStateOf` لا تغيّر شيئًا على الشاشة (ضغطتان في المختبر، وما زالت `size=0`). اكتب قيمة جديدة (`items = items + x`) أو استعمل `mutableStateListOf`. هذا نسيان `setState` بلا خطأ ولا سجلّ.
+</Callout>
+
+<Callout type="gotcha" title="قراءة الحالة عاليًا تعيد تشغيل أكثر مما يلزم">
+تمرير `count` معاملًا قراءة عند المستدعي. إذا احتاج ابن قيمة تتغيّر كثيرًا (إزاحة تمرير، قيمة animation) فمرّر `{ count }` واقرأها داخل الابن، كما يفعل قسم "defer reads" في الوثائق. في المختبر شغّلت `LOW+` دالة واحدة؛ و`HIGH+` شغّلت اثنتين.
+</Callout>
+
+<Callout type="pitfall" title="خاصية var تجعل النوع unstable">
+الصنف الذي فيه `var` (مثل `MutableBox`) هو `unstable` في تقرير الـ compiler ويُقارَن بـ `===`. ومع تعطيل strong skipping أعاد أي composable بمعامل كهذا العمل عند كل إعادة تركيب للأب، حتى مع النسخة نفسها. فضّل `data class` بخصائص `val`، وقد سمّاها التقرير `stable`، واقرأ التقرير قبل التخمين.
+</Callout>
+
+<Callout type="gotcha" title="remember ليست rememberSaveable">
+`remember` تضيع حين يُعاد إنشاء الـ Activity: الوضع الداكن وحجم الخط والتدوير فعلت ذلك في المختبر. استعمل `rememberSaveable` للقيم الصغيرة التي سيفتقدها المستخدم؛ واستعمل قاعدة الرفع و`ViewModel` (C18) لما هو أكبر. حقل `State` عادي في Flutter فيه الضعف نفسه، لكن استعادة Flutter اختيارية لكل شاشة وغير مستعملة في هذا التطبيق.
+</Callout>
+
+<Callout type="tip" title="سجّل وتقرير الـ compiler مفتوح">
+أضف `composeCompiler { reportsDestination = layout.buildDirectory.dir("compose_compiler") }` وأعد البناء واقرأ `*-composables.txt` بجانب logcat. composable ينقصه `skippable` أو معامل موسوم `unstable` يدلّك على أين تنظر. قُرئ الاستقرار من ناتج بناء هذا المختبر نفسه ولم يُفترض.
+</Callout>
+
+<Callout type="verify" title="لم يُتحقق منه في هذا الدرس">
+لماذا تُخطّيت `listOf("a")`؛ و`computedStateOf` (Compose runtime 1.13 وما بعده، وثائق فقط)؛ وما يفعله نظام الـ snapshot داخليًا (استعملت واجهته العامة فقط)؛ وكائنات `Saver` المخصصة؛ و`rememberSaveable` عبر موت العملية مع Compose؛ وترتيب إعادة تقييم SwiftUI؛ وسلوك Flutter أو Compose على إصدارات غير المذكورة في `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['state_management_usage', 'widget_tree_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. اقرأ الأعداد بنفسك (`grep -rE 'setState\(' lib --include='*.dart' | wc -l` ثم `BlocBuilder` و`buildWhen:`). وللنسخ التجريبية، في مجلد scratch خارج المستودع نفّذ `flutter create --empty --platforms=android c10flutter`، وضع widgets `SkipLab` و`ReadLab` و`ListLab` و`KeyLab` و`SavedLab` في `lib/main.dart` مع قائمة `log` عامة، واكتب widget test يضغط كل زر ويطبع السجلّ؛ وللأخيرة استدعِ `await tester.restartAndRestore()` (ويحتاج `MaterialApp` إلى `restorationScopeId`).
+
+**Android**: استعمل مشروعك التجريبي من C9 (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف composables المختبر أعلاه إلى `MainActivity` تختار واحدًا بـ intent extra (`adb shell am start -n <pkg>/.MainActivity --es exp skip`). ابنِ بـ `gradle :app:assembleDebug`.
+2. دوّن قيمة الوضع الداكن الأصلية أولًا (`adb shell cmd uimode night`). ثبّت بـ `adb install -r` ونفّذ `adb logcat -c` وابدأ تجربة واحدة، واضغط أزرارها (`adb shell input tap x y`، أو استخرج الإحداثيات من `adb shell uiautomator dump`) واقرأ `adb logcat -d -s StateLab:I`.
+3. للاستقرار أضف `composeCompiler { reportsDestination = ... }` وشغّل مرة أخرى مع تعطيل strong skipping (خاصية Gradle تضيف `ComposeFeatureFlag.StrongSkipping.disabled()`)، كما في الخطوة 5.
+4. في `SavedLab` نفّذ `adb shell cmd uimode night yes` واقرأ السجلّ ثم أعد القيمة التي دوّنتها.
+5. أزل حزمة المختبر وتأكد أن `adb shell pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد أنه لا توجد عملية `qemu`. استعمل `adb -s emulator-5554` في كل أمر كي لا يُمَسّ هاتف حقيقي أبدًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ نسخة SwiftUI ولاحظ أي wrapper يملك القيمة (`@State`) وأيّها يستعيرها (`@Binding`) وأيّها يحفظها (`@SceneStorage`).
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع السجلّ">
+الـ composable `Parent` يملك `var n by remember { mutableIntStateOf(0) }` ويستدعي `Label(n)` و`Static()`. الدالة `Label(value: Int)` تعرض `Text("$value")`. و`Static` لا تقرأ شيئًا. يضغط المستخدم زرًّا في `Parent` ينفّذ `n++`. اكتب أيًّا من `Parent` و`Label` و`Static` يعمل من جديد، ثم أعد كتابة `Parent` بحيث تعمل `Label` وحدها، وقل ما اسم هذه الطريقة في الوثائق.
+
+<Criteria>
+- قلت إن `Parent` و`Label` تعملان من جديد (قراءة `n` في جسم `Parent`) وإن `Static` تُتخطّى.
+- إعادة كتابتك تمرّر `{ n }` وتقرأها داخل `Label` فتعمل `Label` وحدها.
+- سمّيت الطريقة (تأجيل القراءة؛ حالة `LOW+` في المختبر).
+- ذكرت ما لم تشغّله (هذه قراءة للمختبر لا تشغيل لكودك).
+</Criteria>
+
+<Hint>اسأل من يقيّم `n`، لا من يعرضه.</Hint>
+
+<Solution>
+`Parent` و`Label` تعملان: `Label(n)` تقرأ `n` في جسم `Parent`، فيُبطَل نطاق `Parent` ويتغيّر معامل `Label`. و`Static` تُتخطّى (لم يتغيّر معاملها). إعادة الكتابة `Label { n }` مع `fun Label(value: () -> Int)` و`Text("${value()}")` داخل `Label`: الآن `Label` وحدها تقرأ `n` فتعمل وحدها. هذا هو "تأجيل قراءة الحالة" كما في `LowReader` في المختبر.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج القائمة المعدَّلة وفخ الـ key">
+في مشروعك التجريبي أعد إنتاج نتيجتين من هذا الدرس على محاكٍ: (1) قائمة عُدّلت في مكانها لا تحدّث الشاشة بينما القائمة المستبدلة تحدّثها، (2) بعد حذف العنصر الأول يحتفظ الصف بلا key بالقيمة المتذكَّرة الخطأ بينما يتبع الصف ذو الـ key عنصره. سجّل إصدار Android وأعد كل ما غيّرته.
+
+<Criteria>
+- دوّنت الوضع الداكن وحجم الخط قبل المختبر وتحققت منهما بعده.
+- سجلّك لا يُظهر سطرًا جديدًا بعد `add` في المكان، ونص الشاشة (من `uiautomator dump`) لم يتغيّر.
+- بعد استبدال القائمة تُظهر الشاشة العناصر المضافة، بما فيها المخفية سابقًا.
+- الصف بلا key تذكّر الـ id القديم والصف ذو الـ key لم يفعل.
+- أزلت حزمة المختبر وأنهيت المحاكي وتأكدت أنه لا عملية `qemu` باقية.
+</Criteria>
+
+<Hint>إن بدت ضغطة ضائعة فالمحاكي كان ما زال يبدأ: انتظر أول سطر تركيب في السجلّ قبل الضغط.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: بعد ضغطتي `MUTATE` ما زالت الشاشة تُظهر `bad size=0`؛ وبعد `REPLACE` تُظهر `bad size=3`. وبعد `DROP`: `pos two (remembered for 1)` و`key two (remembered for 2)`. قد يسجّل إصدار مختلف من Compose أو Android بشكل مختلف؛ اذكر أيّها استعملت.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ضع حالة شاشة واحدة من lnastaqim في مكانها">
+اختر شاشة واحدة في مستودع Flutter تستعمل `setState` أو `BlocBuilder` مع `buildWhen` (للقراءة فقط). اكتب على الورق: أي القيم حالة واجهة وأيها يخص `ViewModel`؛ وأي composable يملك كلًّا منها؛ وأي القيم تعطيها `rememberSaveable`؛ وأين تؤجّل قراءة؛ وهل تحتاج أي قائمة فيها key ثابتًا. لا تكتب الشاشة كاملة.
+
+<Criteria>
+- قسّمت القيم إلى حالة واجهة محلية (`remember` أو `rememberSaveable`) وحالة يحملها `ViewModel` (الدرس C18)، مع سبب لكل منها.
+- رفعت قيمة واحدة على الأقل إلى المستدعي وسمّيت lambda الحدث الذي يصعد.
+- حدّدت القيم التي يجب أن تنجو من إعادة الإنشاء وكيف (`rememberSaveable` أو `SavedStateHandle`) وما لم تتحقق منه.
+- لأي قائمة سمّيت id ثابتًا لـ `key(...)` أو قلت لماذا يكفي الموضع.
+- قلت ماذا صار `buildWhen` أو `BlocSelector` في مخططك.
+</Criteria>
+
+<Hint>ابدأ من المستخدم: أي قيمة ستزعجه لو اختفت بعد تشغيل الوضع الداكن؟</Hint>
+
+<Solution>
+لا جواب واحد. مخطط سليم: التبويب المختار وحقل النص `rememberSaveable` في composable الشاشة؛ والبيانات المحمَّلة وعلَم التحميل في `ViewModel` مكشوفين كـ `StateFlow`؛ وcomposable الصف يأخذ عنصرًا و`onClick`؛ والصفوف ملفوفة بـ `key(item.id)`؛ وعبارة `buildWhen: (a, b) => a.visible != b.visible` تصير إما قراءة `visible` في الابن الذي يحتاجها فقط أو `derivedStateOf`. وعلّم كل ما لم تشغّله.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في المختبر، ضغطات على زر تقرأ تسميته عدّادًا شغّلت أي composables من جديد؟"
+	options={['كل composable على الشاشة', 'النطاق الذي قرأ العدّاد فقط', 'لا شيء لأن remember تمنع ذلك', 'الـ Activity فقط']}
+	answer={1}
+	explain="أظهر السجلّ أن النطاق القارئ وحده عمل بينما تُخطّي الأب والأخ غير المرتبط."
+/>
+<Question
+	id="q2"
+	prompt="لماذا بقيت القائمة التي عُدّلت بـ add() على ArrayList عند الحجم 0 على الشاشة؟"
+	options={['المحاكي كان بطيئًا', 'لا يستطيع Compose ملاحظة تغيير داخل كائن قابل للتعديل عادي ولم تُكتب أي State', 'add() غير مسموحة في Kotlin', 'remember مسحت القائمة']}
+	answer={1}
+	explain="تحذّر صفحة الحالة من أن الكائنات القابلة للتعديل غير القابلة للمراقبة لا تطلق إعادة تركيب. كتابة قائمة جديدة في الـ State أو استعمال mutableStateListOf يفعل."
+/>
+<Question
+	id="q3"
+	prompt="مع تفعيل strong skipping كيف يقارن Compose معاملًا unstable بين تشغيلين؟"
+	options={['بـ equals()', 'بمساواة النسخة (===)', 'لا يقارنه أبدًا', 'بالـ hash code فقط']}
+	answer={1}
+	explain="صفحة strong skipping: المعاملات unstable تستعمل مساواة النسخة، والمعاملات stable تستعمل مساواة الكائن."
+/>
+<Question
+	id="q4"
+	prompt="بعد حذف الصف الأول، ما زال صف بلا key يعرض remembered for 1 بجانب العنصر 2. ما الخطأ؟"
+	options={['البيانات تالفة', 'بلا key() تبعت الهوية الموضع فاحتفظت remember بقيمة العنصر الأول', 'Compose لا يتذكر الأعداد الصحيحة', 'المحاكي دار']}
+	answer={1}
+	explain="هوية الموضع أبقت القيمة المتذكَّرة القديمة مع الصف الذي صعد؛ وkey(item.id) جعلتها تتبع العنصر."
+/>
+<Question
+	id="q5"
+	prompt="يشغّل المستخدم الوضع الداكن. أيهما ينجو: remember أم rememberSaveable؟"
+	options={['remember فقط', 'rememberSaveable فقط', 'كلاهما', 'لا شيء']}
+	answer={1}
+	explain="في المختبر عادت القيمة العادية إلى 0 وبقيت قيمة rememberSaveable عند 3؛ أُعيد إنشاء الـ Activity مع Bundle حالة محفوظة."
+/>
+<Question
+	id="q6"
+	prompt="ما أقرب عادة Flutter إلى تأجيل قراءة الحالة داخل lambda؟"
+	options={['استعمال const في كل مكان', 'ValueNotifier مع ValueListenableBuilder حول الجزء الذي يحتاجها', 'استدعاء setState مرتين', 'استعمال GlobalKey']}
+	answer={1}
+	explain="كلاهما يضيّق الجزء الذي يتفاعل: Flutter بـ widget builder إضافي، وCompose بمكان حدوث القراءة."
+/>
+<Question
+	id="q7"
+	prompt="ماذا فعلت شارة تقرأ derivedStateOf { n >= 3 } في المختبر مقارنةً بقارئ n؟"
+	options={['عملت عند كل ضغطة', 'عملت عند البدء ومرة واحدة حين انقلبت الإجابة', 'لم تعمل أبدًا', 'عملت مرتين في كل ضغطة']}
+	answer={1}
+	explain="سجّلت BadgeDerived عند البدء وعند الضغطة الثالثة؛ وسجّلت BadgeDirect عند كل ضغطة."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [State and Jetpack Compose (Android)](https://developer.android.com/develop/ui/compose/state)
+- [Where to hoist state (Android)](https://developer.android.com/develop/ui/compose/state-hoisting)
+- [Save UI state in Compose (Android)](https://developer.android.com/develop/ui/compose/state-saving)
+- [Lifecycle of composables (Android)](https://developer.android.com/develop/ui/compose/lifecycle)
+- [Stability in Compose (Android)](https://developer.android.com/develop/ui/compose/performance/stability)
+- [Strong skipping mode (Android)](https://developer.android.com/develop/ui/compose/performance/stability/strongskipping)
+- [Diagnose stability issues (Android)](https://developer.android.com/develop/ui/compose/performance/stability/diagnose)
+- [Follow best practices: derived state and deferring reads (Android)](https://developer.android.com/develop/ui/compose/performance/bestpractices)
+- [Side-effects in Compose: snapshotFlow (Android)](https://developer.android.com/develop/ui/compose/side-effects)
+- [setState (Flutter)](https://api.flutter.dev/flutter/widgets/State/setState.html)
+- [ValueListenableBuilder (Flutter)](https://api.flutter.dev/flutter/widgets/ValueListenableBuilder-class.html)
+- [RestorationMixin (Flutter)](https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html)
+- [State (Apple)](https://developer.apple.com/documentation/swiftui/state)
+- [Binding (Apple)](https://developer.apple.com/documentation/swiftui/binding)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، تظهر ثمار دروس هذا الفصل في حالة شاشتك الأولى. أبقِ حالة الواجهة صغيرة ومحلية (`remember` و`rememberSaveable`)، وارفع كل ما ينبغي أن يتحكم فيه المستدعي أو الاختبار، واستبدل القوائم بدل تعديلها، وقرّر من اليوم الأول أن النماذج `data class` بخصائص `val`. وسينقل الدرس C18 الحالة الأكبر إلى `ViewModel` فوق هذه القواعد.
+</FeedsInto>

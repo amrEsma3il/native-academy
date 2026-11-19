@@ -1,0 +1,561 @@
+---
+title: "الحركة في Compose"
+description: "أي واجهة حركة في Compose تختار، وكيف يختلف tween عن spring فعلًا، ولماذا يحدد مكانُ قراءة القيمة المتحركة ما الذي يعيد العمل، وماذا يحدث حين تُقاطَع الحركة أو يغادر الـ composable، وكيف يصل مقياس حركة النظام إلى Compose: كل ذلك مقيس على محاكٍ ومقابل توأم Flutter (AnimationController وAnimatedContainer) شُغّل في widget tests وتوأم SwiftUI."
+kind: lesson
+goal: "تختار واجهة الحركة المناسبة في Compose لكل حاجة، وتختار tween أو spring أو keyframes عن قصد، وتُبقي القيمة التي تتغير في كل إطار خارج الـ composition، وتتوقع ما تفعله حركة قوطعت أو أُلغيت، وتحترم مقياس حركة النظام، وتنقل عادات lnastaqim في AnimationController وAnimatedContainer وTweenAnimationBuilder إلى Compose."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-material3-theming]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes with an iOS 17 target; not run"
+verified_on: 2026-11-18
+concepts: [implicit-animation, explicit-animation, animation-spec, enter-exit-animation, shared-clock-transition, infinite-animation, animation-interruption, deferred-state-read, animation-duration-scale]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الحركة في Compose قيمة تتغير مع الزمن بينما الشاشة تقرؤها، فالأسئلة الحقيقية ثلاثة: أي باب يعطيك هذه القيمة (دالة تعتمد على الحالة، أو `Animatable` تقودها أنت، أو transition، أو حلقة لا تنتهي)، وما شكل التغيّر (منحنى بزمن محدد أم spring)، وفي أي مرحلة من الإطار تقرؤها؛ أما Flutter فيقسّم العمل نفسه بين widgets ضمنية مثل `AnimatedContainer` و`AnimationController` صريح، والمنظومتان تتفقان في معظمه.
+
+## لماذا وُجد، وتاريخ مختصر
+
+عرف Android الحركة قبل Compose بزمن طويل: الأصناف المبنية على الـ Animator تغيّر خاصية في `View` مع الزمن، وللنظام مفتاح عام لسرعتها (سيأتي ذكره بعد قليل). تخلّى Compose عن هذا النموذج للسبب نفسه الذي تخلّى به عن الـ views: أنت لا تعبث بخاصية، بل تصف الواجهة لحالة معيّنة، فلا بد أن تصير الحركة جزءًا من الوصف. النتيجة مجموعة دوال تعطيك قيمة متغيرة، وقاعدة الدرس كله: القيمة `State`، وما يعيد العمل يتوقف على المكان الذي تقرؤها فيه.
+
+وصل Flutter إلى المكان نفسه من جهة أخرى. الثنائي `AnimationController` مع `Tween` هو الطبقة الصريحة منخفضة المستوى، و`AnimatedContainer` و`AnimatedOpacity` و`TweenAnimationBuilder` هي الأغلفة الضمنية فوقها، حيث تغيّر الهدف فيتحرك الـ widget وحده. وفي Compose الطابقان نفسهما: `animate*AsState` و`AnimatedVisibility` وأخواتهما في الطابق الضمني، و`Animatable` و`Transition` في الطابق الصريح. الفرق في المنحنى الافتراضي (spring في Compose، ومدة مع منحنى في Flutter) وفيما يحدث حين تغيّر رأيك أثناء الحركة، وهنا ستجد معظم أرقام الدرس.
+
+كل رقم أدناه جاء من تجربة على محاكي Android 17 أو من widget tests في Flutter، لا من الوثائق، إلا حين يقول النص غير ذلك. المحاكي يرسم بالبرمجيات ويُسقط إطارات، فتوقيتاته على الشاشة مشوشة؛ أما أشكال المنحنيات فجاءت من المكتبة وهي تحسب معادلتها عند أزمنة ثابتة، وهذا لا يعتمد على الإطارات.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (يشرح النص العربي كلًّا منها عند أول استعمال):
+- **الحركة (animation)**: قيمة هي دالة في الزمن؛ تعيد قراءتها في كل إطار.
+- **المواصفة (`AnimationSpec`)**: القاعدة التي تحوّل "من A إلى B" إلى منحنى: `tween` أو `spring` أو `keyframes` أو `snap`.
+- **منحنى التسارع (easing)**: شكل المنحنى الزمني: خطي، أو يبدأ ببطء وينتهي ببطء.
+- **الـ spring (النابض)**: نموذج فيزيائي (كتلة على نابض) لا مدة ثابتة له، بل يستقر.
+- **إعادة التوجيه (retarget)**: تغيير الهدف والحركة جارية.
+- **المرحلة (phase)**: الـ composition أو الـ layout أو الـ draw، خطوات بناء الإطار الثلاث (C9 وC10).
+
+### 1. اختر الباب
+
+تعطي وثائق Android شجرة قرار لاختيار الواجهة. إذا قرأتها كقائمة، فالأبواب المهمة لتطبيق مثل lnastaqim هي:
+
+| تريد أن… | باب Compose | توأم Flutter |
+|---|---|---|
+| تغيّر خاصية واحدة حين تتغير حالة (لون، حجم، alpha) | `animate*AsState` | `AnimatedContainer` و`AnimatedOpacity` و`TweenAnimationBuilder` |
+| تُظهر محتوى أو تُخفيه | `AnimatedVisibility` | `AnimatedSwitcher` و`AnimatedCrossFade` و`FadeTransition` |
+| تستبدل محتوى بمحتوى آخر | `AnimatedContent` و`Crossfade` | `AnimatedSwitcher` |
+| تحرّك عدة قيم من حالة واحدة بتزامن | `updateTransition` | `AnimationController` واحد يقود عدة `Tween` |
+| تقود قيمة بنفسك (إيماءات، تسلسلات) | `Animatable` مع `animateTo` و`snapTo` | `AnimationController` مع `forward` و`animateTo` |
+| تكرر الحركة بلا نهاية | `rememberInfiniteTransition` | `controller.repeat()` |
+| تحرّك عناصر قائمة | `Modifier.animateItem()` | `AnimatedList` |
+| فن ليس قيمة (SVG وLottie) | `AnimatedVectorDrawable` أو مكتبة | `Lottie` و`Rive` |
+
+معظم التجربة أدناه تستعمل `Animatable`، لأنها تتيح لبرنامج واحد أن يطبع ما تفعله الأبواب الأخرى من تحتها؛ أما دوال `animate*AsState` فلم تُشغَّل وحدها. <Verify />
+
+### 2. المواصفة تحوّل "من A إلى B" إلى منحنى
+
+الـ `tween` مدة مع easing. والـ `spring` ليس له مدة: تعطيه نسبة التخميد (damping ratio) والصلابة (stiffness) فيستقر حين تصغر الحركة بما يكفي. و`keyframes` تسرد قيمًا عند أزمنة، و`snap` يقفز. والسؤال "كيف يبدو كل منها؟" سهل الجواب بالكود: ابنِ `TargetBasedAnimation` واسأله عن قيمته عند أزمنة ثابتة. هذه معادلة المكتبة نفسها بلا إطارات في الطريق.
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the value of each spec every 50 ms"
+val anim = TargetBasedAnimation(spec, Float.VectorConverter, 0f, 1f)
+println("durationMillis=${anim.durationNanos / 1_000_000}")
+for (t in 0..600 step 50) println("$t:${anim.getValueFromNanos(t * 1_000_000L)}")
+```
+
+```text title="Real output, 0 to 1, value at 0, 50, 100, ... ms (shortened to the interesting rows)"
+tween(500, LinearEasing)           durationMillis=500  0:0.000 50:0.100 100:0.200 150:0.300 200:0.400 ... 500:1.000
+tween(500, FastOutSlowInEasing)    durationMillis=500  0:0.000 50:0.026 100:0.134 150:0.367 200:0.614 250:0.776 300:0.876 ... 500:1.000
+tween()                            durationMillis=300  0:0.000 50:0.085 100:0.457 150:0.776 200:0.921 250:0.983 300:1.000
+spring()                           durationMillis=171  0:0.000 50:0.577 100:0.899 150:0.980 200:1.000
+spring(High bouncy, Medium stiff.) durationMillis=597  0:0.000 50:1.087 100:1.423 150:0.776 200:0.903 250:1.146 300:0.981 ... 600:1.000
+spring(No bounce, Low stiffness)   durationMillis=469  0:0.000 50:0.158 100:0.413 150:0.626 200:0.774 ... 500:1.000
+keyframes 0 to 0.8 at 200, 0.6 at 350, 1 at 500   0:0.000 50:0.200 ... 200:0.800 250:0.733 300:0.667 350:0.600 400:0.733 ... 500:1.000
+snap()                             durationMillis=0    0:1.000
+```
+
+أربعة أشياء تُقرأ من هذا:
+- الـ `tween()` العارية مدتها 300 ms مع easing من نوع fast-out-slow-in، لا الـ 500 ms التي يكتبها معظم الناس بالعادة.
+- الـ `spring()` الافتراضي أسرع بكثير من tween بـ 500 ms: تقول المكتبة إنه انتهى عند 171 ms. الـ spring لا يأخذ مدة؛ تضبط إحساسه بنسبة التخميد (كم يتجاوز الهدف) والصلابة (كم يسحب بسرعة).
+- الـ spring كثير الارتداد وصل إلى 1.423، أي أبعد بكثير من الهدف، واحتاج 597 ms ليستقر. هذا التجاوز هو شكل الـ "spring"، ولذلك لا تُمرّر قيمة متحركة مباشرة إلى شيء يجب أن يبقى بين 0 و1 (alpha أو progress).
+- الـ `snap` مواصفة أيضًا: بلا مدة وبلا إطارات.
+
+توأم Flutter يعطي الصورة نفسها. في widget test ضُخّ `AnimationController` مدته 500 ms كل 50 ms:
+
+```text title="Flutter 3.44.9 widget test (flutter test): CurvedAnimation values every 50 ms"
+linear         0:0.000 50:0.100 100:0.200 150:0.300 200:0.400 250:0.500 ... 500:1.000
+fastOutSlowIn  0:0.000 50:0.026 100:0.135 150:0.367 200:0.613 250:0.776 300:0.875 ... 500:1.000
+elasticOut     0:0.000 50:1.000 100:1.250 150:1.000 200:0.938 250:1.000 300:1.016 ... 500:1.000
+spring (ratio 0.3, stiffness 100)  0:0.000 100:0.381 200:1.019 300:1.355 400:1.294 500:1.057 600:0.888 700:0.872 ...
+```
+
+`Curves.fastOutSlowIn` و`FastOutSlowInEasing` في Compose هما منحنى Material نفسه: العمودان يختلفان بما لا يزيد على 0.001. وspring في Flutter يتجاوز الهدف مثل spring في Compose. الذي يختلف هو الافتراضي: في Flutter الافتراضي "مدة ومنحنى"، فكل widget ضمني يطلب منك `duration`؛ أما في Compose فالدوال المساعدة تفترض spring، وتقول الوثائق ذلك عن `animate*AsState` و`updateTransition`. <Verify />
+
+### 3. أي مرحلة تقرأ القيمة؟
+
+القيمة المتحركة تتغير في كل إطار. إذا قرأتها في جسم composable فلا بد أن يعيد Compose تشغيل ذلك الـ composable في كل إطار (C10). وإذا قرأتها في lambda للـ layout أو للرسم فكل ما عليه إعادة المرحلة اللاحقة فقط. وضعت التجربة `Animatable` واحدة (من 0 إلى 200 في ثانية) خلف ثلاثة صناديق وعدّت كم مرة عمل كل composable:
+
+```kotlin title="Lab (built and run): the same value read in three phases"
+@Composable fun ReadInComposition(x: Animatable<Float, AnimationVector1D>) {
+    SideEffect { Rec.hit("A-composition") }
+    Box(Modifier.padding(start = x.value.dp).size(30.dp).background(Color.Red))   // read in the body
+}
+@Composable fun ReadInLayout(x: Animatable<Float, AnimationVector1D>) {
+    SideEffect { Rec.hit("B-layout") }
+    Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.size(30.dp).background(Color.Green))   // read in the layout phase
+}
+@Composable fun ReadInDraw(x: Animatable<Float, AnimationVector1D>) {
+    SideEffect { Rec.hit("C-draw") }
+    Box(Modifier.graphicsLayer { translationX = x.value }.size(30.dp).background(Color.Blue))   // read in the draw phase
+}
+```
+
+```text title="Real counts after one 1-second animation, three runs (frames the run saw: 6, 7, 8)"
+run 1: frames=6 counts={A-composition=5, B-layout=1, C-draw=1, parent=1}
+run 2: frames=7 counts={A-composition=6, B-layout=1, C-draw=1, parent=1}
+run 3: frames=8 counts={A-composition=7, B-layout=1, C-draw=1, parent=1}
+```
+
+الـ composable الذي قرأ القيمة في جسمه عمل مرة للبداية ثم مرة لكل إطار من الحركة؛ أما اللذان قرآها في lambda فعملا مرة واحدة فقط، وأبوهما لم يعد العمل. هذه هي نصيحة "أجّل القراءة" (defer reads) في صفحات أداء Android: مرّر lambda أو استعمل modifier يقبل lambda (`offset { }` أو `graphicsLayer { }` أو `drawBehind { }`) للقيمة التي تتغير في كل إطار. عدد الإطارات صغير لأن المحاكي يُسقط إطارات؛ وعلى هاتف حقيقي يكون إطار كل 16 ms تقريبًا (60 Hz) أو 8 ms (120 Hz).
+
+نظير الفكرة في Flutter هو معامل `child` في `AnimatedBuilder`. في widget test مع controller واحد يقود widgetين خلال عشرة إطارات كل منها 100 ms:
+
+```text title="Flutter widget test: build counts after 10 frames of one controller"
+after first build:            {builder-parent: 1, builder-inner: 1, builder-child: 1, setstate-parent: 1, setstate-child: 1}
+after 10 frames of animation: {builder-parent: 1, builder-inner: 12, builder-child: 1, setstate-parent: 12, setstate-child: 1}
+```
+
+أعاد `AnimatedBuilder` بناء الـ builder الداخلي فقط (12 مرة) وترك الأب والـ `child` كما هما؛ أما نسخة `addListener(() => setState(...))` فأعادت بناء الأب كله 12 مرة. الدرس نفسه والشكل نفسه: أبقِ الجزء المتغير صغيرًا.
+
+### 4. مقاطعة الحركة
+
+يغيّر المستخدمون رأيهم. وما تفعله الحركة حين يتغير هدفها وهي جارية يتوقف على مواصفتها. شغّلت التجربة `Animatable.animateTo(1000)` وبعد 300 ms استدعت `animateTo(-1000)`، مرة مع spring ومرة مع tween خطي، وطبعت القيمة والسرعة لحظة التغيير:
+
+```text title="Real log (emulator; velocity in units per second; shortened)"
+spring  before second animateTo(-1000)  v=327.9  vel=5132.6
+spring  run1 interrupted (MutationInterruptedException)   vel=0.0
+spring  run2 first sample               v=327.9  vel=5132.6      <- the new animation starts with the old velocity
+
+tween   before second animateTo(-1000)  v=250.0  vel=1000.0
+tween   run1 interrupted (MutationInterruptedException)   vel=0.0
+tween   run2 first sample               v=250.0  vel=1000.0
+tween   run2 next frames                v=20.8, -250.0, -458.3 ...  vel=-1250.0   <- a linear tween ignores it
+```
+
+ثلاثة أشياء ظاهرة. أولًا، استدعاء `animateTo` ثانٍ على الـ `Animatable` نفسها يلغي الأول (يرمي `MutationInterruptedException`، وهو نوع من `CancellationException`، داخل الـ coroutine الأولى)، وتبدأ الحركة الجديدة من القيمة الحالية، فلا قفزة في الموضع أبدًا. ثانيًا، تُسلَّم الحركة الجديدة سرعة القديمة (5132.6 في صف الـ spring و1000.0 في صف الـ tween). ثالثًا، ما تفعله بهذه السرعة يتوقف على المواصفة: العيّنة التالية للـ tween فيها سرعة -1250 (وهو الميل الثابت لمنحناه)، أي قفزة 2250 وحدة في الثانية، بينما الـ spring مصمم ليحمل السرعة إلى حركته. وتقول وثائق Android ذلك بالكلمات: الـ spring "يضمن استمرار السرعة عند تغيّر القيمة المستهدفة أثناء الحركة"، والمواصفات المعتمدة على المدة لا تضمنه (ترجمتي للنص). ونموذج المنحنى يؤكد نصف الـ tween (سرعة 1000 تصير -1250 وميل ثابت)؛ أما خطواته كل 50 ms فخشنة جدًا لتُظهر انعطاف الـ spring السلس، فاعتمد في هذا النصف على الوثائق وعلى سرعة البداية أعلاه.
+
+أزمنة إطارات المحاكي غير منتظمة (توقف أحد تشغيلاتي نحو 850 ms)، فاقرأ السرعات وترتيب الأحداث في هذه الصفوف لا الطوابع الزمنية.
+
+لتوأم Flutter التقسيم نفسه. يعيد `AnimatedContainer` الاتجاه من القيمة الحالية لكنه يبدأ tween خطيًا كامل المدة من جديد:
+
+```text title="Flutter widget test: AnimatedContainer, 1000 ms linear, width 100 to 1100, retargeted back to 100 after 300 ms"
+t300 width=400.0 (target 1100)
+retarget to 100 at width=400.0
++100ms width=370.0
++500ms width=250.0
++1000ms width=100.0
+```
+
+يبدأ من 400 (بلا قفزة)، ثم يأخذ الـ 1000 ms كلها من جديد لرحلة 300 وحدة، فيتحرك ببطء (30 وحدة في 100 ms) بعد أن تحرك بسرعة، أيًّا كانت سرعته قبل التغيير. وللحصول على سرعة في Flutter تقود controller بنفسك بـ `animateWith(SpringSimulation(...))` كما فعل أول widget test. <Verify />
+
+### 5. الإظهار والإخفاء: المحتوى يبقى مركّبًا وهو يغادر
+
+يحرّك `AnimatedVisibility` و`AnimatedContent` وصول المحتوى ومغادرته. والمغادرة هي المفاجأة: لا يمكن إزالة المحتوى من الـ Composition حتى تنتهي حركة خروجه، فيبقى مركّبًا، وكل ما فيه من `onDispose` (C14) يعمل متأخرًا. وضعت التجربة probe بـ `DisposableEffect` في كل فرع وقلبت الحالة:
+
+```text title="Real log (emulator; clock in ms; visibility, AnimatedContent and Crossfade, 500 ms fades)"
+step hide at 38522
+probe visibility left composition at 39779             <- 1257 ms later (500 ms fade, slow frames)
+step show at 40029
+probe visibility entered composition at 40157
+step page=2 at 41587
+probe content-2 entered composition at 41689           <- the new content enters at once ...
+probe crossfade-2 entered composition at 41690
+probe crossfade-1 left composition at 42618            <- ... and the old one lives on through the fade
+probe content-1 left composition at 42619
+```
+
+فأثناء الانتقال يوجد المحتوى القديم والجديد معًا، ولهذا عواقب: أي probe أو listener أو طلب داخل المحتوى القديم يستمر حتى تنتهي الحركة. ضع العمل الذي يجب أن يتوقف فورًا خارج المحتوى المتحرك، أو اربطه بالحالة لا بعمر المحتوى. لم أتحقق هل يُبقي `AnimatedSwitcher` في Flutter الابن القديم في الشجرة أثناء تلاشيه بالطريقة نفسها. <Verify />
+
+### 6. عدة قيم من حالة واحدة، وحلقات
+
+يعطيك `updateTransition` ساعة واحدة لعدة قيم. حرّكت التجربة حجمًا ومكوّن لون من حالة واحدة وأخذت عيّنة منهما في كل إطار:
+
+```text title="Real log (emulator): one transition, two values"
+trans t=183 current=Small target=Big running=true  size=100.0 red=0.000
+trans t=216 current=Small target=Big running=true  size=106.7 red=0.067
+trans t=383 current=Small target=Big running=true  size=140.0 red=0.400
+trans t=599 current=Small target=Big running=true  size=183.3 red=0.833
+trans t=1116 current=Big  target=Big running=false size=200.0 red=1.000
+```
+
+في كل عيّنة تكون القيمتان عند الكسر نفسه من رحلتيهما (106.7 من 100 إلى 200 هي 0.067 من الطريق، والأحمر 0.067 أيضًا)، لأنهما تتشاركان ساعة الـ transition؛ و`currentState` ينقلب من `Small` إلى `Big` عند انتهاء الـ transition فقط، بينما يتغير `targetState` فورًا. وهذه الخاصية هي ما تحصل عليه من الـ transition: مع استدعاءين مستقلين لـ `animate*AsState` لا تتزامن القيمتان إلا إذا تطابقت مواصفتاهما.
+
+و`rememberInfiniteTransition` مع `infiniteRepeatable` يكرر بلا تغيير في الحالة. أُخذت عيّنات من حلقة خطية مدتها 1000 ms مع `RepeatMode.Reverse` نحو 3 ثوانٍ:
+
+```text title="Real log (emulator, shortened)"
+inf t=849 v=0.650   inf t=1116 v=0.917   inf t=1233 v=0.967   inf t=1316 v=0.883   inf t=2216 v=0.017   inf t=2349 v=0.150   inf t=3233 v=0.967
+```
+
+ترتفع إلى نحو 1 ثم تعود إلى نحو 0 عند 2.2 s ثم ترتفع من جديد: موجة مثلثية دورتها 2 s (صعودًا وهبوطًا). الحركة اللانهائية لا تنتهي وحدها، فاستعملها فقط لحلقة يجب أن تستمر (مؤشر دوّار)، وتذكّر نقطتي المقياس وتقليل الحركة في الخطوة 8.
+
+### 7. الإلغاء: مغادرة الـ Composition توقف الحركة حيث هي
+
+الـ `Animatable` التي تُحرَّك داخل `LaunchedEffect` هي coroutine، فحين يغادر الـ composable تُلغى الـ coroutine (C14):
+
+```text title="Real log: child with animateTo(1, tween(3000)) removed after about 1.8 s"
+cancel: child animateTo(1, tween 3000) start
+cancel: removing the child
+cancel: LeftCompositionCancellationException at v=0.872 isRunning=false
+```
+
+تبقى القيمة حيث كانت (هنا 0.872) والإلغاء هو `CancellationException`، فمكان التنظيف هو `try/finally` أو `catch` يعيد رمي الاستثناء (لا يبتلعه أبدًا). لا شيء يُعاد ضبطه ولا شيء يبقى يعمل. ونظير ذلك في Flutter هو `dispose` للـ controller: انسَه فيخبرك الإطار. في widget test مع controller مدته 3 ثوانٍ لم يُستدعَ dispose له:
+
+```text title="Flutter widget test: a State that forgets controller.dispose()"
+leak without dispose -> FlutterError: _LeakyState#2f5f7(ticker active) was disposed with an active Ticker.
+leak with dispose    -> exception=null
+```
+
+في التجربة كان نطاق الـ coroutine هو مالك الحركة، فلم يكن هناك ما يُنسى؛ أما Flutter فيجعلك أنت المالك، والاستثناء طريقته في تذكيرك.
+
+### 8. مقياس حركة النظام وتقليل الحركة
+
+في Android خيار للمطورين اسمه "Animator duration scale" يُخزَّن في `Settings.Global.ANIMATOR_DURATION_SCALE`؛ وتقول صفحة Settings إنه يضبط تأخير البدء ومدة الحركات المبنية على Animator. وفي Compose واجهة خاصة للفكرة نفسها هي `MotionDurationScale`، تصفها الوثائق بأنه حين يكون `scaleFactor` صفرًا تنتهي الحركة في استدعاء الإطار التالي، وإلا فهو مضروب في المدة. وهل يربط Compose بين الاثنين؟ الصفحات التي فتحتها لا تجيب، فسألت التجربة الجهاز: ضبطت الإعداد (قيمته الأصلية: غير مضبوط، أي الافتراضي 1.0)، وأعدت تشغيل التطبيق، وقست tween خطيًا مدته 1000 ms:
+
+```text title="Real log (emulator; wall-clock including slow frames, so read the ratios)"
+scale=1.0  tween-linear-1000 took 1149 ms  frames=7
+scale=0.0  tween-linear-1000 took  133 ms  frames=2
+scale=0.5  tween-linear-1000 took  766 ms  frames=6
+scale=3.0  tween-linear-1000 took 3350 ms  frames=17
+```
+
+Compose يتبع إعداد النظام فعلًا: عند 0 تنتهي الحركة في الإطار التالي، وعند 0.5 تصير أسرع، وعند 3 تصير أبطأ بنحو ثلاثة أضعاف. وشُغّل spring أيضًا (`spring-default` فاستغرق 849 و199 و466 و899 ms) وهذه الأرقام أكثر تشويشًا من أن تُفسَّر (تقول المكتبة إن الـ spring يحتاج 171 ms عند المقياس 1)، فلا أدّعي إلا الـ tween. وأُعيد الإعداد بحذفه وهو يُقرأ الآن غير مضبوط. <Verify />
+
+لماذا يهمك هذا: عند المقياس 0 تنتهي الحركة في إطار، فأي كود ينتظر "انتهاء الحركة" يظل يعمل، لكن أي كود يفترض أنها تستغرق 500 ms لا يعمل. وتقليل الحركة للمستخدمين تفضيل منفصل في إعدادات إمكانية الوصول (A17): Android لا يطفئ الحركة نيابة عنك في كودك، وFlutter يعرض الإشارة عبر `MediaQuery.disableAnimationsOf(context)`، وiOS عبر قيمة البيئة `accessibilityReduceMotion`. أما كيف يعرض Compose تفضيل إمكانية الوصول فلم يُبحث هنا. <Verify />
+
+توأم المقياس في Flutter هو `timeDilation`، متغير عام للتصحيح:
+
+```text title="Flutter widget test: a 500 ms controller under timeDilation"
+timeDilation=1.0: value after 500 ms = 1.000, after 1000 ms = 1.000, status=AnimationStatus.completed
+timeDilation=2.0: value after 500 ms = 0.500, after 1000 ms = 1.000, status=AnimationStatus.forward
+timeDilation=0.5: value after 500 ms = 1.000, after 1000 ms = 1.000, status=AnimationStatus.completed
+```
+
+### 9. الاختبار، وما لم يُشغَّل في هذا الدرس
+
+تستطيع اختبارات Compose أخذ التحكم بالزمن: `ComposeTestRule.mainClock` مع `autoAdvance = false` و`advanceTimeBy` يتيح لاختبار أن يفحص القيم الوسيطة (وتقول الوثائق أيضًا إن الساعة تتحرك بإطارات كاملة). هذا وصف الوثائق فقط؛ لم يُكتب هنا اختبار Compose، ويغطي الدرس C40 الاختبارات. <Verify />
+
+<Callout type="verify" title="Not run in this lesson">
+`animate*AsState` و`animateContentSize` و`animateItem` و`animateDecay` واختبارات الحركة في Compose لم تُشغَّل؛ وكون الـ spring افتراضيًا في `animate*AsState` و`updateTransition` من الوثائق. كذلك تفضيل تقليل الحركة في إعدادات إمكانية الوصول داخل Compose، وكون `MotionDurationScale` هو الآلية وراء نتيجة المقياس، وسلوك الـ spring عند مقياس غير 1، وكل ما يخص SwiftUI سوى فحص الأنواع.
+</Callout>
+
+## شاهده
+
+<Mermaid
+	caption="أبواب هذا الدرس بحسب الحاجة. ابدأ من الحاجة لا من اسم الواجهة؛ وفي شجرة القرار في وثائق Android فروع أكثر (الفن، وانتقالات Navigation، وعناصر القوائم)."
+	chart={`flowchart TB
+    Q[What animates?] --> A[One value after a state change]
+    Q --> B[Content appears, disappears or is swapped]
+    Q --> C[Several values, one state, in step]
+    Q --> D[A value you drive: gesture, sequence]
+    Q --> E[A loop]
+    A --> A1[animate*AsState]
+    B --> B1[AnimatedVisibility, AnimatedContent, Crossfade]
+    C --> C1[updateTransition]
+    D --> D1[Animatable: animateTo, snapTo]
+    E --> E1[rememberInfiniteTransition]`}
+/>
+
+<Mermaid
+	caption="مكان قراءة القيمة المتحركة يحدد ما يعيد العمل. عدّت التجربة هذا: من 5 إلى 7 تشغيلات للـ composable الذي قرأها في جسمه مقابل 1 للذين قرأوها في lambda للـ layout أو الرسم."
+	chart={`flowchart LR
+    V[Animated value changes every frame] --> R1[Read in the body]
+    V --> R2[Read in offset or layout lambda]
+    V --> R3[Read in graphicsLayer or draw lambda]
+    R1 --> P1[Composition, layout and draw run again]
+    R2 --> P2[Layout and draw run again]
+    R3 --> P3[Only draw runs again]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['implicit-animation', 'explicit-animation', 'animation-spec', 'enter-exit-animation', 'shared-clock-transition', 'infinite-animation', 'animation-interruption', 'deferred-state-read', 'animation-duration-scale']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): explicit, implicit and the cost of setState"
+// explicit: you own a controller and must dispose it
+final c = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+final anim = CurvedAnimation(parent: c, curve: Curves.fastOutSlowIn);
+c.forward();                                   // c.dispose() in State.dispose
+
+// keep the changing part small: the child is built once
+AnimatedBuilder(
+  animation: controller,
+  builder: (context, child) => Transform.translate(offset: Offset(controller.value * 200, 0), child: child),
+  child: const SizedBox(width: 30, height: 30),
+);
+
+// implicit: change the target, the widget animates (restarts from the current value)
+AnimatedContainer(duration: const Duration(milliseconds: 1000), curve: Curves.linear, width: w, height: 20);
+
+// a spring needs a simulation
+controller.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: 1, stiffness: 100, ratio: 0.3), 0, 1, 0));
+```
+
+كل widget ضمني يطلب `duration`؛ والـ spring كائن منفصل. استدعِ dispose لما تنشئه، وضع الجزء المتغير في builder كي لا يُعاد بناء الباقي.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): one line per door"
+val size by animateDpAsState(if (big) 200.dp else 100.dp)                    // state-driven; spring by default (docs)
+val a = remember { Animatable(0f) }
+LaunchedEffect(Unit) { a.animateTo(1f, spring()) }                            // you drive it
+a.animateTo(1f, tween(500, easing = FastOutSlowInEasing))                     // timed curve
+a.animateTo(1f, keyframes { durationMillis = 500; 0.8f at 200; 0.6f at 350; 1f at 500 })
+Box(Modifier.graphicsLayer { translationX = a.value * 300f })                 // read in the draw phase
+AnimatedVisibility(show, enter = fadeIn(tween(500)), exit = fadeOut(tween(500))) { Content() }
+AnimatedContent(page, transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(500)) }) { p -> Page(p) }
+val t = updateTransition(state, label = "box")
+val w by t.animateDp(label = "size") { if (it == Size.Big) 200.dp else 100.dp }
+val v = rememberInfiniteTransition(label = "inf").animateFloat(0f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "x")
+```
+
+coroutine تملك الحركة، فمغادرة الـ Composition تُلغيها؛ والـ spring مواصفة كغيره؛ وصيغ الـ lambda (`graphicsLayer { }` و`offset { }`) تُبقي القراءة خارج الـ composition.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iOS 17 target; not run)"
+RoundedRectangle(cornerRadius: 8)
+    .fill(big ? Color.red : Color.blue)
+    .frame(width: big ? 200 : 100, height: 40)
+    .animation(.easeInOut(duration: 0.5), value: big)          // implicit: changes of `big` animate
+
+Button("toggle") {
+    withAnimation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.3)) { big.toggle() }   // explicit
+}
+
+if big { Text("visible").transition(.opacity) }                // enter and exit
+Text("page \(page)").id(page).transition(.opacity)             // swap by identity
+
+PhaseAnimator([0.2, 1.0]) { phase in Circle().opacity(phase).frame(width: 30, height: 30) } animation: { _ in .linear(duration: 1) }
+```
+
+القيمة `@Environment(\.accessibilityReduceMotion)` هي مكان تسليم SwiftUI لتفضيل المستخدم (iOS 13.0 بحسب صفحة Apple). و`.animation(_:value:)` و`withAnimation` هما الثنائي الضمني والصريح؛ و`PhaseAnimator` يمرّ على مراحل في حلقة. لم يُشغَّل شيء من هذا.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="pitfall" title="قراءة القيمة المتحركة في الجسم">
+الحركة نفسها شغّلت الـ composable الذي قرأها في جسمه 5 و6 و7 مرات في ثلاث تشغيلات، وقارئات الـ lambda مرة واحدة. إذا تقطعت الحركة فابحث عن `x.value` أو `by animate…AsState` في أب كبير، ومرّر lambda أو استعمل `graphicsLayer { }` و`offset { }`. هذا نسخة Compose من "ضع الـ `child` في `AnimatedBuilder`".
+</Callout>
+
+<Callout type="gotcha" title="الـ tween يتجاهل السرعة التي تُسلَّم له، والـ spring يستعملها">
+حين يتغير الهدف أثناء الحركة يبدأ Compose الحركة الجديدة من القيمة الحالية بسرعة القديمة. الـ tween الخطي يرمي السرعة في إطاره التالي (صارت 1000 هي -1250 في السجل)، والـ spring يحتفظ بها. لأي شيء يستطيع المستخدم مقاطعته (سحب، تبديل ضُغط مرتين) يبدو الـ spring متصلًا. أما `AnimatedContainer` في Flutter فيعيد دائمًا tween كامل المدة من القيمة الحالية.
+</Callout>
+
+<Callout type="gotcha" title="المحتوى المغادر ما زال مركّبًا">
+بقي ابن `AnimatedVisibility` المغادر في الـ Composition نحو 1.26 s على محاكٍ بطيء (fade مدته 500 ms)؛ ولم يعمل `onDispose` فيه إلا بعد ذلك. لا تعتمد على `onDispose` لإيقاف عمل لحظة تغير الحالة.
+</Callout>
+
+<Callout type="pitfall" title="الـ spring قد يخرج من النطاق">
+وصل `spring-bouncy` إلى 1.423 في حركة من 0 إلى 1. إذا ذهبت القيمة إلى alpha أو progress أو قناة لون فيجب تقييدها (`coerceIn`)، أو استعمل spring بـ `DampingRatioNoBouncy`.
+</Callout>
+
+<Callout type="tip" title="دع مقياس النظام يصل إلى حركاتك">
+تبع Compose مقياس مدة الحركة في التجربة (1149 ms عند 1 و133 ms عند 0 و3350 ms عند 3 لـ tween مدته 1000 ms). لا تكتب `Thread.sleep` أو تأخيرات ثابتة لتوقيت أثر مرئي، وجرّب شاشاتك مرة بالمقياس 0: يجب ألا يعتمد شيء على أن تستغرق الحركة زمنًا ثابتًا. ولمن يطلبون حركة أقل افحص تفضيل إمكانية الوصول أيضًا (A17): كود Flutter في المستودع يقرأ `MediaQuery.disableAnimationsOf` في أربعة ملفات.
+</Callout>
+
+<Callout type="gotcha" title="الأرقام المأخوذة من الإطارات على محاكٍ مشوشة">
+أسقط المحاكي إطارات (من 5 إلى 8 إطارات لحركة 500 ms، وتوقف واحد نحو 850 ms)، وتتأخر الطوابع الزمنية لاستدعاءات الإطارات في التجربة عن ساعة الإطار التي تستعملها الحركة. لذلك جاءت أشكال المنحنيات أعلاه من معادلة المكتبة عند أزمنة ثابتة، وتُستعمل سجلات الجهاز للأعداد والترتيب والسرعات فقط. وعلى هاتف حقيقي بتردد 60 Hz تحصل على عيّنة كل 16 ms تقريبًا.
+</Callout>
+
+<RepoSnapshot keys={['animation_usage']} />
+
+<Callout type="verify" title="Not verified in this lesson">
+الـ spring الافتراضي في `animate*AsState` و`updateTransition` (من الوثائق فقط)؛ الآلية الدقيقة التي تربط مقياس حركة النظام بـ Compose؛ سلوك الـ spring عند مقياس غير 1؛ كيف يعرض Compose تفضيل تقليل الحركة في إمكانية الوصول؛ و`animateContentSize` و`animateItem` و`animateDecay`؛ واختبارات حركة Compose؛ وسلوك SwiftUI (فُحصت أنواعه فقط)؛ وهل تحتفظ springs في SwiftUI بالسرعة عند المقاطعة؛ وسلوك Compose أو Flutter أو Android في إصدارات غير المذكورة في `appliesTo`. <Verify />
+</Callout>
+
+## جرّبه بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. عدّ ما يتحرك: `grep -rn 'AnimationController(' lib` ثم `AnimatedContainer(` و`TweenAnimationBuilder` و`disableAnimations`. وللتوأمين، في مجلد scratch خارج المستودع، شغّل `flutter create --empty --platforms=android c16flutter`، وضع widgets تبويب Flutter في `lib/anim.dart` مع خريطة عامة `builds`، واكتب widget tests تضخ controller كل 50 ms وتطبع القيم، وتغيّر عرض `AnimatedContainer` أثناء الحركة، وتعدّ بناءات `AnimatedBuilder` مقابل listener مع `setState`، وتستدعي dispose للـ controller أو تنساه (اقرأ الاستثناء بـ `tester.takeException()`).
+
+**Android**: استعمل مشروع Compose تجريبيًا (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف التجارب كدوال تُختار بـ extra في الـ intent (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp curves`). سجّل تحت وسم واحد، وسجّل داخل كتلة `animateTo { }` لقيم كل إطار (تعمل الكتلة بقيمة هذا الإطار).
+2. لجدول المنحنيات استعمل `TargetBasedAnimation(spec, Float.VectorConverter, 0f, 1f).getValueFromNanos(...)`: لا حاجة إلى إطارات.
+3. لعدّ المراحل ضع `SideEffect { counter++ }` في كل composable قارئ واطبع العدادات حين تنتهي الحركة.
+4. للمقياس: دوّن القيمة الأصلية بـ `adb -s emulator-5554 shell settings get global animator_duration_scale` (القيمة غير المضبوطة تُطبع `null`)، واضبطها بـ `settings put global animator_duration_scale 0`، وأعد تشغيل التطبيق، وأنهِ بـ `settings delete global animator_duration_scale`.
+5. أزل حزمة التجربة، وتأكد أن `pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد ألا عملية `qemu` باقية. استعمل `-s emulator-5554` في كل أمر كي لا يُلمس هاتف حقيقي.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم SwiftUI وسمِّ أي modifier يقابل كل باب في Compose.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اختر الباب">
+لكل حاجة سمِّ واجهة Compose: (أ) يتغير لون خلفية بطاقة حين تُختار؛ (ب) يظهر شريط بانزلاق حين يظهر خطأ ويخرج حين يزول؛ (ج) أيقونة تحديث تدور أثناء التحميل؛ (د) ورقة سفلية تتبع الإصبع ثم تنطلق؛ (هـ) عدّاد يعرض 3 ثم 4 والرقم القديم يغادر.
+
+<Criteria>
+- (أ) `animateColorAsState` (إحدى دوال `animate*AsState`).
+- (ب) `AnimatedVisibility` مع `slideInVertically` و`slideOutVertically`.
+- (ج) `rememberInfiniteTransition` (أو `Animatable` تتكرر في effect ما دام `loading`).
+- (د) `Animatable` مع `snapTo` أثناء السحب و`animateTo` أو `animateDecay` عند الإفلات.
+- (هـ) `AnimatedContent` مفتاحه الرقم.
+- ذكرت أي إجاباتك لم تُشغَّل.
+</Criteria>
+
+<Hint>اسأل أولًا: هل تقودها حالة أم إصبع أم الساعة؟</Hint>
+
+<Solution>
+(أ) `val bg by animateColorAsState(if (selected) a else b)`. (ب) `AnimatedVisibility(visible = error != null, enter = slideInVertically() + fadeIn(), exit = slideOutVertically() + fadeOut())`. (ج) `val t = rememberInfiniteTransition(); val angle by t.animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)))` وأدِر بـ `graphicsLayer { rotationZ = angle }`. (د) `Animatable` واحدة للإزاحة؛ `snapTo` في معالج السحب، و`animateTo` أو `animateDecay` بسرعة الإفلات. (هـ) `AnimatedContent(targetState = count) { n -> Text("$n") }`. هذه أبواب الوثائق؛ ولم تُشغّل تجربة هذا الدرس (أ) ولا نسخ الانزلاق في (ب) ولا دوران (ج) ولا (د) ولا (هـ).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="قِس المراحل والمقاطعة بنفسك">
+في مشروعك التجريبي أعد نتيجتين على محاكٍ: (1) `Animatable` واحدة تُقرأ في الجسم وفي lambda لـ `offset { }` وفي lambda لـ `graphicsLayer { }`، مع عدّاد إعادة تركيب لكل منها؛ (2) `animateTo(1000)` تُقاطَع بعد نحو 300 ms بـ `animateTo(-1000)`، مرة مع `spring()` ومرة مع `tween(1000, easing = LinearEasing)`، وتطبع القيمة والسرعة قبل التغيير وبعده. أعد كل ما غيّرته.
+
+<Criteria>
+- عدّاداتك تُظهر أن قارئ الجسم يعمل مرة لكل إطار تقريبًا وقارئي الـ lambda مرة واحدة.
+- سجلّك يُظهر `MutationInterruptedException` (أو إلغاءً) للحركة الأولى.
+- قارنت سرعة أول عيّنة في الحركة الثانية بالسرعة قبل التغيير مباشرة، للمواصفتين.
+- ذكرت أن الطوابع الزمنية على محاكٍ برمجي غير موثوقة وقرأت الترتيب والسرعة بدلها.
+- أزلت حزمة التجربة وأغلقت المحاكي وتأكدت ألا عملية `qemu` باقية.
+</Criteria>
+
+<Hint>سجّل داخل كتلة `animateTo(target, spec) { ... }`: تعمل بقيمة ذلك الإطار، وهذا ما لا تفعله coroutine منفصلة تأخذ العيّنات.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: عدّادات مثل `A-composition=5 إلى 7, B-layout=1, C-draw=1` لحركة مدتها ثانية؛ والحركة الثانية تبدأ بسرعة الأولى (5132.6 للـ spring و1000.0 للـ tween)؛ وعيّنة الـ tween التالية عند -1250. أعداد الإطارات والطوابع الزمنية تختلف من تشغيل لآخر؛ أما النمط فلا.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل حركة واحدة من lnastaqim">
+اختر حركة واحدة في مستودع Flutter (الـ `TweenAnimationBuilder` في حلقة تقدم الختمة، أو قرص بوصلة القبلة، أو حلقة العدّ التنازلي للتراجع؛ للقراءة فقط). اكتب على ورقة: أي باب في Compose يحل محلها ولماذا؛ ومواصفتها (منحنى زمني أم spring) وماذا يحدث لو غيّر المستخدم الهدف أثناء الحركة؛ وفي أي مرحلة تُقرأ القيمة؛ وماذا تفعل الشاشة لمستخدم طلب حركة أقل؛ وما لم تستطع التحقق منه دون تشغيل.
+
+<Criteria>
+- سمّيت بابًا من الدرس وبرّرته (تقوده حالة، أو تقوده أنت، أو حلقة).
+- اخترت tween أو spring وذكرت ما تفعله المقاطعة به.
+- سمّيت المرحلة التي تُقرأ فيها القيمة، واستعملت صيغة lambda إذا كانت تتغير في كل إطار.
+- ذكرت كيف يُعالَج تقليل الحركة في كود Flutter وما الذي ستفعله نسخة Compose.
+- علّمت ما لم تشغّله.
+</Criteria>
+
+<Hint>افتح ملف Flutter أولًا ودوّن المدة والمنحنى وما الذي يطلق التغيير قبل أن تختار واجهة.</Hint>
+
+<Solution>
+لا جواب وحيد. مخطط سليم لحلقة تقدم تحرّك قيمتها حين يتغير التقدم: `animateFloatAsState(progress, animationSpec = tween(400, easing = FastOutSlowInEasing))`، وتُقرأ في lambda لـ `drawBehind` أو `Canvas` عبر معامل lambda كي لا يعيد الجسم العمل في كل إطار؛ أو spring إن كان التقدم قد يتغير أسرع من الحركة؛ وفرع يستعمل `snap()` حين يطلب المستخدم حركة أقل. علّم ما لم تشغّله، وعلّم البحث عن تقليل الحركة على أنه غير متحقق منه.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="كم مدة tween() العارية بلا معاملات؟"
+	options={['100 ms', '300 ms', '500 ms', '1000 ms']}
+	answer={1}
+	explain="أبلغت المكتبة durationMillis=300 لـ tween()؛ أما 500 في صفوف الدرس الأخرى فمكتوبة صراحة."
+/>
+<Question
+	id="q2"
+	prompt="انتهى spring() الافتراضي عند 171 ms وspring (كثير الارتداد) عند 597 ms. أي عبارة صحيحة؟"
+	options={['الـ spring يأخذ المدة التي تمررها', 'الـ spring بلا معامل مدة؛ ونسبة التخميد والصلابة تحددان كم يستغرق ليستقر', 'استغرق كلاهما 500 ms', 'الكثير الارتداد بقي أقل من 1']}
+	answer={1}
+	explain="الـ spring نموذج فيزيائي. وتجاوز الكثير الارتداد الهدف إلى 1.423."
+/>
+<Question
+	id="q3"
+	prompt="قُرئت الـ Animatable نفسها في الجسم وفي lambda لـ offset وفي lambda لـ graphicsLayer. كم مرة عمل كل composable؟"
+	options={['كلها مرة واحدة', 'قارئ الجسم مرة لكل إطار تقريبًا وقارئا الـ lambda مرة واحدة', 'قارئا الـ lambda مرة لكل إطار وقارئ الجسم مرة واحدة', 'كلها مرة لكل إطار']}
+	answer={1}
+	explain="كانت العدّادات A-composition من 5 و6 و7 على 6 و7 و8 إطارات، و1 لقارئي الـ layout والرسم."
+/>
+<Question
+	id="q4"
+	prompt="استُدعي animateTo ثانٍ على Animatable بينما الأول جارٍ. ماذا يحدث للأول؟"
+	options={['يعملان معًا', 'يُلغى بـ MutationInterruptedException وتبدأ الجديدة من القيمة الحالية', 'تنتظر الثانية', 'ترجع القيمة إلى 0']}
+	answer={1}
+	explain="يُظهر السجل أن run1 قوطعت ثم بدأت run2 من القيمة نفسها بسرعة القديمة."
+/>
+<Question
+	id="q5"
+	prompt="لماذا يبدو الـ spring أنعم من الـ tween حين يقاطعه المستخدم؟"
+	options={['لأنه أسرع', 'لأنه يحمل السرعة القديمة إلى الحركة الجديدة بينما يتركها الـ tween الخطي في الإطار التالي', 'لأنه يتجاهل الهدف', 'لأنه يستهلك ذاكرة أقل']}
+	answer={1}
+	explain="تقول الوثائق إن الـ springs تضمن استمرار السرعة؛ وفي التجربة انتقل الـ tween من 1000 إلى -1250 وحدة في الثانية دفعة واحدة."
+/>
+<Question
+	id="q6"
+	prompt="أُخفي ابن AnimatedVisibility بـ fade مدته 500 ms. متى يعمل onDispose في DisposableEffect الخاص به؟"
+	options={['فورًا', 'بعد انتهاء حركة الخروج', 'أبدًا', 'قبل تغيّر الحالة']}
+	answer={1}
+	explain="أظهر السجل أن الـ probe غادر الـ Composition بعد نحو 1.26 s على محاكٍ بطيء، بعد التلاشي."
+/>
+<Question
+	id="q7"
+	prompt="مع مقياس مدة الحركة في النظام عند 0، ماذا فعل tween مدته 1000 ms في التجربة؟"
+	options={['عمل بسرعته العادية', 'انتهى في الإطار التالي', 'لم ينتهِ أبدًا', 'انهار']}
+	answer={1}
+	explain="استغرق 133 ms وإطارين عند المقياس 0 مقابل 1149 ms عند 1؛ وتقول وثائق MotionDurationScale إن المعامل 0 ينهي الحركة في استدعاء الإطار التالي."
+/>
+<Question
+	id="q8"
+	prompt="في widget test لـ Flutter، كم مرة أُعيد بناء الأب خلال 10 إطارات: مع AnimatedBuilder وchild، مقابل listener مع setState؟"
+	options={['مرة واحدة مقابل 12 مرة', '12 مرة مقابل 12 مرة', '12 مرة مقابل مرة واحدة', 'مرة واحدة مقابل مرة واحدة']}
+	answer={0}
+	explain="بقي builder-parent عند 1 وعمل الـ builder الداخلي فقط (12)؛ أما setstate-parent فأُعيد بناؤه 12 مرة. هذه نسخة Flutter من القراءة في lambda."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Animations in Compose (Android)](https://developer.android.com/develop/ui/compose/animation/introduction)
+- [Choose an animation API (Android)](https://developer.android.com/develop/ui/compose/animation/choose-api)
+- [Value-based animations (Android)](https://developer.android.com/develop/ui/compose/animation/value-based)
+- [Animation modifiers and composables (Android)](https://developer.android.com/develop/ui/compose/animation/composables-modifiers)
+- [Customize animations (Android)](https://developer.android.com/develop/ui/compose/animation/customize)
+- [Advanced animation example: gestures (Android)](https://developer.android.com/develop/ui/compose/animation/advanced)
+- [Test animations (Android)](https://developer.android.com/develop/ui/compose/animation/testing)
+- [Jetpack Compose phases (Android)](https://developer.android.com/develop/ui/compose/phases)
+- [Compose phases and performance (Android)](https://developer.android.com/develop/ui/compose/performance/phases)
+- [MotionDurationScale reference (Android)](https://developer.android.com/reference/kotlin/androidx/compose/ui/MotionDurationScale)
+- [Settings.Global: ANIMATOR_DURATION_SCALE (Android)](https://developer.android.com/reference/android/provider/Settings.Global)
+- [AnimationController (Flutter)](https://api.flutter.dev/flutter/animation/AnimationController-class.html)
+- [Curves (Flutter)](https://api.flutter.dev/flutter/animation/Curves-class.html)
+- [AnimatedContainer (Flutter)](https://api.flutter.dev/flutter/widgets/AnimatedContainer-class.html)
+- [AnimatedBuilder (Flutter)](https://api.flutter.dev/flutter/widgets/AnimatedBuilder-class.html)
+- [TweenAnimationBuilder (Flutter)](https://api.flutter.dev/flutter/widgets/TweenAnimationBuilder-class.html)
+- [SpringSimulation (Flutter)](https://api.flutter.dev/flutter/physics/SpringSimulation-class.html)
+- [timeDilation (Flutter)](https://api.flutter.dev/flutter/scheduler/timeDilation.html)
+- [MediaQueryData.disableAnimations (Flutter)](https://api.flutter.dev/flutter/widgets/MediaQueryData/disableAnimations.html)
+- [withAnimation(_:_:) (Apple)](https://developer.apple.com/documentation/swiftui/withanimation(_:_:))
+- [animation(_:value:) (Apple)](https://developer.apple.com/documentation/swiftui/view/animation(_:value:))
+- [PhaseAnimator (Apple)](https://developer.apple.com/documentation/swiftui/phaseanimator)
+- [accessibilityReduceMotion (Apple)](https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، ستستعمل كل عملية تغيير شاشة وكل ورقة وكل مؤشر تحميل هذه الأبواب. اختر الباب من الحاجة، وأعطِ ما يستطيع المستخدم مقاطعته spring، واقرأ القيم التي تتغير في كل إطار داخل lambda، ولا تدع حركات الخروج تحمل عملًا يجب أن يتوقف فورًا، ودع مقياس حركة النظام وتفضيل المستخدم لتقليل الحركة يصلان إلى شاشاتك؛ والدرس C20 (انتقالات التنقل) يبني على المواصفات نفسها.
+</FeedsInto>

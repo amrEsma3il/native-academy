@@ -1,0 +1,623 @@
+---
+title: "الـ coroutines وFlow في Android"
+description: "أي نطاق (scope) يملك الـ coroutine في Android، وأي dispatcher يشغّلها، وماذا يفعل cancel() فعلًا، وأين يذهب الاستثناء، وكيف يتوقف الـ Flow حين تتوقف الشاشة، مع سجلّات من تجربة حقيقية على محاكٍ (فيها ANR حقيقي وانهيار حقيقي) بجانب توأم Dart فيه Future وStream وisolate وتوأم Swift."
+kind: lesson
+goal: "تختار النطاق والـ dispatcher المناسبين لعمل في Android، وتُبقي الخيط الرئيسي حرًّا، وتكتب كودًا قابلًا للإلغاء لا يبتلع CancellationException، وتتوقع أين يذهب الفشل (launch وasync وSupervisorJob وCoroutineExceptionHandler)، وتجمع Flow وهو ظاهر على الشاشة فقط، وتغلّف واجهة callbacks بـ callbackFlow، وتنقل عادات lnastaqim في Future وStream وTimer وunawaited إلى هذه الأدوات."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/viewmodel-stateflow]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (the Dart twin ran with Dart 3.12.2 in a scratch folder outside the repo; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36, androidx.lifecycle 2.10.0 (lifecycle-runtime-ktx), kotlinx.coroutines 1.10.2 (kotlinx-coroutines-android); the lab APK ran on an Android 17 (API 37) emulator only, with no Compose in the lab"
+  ios: "Swift 6.2.4 in Swift 6 language mode: one file compiled and run on the macOS host (not on an iPhone or the simulator)"
+verified_on: 2026-11-18
+concepts: [coroutine-scope-job, dispatcher-main-safety, coroutine-cancellation, coroutine-exception-propagation, kotlin-flow, lifecycle-aware-collection, callback-flow, app-not-responding]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الـ coroutine (دالة تستطيع أن تتوقف دون أن تحجز خيطًا) في Android تعيش دائمًا داخل نطاق (scope) له مالك (Activity أو ViewModel أو composable)، فتُلغى حين يزول المالك؛ والـ `Flow` هو الـ stream في Kotlin الذي تجمعه داخل coroutine كهذه. في Flutter كنت تكتب `Future` و`Stream` و`await` وتحمي الـ widget المتخلَّص منه بسطر `if (!mounted) return`؛ أما هنا فالنطاق يؤدي هذا العمل عنك، بشرط أن تختار النطاق الصحيح.
+
+## لماذا وُجد، وتاريخ مختصر
+
+علّم الجزء B ("Coroutines from zero" و"Flow basics") جانب اللغة: `suspend` و`launch` و`async` والتزامن المهيكل (structured concurrency) والإلغاء التعاوني والـ flows الباردة والساخنة، وكلها على JVM. هذا الدرس هو جانب Android، وسبب وجوده أن Android يضيف ثلاث حقائق لا يعرفها برنامج Kotlin عادي. الأولى: خيط رئيسي واحد يرسم الشاشة ويعالج اللمس، ويعاقبك النظام إن حجبته (الـ ANR في جزء الأساسيات). الثانية: الأشياء التي تبدأ عملك (Activity وViewModel وcomposable) تُهدم وتُبنى من جديد وفق جدول النظام (C8 وC18)، فالعمل الذي يعيش أطول من مالكه تسريب أو انهيار. الثالثة: يعطيك Android واجهات callbacks قديمة (`BroadcastReceiver` أو مستمع موقع) تحتاج إلى جسرها إلى دوال suspend وflows.
+
+في Flutter شكل آخر للمشكلة نفسها: Dart يشغّل كود واجهتك على isolate واحد، والـ `Future` لا يُلغى، والحماية المعتادة علم يدوي (`mounted`، أو `isClosed` في الـ Cubit). ولا يصل Dart إلى التوازي الحقيقي إلا عبر isolate آخر لا يتشارك الذاكرة.
+
+لن أروي تاريخ الـ coroutines ولا تاريخ تبنّيها في Android، لأن أيًّا من الصفحات التي فتحتها لا يذكر تواريخ لها، ولا أخترع تاريخًا.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (يشرح النص العربي كلًّا منها عند أول استعمال):
+- **CoroutineScope (النطاق)**: مالك مجموعة من الـ coroutines. إذا أُلغي النطاق أُلغيت كل coroutine بدأت فيه.
+- **Job (المهمة)**: مقبض coroutine واحدة (أو نطاق). يشكّل الـ Job الأب وأبناؤه شجرة؛ وهذا هو التزامن المهيكل من الجزء B.
+- **SupervisorJob**: Job يفشل أبناؤه باستقلال: فشل ابن واحد لا يلغي إخوته.
+- **Dispatcher (المُوزِّع)**: الخيط (أو مجموعة الخيوط) الذي تعمل عليه الـ coroutine. `Dispatchers.Main` هو الخيط الرئيسي في Android؛ و`Dispatchers.Default` للعمل الحسابي؛ و`Dispatchers.IO` للإدخال والإخراج الحاجب.
+- **Main-safe (آمنة للخيط الرئيسي)**: دالة suspend يأمن استدعاؤها من الخيط الرئيسي لأنها تنقل عملها الحاجب بنفسها إلى dispatcher آخر.
+- **CancellationException**: الاستثناء الذي يحمل الإلغاء. ليس فشلًا.
+- **CoroutineExceptionHandler**: معالج أخير لفشل لم يلتقطه أحد.
+- **callbackFlow**: بانٍ يحوّل واجهة "سجّل callback" إلى `Flow`.
+
+### 1. التجربة
+
+التجربة مشروع Android scratch (لا مستودعك أبدًا) بلا Compose: `MainActivity` واحدة تشغّل تجربة واحدة يحددها extra في الـ intent (`--es exp disp` أو `block` أو `cancel` أو `exc` أو `crash` أو `flow` أو `life` أو `cb`). يبدأ كل سطر سجلّ بالزمن بالملّي ثانية منذ بدء العملية واسم الخيط، وهذا ما يجعل الـ dispatchers مرئية. المحاكي بطيء، فاقرأ الأرقام كمراتب حجم لا كقياسات أداء.
+
+### 2. النطاقات: من يملك الـ coroutine
+
+| النطاق | مالكه | متى يُلغى | أين رأيته |
+|---|---|---|---|
+| `lifecycleScope` | Activity أو Fragment (`LifecycleOwner`) | حين يُدمَّر الـ Lifecycle؛ وهو مرتبط بـ `Dispatchers.Main.immediate` | تجربة هذا الدرس |
+| `viewModelScope` | ViewModel | حين يُمسح الـ ViewModel | C18 |
+| `LaunchedEffect` و`rememberCoroutineScope` | composable داخل الـ Composition | حين يغادر الـ Composition | C14 |
+| `CoroutineScope(...)` تبنيه أنت | أنت | فقط حين تستدعي `cancel()` | تجربة `exc` |
+| `GlobalScope` | لا شيء | أبدًا؛ وصفحة أفضل الممارسات في Android تقول تجنّبه <Verify /> | لم يُجرَّب |
+
+تقول صفحات Android الشيء نفسه عن الثلاثة الأولى، وتؤكد التجربة الأول: مع coroutine في `lifecycleScope` تنتظر إلى الأبد، يُظهر السجلّ `lifecycleScope coroutine cancelled` قبيل `Activity onDestroy` مباشرة، مرة عند تبديل الوضع الداكن (`changing=true`) ومرة عند زر الرجوع (`finishing=true`).
+
+### 3. الـ Dispatchers: أين تعمل
+
+تبدأ تجربة `disp` coroutines من `onCreate` وتسجّل الترتيب والخيوط:
+
+```text title="Log: Main.immediate against Main, and withContext"
++3 [main] A before lifecycleScope.launch
++166 [main] B inside lifecycleScope.launch, before any suspension
++174 [main] D lifecycleScope.launch returned
++177 [main] F launch(Dispatchers.Main) returned
++236 [DefaultDispatcher-worker-1] G inside withContext(IO)
++1090 [main] C after delay(1)
++1091 [main] E body of launch(Dispatchers.Main)
++1092 [main] H back after withContext, r=42
++1094 [DefaultDispatcher-worker-1] I inside withContext(Default)
+```
+
+اقرأ الترتيب. طُبع `B` قبل `D`: الـ `lifecycleScope` يستعمل `Dispatchers.Main.immediate`، وتقول صفحة Kotlin API إن `immediate` ينفّذ الـ coroutine فورًا إذا كنت أصلًا على الخيط الرئيسي، دون إرسال ثانٍ. أما `E`، جسم `launch(Dispatchers.Main)`، فطُبع بعد `F`، السطر الذي يلي استدعاء `launch` مباشرة: الـ `Dispatchers.Main` العادي يرسل الجسم دائمًا إلى طابور الخيط الرئيسي، حتى لو استُدعي منه. (الفرق 163 ms بين `A` و`B` تحميل أصناف على محاكٍ بارد.) وأما `withContext(Dispatchers.IO)` فشغّل كتلته على خيط `DefaultDispatcher-worker` ثم عاد إلى `main` عند `H`، وهذه فكرة الـ main-safety كلها: المستدعي لا يعرف ولا يهمه.
+
+وشغّلت التجربة نفسها ثماني مهام حاجبة مدة كل منها 200 ms على كل مجموعة خيوط (يبلّغ المحاكي عن 4 أنوية):
+
+```text title="Log: the size of the pools"
+cores=4
++2191 [main] J 8 blocking tasks of 200 ms on IO: 513 ms, 8 threads
++2808 [main] J 8 blocking tasks of 200 ms on Default: 617 ms, 4 threads
+```
+
+استعمل `Dispatchers.Default` أربعة خيوط (عدد الأنوية) واستعمل `Dispatchers.IO` ثمانية، وهذا يطابق صفحات Kotlin API: Default محدود بعدد الأنوية (واثنان على الأقل)، وIO بـ 64 خيطًا أو عدد الأنوية أيهما أكبر. فاستدعاء حاجب على Default يحجز واحدًا من أربعة خيوط فقط. استعمل IO للانتظار (ملفات وsockets) وDefault للحساب.
+
+الآن قاعدة الخيط الرئيسي. تشغّل تجربة `block` مؤقتًا (ticker) على `Dispatchers.Main` يسجّل أي فجوة أكبر من 250 ms، ثم تنفّذ 1500 ms من العمل الحاجب بثلاث طرق:
+
+```text title="Log: the same 1.5 s of work, three places (the ticker prints only gaps)"
+mode=main:     +5052 work start     +6554 work done     +6555 ticker on Main: gap 1504 ms
+mode=default:  +5206 work start     +6721 work done     (no gap line)
+mode=delay:    +5027 work start     +6529 work done     (no gap line)
+```
+
+جمّد `Thread.sleep(1500)` داخل coroutine على `Main` المؤقت 1504 ms: الـ coroutine لا تجعل الكود الحاجب مجانيًّا، هي فقط تشغّله حيث قلت لها. والـ sleep نفسه داخل `withContext(Dispatchers.Default)` لم يمس المؤقت، و`delay(1500)` (تعليق لا حجب) لم يمسّه أيضًا. ولم أرَ سطر `Choreographer: Skipped N frames` من هذا التطبيق أثناء الثانية المحجوبة: شاشة التجربة ملصق ثابت واحد فلم يكن هناك إطار ينتظر. وقاعدة وثائق Android أن دوال suspend ينبغي أن تكون main-safe، وأن الدالة التي تحجب تنقل نفسها بـ `withContext`، وأن الـ dispatchers تُحقن ولا تُكتب ثابتة (التجربة تكتبها ثابتة، كما تقول الوثائق إن مقاطعها تفعل، لتبقى قصيرة). <Verify />
+
+ولترى العقوبة، حجب وضع `anr` الخيط الرئيسي 9 ثوانٍ بينما أُرسلت لمستان:
+
+```text title="Log: a genuine ANR (system log, trimmed)"
+WindowManager: ANR in Window{... dev.example.colab/dev.example.colab.MainActivity}. Reason:Input dispatching timed out (... is not responding. Waited 5000ms for MotionEvent).
+ActivityManager: ANR in dev.example.colab (dev.example.colab/.MainActivity)
+```
+
+هذه قاعدة الـ 5 ثوانٍ للمدخلات من جزء الأساسيات، أُعيد إنتاجها بـ coroutine على `Main` تحجب. (ضبطت `hide_error_dialogs` أثناء التجربة كي لا يحجب مربع المحاكي التطبيق، وحذفته بعدها.)
+
+### 4. الإلغاء تعاوني، وسهل أن تبتلعه
+
+تعمل تجربة `cancel` على `Dispatchers.Default`؛ وتستدعي كل حالة `job.cancel()` بعد 200 ms من البدء. الحالة الأولى حلقة لا تعلّق ولا تفحص (400 مليون عملية جمع أخذت 10.7 ثانية على هذا المحاكي):
+
+```text title="Log: cancel() against a loop that does not look"
++305   busy[none] cancel() called
++10824 busy[none] reached the end, after 10741 ms
++10827 busy[none] join returned 10744 ms after start, isCancelled=true
++11031 busy[ensureActive] cancel() called
++11034 busy[ensureActive] join returned 206 ms after start, isCancelled=true
++11238 busy[isActive] cancel() called
++11238 busy[isActive] saw isActive=false at i=33700000
++11239 busy[isActive] join returned 204 ms after start, isCancelled=true
+```
+
+عاد `cancel()` فورًا وعلّم المهمة ملغاة، لكن الـ coroutine واصلت إلى النهاية عشر ثوانٍ أخرى لأن شيئًا في الحلقة لم ينظر إلى العلم. ومع `ensureActive()` أو فحص `isActive` كل 100 ألف خطوة توقفت في بضع ملّي ثوانٍ. هذه قاعدة وثائق Kotlin وAndroid (الإلغاء تعاوني؛ و`delay` و`withContext` قابلان للإلغاء، وحلقتك أنت لا)، مرئية برقم.
+
+الفخ الثاني `try`/`catch (e: Exception)` حول نقطة تعليق. يصل الإلغاء إلى الـ coroutine كاستثناء يُرمى من نقطة التعليق، فالـ catch الشامل الذي لا يعيد الرمي يعيد coroutine ملغاة إلى العمل:
+
+```text title="Log: swallowing the cancellation, then rethrowing it"
++11541 swallow[rethrow=false] step 1 done
++11692 swallow[rethrow=false] cancel() called
++11693 swallow[rethrow=false] step 2 caught JobCancellationException
++11693 swallow[rethrow=false] step 3 caught JobCancellationException
++11694 swallow[rethrow=false] step 4 caught JobCancellationException
++11695 swallow[rethrow=false] step 5 caught JobCancellationException
++11695 swallow[rethrow=false] loop finished, isActive=false
++11999 swallow[rethrow=true]  step 1 done
++12151 swallow[rethrow=true]  cancel() called
++12154 swallow[rethrow=true]  step 2 caught JobCancellationException
+```
+
+بلا إعادة رمي مضت الحلقة إلى الخطوات 3 و4 و5 و"أنهت" coroutine لم تعد نشطة؛ ومع `throw e` لـ `CancellationException` توقفت فورًا. وتقول صفحة أفضل الممارسات في Android الشيء نفسه في تنبيه: لا تستهلك `CancellationException`، وفضّل التقاط أنواع محددة مثل `IOException`.
+
+الحالة الثالثة التنظيف. كتلة `finally` التي تعلّق تعمل داخل coroutine ملغاة، فأول تعليق فيها يرمي:
+
+```text title="Log: a suspending save inside finally"
++12358 cleanup[NonCancellable=false] save skipped: JobCancellationException
++12664 cleanup[NonCancellable=true]  saved
+```
+
+ولفّ التنظيف في `withContext(NonCancellable)` سمح لـ `delay` مدته 100 ms أن تنتهي. استعمله للتنظيف القصير الضروري فقط.
+
+### 5. الاستثناءات: أين يذهب الفشل
+
+تبني تجربة `exc` نطاقات بيدها وتسجّل استدعاء `CoroutineExceptionHandler` بالكلمة `HANDLER`:
+
+```text title="Log: plain Job against SupervisorJob"
+--- 1: plain Job scope, two children
++200 1 sibling finally, isActive=false
++210 HANDLER got IllegalStateException: child1 failed
++788 1 scope isActive=false
+--- 2: SupervisorJob scope, two children
++1002 HANDLER got IllegalStateException: child1 failed
++1561 2 sibling finished
++1683 2 scope isActive=true
+```
+
+في نطاق Job عادي ألغى الابن الفاشل أخاه وقتل النطاق (وأي `launch` لاحق عليه لم يعمل). ومع `SupervisorJob` أنهى الأخ عمله وبقي النطاق حيًّا. وفي الحالتين ذهب الفشل إلى الـ handler.
+
+```text title="Log: try/catch, coroutineScope, async"
+--- 3: try/catch around launch, then around coroutineScope
++1700 HANDLER got IllegalStateException: 3 inside launch
++2196 3b caught around coroutineScope: 3b inside coroutineScope
+--- 4: async in a SupervisorJob scope
++2510 4 after 300 ms: handler not called, d.isCompleted=true
++2510 4 await threw: 4 async failed
+--- 5: async in a plain Job scope, never awaited
++2874 5 scope isActive=false
+--- 6: handler on a root launch sees a child's failure
++2886 HANDLER got IllegalStateException: 6 child failed
+```
+
+لم يلتقط `try`/`catch` حول `launch { }` شيئًا (الـ handler هو الذي استلمه)، لأن `launch` يعود فورًا ويقع الفشل لاحقًا داخل الـ coroutine. أما `try`/`catch` حول `coroutineScope { }` فالتقطه، لأن هذا الاستدعاء ينتظر أبناءه ويعيد رمي فشلهم. والـ `async` يحتفظ بفشله حتى `await()`: لم يُستدعَ الـ handler، وخرج الاستثناء من `await()`. وفي الحالة 5 ألغى `async` لم ينتظره أحد النطاق العادي مع ذلك، ولم يُخبَر أي handler. وأما handler على `launch` جذري فرأى فشل ابنه.
+
+وفي Android الخطوة الأخيرة مهمة، لأن الفشل الذي لا يعالجه أحد ينهي العملية. بدأت تجربة `crash` `launch` فاشلًا في `lifecycleScope` بثلاث طرق:
+
+```text title="Log: what the system did (AndroidRuntime is the crash log)"
+mode=plain:   E AndroidRuntime: FATAL EXCEPTION: main ... java.lang.IllegalStateException: boom plain   (process gone)
+mode=handler: +1862 HANDLER got IllegalStateException: boom handled
+              +1864 crash mode=handler: process still alive after 1500 ms
+mode=child:   E AndroidRuntime: FATAL EXCEPTION: main ... java.lang.IllegalStateException: boom child handler   (process gone)
+```
+
+أبقى handler على الـ `launch` الجذري التطبيق حيًّا؛ أما الـ handler نفسه على `launch` بداخله فلم يفعل شيئًا وانهار التطبيق تمامًا كأنه بلا handler. وهذا يطابق وثائق Kotlin (يُستشار الـ handler عند جذر الشجرة) ونصيحة صفحة Android بأن تلتقط الاستثناءات المتوقعة داخل coroutines المبنية بـ `viewModelScope` أو `lifecycleScope`. فالـ `CoroutineExceptionHandler` ملاذ أخير للإبلاغ لا بديل عن `try`/`catch` حول الكود الذي قد يفشل.
+
+### 6. الـ Flow في Android
+
+تكرر تجربة `flow` (كلها على `Main` إلا حيث يُظهر السجلّ worker) أفكار الجزء B داخل عملية حقيقية:
+
+```text title="Log: cold against hot, flowOn, flatMapLatest, debounce, combine, catch"
+cold producer starts / collector 1 got 1..3
+cold producer starts / collector 2 got 1..3            (a second collector started the producer again)
+[DefaultDispatcher-worker-2] producer runs
+[DefaultDispatcher-worker-2] map (upstream of flowOn) runs
+[main] onEach (downstream of flowOn) runs
+emit from withContext threw: Flow invariant is violated:
+inner 1 starts / inner 1 cancelled / inner 2 starts / inner 2 cancelled / inner 3 starts / latest result 3
+debounced 3 / debounced 4
+combined a1+b1 / combined a2+b1 / combined a2+b2
+collector got 1 / catch got net down / collector got -1
+downstream exception escaped catch: downstream failed
+```
+
+ماذا يقول كل سطر: شغّل `flow { }` البارد جسمه مرة لكل collector؛ ونقل `flowOn(Dispatchers.Default)` ما فوقه فقط إلى worker وترك الـ collector على `main`؛ والإرسال من سياق آخر بـ `withContext` داخل `flow { }` يرمي (أول سطر في السجلّ `Flow invariant is violated:`؛ استعمل `flowOn` بدلًا منه)؛ وألغى `flatMapLatest` الـ flow الداخلي السابق حين وصلت قيمة جديدة؛ وأبقى `debounce(200)` آخر قيمة في الدفعة فقط؛ وأعاد `combine` الإصدار كلما تغيّر أحد الطرفين؛ و`catch` يعالج الفشل القادم من أعلى فقط، لا استثناء يرميه الـ collector تحته.
+
+### 7. اجمع وأنت ظاهر على الشاشة فقط
+
+أعطاك C18 `collectAsStateWithLifecycle` لـ Compose. خارج Compose، أو حين تجمع في Activity، يؤدي العمل نفسه `repeatOnLifecycle` أو `flowWithLifecycle`. بدأت تجربة `life` flow واحدًا يدق (قيمة كل ثانية) في ثلاثة collectors، وضغطت Home، وعادت، وبدّلت الوضع الداكن (إعادة إنشاء شبيهة بالتدوير)، وضغطت Back:
+
+```kotlin title="Lab (built and run on an Android 17 emulator): three ways to collect the same flow"
+lifecycleScope.launch { ticker("plain").collect { log("plain value $it") } }
+lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { ticker("repeat").collect { log("repeat value $it") } } }
+lifecycleScope.launch { ticker("flowWith").flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect { log("flowWith value $it") } }
+```
+
+```text title="Log: Home, return, dark mode, Back (the producers log START and STOP)"
++156 repeat producer START, +158 flowWith producer START      (onStart; plain started at onCreate, +49)
+MARK_HOME
++5897 flowWith producer STOP, +5943 repeat producer STOP       (+6061 Activity onStop)
+   between onStop and the return: plain 6 values, repeat 0, flowWith 0
+MARK_RETURN
++11952 Activity onStart, +12013 repeat producer START, +12015 flowWith producer START
+MARK_NIGHT_YES
++16429 flowWith STOP, repeat STOP, then lifecycleScope coroutine cancelled, plain producer STOP, Activity onDestroy changing=true
++16851 Activity onCreate saved=true, plain START, then repeat START, flowWith START
+MARK_BACK
++33298 flowWith STOP, repeat STOP, lifecycleScope coroutine cancelled, plain producer STOP, Activity onDestroy finishing=true
+```
+
+عمل الـ `collect` العادي طوال حياة الـ Activity، من `onCreate` إلى `onDestroy`، فأنتج ست قيم والتطبيق في الخلفية. أما الاثنان الواعيان بالـ lifecycle فأوقفا منتجهما عند `onStop` (قبل سطر `onStop` الخاص بالـ Activity بملّي ثوانٍ قليلة، لأن حدث الـ lifecycle يُرسل أولًا)، وأعاداه عند `onStart`، ولم ينتجا شيئًا بينهما. وتبدأ نسخ repeat الـ flow من أوله في كل مرة (سجّل `ticker` كلمة `START` من جديد)، وهذا هو السلوك الصحيح لـ flow بارد، وسبب أن الحالة المشتركة مكانها `StateFlow` (C18). وأُلغيت الثلاثة كلها بتدمير الـ Activity. وتقول صفحة StateFlow في Android الشيء نفسه عن الفرق: الـ flow لا يتوقف وحده عند الحالة STOPPED، فتجمعه داخل كتلة `repeatOnLifecycle`.
+
+### 8. جسر الـ callback بـ `callbackFlow`
+
+الـ `BroadcastReceiver` الخاص بمستوى البطارية callback حقيقية في Android يستطيع المحاكي إطلاقها (`dumpsys battery set level 40`):
+
+```kotlin title="Lab (built and run on an Android 17 emulator): callbackFlow with awaitClose"
+private fun batteryFlow(ctx: Context) = callbackFlow {
+    val r = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val lvl = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            log("onReceive level=$lvl")
+            trySend(lvl)                                   // callbacks use trySend, not a suspend call
+        }
+    }
+    log("registerReceiver")
+    ctx.registerReceiver(r, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+    awaitClose { log("awaitClose block: unregisterReceiver"); ctx.unregisterReceiver(r) }
+}
+// collected inside lifecycleScope.launch { repeatOnLifecycle(STARTED) { batteryFlow(this@MainActivity).collect { ... } } }
+```
+
+```text title="Log: set level 40 and 41, Home, set level 42 while stopped, return, reset"
++305 registerReceiver
++2052 onReceive level=100 / collector got level 100          (the sticky broadcast: the current value on registration)
++6777 onReceive level=40 / +10026 onReceive level=41
++13538 awaitClose block: unregisterReceiver                   (Home: the collector was cancelled)
+(level 42 was set while stopped: nobody was registered, nothing logged)
++22022 registerReceiver
++22976 onReceive level=42 / collector got level 42            (the current value, again on registration)
++26504 onReceive level=100                                    (battery reset)
++31195 awaitClose block: unregisterReceiver                   (Back)
+```
+
+كتلة `awaitClose` هي التنظيف: عملت حين أُلغي الـ collector عند `onStop`، فلم يتسرّب الـ receiver، واستلم التسجيل الجديد عند `onStart` القيمة الحالية. وتقول صفحة Kotlin API إن `awaitClose` إلزامي وإن `callbackFlow` ترمي `IllegalStateException` إن عادت الكتلة دون إغلاق القناة:
+
+```text title="Log: the same flow without awaitClose (mode cbbad)"
++89 registerReceiver
++100 callbackFlow without awaitClose threw: 'awaitClose { yourCallbackOrListener.cancel() }' should be used in the end of callbackFlow block.
+     Otherwise, a callback/listener may leak in case of external cancellation.
++854 onReceive level=100                                    (the receiver was never unregistered: it kept receiving)
+```
+
+وصل الاستثناء بعد 11 ms من التسجيل، ويثبت السجلّ الجملة الثانية من التحذير: بعد 750 ms ظل الـ receiver يسلّم broadcasts إلى flow ميت.
+
+وهناك شيء آخر أظهرته التجربة بالمصادفة. غلّفت النسخة الأولى من الـ collector الاستدعاء بـ `catch (e: IllegalStateException)` لأطبع تلك الرسالة، وعند كل Home وBack طبعت أيضًا `callbackFlow without awaitClose threw: StandaloneCoroutine was cancelled`. لم يكن الإلغاء فشلًا في `callbackFlow`: على JVM يرث `CancellationException` من `IllegalStateException`، فابتلعه الـ catch عندي. وبعد أن أضفت قبله `catch (e: CancellationException)` مع `throw e` صار السجلّ `cancelled: JobCancellationException, is IllegalStateException=true`. ضع catch الإلغاء أولًا، أو التقط أنواعًا أضيق.
+
+### 9. نقل عادات lnastaqim
+
+تُظهر قراءات المستودع (HEAD الفرع المذكور في اللقطة أدناه) تطبيق Dart يستعمل `Future` و`await` في كل مكان، وقليلًا من الـ streams، ولا isolate من صنعه:
+- دالة `Future<void>` تنتظر ثم تفحص `isClosed` تصير دالة suspend تُستدعى من `viewModelScope`؛ ويختفي الفحص لأن الإلغاء يؤديه (C18).
+- الـ debounce في مكانين، `calendar_replan_coordinator.dart` وCubit منتقي المدينة، هما `Timer`s تُلغى وتُنشأ من جديد مع كل طلب؛ ونسخة الـ flow هي `debounce`، وسطر `debounced 3 / debounced 4` في التجربة يُظهر القاعدة نفسها "آخر قيمة في الدفعة".
+- الـ `unawaited(...)` (إطلاق وانسَ مقصود) يصير `launch` في نطاق اخترته أنت، فتختار أيضًا ما الذي يلغيه.
+- الـ `StreamSubscription` الذي يلغيه Cubit في `close()` يصير `collect` عمره عمر النطاق.
+- لا يوجد `compute` ولا `Isolate.run` في المستودع؛ ومقابل "انقل العمل الثقيل بعيدًا عن خيط الواجهة" في Android هو `withContext(Dispatchers.Default)`، وهو يتشارك الذاكرة (فيحتاج، بخلاف الـ isolate، إلى عناية `update { }` في C18).
+- `PlatformDispatcher.instance.onError` في مهيِّئ التطبيق هو نظير Dart لمعالج الاستثناءات غير الملتقطة: ملاذ أخير يبلّغ Crashlytics. ومقابله في Kotlin `CoroutineExceptionHandler`، مع قاعدة المكان في القسم 5.
+
+## شاهده
+
+<Mermaid
+	caption="التزامن المهيكل مع Job عادي مقابل SupervisorJob، كما سجّلته تجربة exc. في نطاق عادي يلغي الابن الفاشل إخوته والنطاق؛ وتحت SupervisorJob ينتهي الابن الفاشل وحده."
+	chart={`flowchart TB
+    subgraph PLAIN[Plain Job scope]
+        P[Scope] --> PA[child 1: throws]
+        P --> PB[child 2: sibling]
+        PA -->|failure goes up| P
+        P -->|cancel| PB
+    end
+    subgraph SUP[SupervisorJob scope]
+        S[Scope] --> SA[child 1: throws]
+        S --> SB[child 2: sibling]
+        SA -.->|only the handler is told| H[CoroutineExceptionHandler]
+        SB --> SC[finishes normally]
+    end`}
+/>
+
+<Mermaid
+	caption="أين تشغّل قطعة عمل في Android. الخيط يقرر هل يرى المستخدم تجمّدًا؛ والنطاق يقرر من يلغي العمل."
+	chart={`flowchart TB
+    Q[A piece of work] --> A{Does it block or compute for more than a moment?}
+    A -->|no, it only suspends| M[Stay on the caller, usually Main]
+    A -->|computes| D[withContext Dispatchers.Default]
+    A -->|waits on files or sockets| I[withContext Dispatchers.IO]
+    M --> S{Who must cancel it?}
+    D --> S
+    I --> S
+    S -->|the screen| L[lifecycleScope or LaunchedEffect]
+    S -->|the screen state holder| V[viewModelScope]
+    S -->|nobody, it must finish| W[a durable API such as WorkManager, not a scope]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['coroutine-scope-job', 'dispatcher-main-safety', 'coroutine-cancellation', 'coroutine-exception-propagation', 'kotlin-flow', 'lifecycle-aware-collection', 'callback-flow', 'app-not-responding']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (dart run, Dart 3.12.2, a scratch folder outside the repo): a Future cannot be cancelled"
+Future<void> work(bool Function() mounted) async {
+  for (var i = 1; i <= 4; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted()) { log('work step $i: not mounted, return'); return; }   // the manual guard
+    log('work step $i done');
+  }
+}
+// workNoGuard() is the same loop without the check. After the caller "gave up" at 515 ms:
+//   +616 workNoGuard step 2 done      +616 work step 2: not mounted, return
+//   +917 workNoGuard step 3 done      +1219 workNoGuard step 4 done
+```
+
+```text title="Dart twin log: the other findings"
+try/catch around an unawaited Future:  +1345 zone handler got uncaught: Bad state: unawaited failed   (the catch never ran)
+try/catch around an awaited Future:    +1645 caught around await: Bad state: awaited failed
+second listen on the same Stream:      second listen on the same Stream threw: Stream has already been listened to.
+async* generator and cancel():         A generator starts ... A value 0, A value 1 ... A generator finally ran ... sub.cancel() returned
+Isolate.run(heavy):                    result=59999997 counter in the main isolate=1 (the worker set its own copy to 99)
+error inside Isolate.run:              error crossed back: Invalid argument(s): inside isolate
+```
+
+ثلاثة فروق عن Kotlin يُظهرها السجلّ. الـ `Future` بلا `cancel`: كان لا بد من كتابة الحارس يدويًّا، وواصلت الحلقة بلا حارس العمل بعد أن لم يعد يريدها أحد. والكائن `Stream` أحادي الاشتراك يُستمع إليه مرة واحدة، بينما الـ `Flow` البارد وصفة يشغّلها كل collector من جديد؛ والوصفة في Dart هي الدالة التي تصنع الـ stream (مولّد `async*`). و`Isolate.run` ينسخ: غيّر عامله `counter` الخاص به، وبقي الـ isolate الرئيسي يرى 1، ولهذا لا يحتاج Dart إلى `update { }` ويحتاجه Kotlin.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the four pieces"
+// 1. a scope with an owner, a dispatcher choice, a cancellable loop
+lifecycleScope.launch {                                    // Main.immediate, cancelled with the Activity
+    val r = withContext(Dispatchers.IO) { readSomething() } // main-safe: the caller never blocks
+    while (true) { ensureActive(); /* work */ }
+}
+// 2. never swallow the cancellation
+try { delay(300) } catch (e: Exception) { if (e is CancellationException) throw e }
+// 3. a last resort, on the ROOT launch only
+lifecycleScope.launch(CoroutineExceptionHandler { _, e -> report(e) }) { riskyChild() }
+// 4. collect only while visible
+lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { flow.collect { render(it) } } }
+```
+
+بُنيت القطع كلها وشُغّلت في السجلّات أعلاه؛ وهذه الكتلة ملخّص مكثّف لا ملف واحد بُني. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc, Swift 6 mode, run on the macOS host; not on an iPhone)"
+func busy(check: Bool) async {
+    var x = 0, i = 0
+    while i < 600_000_000 {
+        x &+= i ^ (x >> 3); i += 1
+        if check, i % 100_000 == 0, Task.isCancelled { return }   // cooperative, like isActive
+    }
+}
+// withThrowingTaskGroup { g in g.addTask { try await Task.sleep(...); throw Boom() }
+//                             g.addTask { try await Task.sleep(...) }       // the sibling
+//                             for try await _ in g { } }                    // rethrows at the first failure
+AsyncStream<Int> { continuation in
+    let task = Task { /* yield values */ }
+    continuation.onTermination = { _ in task.cancel() }     // like awaitClose
+}
+```
+
+```text title="Swift twin log"
+cancel() for check=false -> busy reached the end 3.9 s later;  check=true -> saw isCancelled and returned at once
+sleep threw CancellationError
+a failing child: sibling cancelled: CancellationError, group rethrew Boom        (with for try await _ in g)
+AsyncStream: onTermination ran when the loop was left with break
+MainActor.run: isMainThread=true
+```
+
+يتبع Swift النموذج التعاوني نفسه، وفيه فخ لا يسمّيه Kotlin: عند استعمال `try await g.waitForAll()` بدل حلقة `for try await` لم يُلغَ الشقيق في أول تشغيل لي، وأنهى نومه 500 ms، ولم ترمِ المجموعة إلا بعد ذلك (`waitForAll()` ينتظر كل الأبناء). والنسخة التي تمرّ على المجموعة بحلقة وحدها ألغت الشقيق عند أول فشل. و`@MainActor` في Swift يقابل `Dispatchers.Main`؛ ولم يُشغَّل شيء من هذا على iPhone، وقصة Swift الخاصة بدورة الحياة (`.task` يُلغى مع الـ view) ليست في هذا الدرس.
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="pitfall" title="الـ coroutine على Main تحجب Main">
+جمّد `Thread.sleep(1500)` في `launch` على `Dispatchers.Main` مؤقتًا مدته 100 ms مدة 1504 ms، وأنتج حجب 9 ثوانٍ مع لمسة معلّقة ANR حقيقيًّا. الـ `suspend` لا تعني "غير حاجب": نقطة التعليق (مثل `delay`) وحدها تعيد الخيط. وتقول صفحة Dart للتزامن الشيء نفسه عن عملية متزامنة طويلة على الـ isolate الرئيسي (قد يتوقف التطبيق عن الاستجابة)، لكن لا يوجد `withContext`: تبدأ isolate.
+</Callout>
+
+<Callout type="gotcha" title="الـ cancel() طلب">
+حلقة لا تعلّق ولا تفحص واصلت 10.7 ثانية بعد `cancel()`. استدعِ `ensureActive()` (أو افحص `isActive`) في حلقاتك الطويلة، وتذكّر أن `delay` و`withContext` وعوامل الـ flow تفعل ذلك أصلًا. في Flutter كتبت `if (!mounted) return`؛ ومقابلها في Kotlin فحص الإلغاء، وليس آليًّا في حلقة ضيقة.
+</Callout>
+
+<Callout type="pitfall" title="الـ catch (e: Exception) يُطفئ الإلغاء">
+بلا إعادة رمي، نفّذت coroutine ملغاة الخطوات 3 و4 و5 بعد `cancel()`. التقط الاستثناءات المحددة التي تتوقعها (`IOException`)، أو أعد رمي `CancellationException` أولًا. وأظهر تشغيل `callbackFlow` في التجربة كم يسهل أن تفعل هذا بالمصادفة (انظر القسم 8).
+</Callout>
+
+<Callout type="gotcha" title="الـ handler على launch ابن لا يفعل شيئًا، والفشل غير الملتقط انهيار">
+يجب أن يكون `CoroutineExceptionHandler` على الـ coroutine الجذرية (أو في سياق النطاق). انهارت العملية في تشغيل handler الابن تمامًا كتشغيل بلا handler. في Dart يصل فشل Future غير المنتظَر إلى معالج الـ zone أو المنصة (وهو في lnastaqim يبلّغ Crashlytics)؛ أما في Android فالافتراضي للفشل غير المعالج في coroutine هو `FATAL EXCEPTION` وتختفي العملية.
+</Callout>
+
+<Callout type="tip" title="الـ collect العادي يعمل طوال حياة الـ Activity">
+أنتج الـ collector العادي قيمًا ست ثوانٍ والتطبيق في الخلفية؛ ولم ينتج collectors من نوع `repeatOnLifecycle` و`flowWithLifecycle` شيئًا. هذا هو الـ `StreamSubscription` في Flutter الذي نسيت أن توقفه مؤقتًا. وفي Compose يؤدي `collectAsStateWithLifecycle` (C18) ذلك عنك.
+</Callout>
+
+<Callout type="verify" title="ما لم يُتحقق منه في هذا الدرس">
+أن `GlobalScope` يُتجنب وأن الـ dispatchers تُحقن (تقوله صفحة أفضل الممارسات في Android؛ ولم أجرّب أيًّا منهما)؛ ما يستعمله `viewModelScope` كـ dispatcher (لم يُجرَّب هنا)؛ وثائق Android عن `launchWhenStarted` وغيره من الواجهات المهجورة (لم أفتحها)؛ و`shareIn` و`buffer` و`conflate` وإعادة الإرسال في `SharedFlow` (لم تُجرَّب في هذه التجربة)؛ والـ coroutines في Service أو WorkManager أو خدمة في المقدمة (WorkManager يظهر فقط كبديل دائم في مخطط وفي المهمة (c)، ولم أفتحه أو أشغّله)؛ وصفحات Kotlin التي قرأتها تصف إصدارًا من kotlinx.coroutines أحدث (1.11.0 وقتها) من 1.10.2 في التجربة، فاحتمال وجود فرق بينهما قائم ولم يُختبر؛ و`CancelableOperation` من حزمة `async` في Dart (فتحت الصفحة ولم أشغّله)؛ وسلوك Dart على إصدارات غير المذكور في `appliesTo`؛ وسلوك Swift على جهاز؛ وسلوك Compose، الذي تركته التجربة (انظر C14 لـ `LaunchedEffect`). <Verify />
+</Callout>
+
+<RepoSnapshot keys={['coroutines_async_usage', 'state_management_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. اعدّ العادات بنفسك: `grep -rn 'Future<' lib | wc -l`، ثم `await ` و`unawaited(` و`StreamSubscription` و`Timer(` و`Timer.periodic` و`Isolate.` و`compute(`. وللتوأم، في مجلد scratch خارج المستودع، ضع حلقات تبويب Dart في ملف واحد وشغّله بـ `dart run`.
+
+**Android**: استعمل مشروع scratch (لا مستودع lnastaqim أبدًا) ومحاكيًا؛ والتجربة لا تحتاج Compose.
+
+1. أضف `androidx.activity:activity` و`androidx.lifecycle:lifecycle-runtime-ktx` و`org.jetbrains.kotlinx:kotlinx-coroutines-android` إلى وحدة التطبيق (استعملت التجربة الإصدارات في `appliesTo`). اكتب `MainActivity` واحدة فيها دالة `log(msg)` تطبع الملّي ثواني المنقضية واسم الخيط والرسالة تحت وسم واحد، ودع extra في الـ intent يختار التجربة: `adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp block --es mode main`.
+2. ثبّت بـ `adb -s emulator-5554 install -r`، ونفّذ `logcat -c`، واقرأ `logcat -d -s <tag>:I`. استعمل `-s emulator-5554` في كل أمر كي لا يُمسّ هاتف حقيقي أبدًا. أضف علاماتك بـ `adb -s emulator-5554 shell log -t <tag> -p i MARKER_NAME` (شرطات سفلية، بلا مسافات).
+3. الـ dispatchers والخيط الرئيسي: شغّل `block` بالأوضاع الثلاثة وقارن فجوات المؤقت. وللـ ANR شغّل وضع `anr`، وانتظر `work start`، وأرسل لمستين بـ `input tap`، وابحث في السجلّ عن `ANR in`. وإن حجب مربع حوار التطبيق فاضبط `settings put global hide_error_dialogs 1` أثناء التجربة، ثم احذفه (`settings delete global hide_error_dialogs`) وتأكد أنه يقرأ `null`.
+4. دورة الحياة: اضغط Home (`input keyevent KEYCODE_HOME`)، وعُد بـ `am start -n <pkg>/.MainActivity --activity-reorder-to-front` (البدء بأسلوب الـ launcher ينشئ نسخة Activity ثانية ويعكّر السجلّ)، وبدّل الوضع الداكن بـ `cmd uimode night yes` وأعد القيمة التي دوّنتها في البداية (`cmd uimode night`).
+5. الـ callback: لـ `callbackFlow` اضبط مستوى البطارية بـ `dumpsys battery set level 40`، وحين تنتهي نفّذ `dumpsys battery reset` وقارن `dumpsys battery` بالنسخة التي حفظتها قبل البدء.
+6. أزل الحزمة، وتأكد أن `pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد أن لا عملية `qemu` باقية.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم Swift ولاحظ أي سطر يقابل `ensureActive()`، وأيها يقابل `awaitClose`، وبماذا اختلف `waitForAll()` عن المرور على المجموعة بحلقة.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي نطاق، وأي dispatcher؟">
+لكل عمل، سمِّ النطاق والـ dispatcher (أو قل إن العمل ليس لنطاق): (a) تحليل ملف JSON حجمه 5 MB اختاره المستخدم، من زر؛ (b) تحديث قائمة عند فتح الشاشة والتوقف عند مغادرتها؛ (c) إرسال حدث تحليلات يجب أن يصل حتى لو غادر المستخدم؛ (d) قراءة حساس عبر واجهة callbacks.
+
+<Criteria>
+- (a) نطاق ViewModel أو lifecycle، والتحليل في `withContext(Dispatchers.Default)` (حساب) وقراءة الملف على IO.
+- (b) `viewModelScope` أو `repeatOnLifecycle`، مع سبب معلن عن وقت التوقف.
+- (c) آلية دائمة (WorkManager هو المثال المذكور في مخطط هذا الدرس) ولماذا النطاق خطأ هنا.
+- (d) `callbackFlow` مع `awaitClose` يلغي تسجيل المستمع، ويُجمع بطريقة تتبع الـ lifecycle.
+- قلت إنك قرأت هذا من التجربة والوثائق، ولم تشغّل كودك أنت.
+</Criteria>
+
+<Hint>اسأل سؤالين لكل عمل: هل يحجب أو يحسب، ومن يجب أن يلغيه؟</Hint>
+
+<Solution>
+(a) `viewModelScope.launch { val data = withContext(Dispatchers.Default) { parse(file) } ... }`، وقراءة الملف داخل `withContext(Dispatchers.IO)`. (b) `viewModelScope` مع `stateIn(WhileSubscribed(5000))` (C18)، أو `repeatOnLifecycle(STARTED)` في الواجهة. (c) ليس نطاقًا: النطاق يُلغى مع مالكه، فاستعمل WorkManager (لم يُجرَّب في هذا الدرس). (d) `callbackFlow { ...; awaitClose { unregister() } }` يُجمع بـ `repeatOnLifecycle`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج التجمّد والإلغاء المتأخر والإلغاء المبتلَع">
+في مشروعك scratch، أعد على المحاكي: (1) مؤقتًا على `Dispatchers.Main` و1.5 ثانية من `Thread.sleep` في coroutine على Main، وعلى Default، ومستبدلة بـ `delay`؛ (2) حلقة تتجاهل `cancel()` والحلقة نفسها مع `ensureActive()`؛ (3) `catch (e: Exception)` يبتلع الإلغاء والنسخة المصححة. دوّن إصدار Android وأعد كل ما غيّرته.
+
+<Criteria>
+- يُظهر سجلّك فجوة مؤقت قريبة من 1500 ms في تشغيل Main فقط.
+- يُظهر سجلّك الزمن بين `cancel()` ونهاية كل حلقة، وأن الفحص يجعله قصيرًا.
+- يُظهر سجلّك خطوات تعمل بعد `cancel()` في النسخة التي تبتلع وليس في المصححة.
+- أزلت حزمة التجربة، وحذفت أي إعداد أضفته، وأغلقت المحاكي وتأكدت أن لا عملية `qemu` باقية.
+</Criteria>
+
+<Hint>ضع الزمن منذ بدء العملية واسم الخيط في كل سطر سجلّ، كي يصير الترتيب والخيط حقائق لا تخمينات.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: فجوة 1504 ms على Main ولا شيء على Default أو مع `delay`؛ وواصلت الحلقة بلا فحص 10.7 ثانية بعد `cancel()` (أقل إن كان محاكيك أسرع)، ومع `ensureActive()` نحو 5 ms؛ وسجّلت النسخة التي تبتلع الخطوات 3 إلى 5 بعد `cancel()` وتوقفت المصححة عند الخطوة 2. ستختلف أرقامك؛ ولن يختلف الترتيب.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل عادة async واحدة في lnastaqim على الورق">
+اختر مكانًا في المستودع تنتظر فيه دالة Cubit Future وتفحص `isClosed` (Cubit كتب الحديث واحد منها؛ اقرأه فقط)، أو الـ debounce في `calendar_replan_coordinator.dart`. اكتب على الورق: أي نطاق يشغّل العمل، وأي dispatcher تحتاجه كل خطوة، وأين يُفحص الإلغاء أو يحدث من تلقاء نفسه، وما مسار الفشل (من يلتقط ماذا، وهل يلزم handler)، وللـ debounce نسخة الـ Flow بـ `debounce`. لا تكتب الصنف كله.
+
+<Criteria>
+- سمّيت نطاقًا وdispatcher لكل خطوة، أو قلت لماذا تبقى خطوة على المستدعي.
+- قلت أين يختفي فحص `isClosed` (أو إلغاء المؤقت اليدوي) وما الذي يحل محله.
+- قلت أي الاستثناءات تُلتقط داخل الـ coroutine وأيها، إن وُجد، يصل إلى handler على الجذر.
+- قلت ماذا يحدث عند إلغاء داخل الـ `catch` عندك.
+- قلت ما الذي لم تتحقق منه.
+</Criteria>
+
+<Hint>اكتب خطوات الدالة في عمود، وضع بجانب كل خطوة dispatcher وقاعدة فشل.</Hint>
+
+<Solution>
+لا جواب واحد. رسم سليم: تصير الدالة دالة suspend تُستدعى من `viewModelScope`؛ وينتقل العمل الحاجب إلى `withContext(Dispatchers.IO)`؛ ويختفي فحص `isClosed` لأن الـ coroutine تُلغى مع الـ ViewModel؛ ويعالج `catch (e: IOException)` الفشل المتوقع ولا شيء يلتقط `Exception` دون إعادة رمي `CancellationException`؛ ويصير الـ debounce `requests.debounce(2.seconds).collect { replan() }` (Flow من الطلبات). وعلّم ما لم تشغّله.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في التجربة، أي سطر طُبع أولًا: الكود بعد launch داخل lifecycleScope، أم جسم launch(Dispatchers.Main)؟"
+	options={['كلاهما في اللحظة نفسها', 'طُبع جسم lifecycleScope.launch قبل السطر التالي (Main.immediate)؛ وطُبع جسم launch(Dispatchers.Main) بعد السطر التالي', 'جسم launch(Dispatchers.Main) أولًا ثم lifecycleScope', 'لم يُطبع أيٌّ منهما على الخيط الرئيسي']}
+	answer={1}
+	explain="ينفّذ Main.immediate فورًا إذا كنت على الخيط الرئيسي؛ أما Main العادي فيرسل الجسم إلى الطابور، فجاء B قبل D وجاء E بعد F."
+/>
+<Question
+	id="q2"
+	prompt="ماذا فعل Thread.sleep(1500) داخل coroutine على Dispatchers.Main بمؤقت مدته 100 ms على Main؟"
+	options={['لا شيء، الـ coroutine لا تحجب أبدًا', 'جمّده: جاءت النبضة التالية بعد 1504 ms', 'ألغاه', 'نقله إلى خيط آخر']}
+	answer={1}
+	explain="أظهر السجلّ ticker on Main: gap 1504 ms. والـ sleep نفسه في withContext(Default) و delay(1500) لم يمسّا المؤقت."
+/>
+<Question
+	id="q3"
+	prompt="بعد job.cancel()، ماذا فعلت حلقة بلا تعليق وبلا فحص؟"
+	options={['توقفت فورًا', 'واصلت إلى النهاية (10.7 ثانية في التجربة) والمهمة معلَّمة ملغاة', 'رمت استثناء في السطر التالي', 'سبّبت ANR']}
+	answer={1}
+	explain="الإلغاء تعاوني. ومع ensureActive() أو فحص isActive توقفت الحلقة نفسها بعد cancel() بنحو 5 ms."
+/>
+<Question
+	id="q4"
+	prompt="لماذا نفّذت حلقة swallow[rethrow=false] الخطوات 3 و4 و5 بعد cancel()؟"
+	options={['لأن النطاق SupervisorJob', 'لأن catch (e: Exception) التقط CancellationException التي رمتها كل delay بعدها، ولم يعد أحد رميها', 'لأن delay تتجاهل الإلغاء', 'لأن الحلقة كانت على Main']}
+	answer={1}
+	explain="يصل الإلغاء كاستثناء عند كل نقطة تعليق؛ والـ catch الشامل بلا إعادة رمي يُبقي الـ coroutine تعمل."
+/>
+<Question
+	id="q5"
+	prompt="أين يجب أن يكون CoroutineExceptionHandler ليُبقي التطبيق حيًّا في التجربة؟"
+	options={['على أي launch ابن', 'على الـ launch الجذري (أو في سياق النطاق)؛ والـ handler نفسه على ابن لم يفعل شيئًا وانهارت العملية', 'على async فقط', 'لا حاجة، فشل الـ coroutines غير الملتقط لا ينهي التطبيق أبدًا']}
+	answer={1}
+	explain="سجّل تشغيل handler على الجذر HANDLER وبقي حيًّا؛ وانتهى تشغيل handler الابن بـ FATAL EXCEPTION."
+/>
+<Question
+	id="q6"
+	prompt="في نطاق Job عادي رمى أحد الأبناء استثناء. ماذا يحدث لأخيه وللنطاق؟"
+	options={['يواصل الاثنان', 'يُلغى الأخ ولا يعود النطاق نشطًا', 'يُلغى النطاق وحده', 'يعيد الأخ المحاولة']}
+	answer={1}
+	explain="أظهر السجلّ finally الأخ مع isActive=false والنطاق isActive=false؛ ومع SupervisorJob أنهى الأخ عمله وبقي النطاق نشطًا."
+/>
+<Question
+	id="q7"
+	prompt="ماذا فعل collect عادي في lifecycleScope والتطبيق في الخلفية، مقارنة بـ repeatOnLifecycle(STARTED)؟"
+	options={['توقف كلاهما', 'واصل الـ collector العادي إنتاج القيم (6 في التجربة)؛ وأوقف repeatOnLifecycle منتجه عند onStop ولم ينتج شيئًا', 'توقف العادي وواصل repeatOnLifecycle', 'واصل كلاهما']}
+	answer={1}
+	explain="عدّ السجلّ 6 قيم عادية، و0 لـ repeat وflowWith، بين onStop والعودة."
+/>
+<Question
+	id="q8"
+	prompt="لماذا يُستعمل awaitClose في callbackFlow؟"
+	options={['ليؤخر القيمة الأولى', 'ليُبقي الـ flow مفتوحًا وينفّذ التنظيف (مثل unregisterReceiver) حين يُلغى الـ collector', 'ليخزّن القيم مؤقتًا', 'لينتقل إلى dispatcher الـ IO']}
+	answer={1}
+	explain="أظهر السجلّ كتلة awaitClose تُلغي تسجيل الـ receiver عند Home وعند Back."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Kotlin coroutines on Android (Android)](https://developer.android.com/kotlin/coroutines)
+- [Best practices for coroutines in Android (Android)](https://developer.android.com/kotlin/coroutines/coroutines-best-practices)
+- [Kotlin flows on Android (Android)](https://developer.android.com/kotlin/flow)
+- [StateFlow and SharedFlow (Android)](https://developer.android.com/kotlin/flow/stateflow-and-sharedflow)
+- [Use Kotlin coroutines with lifecycle-aware components (Android)](https://developer.android.com/topic/libraries/architecture/coroutines)
+- [Keeping your app responsive: ANRs (Android)](https://developer.android.com/topic/performance/issues/anr)
+- [Cancellation and timeouts (Kotlin)](https://kotlinlang.org/docs/coroutines-cancellation.html)
+- [Coroutine exceptions handling (Kotlin)](https://kotlinlang.org/docs/exception-handling.html)
+- [Coroutine context and dispatchers (Kotlin)](https://kotlinlang.org/docs/coroutine-context-and-dispatchers.html)
+- [Asynchronous Flow (Kotlin)](https://kotlinlang.org/docs/flow.html)
+- [Dispatchers.Main (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-main.html)
+- [MainCoroutineDispatcher.immediate (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-main-coroutine-dispatcher/immediate.html)
+- [Dispatchers.IO (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-i-o.html)
+- [Dispatchers.Default (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-default.html)
+- [SupervisorJob (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-supervisor-job.html)
+- [CoroutineExceptionHandler (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-coroutine-exception-handler/)
+- [ensureActive (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/ensure-active.html)
+- [NonCancellable (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-non-cancellable/)
+- [callbackFlow (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/callback-flow.html)
+- [awaitClose (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.channels/await-close.html)
+- [flowOn (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/flow-on.html)
+- [Asynchronous programming: futures, async, await (Dart)](https://dart.dev/language/async)
+- [Concurrency in Dart](https://dart.dev/language/concurrency)
+- [Isolates (Dart)](https://dart.dev/language/isolates)
+- [Asynchronous programming: Streams (Dart)](https://dart.dev/libraries/async/using-streams)
+- [StreamSubscription.cancel (Dart API)](https://api.dart.dev/dart-async/StreamSubscription/cancel.html)
+- [Isolate.run (Dart API)](https://api.dart.dev/dart-isolate/Isolate/run.html)
+- [unawaited_futures (Dart linter)](https://dart.dev/tools/linter-rules/unawaited_futures)
+- [Concurrency (The Swift Programming Language)](https://docs.swift.org/latest/documentation/the-swift-programming-language/concurrency/)
+- [Task (Apple)](https://developer.apple.com/documentation/swift/task)
+- [MainActor (Apple)](https://developer.apple.com/documentation/swift/mainactor)
+- [AsyncStream (Apple)](https://developer.apple.com/documentation/swift/asyncstream)
+- [TaskGroup (Apple)](https://developer.apple.com/documentation/swift/taskgroup)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل الأولى، يحصل كل عمل غير متزامن على نطاق اخترته عمدًا: `viewModelScope` لعمل حامل الحالة، و`lifecycleScope` مع `repeatOnLifecycle` للجمع، و`withContext` عند حدود أي شيء يحجب، وإعادة رمي `CancellationException` في كل catch، وhandler عند جذر تستطيع تسميته فقط. وليُرِك الدرس C20 كيف يملك عنصر التنقّل (navigation entry) الـ ViewModel والنطاقات، وC22 وC23 كيف تستعمل نداءات الشبكة القواعد نفسها.
+</FeedsInto>

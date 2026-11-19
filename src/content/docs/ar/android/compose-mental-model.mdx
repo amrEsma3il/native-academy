@@ -1,0 +1,542 @@
+---
+title: "طريقة تفكير Compose (مقابل الـ widgets)"
+description: "ما هي الدالة @Composable وما ليست، وكيف يتذكّر Compose ما أخرجته دوالك (الـ Composition ومواضع الاستدعاء والـ keys)، وكيف يصل إلى شاشة Android، ولماذا هو مكتبة لها compiler plugin وإصدارات خاصة بها، مع مختبر حقيقي (سجلّات وjavap وتقرير الـ compiler وشجرة الـ Views على محاكٍ) بجانب نسخة Flutter ونسخة SwiftUI من FeatureItem في lnastaqim."
+kind: lesson
+goal: "تشرح ما تفعله الدالة composable بدل إرجاع widgets، وتتوقع من سجلّ أي composables تعمل من جديد بعد تغيّر الحالة ولماذا، وتشرح كيف يميّز Compose الاستدعاء نفسه بين تشغيل وآخر (موضع الاستدعاء والترتيب والـ key) مقارنةً بـ Element وKey في Flutter، وتصف كيف يُستضاف Compose على شاشة Android وكيف تُدار إصداراته."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/activity-lifecycle]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twin was analyzed and run in a widget test with Flutter 3.44.9 in a scratch project; the repo's feature_item.dart was read only)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only. A newer BOM exists and needs a newer Android Gradle plugin (see step 6); Android Studio previews were not run"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [declarative-ui-unit, composition, compose-compiler-plugin, compose-view-interop, bom-platform, ui-toolkit]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الدالة الـ composable توجيه مسرحي ("عنوان هنا، وتحته زر") يقرؤه الإطار بصوت عالٍ من جديد كلما تغيّرت المعطيات، بينما يُبقي عمّال المسرح الديكور قائمًا ويحرّكون ما اختلف فقط؛ هي لا تبني الديكور وتسلّمه لك، وهذا ما تفعله `build` في Flutter.
+
+## لماذا وُجد، وتاريخ مختصر
+
+أداة الواجهة الأقدم في Android، الـ Views، أداة imperative (أمرية): تنشئ كائنات الـ view (غالبًا بتضخيم ملف XML) ثم تبقيها صحيحة بيدك. تصف وثائق Compose ذلك بالمرور على الشجرة بـ `findViewById()` واستدعاء `button.setText(String)` أو `container.addChild(View)`، وحكمها أن هذا يرفع احتمال الأخطاء: إذا عُرضت قيمة واحدة في عدة أماكن قد تنسى تحديث أحدها، وقد يتعارض تحديثان.
+
+Compose جواب Android: تقول الوثائق إن الصناعة "بدأت تتحول إلى نموذج declarative (تصريحي) للواجهة"، تعيد فيه توليد الشاشة كلها من حيث المفهوم ثم تطبّق التغييرات الضرورية فقط. راهن Flutter على الفكرة نفسها قبله ولسبب مماثل (صفحة العمارة في Flutter: الـ widgets "فئات immutable (ثابتة)" تضبط شجرة كائنات، والإطار هو من يحدّث). أول إصدار مستقر من Compose هو **1.0.0 بتاريخ July 28, 2021** بحسب ملاحظات إصدار Compose UI. وكل ما هو أقدم في Android (الـ Views والـ Fragments والـ `RecyclerView`) ما زال يعمل ونغطيه في دروس "القديم" لاحقًا، لأنك ستصادفه في المكتبات والكود القديم.
+
+حقيقتان تجعلان Compose مختلفًا عن فئات Android التي رأيتها في الدروس C6 إلى C8:
+
+- **هو مكتبة وليس جزءًا من نظام التشغيل.** الـ `Activity` جزء من المنصة. أما Compose فمجموعة مكتبات androidx تضيفها إلى تطبيقك، فإصداره قرارك وتشحنه داخل الـ APK.
+- **يحتاج compiler plugin.** الدالة `@Composable` ليست Kotlin عاديًا. منذ Kotlin 2.0 يُدار compiler الخاص بـ Compose "إلى جانب Kotlin compiler وبالإصدار نفسه" ويُفعَّل بإضافة Gradle.
+
+<Callout type="verify" title="تاريخ واحد فقط">
+تاريخ 2021 من صفحة إصدارات Compose UI التي فُتحت لهذا الدرس. ولا صفحة مما فُتح تؤرّخ "انتقال compiler الخاص بـ Compose إلى مستودع Kotlin" سوى الجملة المقتبسة، فلا نذكر تاريخًا آخر. <Verify />
+</Callout>
+
+## خطوة بخطوة
+
+المصطلحات أولًا:
+- **الـ Composable (المكوّن القابل للتركيب)**: دالة Kotlin معلَّمة بـ `@Composable` تصف قطعة من الواجهة باستدعاء composables أخرى.
+- **الـ Emit (الإخراج)**: ما تفعله الدالة بالواجهة التي تصفها: تضيفها إلى الـ Composition ولا تعيدها بـ `return`.
+- **الـ Composition (التركيب)**: السجل الذي يحتفظ به Compose لما استدعيتَه من composables، بأي مدخلات وفي أي موضع.
+- **موضع الاستدعاء (call site)**: المكان في الكود الذي استُدعيت منه الدالة. تقول الوثائق إن الـ compiler يعدّ كل موضع استدعاء مختلفًا.
+- **إعادة التركيب (recomposition)**: تشغيل الدوال من جديد عند تغيّر مدخلاتها. هذا الدرس يكتفي بتمهيد لها، والدرس C10 يغطي الحالة وإعادة التركيب بالتفصيل.
+
+### 1. الـ composable يُخرج الواجهة ولا يعيدها
+
+تعدّد صفحة "Thinking in Compose" في Android خصائص الـ composable: يحمل `@Composable`، ويأخذ بيانات معاملات، ويعرض الواجهة باستدعاء composables أخرى، و"لا قيمة مُرجَعة له" "لأنه يصف حالة الشاشة المستهدفة بدل بناء widgets". وتقول أيضًا إن الدالة ينبغي أن تكون "سريعة، idempotent (النتيجة نفسها لنفس المدخلات)، وبلا side-effects (آثار جانبية)".
+
+في المختبر (مشروع تجريبي مبني مثل مشاريع الدروس C5 إلى C8، وليس مستودعك) composable اسمه `Title`. تكتب أنت `fun Title(text: String)` والـ compiler plugin يغيّرها. هذا ناتج `javap` الحقيقي على الـ class المترجَم:
+
+```text title="Real output: javap -p on the compiled lab class (Kotlin 2.3.20 with the Compose plugin)"
+public static final void Screen(androidx.compose.runtime.Composer, int);
+public static final void Title(java.lang.String, androidx.compose.runtime.Composer, int);
+public static final void FeatureItem(dev.example.composelab.FeatureModel, androidx.compose.ui.Modifier, androidx.compose.runtime.Composer, int, int);
+```
+
+صار لكل composable معاملان مخفيان إضافيان، `Composer` و`int`، وترجع الدالة `void`. وداخلها يُظهر `javap -c` استدعاءات `Composer.startRestartGroup` و`skipToGroupEnd` و`endRestartGroup` و`ScopeUpdateScope.updateScope`. هذه هي الخطافات التي تتيح للـ runtime تسجيل الاستدعاء ثم تخطّيه أو إعادة تشغيله لاحقًا. قرأتُ الأسماء فقط؛ ما يفعله كل منها قراءتي لواجهة الـ API وليس شيئًا تتبّعتُه. <Verify />
+
+قارن بـ Flutter. الدالة `Widget build(BuildContext)` تعيد `Widget`، كائنًا صغيرًا immutable، والإطار يقارنه بالقديم. أما الـ composable فلا يعيد شيئًا: "الإرجاع" هو القناة الجانبية إلى الـ `Composer`. لذلك لا ترى قوائم `child:` أو `children:` في Compose: التداخل مجرد lambda تستدعي composables أخرى.
+
+### 2. الـ Composition تتذكّر، وموضع الاستدعاء والـ key يمنحان الهوية
+
+أين تعيش الواجهة القديمة بين تشغيلين؟ في Flutter تعيش في شجرة الـ **Element**: تقول صفحة العمارة إن element واحدًا يوجد "لكل widget" وكل واحد منها "نسخة محددة من widget في موضع معيّن". وتضيف صفحة `Key` قاعدة المطابقة: بلا key يطابق Flutter الـ widgets "بحسب `Widget.runtimeType` وموضعها في الشجرة".
+
+في Compose تقول صفحة دورة الحياة إن الـ **Composition** هي "بنية شجرية للـ composables التي تصف واجهتك"، تُنتَج بتشغيل الـ composables أول مرة وتُحدَّث بإعادة التركيب فقط. وقاعدة الهوية هي موضع الاستدعاء: "نسخة الـ composable في الـ Composition تُعرَّف بموضع استدعائها". وإن عمل الموضع نفسه عدة مرات (حلقة) "يُستعمل ترتيب التنفيذ إضافةً". ولتتبع البيانات بدل الموضع تلفّ الاستدعاء بـ `key(...)`، المقابل في Compose لـ `ValueKey`:
+
+```kotlin title="Compiled in the lab (compileDebugKotlin, exit 0; not run): identity by position versus by key"
+data class Reciter(val id: Int, val name: String)
+
+@Composable
+fun ReciterListByPosition(reciters: List<Reciter>) {
+    Column { for (r in reciters) { ReciterRow(r) } }            // identity: call site + loop position
+}
+
+@Composable
+fun ReciterListByKey(reciters: List<Reciter>) {
+    Column { for (r in reciters) { key(r.id) { ReciterRow(r) } } }  // identity follows the reciter
+}
+```
+
+تحذّر الوثائق مما يحدث بلا keys: إضافة عنصر في أعلى القائمة أو وسطها تجعل كل صفٍّ تغيّر موضع مدخله يُعاد تركيبه، وتُعاد الـ effects التي بداخله. إنه الفخ نفسه في قائمة `StatefulWidget` بلا keys في Flutter.
+
+أين تُخزَّن الـ Composition؟ في مكتبة الـ runtime صنف اسمه `androidx.compose.runtime.SlotTable`. فتحتُ ملف `.aar` الخاص بالـ runtime من cache الخاص بـ Gradle في المختبر وشغّلتُ `javap -p` عليه: فيه حقلان خاصان `int[] groups` و`Object[] slots` (وواجهة `Composer` فيها `startRestartGroup`). إذن الـ **slot table** شيء حقيقي في الـ runtime. وما بعد أسماء الحقول، أي كيف تُرتَّب وكيف تُقرأ، قراءتي أنا: لا صفحة مما فتحتُه من الوثائق تصف الـ slot table. <Verify />
+
+ويبني Compose شجرة ثانية للتخطيط والرسم من `LayoutNode`s (الصنف موجود في `androidx.compose.ui.node`، وتأكدت منه في مكتبة `ui`). فالخريطة: في Flutter ثلاث أشجار Widget وElement وRenderObject؛ وفي Compose استدعاءات الدوال (مؤقتة) والـ Composition في الـ slot table وشجرة الـ `LayoutNode`. لم أتتبع كيف تُبنى الثانية من الأولى. <Verify />
+
+### 3. سجلّ حقيقي: ما الذي عمل وما الذي لم يعمل
+
+الـ `Screen` في المختبر تستدعي `Title("Compose lab")`، ثم `Button` تقرأ تسميته عدّادًا، ثم نسخة Compose من `FeatureItem`. كل composable يسجّل تحت وسم واحد (الـ `Title` وتسمية الزر تستعملان `SideEffect`؛ أما `Screen` فتسجّل في جسمها لنراها فقط، وسبب كون ذلك للمراقبة وحدها في الخطوة 4). البدء البارد على محاكي Android 17:
+
+```text title="Real output: adb logcat, cold start"
+onCreate: calling setContent
+Screen composed
+Title composed with "Compose lab"
+Button label composed, taps=0
+```
+
+ثم ضغطتُ الزر ثلاث مرات:
+
+```text title="Real output: three taps"
+Button label composed, taps=1
+Button label composed, taps=2
+Button label composed, taps=3
+```
+
+عملت تسمية الزر وحدها من جديد. أما `Screen` و`Title` فلا. العدّاد يُقرأ داخل lambda التسمية، فهذه الـ lambda أصغر قطعة تعتمد عليه. قارن بنسخة Flutter، وهي `StatefulWidget` تستدعي `setState`، شُغّلت في widget test بـ Flutter 3.44.9:
+
+```text title="Real output: flutter test (Dart twin; one tap)"
+Screen built
+Title built with "Compose lab"
+Screen built
+```
+
+بعد الضغطة عمل `build` الخاص بـ `Screen` كاملًا من جديد. أما `Title` فلا: هو `const Title(...)`، وFlutter يتخطّى الابن إذا كان نسخة widget مطابقة. فالإطاران يتخطّيان العمل بقاعدتين مختلفتين: Flutter بهوية كائن widget ثابت، وCompose بتتبّع الحالة التي قرأتها كل دالة وبمقارنة المعاملات. ويؤكد تقرير الـ compiler الجزء الثاني: كل composable في المختبر مدرج `restartable skippable` ومعاملاته `stable`:
+
+```text title="Real output: the Compose compiler report (composeCompiler reportsDestination)"
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun dev.example.composelab.Title(
+  stable text: String
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun dev.example.composelab.FeatureItem(
+  stable model: FeatureModel
+  stable modifier: Modifier? = @static <expression>
+)
+```
+
+هذا مجرد تذوّق. متى يكون الـ composable قابلًا للتخطّي، ومتى يُعدّ المعامل "stable"، وكيف تمنع معامل قائمة من إبطال التخطّي، كلها في الدرس C10. <Verify />
+
+### 4. لماذا يجب أن تكون الـ composables idempotent وبلا آثار جانبية
+
+تعدّد الوثائق الآثار الجانبية الخطرة: الكتابة إلى خاصية في كائن مشترك، وتحديث observable في `ViewModel`، وتحديث shared preferences. والأسباب المذكورة: أن الـ composable "قد يُعاد تنفيذه بقدر مرة كل frame"، وأن إعادة التركيب "متفائلة (optimistic)" و"قد تُلغى" (واجهة التشغيل الملغى تُهمل لكن آثاره الجانبية وقعت)، وأن الـ composables قد تعمل بأي ترتيب، وأنها "قد" تعمل بالتوازي (تقول الصفحة إنها لا تفعل اليوم لكن اكتب كأنها ستفعل). القاعدة: اعمل ذلك في callback مثل `onClick`، أو في coroutine خارج التركيب، ومرّر النتيجة معاملًا.
+
+ملاحظة أمينة عن مختبري: استدعاء `Log.i` في جسم `Screen` أثرٌ جانبي هو الآخر. استعملتُه لتشاهد التركيب يحدث؛ في الكود الحقيقي ضع التسجيل في `SideEffect` (كما فعل المختبر في `Title`) أو احذفه. وهذا يطابق عادة عندك أصلًا: في Flutter تُبقي `build` خالية من أعمال مثل فتح الملفات أو بدء المؤقتات، لأن الإطار قد يستدعيها في أي frame.
+
+### 5. إيصال Compose إلى شاشة Android
+
+يجب أن يعيش Compose داخل شيء يعرفه النظام: الـ `Activity` من الدرس C8. في المختبر `MainActivity` ترث `ComponentActivity` وتستدعي `setContent { ... }` في `onCreate`. وتعرض الوثائق الشكل نفسه. وتأتي `setContent` من مكتبة `androidx.activity:activity-compose`.
+
+ماذا تحمل الشاشة بعد ذلك؟ شغّلتُ `dumpsys activity <package>` على المحاكي وقرأتُ شجرة الـ Views:
+
+```text title="Real output: the lab's View hierarchy with setContent (class names only)"
+DecorView[MainActivity]
+  LinearLayout
+    ViewStub
+    FrameLayout
+      androidx.compose.ui.platform.ComposeView
+        androidx.compose.ui.platform.AndroidComposeView
+          View
+```
+
+`ComposeView` واحد و`AndroidComposeView` واحد ولا شيء غيرهما: الـ `Column` والـ `Button` والـ `Text` ليست Views. (أما uiautomator، الذي يقرأ معلومات إمكانية الوصول، فأدرج أصنافًا `TextView` و`Button` لها؛ وهذه شجرة الـ semantics وليست Views حقيقية. أما لماذا يختار هذه الأسماء فقراءتي أنا.) <Verify /> فلا view خاص بالـ composables؛ و`AndroidComposeView` الواحد هو ما يراه النظام.
+
+الباب الآخر هو `ComposeView` تضيفه بنفسك إلى شاشة Views موجودة. فعل ذلك الـ activity الثاني في المختبر: `LinearLayout` فيه `TextView` و`ComposeView`:
+
+```text title="Real output: classic Views hosting one ComposeView (class names only, package names of android.widget shortened)"
+DecorView[ComposeViewActivity]
+  LinearLayout
+    ViewStub
+    FrameLayout
+      androidx.appcompat.widget.FitWindowsLinearLayout
+        androidx.appcompat.widget.ViewStubCompat
+        androidx.appcompat.widget.ContentFrameLayout
+          LinearLayout
+            TextView
+            androidx.compose.ui.platform.ComposeView
+              androidx.compose.ui.platform.AndroidComposeView
+                View
+```
+
+هكذا يتبنّى تطبيق قديم Compose شاشةً شاشة أو عنصرًا عنصرًا. وتقول صفحة الوثائق أيضًا إن `ViewCompositionStrategy` الافتراضية تتخلص من الـ composition حين ينفصل `ComposeView` عن النافذة، إلا إذا كان داخل حاوية pooling مثل `RecyclerView`.
+
+الدرس C8 ما زال سارِيًا. بدّلتُ المحاكي إلى الوضع الداكن والمختبر يعمل وسجّلتُ من جديد:
+
+```text title="Real output: dark mode on the default MainActivity"
+onCreate: calling setContent
+Screen composed
+Title composed with "Compose lab"
+Button label composed, taps=0
+```
+
+أُعيد إنشاء الـ Activity (C8)، فنُفّذت `setContent` في نسخة جديدة وتركّب كل شيء من الصفر: عاد العدّاد إلى `0`. الـ `remember` تحفظ قيمة بين إعادات التركيب، لا بعد أن تُرمى الـ Activity. ولنجاة القيمة من ذلك أداة الحالة المحفوظة من C8 وهي `rememberSaveable`، ونغطيها مع الحالة في C10. وأعدتُ الوضع الداكن إلى `no` فور ذلك.
+
+### 6. Compose مكتبة: الـ BOM وإضافة الـ compiler
+
+لأنه يُشحن مع تطبيقك يحتاج Compose إلى إدارة اعتماديات، وهذا موضوع الدرس C4. توصي الوثائق بـ **Bill of Materials (BOM)**: "تحدد إصدار الـ BOM وحده" وتأتي مكتبات Compose المدرجة فيه بإصدارات "تعمل جيدًا معًا". وهذا ما يفعله المختبر:
+
+```kotlin title="The lab's app/build.gradle.kts (built; Compose plugin and BOM pins as resolved)"
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")   // the Compose compiler, same version as Kotlin
+}
+android { buildFeatures { compose = true } }
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.12.01"))
+    implementation("androidx.compose.material3:material3")        // no version here
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.activity:activity-compose:1.12.0")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}
+```
+
+حلّ `gradle :app:dependencies --configuration debugRuntimeClasspath` ذلك الـ BOM إلى Compose UI 1.10.0 وruntime 1.10.0 وMaterial 3 1.4.0. أما إضافة الـ compiler فليست في الـ BOM؛ تقول الوثائق إنها "مرتبطة بإصدارات compiler plugin الخاصة بـ Kotlin" وتأخذ إصدار Kotlin منذ Kotlin 2.0، ولهذا يستعمل المختبر `2.3.20` للاثنين.
+
+قيد حقيقي: أمثلة الوثائق الحالية تستعمل BOM `2026.09.00`، لكن مختبرًا سابقًا بـ BOM من ذلك الجيل (الدرس C12) فشل. أبلغ Gradle أن Compose runtime-saveable 1.12.1 تحتاج Android Gradle plugin 9.1.0 أو أحدث، والمختبر يستعمل 8.13.2 (مأخوذ من ملف أبحاث C12؛ لم أكرر ذلك البناء هنا). فاختيار الـ BOM وAndroid Gradle plugin وKotlin يتم كمجموعة. راجع صفحة "BOM to library version mapping" قبل رفع أي منها.
+
+### 7. المعاينات وشاشات Flutter التي ستعيد كتابتها
+
+يتيح `@Preview` على composable أن يعرضه Android Studio في نافذة تصميم دون تشغيل التطبيق. وتقول الوثائق عرّف الشاشات "بدلالة الحالة التي تستقبلها والأحداث التي تُخرجها"، وهذا ما يجعل الـ composable قابلًا للمعاينة. في المختبر ترجمت `ScreenPreview` كأي composable عادي (وهي في تقرير الـ compiler) مع وجود `ui-tooling-preview` في الـ classpath. لم أفتح Android Studio، فما تعرضه نافذة المعاينة من الوثائق فقط. <Verify />
+
+والآن شاشات lnastaqim. بلاطة الشبكة الرئيسية `FeatureItem` أول ترجمة جيدة. هذا مصدر Flutter مختصرًا إلى شكله (مقتطف للقراءة فقط من `feature_item.dart`):
+
+```dart title="lnastaqim (excerpt, read only): Flutter FeatureItem"
+class FeatureItem extends StatelessWidget {
+  const FeatureItem({super.key, required this.featureModel});
+  final FeatureModel featureModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    return Container(
+      decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: colors.outline, width: 1)),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          /* icon in a circle */
+          SizedBox(height: 6.h),
+          Text(featureModel.text, textAlign: TextAlign.center, maxLines: 1,
+              overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.sp, color: colors.textPrimary)),
+        ],
+      ),
+    );
+  }
+}
+```
+
+وهذه نسخة Compose التي ترجمتُها وشغّلتُها في المختبر (مبسّطة: حرف نجمة بدل منطق الأيقونة، وألوان Material بدل `appColors` الخاصة بالتطبيق):
+
+```kotlin title="Lab (compiled, ran on the emulator): the Compose twin of FeatureItem"
+data class FeatureModel(val text: String, val icon: String? = null)
+
+@Composable
+fun FeatureItem(model: FeatureModel, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.size(width = 120.dp, height = 96.dp),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.Center,
+               horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("★", color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(6.dp))
+            Text(text = model.text, textAlign = TextAlign.Center, maxLines = 1,
+                 overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                 color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+```
+
+اقرأ الأزواج: `StatelessWidget` مع حقل `final` تصير دالة بمعامل؛ و`Container(decoration)` تصير `Card` أو `Modifier`؛ و`Column(mainAxisAlignment)` تصير `Column(verticalArrangement)`؛ و`SizedBox(height: 6.h)` تصير `Spacer(Modifier.height(6.dp))`؛ و`context.appColors` تصير `MaterialTheme.colorScheme` (الدرس C15). وتختفي `.w` و`.h` و`.sp` من `flutter_screenutil`: فالـ `dp` والـ `sp` يتناسبان أصلًا مع كثافة الشاشة (راجع درس الكثافة في الجزء A وC12). ومعامل `modifier` بقيمة افتراضية عُرف في Compose ستراه في كل مكوّن (الدرس C11 عن الـ Modifiers). ظهر نص التسمية العربية في تفريغ uiautomator للمختبر على المحاكي؛ لم ألتقط لقطة شاشة، فلا أستطيع القول كيف بدا.
+
+وبقية الشاشات تُترجم بالطريقة نفسها: `BlocBuilder` تصير جمع `StateFlow` في composable (C18)، و`ListView.builder` تصير `LazyColumn` (C13)، و`Navigator` تصير Navigation Compose (C20)، و`Theme` تصير `MaterialTheme` (C15).
+
+## شاهدها
+
+<Mermaid
+	caption="حلقة Compose، وأين تعيش كل قطعة. تتغيّر الحالة، فيشغّل الـ runtime الـ composables التي قرأتها (هي فقط) ويسجّل النتيجة في الـ Composition (الـ slot table) ويحدّث شجرة الـ LayoutNode التي يرسمها AndroidComposeView واحد. تعود الأحداث إلى كودك فيغيّر الحالة."
+	chart={`flowchart LR
+    S[State: counter, ViewModel value] -->|read by| F[Composable functions run]
+    F -->|emit, not return| C[Composition in the slot table]
+    C --> L[LayoutNode tree]
+    L --> V[One AndroidComposeView inside a ComposeView]
+    V -->|onClick| E[Event handler]
+    E -->|changes| S`}
+/>
+
+<Mermaid
+	caption="الفكرة نفسها في الإطارين. أشجار Flutter الثلاث (الـ widgets تُعاد بناءً، والـ Elements والـ RenderObjects تبقى) بجانب قطع Compose (استدعاءات الدوال تُعاد، والـ Composition والـ LayoutNodes تبقى). لم يُتتبَّع هنا بناء شجرة Compose الثانية."
+	chart={`flowchart TB
+    subgraph Flutter
+      W[Widgets: rebuilt, immutable] --> EL[Elements: kept, matched by type + position + Key]
+      EL --> RO[RenderObjects: kept, layout and paint]
+    end
+    subgraph Compose
+      FN[Composable calls: rerun] --> CO[Composition: kept, matched by call site + order + key]
+      CO --> LN[LayoutNodes: kept, layout and draw]
+    end`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['declarative-ui-unit', 'composition', 'compose-compiler-plugin', 'compose-view-interop', 'bom-platform', 'ui-toolkit']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in a widget test): the lab's screen"
+class _ScreenState extends State<Screen> {
+  int taps = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    debugPrint('Screen built');
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Title('Compose lab'),   // const: same instance, so Flutter skips it
+          ElevatedButton(onPressed: () => setState(() => taps++), child: Text('Taps: $taps')),
+        ],
+      ),
+    );
+  }
+}
+```
+
+تعيد `build` شجرة widgets immutable في كل مرة؛ والإطار يقارنها بالـ Elements. يحدث التخطّي لأن widget من نوع `const` هو الكائن نفسه. احذف `const` فيُعاد بناء `Title` في كل ضغطة (لم أشغّل هذه النسخة). تقرر الـ keys أي Element يحدّثه widget جديد، وهو الدور الذي تؤديه `key(...)` في Compose.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): Screen"
+@Composable
+fun Screen() {
+    Log.i(TAG, "Screen composed")
+    Column(Modifier.padding(24.dp)) {
+        Title("Compose lab")
+        var taps by remember { mutableIntStateOf(0) }
+        Button(onClick = { taps++ }) {
+            SideEffect { Log.i(TAG, "Button label composed, taps=$taps") }
+            Text("Taps: $taps")
+        }
+        Spacer(Modifier.height(16.dp))
+        FeatureItem(FeatureModel(text = "الختمات الذكية"))
+    }
+}
+```
+
+لا تُنشأ كائنات widget ولا تُعاد. يعمل `Title` مرة واحدة؛ ولا تقرأ `taps` غير lambda تسمية الزر، فتعمل هي وحدها من جديد. الدرس C10 يشرح `remember` و`mutableIntStateOf` والمفوّض `by`.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct ScreenView: View {
+    @State private var taps = 0
+    var body: some View {
+        VStack(alignment: .leading) {
+            TitleView(text: "Compose lab")
+            Button("Taps: \(taps)") { taps += 1 }
+            FeatureItem(model: FeatureModel(text: "الختمات الذكية", icon: nil))
+        }
+        .padding(24)
+    }
+}
+```
+
+الـ `View` في SwiftUI قيمة (value type) يعيد `body` فيها وصفًا، وهي أقرب إلى widget في Flutter منها إلى composable. وتحوّل `@ViewBuilder` (result builder في Swift) الأسطر داخل `VStack` إلى قيمة واحدة. لم أشغّله، فكيف يقرر SwiftUI ما يُعاد تقييمه بعد الضغطة غير معروض هنا. <Verify />
+
+</TabItem>
+</Tabs>
+
+## أخطاء شائعة لمطوّر Flutter
+
+<Callout type="gotcha" title="الـ composable لا قيمة مُرجَعة له لتفحصها">
+في Flutter تحتفظ بـ `Widget` في متغير وتضعه في قائمة وتعيده من دالة مساعدة. الـ composable يُخرج حين يُستدعى؛ لا شيء تخزّنه. ولتمرير واجهة تمرّر دالة (`content: @Composable () -> Unit`)، مثلما يمرّر Flutter `WidgetBuilder`. إن وجدتَ نفسك تكتب دالة مساعدة "ترجع composable" فتوقّف: اكتب composable يستدعي غيره.
+</Callout>
+
+<Callout type="pitfall" title="لا تعتمد على أن الـ composable يعمل عددًا محددًا من المرات">
+في المختبر جعلت ثلاث ضغطات التسمية تعمل ثلاث مرات والشاشة مرة واحدة، لكن الوثائق تقول إن الـ composables قد تُتخطّى أو تُلغى أو تُعاد كل frame أو تعمل بأي ترتيب. عدّاد أو طلب شبكة أو كتابة تفضيلات داخل جسم composable ستتصرف بشكل مختلف من تشغيل لآخر. اعمل ذلك في callbacks الأحداث أو في الـ effects (الدرس C14).
+</Callout>
+
+<Callout type="gotcha" title="عمل `build` ليس مثل عمل composable">
+يعيد `setState` في Flutter تشغيل `build` الخاصة بذلك الـ `State` كاملةً، ثم يعتمد على `const` أو `==` لإيقاف العمل الأعمق. أما Compose فيعيد أصغر دالة قرأت الحالة المتغيّرة. لا تنقل عادة Flutter "قسّم الـ widget لتصغّر إعادة البناء" نقلًا أعمى: في Compose النطاق الأصغر يُختار أصلًا مما تقرؤه كل lambda. وقابلية تخطّي الـ composable تعتمد على أنواع معاملاته (تقرير الـ compiler). <Verify />
+</Callout>
+
+<Callout type="legacy" title="ستظل ترى الـ Views">
+`ComposeView` هو نقطة التقاء العالمين، والإضافات والمكتبات القديمة ما زالت تشحن Views. تعلّم Compose أولًا للشاشات الجديدة (الجزء C)، ثم اقرأ دروس "القديم" لبقية الأمور.
+</Callout>
+
+<Callout type="tip" title="اقرأ تقرير الـ compiler مرة واحدة">
+أضف `composeCompiler { reportsDestination = layout.buildDirectory.dir("compose_compiler") }` إلى مشروع تجريبي وافتح `*-composables.txt`. رؤية `restartable skippable` و`stable` بجانب دوالك أنت تجعل إعادة التركيب أقل غموضًا من أي مخطط.
+</Callout>
+
+<RepoSnapshot keys={['widget_tree_usage', 'activity_lifecycle_usage']} />
+
+## جرّبها بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. `sed -n 1,76p lib/features/home/presentation/widgets/feature_item.dart` و`sed -n 80,99p lib/features/home/presentation/widgets/features_grid_view.dart`. وللنسخة التوأم، في مجلد تجريبي خارج المستودع شغّل `flutter create --empty --platforms=android compose_twin`، وضع شاشة العدّاد في `lib/main.dart`، وشغّل widget test يضغط الزر؛ وراقب أسطر `debugPrint` الخارجة.
+
+**Android**: استعمل مشروعك التجريبي من الدروس C5 إلى C8 (وليس مستودع lnastaqim) ومحاكيًا.
+
+1. أضف إضافة الـ compiler الخاصة بـ Compose (`org.jetbrains.kotlin.plugin.compose`، بإصدار Kotlin نفسه) و`buildFeatures { compose = true }` والـ BOM و`activity-compose` كما في الخطوة 6. ابنِ بـ `gradle :app:assembleDebug`. توقّع أول بناء طويلًا ريثما ينزّل Gradle المكتبات.
+2. اكتب `MainActivity` بـ `setContent { MaterialTheme { Screen() } }` وكذلك `Screen` و`Title` و`FeatureItem` أعلاه. أضف `composeCompiler { reportsDestination = ... }` واقرأ `app_debug-composables.txt` بعد البناء.
+3. دوّن أولًا قيمة الوضع الداكن الأصلية (`adb shell cmd uimode night`). ثبّت الـ APK ثم `adb logcat -c` وشغّل الـ activity، واضغط الزر ثلاث مرات واقرأ `adb logcat -d -s ComposeLab:I`.
+4. شغّل `adb shell dumpsys activity <your.package>` وابحث عن `ComposeView` و`AndroidComposeView` في الشجرة. فعّل الوضع الداكن وأطفئه، واقرأ السجل من جديد.
+5. أعد الوضع الداكن إلى القيمة المدوَّنة، ونفّذ `adb uninstall <your.package>` وتأكد أن `adb shell pm list packages <your.package>` فارغ. إن أظهر الـ launcher نافذة "isn't responding" على محاكٍ بطيء فأغلقها؛ ولا تترك `hide_error_dialogs` متغيّرًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ نسخة SwiftUI أعلاه ولاحظ أي أجزائها قيم (structs الـ `View`) وأيها حالة (`@State`).
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع ما يعمل من جديد">
+composable اسمه `Screen` يستدعي `Title("Hello")` و`Counter()`. في `Counter` المتغير `var n by remember { mutableIntStateOf(0) }` ويعرض `Text("n = $n")` مباشرة في جسمه. يضغط المستخدم زرًا داخل `Counter` ينفّذ `n++`. اكتب أيًّا من `Screen` و`Title` و`Counter` تتوقع أن يعمل من جديد، وما الذي تعيد النسخة التوأم في Flutter بناءه (`Counter` من نوع `StatefulWidget` داخل `Screen` من نوع `StatelessWidget` تستعمل `const Title`).
+
+<Criteria>
+- ذكرتَ أن `Counter` تعمل من جديد لأنها قرأت `n`، وأن `Screen` و`Title` لا تعملان.
+- في Flutter ذكرتَ أن `State.build` الخاصة بـ `Counter` تعمل من جديد وأن `const Title` لا يُعاد بناؤه (أظهر اختبار المختبر ذلك لـ `State` يملك العدّاد).
+- ذكرتَ أن هذا التوقع قراءة للوثائق والمختبر وليس ضمانًا، لأن الـ composables قد تُتخطّى أو تُعاد.
+</Criteria>
+
+<Hint>اسأل: أي دالة قرأت الحالة المتغيّرة فعلًا؟</Hint>
+
+<Solution>
+تعمل `Counter` من جديد لأن قراءة الحالة تحدث في جسمها. أما `Screen` و`Title` فلا: لا شيء فيهما قرأ `n`. في Flutter تعمل `State.build` الخاصة بـ `Counter` من جديد؛ و`const Title` هو النسخة نفسها فيتخطّاه Flutter. في المختبر ظهر الشكل نفسه بـ lambda التسمية بدل `Counter` كاملة: عملت التسمية وحدها. اعتبره ما لاحظه المختبر وليس وعدًا: تقول الوثائق إن الـ composables قد تُتخطّى أو تُلغى أو تُعاد أو تعمل بأي ترتيب.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج الملاحظات الثلاث">
+في مشروعك التجريبي ابنِ مختبر Compose وأعد إنتاج ثلاث نتائج على محاكٍ: ترتيب سجلّ البدء البارد، وسجلّ الضغطات الثلاث الذي تعمل فيه التسمية وحدها، وشجرة الـ Views بـ `ComposeView` واحد و`AndroidComposeView` واحد وبلا View من نوع `Button`. أضف تقارير `composeCompiler` وابحث عن composables الثلاثة.
+
+<Criteria>
+- دوّنتَ قيمة الوضع الداكن الأصلية وأعدتَها وتحققتَ منها.
+- يُظهر سجلّك `Screen` و`Title` عند البدء فقط، والتسمية عند كل ضغطة.
+- يحتوي ناتج `dumpsys` على `ComposeView` و`AndroidComposeView` ولا يحتوي على صنف `Button` أو `Column`.
+- يدرج تقرير الـ compiler كل composable عندك `restartable`، مع `skippable` أو بدونه، وشرحتَ معنى `stable` بكلماتك.
+- أزلتَ حزمة المختبر وتأكدتَ أنها اختفت.
+- ذكرتَ أي إصدار Android يعمل عليه محاكيك.
+</Criteria>
+
+<Hint>إن نزّل أول بناء مكتبات لدقائق فهذا طبيعي: إنه يجلب Compose وMaterial.</Hint>
+
+<Solution>
+المتوقع من تشغيل هذا الدرس على API 37: البدء البارد `Screen composed` ثم `Title composed` ثم `Button label composed, taps=0`؛ وكل ضغطة سطر `Button label composed` واحد؛ والشجرة `DecorView > LinearLayout > ViewStub, FrameLayout > ComposeView > AndroidComposeView > View`. قد يسجّل إصدار آخر من Compose أو Android بشكل مختلف؛ دوّن ذلك في ملاحظاتك.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ارسم شبكة الرئيسية في lnastaqim بـ Compose على الورق">
+اقرأ `features_grid_view.dart` للقراءة فقط. اكتب توقيعات Compose (بلا أجسام) للشبكة وللبلاطة: ما مدخل الحالة، وما الأحداث الخارجة، وأي معامل تعطيه `key(...)`، وأين تذهب استدعاءات `BlocBuilder` و`ScreenUtil` من Flutter. لا تكتب تطبيقًا كاملًا.
+
+<Criteria>
+- البلاطة composable تأخذ `FeatureModel` (أو حقوله) و`Modifier` بقيمة افتراضية ولامبدا `onClick` تُمرَّر إليها، لا استدعاء التنقل بداخلها.
+- تأخذ الشبكة القائمة معاملًا، واخترتَ معرّفًا ثابتًا لـ `key` مع جملة تشرح لماذا لا يكفي الموضع إن كان الترتيب قد يتغيّر.
+- ذكرتَ أن `BlocBuilder` تنتقل إلى حيث تُجمع الحالة (composable على مستوى الشاشة، الدرس C18) فتبقى الشبكة والبلاطة خاليتين منها.
+- ذكرتَ أن `.w` و`.h` و`.sp` تصير `dp` و`sp`، فلا تُنقل `ScreenUtil`.
+- وسمتَ ما لم تتحقق منه (مثل أن الشبكة تُعاد ترتيبها فعلًا).
+</Criteria>
+
+<Hint>استعمل قاعدة الدرس: الحالة تنزل والأحداث تصعد؛ ولا ينبغي أن تعرف البلاطة شيئًا عن التنقل.</Hint>
+
+<Solution>
+مثال: `@Composable fun FeatureTile(model: FeatureModel, onClick: () -> Unit, modifier: Modifier = Modifier)` و`@Composable fun FeaturesGrid(items: List<FeatureModel>, onOpen: (FeatureModel) -> Unit, modifier: Modifier = Modifier)`. داخل الشبكة لفّ كل استدعاء بلاطة بـ `key(item.id)` إن كان للنموذج معرّف ثابت (تحقق: قد لا يكون في نموذج Flutter، وهذه نتيجة بحد ذاتها). تنتقل `BlocBuilder` إلى مستوى أعلى يجمع الحالة ويمرّر `items` إلى الأسفل. و`ScreenUtil` تختفي: استعمل `dp` و`sp` مباشرة. لم أقرأ كم مرة يتغيّر ترتيب البلاطات؛ فإن كان لا يتغيّر أبدًا فالـ key تأمين رخيص لا إصلاح لخلل.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ماذا ترجع دالة @Composable إلى الإطار؟"
+	options={['كائن widget يصف الواجهة', 'لا شيء: تُخرج الواجهة إلى الـ Composition أثناء تشغيلها', 'عنصر View', 'نص XML']}
+	answer={1}
+	explain="تقول الوثائق إن دوال compose التي تُخرج واجهة لا تحتاج إلى إرجاع شيء. وأظهر javap الدالة Title(String, Composer, int) وهي ترجع void."
+/>
+<Question
+	id="q2"
+	prompt="بعد ضغطة واحدة يُظهر سجلّ المختبر أن تسمية الزر وحدها تركّبت من جديد. ما السبب؟"
+	options={['يعيد Compose دائمًا تشغيل آخر دالة فقط', 'العدّاد يُقرأ داخل lambda التسمية، فهذه الـ lambda وحدها تعتمد عليه', 'الدالة Screen معلَّمة const', 'أُعيد إنشاء الـ Activity']}
+	answer={1}
+	explain="يعيد Compose تشغيل الدوال أو الـ lambdas التي قرأت الحالة المتغيّرة وقد يتخطّى الباقي. أما const فآلية في Flutter."
+/>
+<Question
+	id="q3"
+	prompt="كيف يميّز Compose استدعاءً واحدًا لـ composable بين تشغيل وآخر؟"
+	options={['بـ runtimeType الخاص بالـ widget فقط', 'بموضع الاستدعاء، مع ترتيب التنفيذ في الحلقة، مع أي key()', 'بمعرّف عشوائي', 'باسم الدالة فقط']}
+	answer={1}
+	explain="صفحة دورة الحياة: يُعرَّف بموضع الاستدعاء؛ ويُستعمل ترتيب التنفيذ إضافةً؛ وتجعل key() الهوية تتبع بياناتك."
+/>
+<Question
+	id="q4"
+	prompt="ماذا احتوت شجرة الـ Views لـ Activity من Compose فقط بالنسبة إلى الشاشة نفسها؟"
+	options={['View لكل composable', 'ComposeView يحمل AndroidComposeView واحدًا', 'Fragment لكل composable', 'SurfaceView فقط']}
+	answer={1}
+	explain="أظهر dumpsys على المحاكي DecorView وFrameLayout وComposeView وAndroidComposeView، بلا View من نوع Button أو Column."
+/>
+<Question
+	id="q5"
+	prompt="بدّل المستخدم إلى الوضع الداكن في Activity افتراضية بـ Compose وعدّاد remember. ماذا يحدث للعدّاد؟"
+	options={['يحتفظ بقيمته', 'يعود إلى الصفر، لأن الـ Activity أُعيد إنشاؤها وremember لا تنجو من ذلك', 'يتضاعف', 'يلغي Compose التبديل']}
+	answer={1}
+	explain="في المختبر بدأ السجلّ من جديد بـ taps=0. ولنجاة القيمة تحتاج rememberSaveable أو ViewModel (C10 وC18)."
+/>
+<Question
+	id="q6"
+	prompt="لماذا لا تستطيع اختيار إصدار إضافة Compose compiler وحده؟"
+	options={['هي جزء من الـ BOM', 'منذ Kotlin 2.0 تستعمل إصدار Kotlin compiler نفسه', 'يحدّدها إصدار Android', 'ليس لـ Compose compiler plugin']}
+	answer={1}
+	explain="تقول صفحة الـ BOM إن Compose compiler ليس في الـ BOM وإنه، منذ Kotlin 2.0، يُدار مع Kotlin compiler وبإصداره نفسه."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Thinking in Compose (Android)](https://developer.android.com/develop/ui/compose/mental-model)
+- [Lifecycle of composables (Android)](https://developer.android.com/develop/ui/compose/lifecycle)
+- [Use a Bill of Materials (Android)](https://developer.android.com/develop/ui/compose/bom)
+- [Set up the Compose compiler Gradle plugin (Android)](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler)
+- [Compose in Views: ComposeView and setContent (Android)](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/compose-in-views)
+- [Preview your UI with composable previews (Android)](https://developer.android.com/develop/ui/compose/tooling/previews)
+- [Compose UI release notes (Android)](https://developer.android.com/jetpack/androidx/releases/compose-ui)
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+- [Key (Flutter)](https://api.flutter.dev/flutter/foundation/Key-class.html)
+- [View (Apple)](https://developer.apple.com/documentation/swiftui/view)
+- [ViewBuilder (Apple)](https://developer.apple.com/documentation/swiftui/viewbuilder)
+- [UIHostingController (Apple)](https://developer.apple.com/documentation/swiftui/uihostingcontroller)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، شاشتك الأصلية الأولى composable. اكتبها كما كُتبت `Screen` في المختبر: الحالة تدخل معاملات، والأحداث تخرج lambdas، ولا عمل في الجسم، و`setContent` مرة واحدة في `MainActivity`. اختر مجموعة BOM وAndroid Gradle plugin وKotlin من اليوم الأول ودوّنها؛ ثم يضيف الدرس C10 الحالة وإعادة التركيب فوق هذا النموذج.
+</FeedsInto>

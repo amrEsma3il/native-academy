@@ -1,0 +1,623 @@
+---
+title: "Coroutines and Flow on Android"
+description: "Which scope owns a coroutine on Android, which dispatcher runs it, what cancel() really does, where an exception goes, and how a Flow stops when the screen does, shown with logs from a real lab on an emulator (including a genuine ANR and a genuine crash) next to a Dart Future, Stream and isolate twin and a Swift twin."
+kind: lesson
+goal: "Pick the right scope and dispatcher for a piece of Android work, keep the main thread free, write cancellable code that does not swallow CancellationException, predict where a failure goes (launch, async, SupervisorJob, CoroutineExceptionHandler), collect a Flow only while the screen is visible, wrap a callback API in callbackFlow, and map the Future, Stream, Timer and unawaited habits of lnastaqim onto them."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/viewmodel-stateflow]
+status: stable
+appliesTo:
+  flutter: "Dart 3.0+ (the Dart twin ran with Dart 3.12.2 in a scratch folder outside the repo; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36, androidx.lifecycle 2.10.0 (lifecycle-runtime-ktx), kotlinx.coroutines 1.10.2 (kotlinx-coroutines-android); the lab APK ran on an Android 17 (API 37) emulator only, with no Compose in the lab"
+  ios: "Swift 6.2.4 in Swift 6 language mode: one file compiled and run on the macOS host (not on an iPhone or the simulator)"
+verified_on: 2026-11-18
+concepts: [coroutine-scope-job, dispatcher-main-safety, coroutine-cancellation, coroutine-exception-propagation, kotlin-flow, lifecycle-aware-collection, callback-flow, app-not-responding]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A coroutine is a function that can pause without holding a thread, and on Android every coroutine lives in a scope that has an owner (an Activity, a ViewModel, a composable) so that it is cancelled when the owner goes; a `Flow` is the Kotlin stream you collect inside such a coroutine. In Flutter you wrote `Future`, `Stream` and `await` and let a disposed widget guard itself with `if (!mounted) return`; here the scope does that job for you, if you choose the right one.
+
+## Why it exists, and a short history
+
+Part B ("Coroutines from zero" and "Flow basics") taught the language side: `suspend`, `launch`, `async`, structured concurrency, cooperative cancellation, cold and hot flows, run on the JVM. This lesson is the Android side, and it exists because Android adds three facts that a plain Kotlin program does not have. First, there is one main thread that draws the screen and handles input, and the system punishes you if you block it (the ANR of the fundamentals part). Second, the things that start your work (an Activity, a ViewModel, a composable) are destroyed and rebuilt on the system's schedule (C8, C18), so work that outlives its owner is a leak or a crash. Third, Android hands you old callback APIs (a `BroadcastReceiver`, a location listener) that you have to bridge into suspend functions and flows.
+
+Flutter has a different shape of the same problem: Dart runs your UI code on one isolate, a `Future` cannot be cancelled, and the usual protection is a manual flag (`mounted`, or `isClosed` in a Cubit). Dart reaches true parallelism only through another isolate, which shares no memory.
+
+I will not tell the history of coroutines or of the Android adoption here: none of the pages I opened gives dates for it, and I do not invent them.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **CoroutineScope**: the owner of a group of coroutines. When the scope is cancelled, every coroutine started in it is cancelled.
+- **Job**: the handle of one coroutine (or of a scope). A parent Job and its children form a tree; this is structured concurrency from Part B.
+- **SupervisorJob**: a Job whose children fail independently: one failing child does not cancel its siblings.
+- **Dispatcher**: the thread (or pool) a coroutine runs on. `Dispatchers.Main` is the Android main thread; `Dispatchers.Default` is for CPU work; `Dispatchers.IO` is for blocking input and output.
+- **Main-safe**: a suspend function that is safe to call from the main thread because it moves its own blocking work to another dispatcher.
+- **CancellationException**: the exception that carries a cancellation. It is not a failure.
+- **CoroutineExceptionHandler**: a last-resort handler for failures that nothing caught.
+- **callbackFlow**: a builder that turns a register-a-callback API into a `Flow`.
+
+### 1. The lab
+
+The lab is a scratch Android project (never your repo) with no Compose in it: one `MainActivity` that runs one experiment, picked by an intent extra (`--es exp disp`, `block`, `cancel`, `exc`, `crash`, `flow`, `life`, `cb`). Every log line starts with the time in milliseconds since the process started and the name of the thread, which is what makes dispatchers visible. The emulator is slow, so read the numbers as orders of magnitude, not benchmarks.
+
+### 2. Scopes: who owns the coroutine
+
+| Scope | Its owner | When it is cancelled | Seen in |
+|---|---|---|---|
+| `lifecycleScope` | an Activity or Fragment (a `LifecycleOwner`) | when its Lifecycle is destroyed; it is bound to `Dispatchers.Main.immediate` | this lesson's lab |
+| `viewModelScope` | a ViewModel | when the ViewModel is cleared | C18 |
+| `LaunchedEffect`, `rememberCoroutineScope` | a composable in the Composition | when it leaves the Composition | C14 |
+| `CoroutineScope(...)` you build | you | only when you call `cancel()` | the `exc` lab |
+| `GlobalScope` | nothing | never; the Android best-practices page says to avoid it <Verify /> | not run |
+
+The Android pages say the same for the first three, and the lab confirms the first: with a `lifecycleScope` coroutine that waits forever, the log shows `lifecycleScope coroutine cancelled` right before `Activity onDestroy`, once at a dark-mode switch (`changing=true`) and once at the Back key (`finishing=true`).
+
+### 3. Dispatchers: where it runs
+
+The `disp` experiment starts coroutines from `onCreate` and logs the order and the threads:
+
+```text title="Log: Main.immediate against Main, and withContext"
++3 [main] A before lifecycleScope.launch
++166 [main] B inside lifecycleScope.launch, before any suspension
++174 [main] D lifecycleScope.launch returned
++177 [main] F launch(Dispatchers.Main) returned
++236 [DefaultDispatcher-worker-1] G inside withContext(IO)
++1090 [main] C after delay(1)
++1091 [main] E body of launch(Dispatchers.Main)
++1092 [main] H back after withContext, r=42
++1094 [DefaultDispatcher-worker-1] I inside withContext(Default)
+```
+
+Read the order. `B` printed before `D`: `lifecycleScope` uses `Dispatchers.Main.immediate`, and the Kotlin API page says `immediate` runs the coroutine at once when you are already on the main thread, without a second dispatch. `E`, the body of `launch(Dispatchers.Main)`, printed after `F`, the line right after the `launch` call: plain `Dispatchers.Main` always posts the body to the main thread's queue, even from the main thread. (The 163 ms between `A` and `B` is class loading on a cold emulator.) `withContext(Dispatchers.IO)` ran its block on a `DefaultDispatcher-worker` thread and came back to `main` for `H`, which is the whole idea of main-safety: the caller does not know or care.
+
+The same experiment ran eight blocking tasks of 200 ms on each pool (the emulator reports 4 cores):
+
+```text title="Log: the size of the pools"
+cores=4
++2191 [main] J 8 blocking tasks of 200 ms on IO: 513 ms, 8 threads
++2808 [main] J 8 blocking tasks of 200 ms on Default: 617 ms, 4 threads
+```
+
+`Dispatchers.Default` used 4 threads (the number of cores) and `Dispatchers.IO` used 8, which matches the Kotlin API pages: Default is limited to the number of cores (at least two), IO to 64 threads or the number of cores, whichever is larger. A blocking call on Default therefore holds one of only four threads. Use IO for waiting (files, sockets), Default for computing.
+
+Now the rule of the main thread. The `block` experiment runs a ticker on `Dispatchers.Main` that logs any gap over 250 ms, then does 1500 ms of blocking work three ways:
+
+```text title="Log: the same 1.5 s of work, three places (the ticker prints only gaps)"
+mode=main:     +5052 work start     +6554 work done     +6555 ticker on Main: gap 1504 ms
+mode=default:  +5206 work start     +6721 work done     (no gap line)
+mode=delay:    +5027 work start     +6529 work done     (no gap line)
+```
+
+`Thread.sleep(1500)` inside a coroutine on `Main` froze the ticker for 1504 ms: a coroutine does not make blocking code free, it only runs where you told it to. The same sleep inside `withContext(Dispatchers.Default)` left the ticker alone, and `delay(1500)` (a suspension, not a block) left it alone too. I did not see a `Choreographer: Skipped N frames` line from this app during the blocked second: the lab's screen is one static label, so no frame was waiting. The Android docs' rule is that suspend functions should be main-safe, with the function that blocks moving itself with `withContext`, and that dispatchers should be injected rather than hard-coded (the lab hard-codes them, as the docs say the snippets do, only to stay short). <Verify />
+
+To see the punishment, the `anr` mode blocked the main thread for 9 seconds while two taps were sent:
+
+```text title="Log: a genuine ANR (system log, trimmed)"
+WindowManager: ANR in Window{... dev.example.colab/dev.example.colab.MainActivity}. Reason:Input dispatching timed out (... is not responding. Waited 5000ms for MotionEvent).
+ActivityManager: ANR in dev.example.colab (dev.example.colab/.MainActivity)
+```
+
+That is the 5-second input rule of the fundamentals part, reproduced with a coroutine on `Main` that blocks. (I set `hide_error_dialogs` for the lab so the emulator's dialog would not hide the app, and deleted it afterwards.)
+
+### 4. Cancellation is cooperative, and easy to swallow
+
+The `cancel` experiment runs on `Dispatchers.Default`; each case calls `job.cancel()` 200 ms after the start. The first case is a loop that never suspends and never checks (400 million additions took 10.7 s on this emulator):
+
+```text title="Log: cancel() against a loop that does not look"
++305   busy[none] cancel() called
++10824 busy[none] reached the end, after 10741 ms
++10827 busy[none] join returned 10744 ms after start, isCancelled=true
++11031 busy[ensureActive] cancel() called
++11034 busy[ensureActive] join returned 206 ms after start, isCancelled=true
++11238 busy[isActive] cancel() called
++11238 busy[isActive] saw isActive=false at i=33700000
++11239 busy[isActive] join returned 204 ms after start, isCancelled=true
+```
+
+`cancel()` returned at once and flagged the job as cancelled, but the coroutine ran to the end for 10 more seconds because nothing in the loop looked at the flag. With `ensureActive()` or an `isActive` check every 100 thousand steps it stopped within a few milliseconds. This is the rule in the Kotlin and Android docs (cancellation is cooperative; `delay` and `withContext` are cancellable, your own loop is not), shown with a number.
+
+The second trap is a `try`/`catch (e: Exception)` around a suspension. Cancellation reaches a coroutine as an exception thrown from the suspension point, so a catch-all that does not rethrow turns a cancelled coroutine back into a running one:
+
+```text title="Log: swallowing the cancellation, then rethrowing it"
++11541 swallow[rethrow=false] step 1 done
++11692 swallow[rethrow=false] cancel() called
++11693 swallow[rethrow=false] step 2 caught JobCancellationException
++11693 swallow[rethrow=false] step 3 caught JobCancellationException
++11694 swallow[rethrow=false] step 4 caught JobCancellationException
++11695 swallow[rethrow=false] step 5 caught JobCancellationException
++11695 swallow[rethrow=false] loop finished, isActive=false
++11999 swallow[rethrow=true]  step 1 done
++12151 swallow[rethrow=true]  cancel() called
++12154 swallow[rethrow=true]  step 2 caught JobCancellationException
+```
+
+Without the rethrow, the loop went on to steps 3, 4 and 5 and "finished" a coroutine that was no longer active; with `throw e` for a `CancellationException`, it stopped at once. The Android best-practices page says the same in a caution: do not consume `CancellationException`, and prefer catching specific types such as `IOException`.
+
+The third case is cleanup. A `finally` block that suspends runs in a cancelled coroutine, so its first suspension throws:
+
+```text title="Log: a suspending save inside finally"
++12358 cleanup[NonCancellable=false] save skipped: JobCancellationException
++12664 cleanup[NonCancellable=true]  saved
+```
+
+Wrapping the cleanup in `withContext(NonCancellable)` let a 100 ms `delay` finish. Use it for the short, essential cleanup only.
+
+### 5. Exceptions: where a failure goes
+
+The `exc` experiment builds scopes by hand and logs a `CoroutineExceptionHandler` call as `HANDLER`:
+
+```text title="Log: plain Job against SupervisorJob"
+--- 1: plain Job scope, two children
++200 1 sibling finally, isActive=false
++210 HANDLER got IllegalStateException: child1 failed
++788 1 scope isActive=false
+--- 2: SupervisorJob scope, two children
++1002 HANDLER got IllegalStateException: child1 failed
++1561 2 sibling finished
++1683 2 scope isActive=true
+```
+
+In a plain scope, one failing child cancelled its sibling and killed the scope (a later `launch` on it never ran). With a `SupervisorJob` the sibling finished and the scope stayed alive. In both cases the failure went to the handler.
+
+```text title="Log: try/catch, coroutineScope, async"
+--- 3: try/catch around launch, then around coroutineScope
++1700 HANDLER got IllegalStateException: 3 inside launch
++2196 3b caught around coroutineScope: 3b inside coroutineScope
+--- 4: async in a SupervisorJob scope
++2510 4 after 300 ms: handler not called, d.isCompleted=true
++2510 4 await threw: 4 async failed
+--- 5: async in a plain Job scope, never awaited
++2874 5 scope isActive=false
+--- 6: handler on a root launch sees a child's failure
++2886 HANDLER got IllegalStateException: 6 child failed
+```
+
+A `try`/`catch` around `launch { }` caught nothing (the handler got it), because `launch` returns at once and the failure happens later, inside the coroutine. A `try`/`catch` around `coroutineScope { }` did catch it, because that call waits for its children and rethrows. `async` keeps its failure until `await()`: the handler was not called, and the exception came out of `await()`. In case 5, an `async` that nobody awaited in a plain scope still cancelled the scope, and no handler was told. A handler placed on a root `launch` saw its child's failure.
+
+On Android, the last step matters, because a failure that nothing handles ends the process. The `crash` experiment started a failing `launch` in `lifecycleScope` three ways:
+
+```text title="Log: what the system did (AndroidRuntime is the crash log)"
+mode=plain:   E AndroidRuntime: FATAL EXCEPTION: main ... java.lang.IllegalStateException: boom plain   (process gone)
+mode=handler: +1862 HANDLER got IllegalStateException: boom handled
+              +1864 crash mode=handler: process still alive after 1500 ms
+mode=child:   E AndroidRuntime: FATAL EXCEPTION: main ... java.lang.IllegalStateException: boom child handler   (process gone)
+```
+
+A handler on the root `launch` kept the app alive; the same handler on a `launch` inside it did nothing, and the app crashed exactly as with no handler at all. That matches the Kotlin docs (a handler is consulted at the root of the tree) and the Android page's advice to catch expected exceptions inside coroutines made with `viewModelScope` or `lifecycleScope`. A `CoroutineExceptionHandler` is a last resort for reporting, not a replacement for `try`/`catch` around the code that can fail.
+
+### 6. Flow on Android
+
+The `flow` experiment (all of it on `Main`, except where the log shows a worker) repeats the Part B ideas in a real process:
+
+```text title="Log: cold against hot, flowOn, flatMapLatest, debounce, combine, catch"
+cold producer starts / collector 1 got 1..3
+cold producer starts / collector 2 got 1..3            (a second collector started the producer again)
+[DefaultDispatcher-worker-2] producer runs
+[DefaultDispatcher-worker-2] map (upstream of flowOn) runs
+[main] onEach (downstream of flowOn) runs
+emit from withContext threw: Flow invariant is violated:
+inner 1 starts / inner 1 cancelled / inner 2 starts / inner 2 cancelled / inner 3 starts / latest result 3
+debounced 3 / debounced 4
+combined a1+b1 / combined a2+b1 / combined a2+b2
+collector got 1 / catch got net down / collector got -1
+downstream exception escaped catch: downstream failed
+```
+
+What each line says: a cold `flow { }` ran its body once per collector; `flowOn(Dispatchers.Default)` moved only what is above it to a worker and left the collector on `main`; emitting from another context with `withContext` inside `flow { }` throws (the log's first line is `Flow invariant is violated:`; use `flowOn` instead); `flatMapLatest` cancelled the previous inner flow when a new value arrived; `debounce(200)` kept only the last value of a burst; `combine` emits again whenever either side changes; and `catch` handles failures from upstream only, not an exception thrown by the collector below it.
+
+### 7. Collect only while the screen is visible
+
+C18 gave you `collectAsStateWithLifecycle` for Compose. Outside Compose, or when you collect in an Activity, the same job is done by `repeatOnLifecycle` or `flowWithLifecycle`. The `life` experiment started one ticking flow (a value every second) in three collectors, pressed Home, came back, switched dark mode (a rotation-like recreation) and pressed Back:
+
+```kotlin title="Lab (built and run on an Android 17 emulator): three ways to collect the same flow"
+lifecycleScope.launch { ticker("plain").collect { log("plain value $it") } }
+lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { ticker("repeat").collect { log("repeat value $it") } } }
+lifecycleScope.launch { ticker("flowWith").flowWithLifecycle(lifecycle, Lifecycle.State.STARTED).collect { log("flowWith value $it") } }
+```
+
+```text title="Log: Home, return, dark mode, Back (the producers log START and STOP)"
++156 repeat producer START, +158 flowWith producer START      (onStart; plain started at onCreate, +49)
+MARK_HOME
++5897 flowWith producer STOP, +5943 repeat producer STOP       (+6061 Activity onStop)
+   between onStop and the return: plain 6 values, repeat 0, flowWith 0
+MARK_RETURN
++11952 Activity onStart, +12013 repeat producer START, +12015 flowWith producer START
+MARK_NIGHT_YES
++16429 flowWith STOP, repeat STOP, then lifecycleScope coroutine cancelled, plain producer STOP, Activity onDestroy changing=true
++16851 Activity onCreate saved=true, plain START, then repeat START, flowWith START
+MARK_BACK
++33298 flowWith STOP, repeat STOP, lifecycleScope coroutine cancelled, plain producer STOP, Activity onDestroy finishing=true
+```
+
+The plain `collect` ran for the whole life of the Activity, from `onCreate` to `onDestroy`, so it produced six values while the app was in the background. The two lifecycle-aware ones stopped their producer at `onStop` (a few milliseconds before the Activity's own `onStop` line, because the lifecycle event is sent first), started it again at `onStart`, and produced nothing in between. The repeat versions restart the flow from its beginning each time (the `ticker` logged `START` again), which is the right behaviour for a cold flow and the reason a shared state belongs in a `StateFlow` (C18). All three were cancelled by the Activity's destruction. The Android StateFlow page says the same about the difference: a flow is not stopped by the STOPPED state on its own, so you collect it in a `repeatOnLifecycle` block.
+
+### 8. Bridging a callback with `callbackFlow`
+
+A battery-level `BroadcastReceiver` is a real Android callback that the emulator can fire (`dumpsys battery set level 40`):
+
+```kotlin title="Lab (built and run on an Android 17 emulator): callbackFlow with awaitClose"
+private fun batteryFlow(ctx: Context) = callbackFlow {
+    val r = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val lvl = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            log("onReceive level=$lvl")
+            trySend(lvl)                                   // callbacks use trySend, not a suspend call
+        }
+    }
+    log("registerReceiver")
+    ctx.registerReceiver(r, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+    awaitClose { log("awaitClose block: unregisterReceiver"); ctx.unregisterReceiver(r) }
+}
+// collected inside lifecycleScope.launch { repeatOnLifecycle(STARTED) { batteryFlow(this@MainActivity).collect { ... } } }
+```
+
+```text title="Log: set level 40 and 41, Home, set level 42 while stopped, return, reset"
++305 registerReceiver
++2052 onReceive level=100 / collector got level 100          (the sticky broadcast: the current value on registration)
++6777 onReceive level=40 / +10026 onReceive level=41
++13538 awaitClose block: unregisterReceiver                   (Home: the collector was cancelled)
+(level 42 was set while stopped: nobody was registered, nothing logged)
++22022 registerReceiver
++22976 onReceive level=42 / collector got level 42            (the current value, again on registration)
++26504 onReceive level=100                                    (battery reset)
++31195 awaitClose block: unregisterReceiver                   (Back)
+```
+
+The `awaitClose` block is the cleanup: it ran when the collector was cancelled at `onStop`, so the receiver was never leaked, and the new registration at `onStart` received the current value. The Kotlin API page says `awaitClose` is mandatory and that `callbackFlow` throws `IllegalStateException` if the block returns without closing the channel:
+
+```text title="Log: the same flow without awaitClose (mode cbbad)"
++89 registerReceiver
++100 callbackFlow without awaitClose threw: 'awaitClose { yourCallbackOrListener.cancel() }' should be used in the end of callbackFlow block.
+     Otherwise, a callback/listener may leak in case of external cancellation.
++854 onReceive level=100                                    (the receiver was never unregistered: it kept receiving)
+```
+
+The exception arrived 11 ms after the registration, and the log proves the warning's second sentence: 750 ms later the receiver was still delivering broadcasts into a dead flow.
+
+One more thing the lab showed by accident. My first version of the collector wrapped the call in `catch (e: IllegalStateException)` to print that message, and at every Home and Back it also printed `callbackFlow without awaitClose threw: StandaloneCoroutine was cancelled`. The cancellation was not a failure of `callbackFlow`: on the JVM, `CancellationException` extends `IllegalStateException`, so my catch swallowed it. After I added a `catch (e: CancellationException)` with a `throw e` before it, the log reads `cancelled: JobCancellationException, is IllegalStateException=true`. Put the cancellation catch first, or catch narrower types.
+
+### 9. Mapping lnastaqim's habits
+
+The repo reads (HEAD of the branch named in the snapshot below) show a Dart app that uses `Future` and `await` everywhere, a few streams, and no isolate of its own:
+- A `Future<void>` method that awaits and then checks `isClosed` becomes a suspend function called from `viewModelScope`; the check disappears because cancellation does it (C18).
+- The two debounces, `calendar_replan_coordinator.dart` and the city picker Cubit, are `Timer`s that are cancelled and recreated on every request; the flow version is `debounce`, and the lab's `debounced 3 / debounced 4` shows the same "last value of a burst" rule.
+- `unawaited(...)` (a deliberate fire-and-forget) becomes a `launch` in a scope that you chose, so you also choose what cancels it.
+- A `StreamSubscription` that a Cubit cancels in `close()` becomes a `collect` whose lifetime is the scope's.
+- There is no `compute` or `Isolate.run` in the repo; the Android equivalent of "move heavy work off the UI thread" is `withContext(Dispatchers.Default)`, which shares memory (so, unlike an isolate, it needs the care of C18's `update { }`).
+- `PlatformDispatcher.instance.onError` in the app initializer is the Dart cousin of an uncaught-exception handler: a last resort that reports to Crashlytics. The Kotlin one is `CoroutineExceptionHandler`, with the placement rule of section 5.
+
+## See it
+
+<Mermaid
+	caption="Structured concurrency with a plain Job against a SupervisorJob, as the exc lab logged it. In a plain scope a failing child cancels its siblings and the scope; under a SupervisorJob only the failing child ends."
+	chart={`flowchart TB
+    subgraph PLAIN[Plain Job scope]
+        P[Scope] --> PA[child 1: throws]
+        P --> PB[child 2: sibling]
+        PA -->|failure goes up| P
+        P -->|cancel| PB
+    end
+    subgraph SUP[SupervisorJob scope]
+        S[Scope] --> SA[child 1: throws]
+        S --> SB[child 2: sibling]
+        SA -.->|only the handler is told| H[CoroutineExceptionHandler]
+        SB --> SC[finishes normally]
+    end`}
+/>
+
+<Mermaid
+	caption="Where to run a piece of Android work. The thread decides whether the user sees a freeze; the scope decides who cancels the work."
+	chart={`flowchart TB
+    Q[A piece of work] --> A{Does it block or compute for more than a moment?}
+    A -->|no, it only suspends| M[Stay on the caller, usually Main]
+    A -->|computes| D[withContext Dispatchers.Default]
+    A -->|waits on files or sockets| I[withContext Dispatchers.IO]
+    M --> S{Who must cancel it?}
+    D --> S
+    I --> S
+    S -->|the screen| L[lifecycleScope or LaunchedEffect]
+    S -->|the screen state holder| V[viewModelScope]
+    S -->|nobody, it must finish| W[a durable API such as WorkManager, not a scope]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['coroutine-scope-job', 'dispatcher-main-safety', 'coroutine-cancellation', 'coroutine-exception-propagation', 'kotlin-flow', 'lifecycle-aware-collection', 'callback-flow', 'app-not-responding']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (dart run, Dart 3.12.2, a scratch folder outside the repo): a Future cannot be cancelled"
+Future<void> work(bool Function() mounted) async {
+  for (var i = 1; i <= 4; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted()) { log('work step $i: not mounted, return'); return; }   // the manual guard
+    log('work step $i done');
+  }
+}
+// workNoGuard() is the same loop without the check. After the caller "gave up" at 515 ms:
+//   +616 workNoGuard step 2 done      +616 work step 2: not mounted, return
+//   +917 workNoGuard step 3 done      +1219 workNoGuard step 4 done
+```
+
+```text title="Dart twin log: the other findings"
+try/catch around an unawaited Future:  +1345 zone handler got uncaught: Bad state: unawaited failed   (the catch never ran)
+try/catch around an awaited Future:    +1645 caught around await: Bad state: awaited failed
+second listen on the same Stream:      second listen on the same Stream threw: Stream has already been listened to.
+async* generator and cancel():         A generator starts ... A value 0, A value 1 ... A generator finally ran ... sub.cancel() returned
+Isolate.run(heavy):                    result=59999997 counter in the main isolate=1 (the worker set its own copy to 99)
+error inside Isolate.run:              error crossed back: Invalid argument(s): inside isolate
+```
+
+Three differences from Kotlin that the log shows. A `Future` has no `cancel`: the guard had to be written by hand, and the unguarded loop kept running after nobody wanted it. A single-subscription `Stream` object can be listened to once, where a cold `Flow` is a recipe that every collector runs again; only the function that makes the stream (the `async*` generator) is the recipe. And `Isolate.run` copies: its worker changed its own `counter`, the main isolate still saw 1, which is why Dart needs no `update { }` and Kotlin does.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the four pieces"
+// 1. a scope with an owner, a dispatcher choice, a cancellable loop
+lifecycleScope.launch {                                    // Main.immediate, cancelled with the Activity
+    val r = withContext(Dispatchers.IO) { readSomething() } // main-safe: the caller never blocks
+    while (true) { ensureActive(); /* work */ }
+}
+// 2. never swallow the cancellation
+try { delay(300) } catch (e: Exception) { if (e is CancellationException) throw e }
+// 3. a last resort, on the ROOT launch only
+lifecycleScope.launch(CoroutineExceptionHandler { _, e -> report(e) }) { riskyChild() }
+// 4. collect only while visible
+lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { flow.collect { render(it) } } }
+```
+
+The pieces were each built and run in the logs above; this block is a condensed summary, not one built file. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc, Swift 6 mode, run on the macOS host; not on an iPhone)"
+func busy(check: Bool) async {
+    var x = 0, i = 0
+    while i < 600_000_000 {
+        x &+= i ^ (x >> 3); i += 1
+        if check, i % 100_000 == 0, Task.isCancelled { return }   // cooperative, like isActive
+    }
+}
+// withThrowingTaskGroup { g in g.addTask { try await Task.sleep(...); throw Boom() }
+//                             g.addTask { try await Task.sleep(...) }       // the sibling
+//                             for try await _ in g { } }                    // rethrows at the first failure
+AsyncStream<Int> { continuation in
+    let task = Task { /* yield values */ }
+    continuation.onTermination = { _ in task.cancel() }     // like awaitClose
+}
+```
+
+```text title="Swift twin log"
+cancel() for check=false -> busy reached the end 3.9 s later;  check=true -> saw isCancelled and returned at once
+sleep threw CancellationError
+a failing child: sibling cancelled: CancellationError, group rethrew Boom        (with for try await _ in g)
+AsyncStream: onTermination ran when the loop was left with break
+MainActor.run: isMainThread=true
+```
+
+Swift follows the same cooperative model, and it also has a trap that Kotlin does not name: with `try await g.waitForAll()` in place of the `for try await` loop, the sibling was not cancelled in my first run, it finished its 500 ms sleep, and the group rethrew only after that (`waitForAll()` waits for every child). Only the version that iterates the group cancelled the sibling at the first failure. Swift's `@MainActor` is the counterpart of `Dispatchers.Main`; none of this was run on an iPhone, and Swift's own lifecycle story (a `.task` that is cancelled with its view) is not in this lesson.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="pitfall" title="A coroutine on Main still blocks Main">
+`Thread.sleep(1500)` in a `launch` on `Dispatchers.Main` froze a 100 ms ticker for 1504 ms, and a 9-second block with a tap pending produced a real ANR. `suspend` does not mean non-blocking: only a suspension point (such as `delay`) gives the thread back. The Dart concurrency page says the same of a long synchronous operation on the main isolate (the app can become unresponsive), but there is no `withContext`: you start an isolate.
+</Callout>
+
+<Callout type="gotcha" title="cancel() is a request">
+A loop that never suspends or checks ran 10.7 seconds after `cancel()`. Call `ensureActive()` (or check `isActive`) in long loops of your own, and remember that `delay`, `withContext` and the flow operators already do it. In Flutter you wrote `if (!mounted) return`; the Kotlin version of that guard is a cancellation check, and it is not automatic in a tight loop.
+</Callout>
+
+<Callout type="pitfall" title="catch (e: Exception) turns cancellation off">
+Without a rethrow, a cancelled coroutine ran steps 3, 4 and 5 after `cancel()`. Catch the specific exceptions you expect (`IOException`), or rethrow `CancellationException` first. The lab's `callbackFlow` run showed how easy this is to do by accident (see section 8).
+</Callout>
+
+<Callout type="gotcha" title="A handler on a child launch does nothing, and an uncaught failure is a crash">
+`CoroutineExceptionHandler` must be on the root coroutine (or in the scope's context). The child-handler run crashed the process exactly like the run with no handler. In Dart an unawaited failing Future reaches the zone's or platform's error handler (which in lnastaqim reports to Crashlytics); on Android the default for an unhandled coroutine failure is `FATAL EXCEPTION` and the process is gone.
+</Callout>
+
+<Callout type="tip" title="Plain collect works for the whole life of the Activity">
+The plain collector produced values for six seconds while the app was in the background; the `repeatOnLifecycle` and `flowWithLifecycle` collectors produced none. This is the Flutter `StreamSubscription` you forgot to pause. In Compose, `collectAsStateWithLifecycle` (C18) does it for you.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+That `GlobalScope` should be avoided and that dispatchers should be injected (the Android best-practices page says so; I did not run either); what `viewModelScope` uses as its dispatcher (not tested here); the Android docs on `launchWhenStarted` and other deprecated APIs (I did not open them); `shareIn`, `buffer`, `conflate` and `SharedFlow` replay (not run in this lab); coroutines in a Service, WorkManager or a foreground service (WorkManager appears only as the durable alternative in a diagram and in task (c), not opened or run); the Kotlin pages I read describe a newer kotlinx.coroutines release (1.11.0 at the time) than the lab's 1.10.2, so a difference between them is possible and was not tested; a `CancelableOperation` from the Dart `async` package (the page was opened, I did not run it); Dart behaviour on versions other than the one in `appliesTo`; Swift behaviour on a device; and Compose behaviour, which this lab left out (see C14 for `LaunchedEffect`). <Verify />
+</Callout>
+
+<RepoSnapshot keys={['coroutines_async_usage', 'state_management_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Count the habits yourself: `grep -rn 'Future<' lib | wc -l`, then `await `, `unawaited(`, `StreamSubscription`, `Timer(`, `Timer.periodic`, `Isolate.` and `compute(`. For the twin, in a scratch folder outside the repo, put the loops of the Dart tab in one file and run it with `dart run`.
+
+**Android**: use a scratch project (never the lnastaqim repo) and an emulator; the lab needs no Compose.
+
+1. Add `androidx.activity:activity`, `androidx.lifecycle:lifecycle-runtime-ktx` and `org.jetbrains.kotlinx:kotlinx-coroutines-android` to the app module (the lab used the versions in `appliesTo`). Write one `MainActivity` with a `log(msg)` function that prints the elapsed milliseconds, the thread name and the message under one tag, and let an intent extra pick the experiment: `adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp block --es mode main`.
+2. Install with `adb -s emulator-5554 install -r`, run `logcat -c`, and read `logcat -d -s <tag>:I`. Use `-s emulator-5554` on every command so that a real phone is never touched. Add your own markers with `adb -s emulator-5554 shell log -t <tag> -p i MARKER_NAME` (underscores, no spaces).
+3. Dispatchers and the main thread: run `block` with the three modes and compare the ticker gaps. For the ANR, run the `anr` mode, wait for `work start`, send two taps with `input tap`, and search the log for `ANR in`. If a dialog hides the app, set `settings put global hide_error_dialogs 1` for the lab, then delete it (`settings delete global hide_error_dialogs`) and check that it reads `null`.
+4. Lifecycle: press Home (`input keyevent KEYCODE_HOME`), come back with `am start -n <pkg>/.MainActivity --activity-reorder-to-front` (a launcher-style start creates a second Activity instance and muddies the log), switch dark mode with `cmd uimode night yes` and restore the value you noted at the start (`cmd uimode night`).
+5. Callback: for `callbackFlow`, set the battery level with `dumpsys battery set level 40`, and when you are done run `dumpsys battery reset` and compare `dumpsys battery` with the copy you saved before.
+6. Uninstall the package, check that `pm list packages <pkg>` is empty, shut the emulator down and check that no `qemu` process remains.
+
+**iOS**: create nothing. Read the Swift twin and note which line matches `ensureActive()`, which matches `awaitClose`, and what `waitForAll()` did differently from iterating the group.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which scope, which dispatcher?">
+For each piece of work, name the scope and the dispatcher (or say that the work is not for a scope): (a) parse a 5 MB JSON file the user picked, from a button; (b) refresh a list when the screen opens and stop when it leaves; (c) send an analytics event that must be delivered even if the user leaves; (d) read a sensor through a callback API.
+
+<Criteria>
+- (a) a ViewModel or lifecycle scope, with the parse in `withContext(Dispatchers.Default)` (CPU) and the file read on IO.
+- (b) `viewModelScope` or `repeatOnLifecycle`, with a stated reason about when it stops.
+- (c) a durable mechanism (WorkManager is the example named in this lesson's diagram) and why a scope is wrong.
+- (d) `callbackFlow` with `awaitClose` unregistering the listener, collected in a lifecycle-aware way.
+- You said that you read this from the lab and docs, and did not run your own code.
+</Criteria>
+
+<Hint>Ask two questions for each: does it block or compute, and who should cancel it?</Hint>
+
+<Solution>
+(a) `viewModelScope.launch { val data = withContext(Dispatchers.Default) { parse(file) } ... }`, with the file read inside `withContext(Dispatchers.IO)`. (b) `viewModelScope` with `stateIn(WhileSubscribed(5000))` (C18), or `repeatOnLifecycle(STARTED)` in the UI. (c) not a scope: a scope is cancelled with its owner, so use WorkManager (not run in this lesson). (d) `callbackFlow { ...; awaitClose { unregister() } }` collected with `repeatOnLifecycle`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the freeze, the late cancel and the swallowed cancel">
+In your scratch project, reproduce on an emulator: (1) a ticker on `Dispatchers.Main` and 1.5 s of `Thread.sleep` in a coroutine on Main, on Default, and replaced by `delay`; (2) a loop that ignores `cancel()` and the same loop with `ensureActive()`; (3) a `catch (e: Exception)` that swallows cancellation and the fixed version. Record the Android version and restore anything you changed.
+
+<Criteria>
+- Your log shows a ticker gap close to 1500 ms only in the Main run.
+- Your log shows the time between `cancel()` and the end of each loop, and that the check makes it short.
+- Your log shows steps running after `cancel()` in the swallowing version and not in the fixed version.
+- You uninstalled the lab package, deleted any setting you added, shut the emulator down and checked that no `qemu` process remains.
+</Criteria>
+
+<Hint>Put the elapsed time since process start and the thread name in every log line, so the order and the thread are facts, not guesses.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: a gap of 1504 ms on Main and none on Default or with `delay`; the loop without a check ran 10.7 s after `cancel()` (shorter if your emulator is faster), with `ensureActive()` about 5 ms; the swallowing version logged steps 3 to 5 after `cancel()` and the fixed version stopped at step 2. Your numbers will differ; the order will not.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port one lnastaqim async habit on paper">
+Pick one place in the repo where a Cubit method awaits a Future and checks `isClosed` (the hadith books Cubit is one; read it only), or the debounce in `calendar_replan_coordinator.dart`. Write, on paper: which scope runs the work, which dispatcher each step needs, where cancellation is checked or happens by itself, what the failure path is (who catches what, and whether a handler is needed), and, for the debounce, the Flow version with `debounce`. Do not write the whole class.
+
+<Criteria>
+- You named a scope and a dispatcher for every step, or said why a step stays on the caller.
+- You said where the `isClosed` check (or the manual timer cancel) disappears and what replaces it.
+- You said which exceptions are caught inside the coroutine and which, if any, reach a handler on the root.
+- You said what would happen on a cancellation inside your `catch`.
+- You said what you did not verify.
+</Criteria>
+
+<Hint>Write the steps of the method in a column, and put a dispatcher and a failure rule next to each.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: the method becomes a suspend function called from `viewModelScope`; blocking work moves into `withContext(Dispatchers.IO)`; the `isClosed` check disappears because the coroutine is cancelled with the ViewModel; `catch (e: IOException)` handles the expected failure and nothing catches `Exception` without a rethrow of `CancellationException`; the debounce becomes `requests.debounce(2.seconds).collect { replan() }` (a Flow of requests). Mark anything you did not run.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, which line printed first: the code after launch inside lifecycleScope, or the body of launch(Dispatchers.Main)?"
+	options={['Both at the same time', 'The body of lifecycleScope.launch printed before the next line (Main.immediate); the body of launch(Dispatchers.Main) printed after the next line', 'The body of launch(Dispatchers.Main) first, then lifecycleScope', 'Neither printed on the main thread']}
+	answer={1}
+	explain="Main.immediate runs at once when already on the main thread; plain Main posts the body to the queue, so B came before D and E came after F."
+/>
+<Question
+	id="q2"
+	prompt="Thread.sleep(1500) inside a coroutine on Dispatchers.Main did what to a 100 ms ticker on Main?"
+	options={['Nothing, a coroutine never blocks', 'Froze it: the next tick came 1504 ms later', 'Cancelled it', 'Moved it to another thread']}
+	answer={1}
+	explain="The log showed ticker on Main: gap 1504 ms. The same sleep in withContext(Default) and delay(1500) left the ticker alone."
+/>
+<Question
+	id="q3"
+	prompt="After job.cancel(), a loop with no suspension and no check did what?"
+	options={['Stopped at once', 'Ran to the end (10.7 s in the lab) while the job was marked cancelled', 'Threw on the next line', 'Threw an ANR']}
+	answer={1}
+	explain="Cancellation is cooperative. With ensureActive() or an isActive check, the same loop stopped about 5 ms after cancel()."
+/>
+<Question
+	id="q4"
+	prompt="Why did the swallow[rethrow=false] loop run steps 3, 4 and 5 after cancel()?"
+	options={['The scope was a SupervisorJob', 'catch (e: Exception) caught the CancellationException that every delay then threw, and nothing rethrew it', 'delay ignores cancellation', 'The loop was on Main']}
+	answer={1}
+	explain="Cancellation is delivered as an exception at each suspension point; a catch-all without a rethrow keeps the coroutine running."
+/>
+<Question
+	id="q5"
+	prompt="Where must a CoroutineExceptionHandler be to keep the app alive in the lab?"
+	options={['On any child launch', 'On the root launch (or in the scope context); the same handler on a child did nothing and the process crashed', 'Only on async', 'Nowhere, uncaught coroutine failures never crash']}
+	answer={1}
+	explain="The handler-on-root run logged HANDLER and stayed alive; the child-handler run ended in FATAL EXCEPTION."
+/>
+<Question
+	id="q6"
+	prompt="In a plain Job scope, one child throws. What happens to its sibling and to the scope?"
+	options={['Both continue', 'The sibling is cancelled and the scope is no longer active', 'Only the scope is cancelled', 'The sibling retries']}
+	answer={1}
+	explain="The log showed the sibling's finally with isActive=false and the scope isActive=false; with a SupervisorJob the sibling finished and the scope stayed active."
+/>
+<Question
+	id="q7"
+	prompt="What did a plain lifecycleScope collect do while the app was in the background, compared with repeatOnLifecycle(STARTED)?"
+	options={['Both stopped', 'The plain collector kept producing values (6 in the lab); the repeatOnLifecycle one stopped its producer at onStop and produced none', 'The plain collector stopped and repeatOnLifecycle kept going', 'Both kept going']}
+	answer={1}
+	explain="The log counted 6 plain values, and 0 for repeat and flowWith, between onStop and the return."
+/>
+<Question
+	id="q8"
+	prompt="What is awaitClose for in callbackFlow?"
+	options={['It delays the first value', 'It keeps the flow open and runs the cleanup (such as unregisterReceiver) when the collector is cancelled', 'It buffers values', 'It switches to the IO dispatcher']}
+	answer={1}
+	explain="The log showed the awaitClose block unregistering the receiver at Home and at Back."
+/>
+</Quiz>
+
+## Further reading
+
+- [Kotlin coroutines on Android (Android)](https://developer.android.com/kotlin/coroutines)
+- [Best practices for coroutines in Android (Android)](https://developer.android.com/kotlin/coroutines/coroutines-best-practices)
+- [Kotlin flows on Android (Android)](https://developer.android.com/kotlin/flow)
+- [StateFlow and SharedFlow (Android)](https://developer.android.com/kotlin/flow/stateflow-and-sharedflow)
+- [Use Kotlin coroutines with lifecycle-aware components (Android)](https://developer.android.com/topic/libraries/architecture/coroutines)
+- [Keeping your app responsive: ANRs (Android)](https://developer.android.com/topic/performance/issues/anr)
+- [Cancellation and timeouts (Kotlin)](https://kotlinlang.org/docs/coroutines-cancellation.html)
+- [Coroutine exceptions handling (Kotlin)](https://kotlinlang.org/docs/exception-handling.html)
+- [Coroutine context and dispatchers (Kotlin)](https://kotlinlang.org/docs/coroutine-context-and-dispatchers.html)
+- [Asynchronous Flow (Kotlin)](https://kotlinlang.org/docs/flow.html)
+- [Dispatchers.Main (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-main.html)
+- [MainCoroutineDispatcher.immediate (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-main-coroutine-dispatcher/immediate.html)
+- [Dispatchers.IO (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-i-o.html)
+- [Dispatchers.Default (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-default.html)
+- [SupervisorJob (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-supervisor-job.html)
+- [CoroutineExceptionHandler (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-coroutine-exception-handler/)
+- [ensureActive (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/ensure-active.html)
+- [NonCancellable (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-non-cancellable/)
+- [callbackFlow (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/callback-flow.html)
+- [awaitClose (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.channels/await-close.html)
+- [flowOn (kotlinx.coroutines API)](https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines.flow/flow-on.html)
+- [Asynchronous programming: futures, async, await (Dart)](https://dart.dev/language/async)
+- [Concurrency in Dart](https://dart.dev/language/concurrency)
+- [Isolates (Dart)](https://dart.dev/language/isolates)
+- [Asynchronous programming: Streams (Dart)](https://dart.dev/libraries/async/using-streams)
+- [StreamSubscription.cancel (Dart API)](https://api.dart.dev/dart-async/StreamSubscription/cancel.html)
+- [Isolate.run (Dart API)](https://api.dart.dev/dart-isolate/Isolate/run.html)
+- [unawaited_futures (Dart linter)](https://dart.dev/tools/linter-rules/unawaited_futures)
+- [Concurrency (The Swift Programming Language)](https://docs.swift.org/latest/documentation/the-swift-programming-language/concurrency/)
+- [Task (Apple)](https://developer.apple.com/documentation/swift/task)
+- [MainActor (Apple)](https://developer.apple.com/documentation/swift/mainactor)
+- [AsyncStream (Apple)](https://developer.apple.com/documentation/swift/asyncstream)
+- [TaskGroup (Apple)](https://developer.apple.com/documentation/swift/taskgroup)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, every piece of asynchronous work gets a scope that you chose on purpose: `viewModelScope` for state-holder work, `lifecycleScope` with `repeatOnLifecycle` for collecting, a `withContext` at the boundary of anything that blocks, a rethrow of `CancellationException` in every catch, and a handler only at a root you can name. Let lesson C20 show how a navigation entry owns its ViewModel and scopes, and C22 and C23 how networking calls use the same rules.
+</FeedsInto>

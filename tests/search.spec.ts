@@ -37,8 +37,16 @@ for (const locale of ['en', 'ar'] as const) {
 			const { count, firstHit } = await search(page, locale, query);
 			report[locale].push({ query, results: count, firstHit, required: true });
 			expect(count).toBeGreaterThan(0);
-			const hrefs = await page.locator('.pagefind-ui__result-link').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
-			expect(hrefs.some((h) => h?.includes(`/${locale}/fundamentals/app-startup-first-frame/`))).toBe(true);
+			// Pagefind fills result cards one by one; poll instead of reading the list once (D-046).
+			await expect
+				.poll(
+					async () => {
+						const hrefs = await page.locator('.pagefind-ui__result-link').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+						return hrefs.some((h) => h?.includes(`/${locale}/fundamentals/app-startup-first-frame/`));
+					},
+					{ timeout: 10_000 },
+				)
+				.toBe(true);
 		});
 	}
 	for (const query of probes[locale]) {

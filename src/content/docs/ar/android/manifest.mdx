@@ -1,0 +1,464 @@
+---
+title: "ملف الـ Manifest"
+description: "ملف AndroidManifest.xml بوصفه إعلان التطبيق للنظام: الهوية والمكوّنات والـ intent filters وخاصية exported والأذونات والميزات والـ queries، وكيف يدمج Gradle ملفات الـ manifest الخاصة بتطبيقك وأنواع البناء والمكتبات في ملف واحد، مع بناء تجريبي حقيقي وأخطاء دمج حقيقية وملف lnastaqim نفسه، ومقارنة بمجلد android في Flutter وبملف Info.plist في iOS."
+kind: lesson
+goal: "تقرأ أي ملف AndroidManifest.xml وتقول ماذا يخبر كل عنصر فيه النظام، وتفرّق بين namespace وapplicationId وpackage في الـ manifest، وتشرح لماذا يحتاج المكوّن الذي له intent filter إلى android:exported، وتفتح الـ manifest المدموج لترى ما أضافته المكتبات وأنواع البناء، ثم تحلّ تعارض دمج بالعلامة المناسبة من tools."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/project-anatomy]
+status: stable
+appliesTo:
+  flutter: "3.29+ (only the repo's android manifests were read; no Flutter command was run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36; the lab merged manifests offline in a scratch project (an app module plus a library module) with processDebugMainManifest and processReleaseMainManifest. No app was installed or launched, and Android Studio's Merged Manifest tab was not run"
+  ios: "Info.plist keys read from the repo's ios folder by name; one Swift file type-checked with Swift 6.2.4 and run as a command-line tool. Xcode was not run"
+verified_on: 2026-11-16
+concepts: [app-manifest, manifest-merge, exported-component, package-visibility, app-identity]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الـ manifest هو مكتب الاستقبال في مبنى: قبل أن يسمح النظام لأي سطر من كودك بالعمل يقرأ هذا الملف ليعرف من أنت، وأي أبواب (مكوّنات) يحق للآخرين أن يطرقوها، وماذا تريد أن تلمس (أذونات وعتاد)، وأي تطبيقات أخرى تريد أن تراها.
+
+## لماذا وُجد، وتاريخ مختصر
+
+في Flutter تبدأ من `main()` وكودك Dart هو الذي يقرر كل شيء. Android لا يعمل هكذا: النظام هو الذي يشغّل أجزاء تطبيقك، لا أنت. حين يضغط المستخدم على الأيقونة، أو يُفتح رابط، أو يصل إشعار، أو يُقلع الهاتف، يجب أن يجد النظام الجزء المناسب من تطبيقك دون أن يشغّل أي كود لك أولًا. لذلك يسلّم تطبيقك للنظام وقت التثبيت ملف إعلان، ويجيب النظام عن كل سؤال لاحق منه.
+
+تقول صفحة نظرة عامة عن الـ manifest في Android Developers إن الملف "يصف معلومات أساسية عن تطبيقك لأدوات بناء Android ولنظام التشغيل ولـ Google Play"، وإن عليه أن يعلن المكوّنات والأذونات والميزات العتادية والبرمجية التي يحتاجها التطبيق. وإذا ورثت مكوّنًا ولم تعلنه فإن "النظام لا يستطيع تشغيله".
+
+تطبيقات Flutter فيها هذا الملف أيضًا. الملف `android/app/src/main/AndroidManifest.xml` في lnastaqim manifest عادي لتطبيق Android، ومحرك Flutter يعمل داخل activity واحدة يعلنها. وفي iOS أقرب ملف هو `Info.plist` مع ملف الـ entitlements، لكن لا يوجد ملف واحد يسرد كل المكوّنات.
+
+<Callout type="verify" title="لا تواريخ في هذا الدرس">
+لا توجد صفحة فُتحت لهذا الدرس تذكر متى ظهر الـ manifest أو `android:exported` أو تصفية رؤية الحزم، لذلك لا يدّعي الدرس أي تاريخ. سلوك Android 12 وAndroid 11 مذكور هنا كما يقوله التوثيق فقط. <Verify />
+</Callout>
+
+## خطوة بخطوة
+
+### 1. أصغر manifest مفيد، مبني فعليًا
+
+المختبر هو المشروع التجريبي من درس C5 (وليس مستودعك أبدًا)، وأضفنا إليه الآن module ثانيًا. الـ manifest الخاص بتطبيقه فيه `<application>` واحد وactivity واحدة للإطلاق:
+
+```xml title="app/src/main/AndroidManifest.xml (scratch project)"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+
+اقرأه على أنه ثلاث جمل: للتطبيق label وأيقونة (كلاهما موارد من C5)، وله activity واحدة، وهذه الـ activity تستجيب للـ action المسمّى `MAIN` في الفئة `LAUNCHER`، وبهذا يعرف الـ launcher أن يرسم لها أيقونة.
+
+انظر إلى `android:name=".MainActivity"`. يقول التوثيق إنه إذا كان أول حرف نقطة فإن "الـ namespace الخاص بالتطبيق، من خاصية namespace في ملف build.gradle على مستوى الـ module، يُضاف في أول الاسم". وقد طبع الـ manifest المدموج في المختبر (الخطوة 7) النتيجة:
+
+```xml title="Real output: the merged manifest, same activity"
+<activity
+    android:name="dev.example.anatomy.MainActivity"
+    android:exported="true" >
+```
+
+الملف المصدري يحتفظ بالصيغة القصيرة، أما الملف الذي يتسلمه النظام ففيه اسم الصنف كاملًا. المقارنة مع Flutter: `MaterialApp(home: ...)` يسمّي صنف Dart يبنيه كودك. أما هنا فالـ manifest يسمّي صنف Kotlin بنص، والنظام هو الذي يبنيه، ولهذا يكون الخطأ في الاسم انهيارًا وقت الإطلاق لا خطأ تجميع. هذه الجملة الأخيرة قراءتي لسلوك الاسم النصي، وصفحة التوثيق تقول فقط إن الاسم يجب أن يُحَلّ. <Verify />
+
+### 2. ثلاثة أسماء لكلمة "الحزمة"
+
+لتطبيق Android حتى ثلاثة معرّفات، والـ manifest هو المكان الذي يخلط الناس فيه بينها:
+
+- `namespace` في `build.gradle.kts`: حزمة Kotlin للكود المولّد مثل `R` (درس C5)، وهو البادئة التي تُضاف إلى `.MainActivity`.
+- `applicationId` في `build.gradle.kts`: معرّف التطبيق المثبّت الذي يستخدمه المتجر والنظام. يمكن أن يغيّره الـ flavor أو نوع البناء.
+- `package` في الـ manifest: كان يُكتب يدويًا في الملف المصدري قديمًا. والـ manifest المصدري أعلاه لا فيه خاصية `package` إطلاقًا.
+
+أضاف المختبر `applicationIdSuffix = ".debug"` لنوع البناء debug ثم دمج النسختين. وهذا ما طبعه الملفان المدموجان:
+
+```text title="Real output: the package attribute of each merged manifest"
+debug   : package="dev.example.anatomy.debug"
+release : package="dev.example.anatomy"
+```
+
+إذن `package` في الـ manifest المدموج هو الـ application id، وبقي الصنف `R` في الـ namespace (تشغيل `javap` في C5). وتقول صفحة عنصر manifest إن قيمة `package` في manifest الـ APK "تمثّل" اسم الحزمة الفريد للتطبيق؛ والمختبر يريك أين يكتبها Gradle. في lnastaqim فلافور `nastaqim_dev` له application id خاص، ولهذا يمكن أن تجتمع نسختا dev وprod على هاتف واحد. وفي مخرجات البناء الموجودة في المستودع كان `package="com.islamic.nastaqim"` في manifest نسخة prod المدموج.
+
+المقارنة مع Flutter: الخيار `flavor` في Flutter يختار هذه القيم في Gradle، ولا يراها Dart. والمقابل في iOS: المفتاح `CFBundleIdentifier` في `Info.plist` يؤدي دور المعرّف، ويُملأ من إعدادات بناء الـ target.
+
+### 3. المكوّنات: أربعة أنواع من الأبواب
+
+كل صنف مكوّن تكتبه يحتاج عنصرًا داخل `<application>`:
+
+- `<activity>`: شاشة يمكن للمستخدم أن يكون فيها.
+- `<service>`: عمل بلا شاشة.
+- `<receiver>`: يستجيب لبث (broadcast) مثل اكتمال الإقلاع أو منبّه أو زر وسائط.
+- `<provider>`: يشارك البيانات بين التطبيقات.
+
+درس C7 يتناولها واحدًا واحدًا. المهم الآن أن الـ manifest قائمة أبواب. المكتبة في المختبر تعلن `SyncService`، وهي تظهر في الـ manifest المدموج للتطبيق دون أن يكتب التطبيق سطرًا (الخطوة 7). في lnastaqim الملف المصدري فيه activity واحدة وservice واحدة وأربعة receivers، أما مخرجات البناء المدموجة الموجودة عند المالك (ولم أعد بناءها لهذا الدرس) ففيها 5 activities و12 services و17 receivers و3 providers، لأن الـ plugins تجلب مكوّناتها. الأعداد تتغيّر؛ المهم النسبة.
+
+الـ `<intent-filter>` داخل المكوّن يقول "يمكن تشغيلي بهذا النوع من الرسائل". والزوج `MAIN`/`LAUNCHER` أعلاه واحد منها. في activity التطبيق في lnastaqim فلتر ثانٍ فيه الـ action المسمّى `VIEW` والفئة `BROWSABLE` وscheme وhost مخصصان، وبهذا يمكن لرابط يبدأ بـ `qr://` أن يفتح التطبيق. ما هي الـ intents وكيف يطابقها النظام درس C7، والروابط العميقة هي C39.
+
+### 4. خاصية `android:exported`: من يحق له أن يطرق
+
+الخاصية `android:exported` تقول هل يمكن لتطبيقات أخرى تشغيل المكوّن. تقول صفحة activity: مع `true` تكون الـ activity "متاحة لأي تطبيق ويمكن تشغيلها باسم صنفها الدقيق"، ومع `false` لا يشغّلها إلا التطبيق نفسه أو تطبيقات بنفس معرّف المستخدم (user ID) أو مكوّنات النظام المميّزة. وتضيف صفحة تغييرات سلوك Android 12 القاعدة: إذا كان تطبيقك يستهدف Android 12 أو أعلى وفي المكوّن intent filter فيجب أن تعلن `android:exported` صراحة، وللمكوّن ذي الفئة `LAUNCHER` يجب أن تكون `true`. وفي أغلب الحالات الأخرى تقول الصفحة اجعلها `false`.
+
+استفزّ المختبر الخطأ. أضفت activity ثانية فيها intent filter للـ action المسمّى `SEND` بلا قيمة `exported`، وشغّلت `processDebugMainManifest`:
+
+```text title="Real output: a component with an intent filter and no exported value"
+> Manifest merger failed : android:exported needs to be explicitly specified for element
+  <activity#dev.example.anatomy.ShareActivity>. Apps targeting Android 12 and higher are required
+  to specify an explicit value for `android:exported` when the corresponding component has an
+  intent filter defined.
+```
+
+يتوقف البناء قبل تجميع أي كود. وأصلحه إضافة `android:exported="false"` (والخطوة التالية في المختبر مرّت من هذه النقطة). القيمة الصحيحة قرار أمني: المكوّنات المصدَّرة أبواب لتطبيقات الآخرين، فلا تصدّر إلا ما يجب أن يُوصَل إليه. lnastaqim يصدّر activity الإطلاق (مطلوب)، ومكوّنين من plugin الصوت (service للوسائط وreceiver لزر الوسائط، ولكل منهما intent filter)، أما receivers الإشعارات الثلاثة فقيمتها `false`. لماذا يحتاج plugin الصوت أن تكون الـ service عنده مصدَّرة لم أتحقق منه. <Verify />
+
+المقارنة مع Flutter: لا تكتب هذا لشاشات Dart لأن activity واحدة تستضيفها كلها. والمقابل في iOS: لا يوجد مفتاح لكل مكوّن؛ ما يستطيع الآخرون فتحه تحدده الـ URL schemes والـ universal links والـ extensions التي تعلنها.
+
+### 5. الأذونات والميزات
+
+`<uses-permission>` يعلن ما يحق للتطبيق أن يطلبه. تقول النظرة العامة إنه "مهما كان إصدار Android الذي يدعمه تطبيقك، يجب أن تعلن كل طلبات الأذونات" في الـ manifest، مع أن المستخدم منذ Android 6.0 يوافق على بعضها وقت التشغيل (درس A14 غطّى النصفين: الإعلان في الـ manifest والطلب في الكود).
+
+`<uses-feature>` يعلن عتادًا أو برمجيات يستخدمها التطبيق، و"متجر Google Play لا يسمح للمستخدمين بتثبيت تطبيقك على أجهزة لا توفر الميزات أو إصدار النظام الذي يتطلبه تطبيقك". والخاصية `android:required` تحدد هل غياب الميزة يمنع التثبيت. وفخ في صفحة الميزات: طلب إذن `CAMERA` يعني ضمنًا كاميرا خلفية مطلوبة في تصفية Play ما لم تعلن الميزة `android.hardware.camera` مع `required="false"`. lnastaqim يعلن هذا بالضبط، مع تعليق يقول إن الهواتف بلا كاميرا خلفية يجب أن تثبّت التطبيق مع ذلك.
+
+طلبت المكتبة التجريبية `CAMERA` و`RECORD_AUDIO` وأعلنت ميزة الكاميرا بـ `required="true"`. وهذا الـ manifest المدموج لنسخة debug، بينما manifest التطبيق نفسه لا يذكر شيئًا منها:
+
+```xml title="Real output: what the library added to the app (debug variant)"
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+<uses-feature android:name="android.hardware.camera" android:required="true" />
+```
+
+الإذن `INTERNET` جاء من `src/debug/AndroidManifest.xml` (الخطوة 7)، والثلاثة الأخرى جاءت من المكتبة. هذه أهم جملة في الدرس: أذونات تطبيقك هي manifest تطبيقك زائد manifest كل مكتبة. والـ plugin في Flutter يفعل هذا بـ lnastaqim، وmanifest المستودع يريك الجواب: أسطر فيها `tools:node="remove"` لـ `RECORD_AUDIO` وإذني التخزين الخارجي وإذن معرّف الإعلانات، وتعليقات تقول إن plugin الكاميرا يضيفها وإن التطبيق لا يستخدمها. ومخرجات البناء المدموجة لا فيها `RECORD_AUDIO` ولا إذن معرّف الإعلانات، وهذا هو الحذف وهو يعمل.
+
+### 6. `<queries>`: أي تطبيقات أخرى يحق لك أن تراها
+
+منذ Android 11 (API 30)، "حين يستهدف التطبيق Android 11 أو أعلى ويستعلم عن معلومات التطبيقات الأخرى المثبّتة على الجهاز، يصفّي النظام هذه المعلومات افتراضيًا"، كما تقول صفحة رؤية الحزم. والعنصر `<queries>` يعلن ما تحتاج أن تراه: حزمًا أو intents أو providers. lnastaqim يعلن أربعة استعلامات intent (معالجة النص وعرض `https` والاتصال والبريد)، مع تعليق يقول إن url_launcher لا يرى متصفحًا ولا تطبيق اتصال ولا بريدًا بدونها. لم أختبر أثرها وقت التشغيل هنا (لا مختبر على جهاز)؛ ويقوم الدرس على ما يقوله التوثيق فقط. <Verify />
+
+المقابل في iOS: الدالة `UIApplication.canOpenURL` تُرجع false لأي scheme لم تعلنه في `Info.plist` بحسب صفحتها. واسم المفتاح (`LSApplicationQueriesSchemes`) قرأته من `Info.plist` في المستودع وهو موجود فيه، ولم تُفتح صفحة Apple الخاصة بالمفتاح. <Verify />
+
+### 7. الدمج: manifest واحد من عدة ملفات
+
+الـ APK فيه manifest واحد، لكن المشروع قد يكون فيه عدة: `src/main` وواحد لكل نوع بناء وflavor وواحد في كل مكتبة. تقول صفحة manage-manifests إن Gradle "يدمج كل ملفات الـ manifest في ملف واحد"، بترتيب أولوية من الأعلى: ملف المتغيّر (variant)، ثم نوع البناء، ثم الـ flavor، ثم `main` التطبيق، ثم كل مكتبة. يضيف الدامج العناصر من الملفات الأقل أولوية، ويجمع الخصائص حين يتطابق العنصر، ويبلّغ عن تعارض حين تكون للخاصية نفسها قيمتان مختلفتان.
+
+دمج المختبر أربعة مصادر: `src/main` و`src/debug` (الذي يضيف `INTERNET` فقط) وmodule `:lib` وقيمًا يحقنها Gradle نفسه. ويكتب Gradle سجلًا لكل قرار. وهذا جزء مقتطع من `app/build/outputs/logs/manifest-merger-debug-report.txt` (المسارات مختصرة):
+
+```text title="Real output: manifest-merger-debug-report.txt (trimmed, paths shortened)"
+uses-permission#android.permission.INTERNET
+ADDED from app/src/debug/AndroidManifest.xml:3:5-67
+uses-permission#android.permission.CAMERA
+ADDED from [:lib] lib/build/.../processDebugManifest/AndroidManifest.xml:7:5-65
+service#dev.example.lib.SyncService
+ADDED from [:lib] lib/build/.../processDebugManifest/AndroidManifest.xml:15:9-17:40
+meta-data#lab.tag
+INJECTED from app/src/main/AndroidManifest.xml:6:9-71
+```
+
+ودُمج debug وrelease بشكل مختلف. فـ manifest الـ release المدموج فيه `CAMERA` و`RECORD_AUDIO` وميزة الكاميرا من المكتبة، لكن بلا `INTERNET` وبلا `android:debuggable`، بينما في debug الاثنان. وهذا يطابق عادة المستودع: manifests الـ `src/debug` و`src/profile` في lnastaqim فيها إذن `INTERNET` فقط، مع تعليق يقول إن أدوات Flutter تحتاجه للـ hot reload ونقاط التوقف، بينما `src/main` فيه `INTERNET` وحده. والعنصر `uses-sdk` في الملف المدموج حُقن من Gradle: يقول التوثيق إن إعدادات البناء "تتغلّب على" `<uses-sdk>` في الـ manifest، فاترك `<uses-sdk>` خارج الملف المصدري.
+
+أين تقرأ النتيجة الفعلية: `app/build/intermediates/merged_manifest/<variant>/process<Variant>MainManifest/AndroidManifest.xml` و`app/build/outputs/logs/manifest-merger-<variant>-report.txt` (المسار الثاني تذكره الصفحة). في Android Studio يعرض تبويب Merged Manifest الشيء نفسه بيانيًا؛ ولم أشغّل Studio. <Verify />
+
+### 8. علامات الدمج: قل للدامج ما تريد
+
+حين لا يستطيع الدامج أن يقرر، أو تريد حذف شيء، تكتب علامة `tools:` في الملف الأعلى أولوية (وهذا يحتاج `xmlns:tools="http://schemas.android.com/tools"` على `<manifest>`). ثلاث نتائج حقيقية من المختبر:
+
+**حذف عنصر أضافته مكتبة.** وضعت `tools:node="remove"` على `RECORD_AUDIO` في manifest التطبيق. فلم يعد في manifest الـ debug المدموج، وبقي `CAMERA`.
+
+**`uses-feature` يُدمج بمنطق OR.** يقول التوثيق إن `android:required` في `<uses-feature>` يستخدم دمج OR: "تُطبَّق true". أعلنت ميزة الكاميرا `required="false"` في التطبيق والمكتبة تقول `true`:
+
+```text title="Real output: the merged feature with and without tools:replace"
+app says required="false", no marker   ->  android:required="true"
+app says required="false" + tools:replace="android:required"  ->  android:required="false"
+```
+
+manifest lnastaqim فيه هذا السطر بعينه للميزة `camera.any` مع `tools:replace="android:required"`. وبدون العلامة فإن `required="true"` القادم من plugin يجعل التطبيق غير قابل للتثبيت بصمت على الهواتف التي ليس فيها ذلك العتاد.
+
+**تعارض الخصائص خطأ بناء.** جعلت `<application>` في المكتبة بـ `android:label` مختلف وأعدت البناء:
+
+```text title="Real output: an attribute conflict"
+> Manifest merger failed : Attribute application@label value=(@string/app_name)
+  from AndroidManifest.xml:7:9-41
+  is also present at [:lib] AndroidManifest.xml:14:18-43 value=(Lib label).
+  Suggestion: add 'tools:replace="android:label"' to <application> element
+  at AndroidManifest.xml to override.
+```
+
+طبعت الأداة الحل نفسه. وبعد أن أضفت `tools:replace="android:label"` إلى `<application>` التطبيق صار الـ label المدموج هو `@string/app_name` الخاص بالتطبيق.
+
+**المتغيّرات النائبة (placeholders).** النص `${name}` في الـ manifest يُملأ من `manifestPlaceholders` في `build.gradle.kts`. وضع المختبر `manifestPlaceholders["labTag"] = "lab-main"` فدُمج `<meta-data android:value="${labTag}" />` إلى `lab-main`. وحين غيّرت الـ manifest إلى اسم غير معرّف توقف الدمج مع `requires a placeholder substitution but no value for <missingTag> is provided`. اسم التطبيق في lnastaqim هو `${applicationName}`: وفي مخرجات البناء المدموجة `android:name="android.app.Application"`، فشيء ما ملأه. أي جزء من أدوات Gradle في Flutter يضبطه لم أتحقق منه. <Verify />
+
+## شاهدها
+
+<Mermaid
+	caption="كيف بُني الـ manifest المدموج في المختبر. الأولوية من manifest المتغيّر نزولًا إلى manifests المكتبات؛ يحقن Gradle قيمًا مثل package وuses-sdk؛ وعلامات tools في ملفات التطبيق تحسم التعارض؛ والنتيجة تدخل الـ APK."
+	chart={`flowchart TD
+    V[src/debug or src/release manifest: highest priority] --> MERGE
+    A[src/main manifest of the app] --> MERGE
+    L[library manifests: :lib adds CAMERA, RECORD_AUDIO, SyncService] --> MERGE
+    G[Gradle injects: package from applicationId, uses-sdk, placeholders] --> MERGE
+    MERGE[manifest merger with tools markers: remove, replace] --> OUT[merged AndroidManifest.xml in app/build]
+    MERGE --> RPT[manifest-merger report: ADDED, MERGED, INJECTED]
+    OUT --> APK[binary manifest inside the APK]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-manifest', 'manifest-merge', 'exported-component', 'package-visibility', 'app-identity']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```xml title="android/app/src/main/AndroidManifest.xml of lnastaqim (excerpt, read at HEAD 6f70ea9)"
+<uses-permission android:name="android.permission.CAMERA"/>
+<uses-feature android:name="android.hardware.camera" android:required="false"/>
+<!-- camera_android_camerax adds these ... so they are removed -->
+<uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+<uses-feature android:name="android.hardware.camera.any"
+    android:required="false" tools:replace="android:required"/>
+```
+
+هذا manifest عادي لتطبيق Android داخل المشروع المضيف المولَّد. لا يستطيع Dart إضافة إذن: استدعاء الـ plugin في Dart يطلب فقط ما أعلنه هذا الملف مسبقًا. المقتطف من المستودع ولم يُشغَّل.
+
+</TabItem>
+<TabItem label="Android">
+
+```xml title="Scratch project: the app marker lines the lab tested"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-feature android:name="android.hardware.camera"
+        android:required="false" tools:replace="android:required" />
+    <application
+        android:label="@string/app_name"
+        tools:replace="android:label">
+        <meta-data android:name="lab.tag" android:value="${labTag}" />
+        <!-- more children -->
+    </application>
+</manifest>
+```
+
+```kotlin title="app/build.gradle.kts: the values the manifest takes from Gradle"
+android {
+    defaultConfig {
+        applicationId = "dev.example.anatomy"
+        manifestPlaceholders["labTag"] = "lab-main"
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+    }
+}
+```
+
+كل علامة، والمتغيّر النائب، دمجها البناء الحقيقي في المختبر. جُرّبت التعديلات واحدًا بعد الآخر لا معًا كما هي معروضة؛ وهذه الكتلة المجمَّعة لم تُبنَ ملفًا واحدًا.
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="ios/Runner/Info.plist of lnastaqim: key names only (read at HEAD 6f70ea9)"
+CFBundleIdentifier  CFBundleDisplayName  CFBundleShortVersionString
+NSCameraUsageDescription  NSLocationWhenInUseUsageDescription
+UIBackgroundModes  LSApplicationQueriesSchemes  UISupportedInterfaceOrientations
+```
+
+```swift title="PlistRead.swift: read Info.plist values by key (type-checked in Swift 5 and 6 modes, run once as a command-line tool)"
+import Foundation
+
+func infoString(_ key: String) -> String? {
+    Bundle.main.object(forInfoDictionaryKey: key) as? String
+}
+
+func infoStrings(_ key: String) -> [String] {
+    Bundle.main.object(forInfoDictionaryKey: key) as? [String] ?? []
+}
+
+func describeApp() -> String {
+    let name = infoString("CFBundleDisplayName") ?? "(no display name)"
+    let camera = infoString("NSCameraUsageDescription") == nil ? "missing" : "present"
+    let schemes = infoStrings("LSApplicationQueriesSchemes").count
+    return "\(name): camera usage text \(camera), \(schemes) query schemes"
+}
+```
+
+حين شُغّلت كأداة سطر أوامر عارية (ليس لها `Info.plist`) طبعت `(no display name): camera usage text missing, 0 query schemes`: المفتاح المفقود قيمته `nil` وليس انهيارًا. تصف Apple قائمة الخصائص هذه بأنها "مورد فيه أزواج مفتاح وقيمة تعرّف الـ bundle وتهيّئه". في iOS نص شرح الاستخدام جزء من هذا الملف، بينما في Android الإذن ونص شرحه في مكانين مختلفين. ما يقرؤه التطبيق من `Info.plist` حقيقي على جهاز لم يُشغَّل هنا.
+
+</TabItem>
+</Tabs>
+
+## أخطاء شائعة لمطوّر Flutter
+
+<Callout type="gotcha" title="قائمة أذوناتك ليست القائمة التي في ملفك">
+التطبيق في المختبر لم يكتب أي إذن، وفي الـ manifest المدموج ثلاثة، كلها من مكتبة. اقرأ دائمًا الـ manifest المدموج (وعرض Play Console له) قبل أي إصدار، لا الملف المصدري. في lnastaqim الملف المصدري فيه 15 سطر إذن (4 منها حذف)، ومخرجات البناء المدموجة عند المالك فيها 14 عنصر `uses-permission`.
+</Callout>
+
+<Callout type="pitfall" title="تحديث plugin قد يغيّر الـ manifest دون أن تلاحظ">
+المكتبات تعدّل الناتج المدموج، ولا ترى manifests الخاصة بها في مشروعك. وأسطر `tools:node="remove"` في lnastaqim موجودة لهذا السبب. بعد ترقية أي plugin قارن الـ manifests المدموجة. يستطيع المختبر أن يريك طريقة المقارنة (احفظ الملف المدموج، رقِّ، احفظه ثانيةً) لكني لم أجرِ ترقية هنا.
+</Callout>
+
+<Callout type="gotcha" title="بناءات debug فيها أذونات أكثر من release">
+جاء `INTERNET` من `src/debug` في المختبر، ولم يكن في الـ manifest المدموج للـ release هذا الإذن. وفي تطبيق حقيقي يكون `INTERNET` في `main` كما في lnastaqim، فلا تتأذى إلا حين تعتمد على overlay خاص بـ debug لشيء يحتاجه release.
+</Callout>
+
+<Callout type="tip" title="لا تكتب uses-sdk">
+حصل الـ manifest المدموج في المختبر على `minSdkVersion` و`targetSdkVersion` من Gradle، ويقول التوثيق إن قيم Gradle تتغلّب على ما في الـ manifest. اضبطهما في `build.gradle.kts` فقط.
+</Callout>
+
+### كيف يبدو manifest مشروع lnastaqim
+
+<RepoSnapshot keys={['manifest_setup', 'android_project_layout', 'dependency_management_setup']} />
+
+قراءة هذا مع الدرس، وهي قراءة موسومة بذلك:
+
+- قائمة `configChanges` في activity التطبيق من 11 قيمة، فلا يعيد النظام إنشاءها عند هذه التغييرات. وما يفعله هذا لـ Compose درس C8، فلا يُشرح هنا.
+- `android:enableOnBackInvokedCallback="true"` و`android:networkSecurityConfig` حقائق من المستودع؛ لم يفتح هذا الدرس صفحتي مرجعهما، فلا يقول ما يفعلانه فوق اسميهما. <Verify />
+- service الصوت في الـ plugin وreceiver زر الوسائط مصدَّران، فيستطيع أي تطبيق أن يطلب منهما تصفّح الوسائط وأحداث الأزرار. هذا اختيار تصميم في ذلك الـ plugin (لم يُتحقق منه) وسطح هجوم عليك أن تعرفه في تطبيق أصلي.
+
+## جرّبها بنفسك
+
+**Flutter**: انظر ولا تبنِ. `sed -n 1,80p android/app/src/main/AndroidManifest.xml`؛ `grep -c "<uses-permission" android/app/src/main/AndroidManifest.xml`؛ `cat android/app/src/debug/AndroidManifest.xml`. إذا كان عند المالك بناء سابق فـ `ls build/app/intermediates/merged_manifest/` يريك الملفات المدموجة؛ افتح أحدها للقراءة فقط. لا تشغّل `flutter` ولا `gradlew` لهذا.
+
+**Android**: في مشروعك التجريبي من درس C5:
+
+1. أضف module مكتبة `:lib` (الـ plugin `com.android.library` وله `namespace` خاص) وفي manifest الخاص به `CAMERA` و`RECORD_AUDIO` و`uses-feature` للكاميرا بـ `required="true"` و`<service android:exported="false">`. وأضف `implementation(project(":lib"))` إلى التطبيق.
+2. أضف `app/src/debug/AndroidManifest.xml` فيه `INTERNET`.
+3. شغّل `gradle :app:processDebugMainManifest :app:processReleaseMainManifest` ثم افتح الملفين تحت `app/build/intermediates/merged_manifest/` والتقرير تحت `app/build/outputs/logs/`.
+4. أضف علامات الخطوة 8 واحدة واحدة وانظر إلى الملف المدموج بعد كل واحدة.
+5. أضف activity فيها intent filter بلا `android:exported` واقرأ الخطأ.
+
+اجعل `GRADLE_USER_HOME` في مجلد تجريبي وشغّل `gradle --stop` حين تنتهي.
+
+**iOS**: في المستودع، الأمر `/usr/libexec/PlistBuddy -c Print ios/Runner/Info.plist | head -40` يطبع المفاتيح. لا تعدّله.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="عُدّ الأبواب">
+افتح manifest lnastaqim المصدري ومخرجات البناء المدموجة عند المالك (للقراءة فقط). كم activity وservice وreceiver في كل منهما، ولماذا تختلف الأعداد؟
+
+<Criteria>
+- عددتَ المكوّنات في الملفين، لا الأذونات فقط.
+- قلتَ إن الفرق يأتي من manifests المكتبات المدموجة.
+- لم تشغّل Flutter أو Gradle في المستودع.
+</Criteria>
+
+<Hint>الأمر `grep -c "<service" file` يعدّ الأسطر؛ قارن الملف المصدري بـ `build/app/intermediates/merged_manifest/*/process*MainManifest/AndroidManifest.xml`.</Hint>
+
+<Solution>
+وقت كتابة هذا الدرس كان في الملف المصدري activity واحدة وservice واحدة و4 receivers، وفي الناتج المدموج 5 activities و12 services و17 receivers. المكوّنات الزائدة أعلنتها manifests الـ plugins نفسها ودُمجت. قد تختلف أعدادك لأن المستودع يتحرك؛ المهم العلاقة (المدموج أكبر).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج الدمج وأصلح تعارضين">
+في المشروع التجريبي أضف module `:lib` ثم (أ) اجعل `uses-feature` في المكتبة بـ `required="true"` وفي التطبيق بـ `required="false"`، وأرِ ما يقوله الملف المدموج، وأصلحه ليفوز التطبيق؛ (ب) اجعل لكل من عنصري `<application>` label مختلفًا، واقرأ الخطأ وأصلحه بالعلامة التي تقترحها الأداة.
+
+<Criteria>
+- أريتَ قيمة `android:required` المدموجة قبل `tools:replace` وبعده.
+- نقلتَ نص الخطأ الحقيقي لتعارض الـ label.
+- أريتَ `android:label` المدموج بعد الإصلاح.
+- لم تلمس مستودع lnastaqim.
+</Criteria>
+
+<Hint>افتح `app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml` بعد كل تشغيل.</Hint>
+
+<Solution>
+قبل العلامة يكون في الملف المدموج `android:required="true"` (دمج OR: تفوز `true` القادمة من المكتبة). ومع `tools:replace="android:required"` على `uses-feature` التطبيق يصير `"false"`. وتعارض الـ label يوقف البناء بـ `Attribute application@label value=(@string/app_name) from AndroidManifest.xml ... is also present at [:lib] AndroidManifest.xml ... Suggestion: add 'tools:replace="android:label"' to <application> element`. وبعد إضافتها إلى `<application>` التطبيق يصير الـ label المدموج هو label التطبيق.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="صمّم manifest النسخة الأصلية من lnastaqim قبل أن تكتبه">
+دون إنشاء ملفات، اكتب قائمة بالـ manifest الذي ستكتبه لنسخة Android الأصلية من lnastaqim: المكوّنات (أي activity وservice وreceivers)، وintent filters، وقيم exported مع السبب، والأذونات (مع السبب والإصدار الذي يُطلب فيه وقت التشغيل)، وميزة الكاميرا، والـ queries. وقل أي مدخلات لن تنسخها من manifest Flutter وماذا ستفحص في الـ manifest المدموج قبل الإصدار.
+
+<Criteria>
+- جعلتَ activity الإطلاق مصدَّرة وأعطيتَ قيمة exported وسببًا لكل مكوّن آخر.
+- لكل إذن سبب في سطر واحد، وميزة الكاميرا `required="false"` مع سبب تصفية Play.
+- لم تنقل أسطر `tools:node="remove"` إلا إذا كانت مكتبة عندك تضيف ذلك الإذن.
+- قلتَ إنك ستقارن الـ manifest المدموج بعد كل ترقية اعتمادية.
+</Criteria>
+
+<Hint>ابدأ من قائمة المستودع في الـ snapshot، واسأل عن كل مدخل: هل هو لي، أم أضافه plugin في Flutter أو احتاجه؟</Hint>
+
+<Solution>
+مسوّدة: `MainActivity` واحدة (مصدَّرة، للإطلاق، مع فلتر VIEW للـ scheme الخاص بالتطبيق)؛ service واحدة لتشغيل الصوت (تقرر قيمة تصديرها حين تختار Media3 في C33؛ قيمة plugin Flutter لم يُتحقق منها)؛ receiver للإقلاع غير مصدَّر لإعادة جدولة المنبّهات؛ الأذونات `INTERNET` و`POST_NOTIFICATIONS` (تُطلب وقت التشغيل من Android 13 فأعلى، من قائمة lnastaqim) وأذونات المنبّه الدقيق والإقلاع كما يقرر درس C31 والموقع (دقيق وتقريبي، وقت التشغيل) و`CAMERA` (وقت التشغيل) مع ميزة الكاميرا `required="false"` وأذونات الخدمة الأمامية وتشغيل الوسائط. لا `RECORD_AUDIO` ولا مدخلات التخزين ولا أسطر حذف، لأنه لا plugin كاميرا من Flutter يجلبها. وqueries فقط لما تستعلم عنه أصليًا (`https` والاتصال والبريد كما يفعل lnastaqim). وقبل الإصدار افتح الـ manifest المدموج وعرض Play Console لتوافق الأجهزة، وقارن الـ manifest المدموج بعد كل ترقية اعتمادية.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أي قيمة موجودة في manifest تطبيق المختبر المصدري وليست في manifest الـ debug المدموج للتطبيق نفسه؟"
+	options={['android:exported على activity الإطلاق', 'الاسم القصير .MainActivity (الملف المدموج فيه اسم الصنف كاملًا)', 'الـ intent filter للـ MAIN والـ LAUNCHER', 'الـ label الخاص بالتطبيق']}
+	answer={1}
+	explain="أضاف الدامج الـ namespace إلى الاسم الذي يبدأ بنقطة؛ وطبع الملف المدموج dev.example.anatomy.MainActivity."
+/>
+<Question
+	id="q2"
+	prompt="تطبيقك يستهدف Android 12 أو أعلى ولإحدى الـ services intent filter بلا قيمة android:exported. ماذا يحدث؟"
+	options={['تُصدَّر الـ service افتراضيًا', 'لا تُصدَّر الـ service افتراضيًا', 'يفشل دمج الـ manifest بخطأ يطلب قيمة صريحة', 'يُثبَّت التطبيق لكن الـ service لا تُشغَّل أبدًا']}
+	answer={2}
+	explain="قال الخطأ الحقيقي في المختبر إن android:exported يجب تحديدها صراحة للعنصر، وذكر Android 12 فأعلى."
+/>
+<Question
+	id="q3"
+	prompt="مكتبة تعلن uses-feature للكاميرا بـ required=true، وmanifest تطبيقك يعلن الميزة نفسها بـ required=false بلا علامة tools. ماذا يقول الـ manifest المدموج؟"
+	options={['required=false، ملفك يفوز', 'required=true، لأن required يُدمج بمنطق OR', 'خطأ دمج', 'تُحذف الميزة']}
+	answer={1}
+	explain="طبع المختبر android:required=true. وإضافة tools:replace على android:required في ملفك جعلتها false."
+/>
+<Question
+	id="q4"
+	prompt="في المختبر كان package في manifest الـ debug المدموج هو dev.example.anatomy.debug بينما بقي namespace هو dev.example.anatomy. لماذا؟"
+	options={['package في الـ manifest هو الـ application id، وdebug يضيف إليه لاحقة', 'غيّر Gradle الـ namespace لـ debug', 'غيّرته المكتبة', 'بناءات debug تضيف دائمًا .debug']}
+	answer={0}
+	explain="ضبط المختبر applicationIdSuffix بقيمة .debug لنوع البناء debug؛ وpackage المدموج يتبع applicationId، ويبقى R في الـ namespace."
+/>
+<Question
+	id="q5"
+	prompt="تريد إخراج إذن RECORD_AUDIO الذي تضيفه مكتبة من تطبيقك. ماذا تكتب وأين؟"
+	options={['تحذفه من ملف jar للمكتبة', 'uses-permission مع tools:node=remove في manifest تطبيقك أنت', 'استثناء في Gradle للإذن', 'لا شيء: النظام يتجاهل الأذونات غير المستخدمة']}
+	answer={1}
+	explain="علامة دمج في الـ manifest الأعلى أولوية تحذفه؛ فقد الملف المدموج في المختبر RECORD_AUDIO، وlnastaqim يفعل هذا لأربعة مدخلات."
+/>
+<Question
+	id="q6"
+	prompt="أي ملف له أعلى أولوية دمج في بناء debug لتطبيق فيه مكتبة واحدة؟"
+	options={['manifest المكتبة', 'src/main/AndroidManifest.xml', 'src/debug/AndroidManifest.xml', 'كلها بالأولوية نفسها']}
+	answer={2}
+	explain="المتغيّر ثم نوع البناء ثم الـ flavor ثم main ثم المكتبات، كما تسردها صفحة manage-manifests."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [App manifest overview (Android)](https://developer.android.com/guide/topics/manifest/manifest-intro)
+- [The manifest element and package (Android)](https://developer.android.com/guide/topics/manifest/manifest-element)
+- [Manage manifest files: merging, markers, placeholders (Android)](https://developer.android.com/build/manage-manifests)
+- [The activity element and android:exported (Android)](https://developer.android.com/guide/topics/manifest/activity-element)
+- [Behavior changes for Android 12: safer component exporting (Android)](https://developer.android.com/about/versions/12/behavior-changes-12)
+- [The uses-feature element (Android)](https://developer.android.com/guide/topics/manifest/uses-feature-element)
+- [Package visibility filtering on Android (Android)](https://developer.android.com/training/package-visibility)
+- [The queries element (Android)](https://developer.android.com/guide/topics/manifest/queries-element)
+- [Information property list (Apple)](https://developer.apple.com/documentation/bundleresources/information-property-list)
+- [canOpenURL(_:) (Apple)](https://developer.apple.com/documentation/uikit/uiapplication/canopenurl(_:))
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، ستكتب manifest نسخة Android الأصلية بيدك. استخدم هذا الدرس قائمة تحقق: activity الإطلاق مع `android:exported` صريحة، وكل إذن مع سببه، وميزة الكاميرا غير مطلوبة، واستعلامات رؤية الحزم الأربعة، ولا `uses-sdk`، وعادة فتح الـ manifest المدموج بعد كل بناء.
+</FeedsInto>

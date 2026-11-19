@@ -1,57 +1,63 @@
 # Concepts: theming, localization, RTL, fonts.
 - id: app-theme
   area: theming
-  flutter: "ThemeData + ThemeExtension"
-  android: "MaterialTheme(colorScheme, typography)"
-  ios: "asset catalog colors + environment"
-  notes_en: "One place for colours and type. lnastaqim keeps raw colours in `app_palette.dart` and exposes tokens through an `AppColors` ThemeExtension."
-  notes_ar: "مكان واحد للألوان والخطوط. lnastaqim يحفظ الألوان الخام في `app_palette.dart` ويعرضها كـ tokens عبر ThemeExtension اسمه `AppColors`."
+  flutter: "ThemeData + ThemeExtension, read with Theme.of(context)"
+  android: "MaterialTheme(colorScheme, typography, shapes) { content }; its values are read with MaterialTheme.colorScheme and friends"
+  ios: "asset catalog colors, semantic Color and Font styles, and environment values (EnvironmentKey)"
+  notes_en: "One place for colours, type and shapes. lnastaqim keeps raw colours in `app_palette.dart`, builds one `ColorScheme` by hand in `AppTheme.build` (no `fromSeed`, `useMaterial3: true`) and exposes extra tokens through an `AppColors` ThemeExtension."
+  notes_ar: "مكان واحد للألوان والخطوط والأشكال. lnastaqim يحفظ الألوان الخام في `app_palette.dart` ويبني `ColorScheme` واحدًا يدويًا في `AppTheme.build` (من دون `fromSeed` ومع `useMaterial3: true`) ويعرض tokens إضافية عبر ThemeExtension اسمه `AppColors`."
+  verify: [ios]
   status: stable
   lessonSlug: android/compose-material3-theming
   repo: "lib/config/theme/app_colors.dart"
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/material/ThemeData-class.html
     - https://api.flutter.dev/flutter/material/ThemeExtension-class.html
     - https://developer.android.com/develop/ui/compose/designsystems/material3
-    - https://developer.apple.com/documentation/xcode/asset-management
+    - https://developer.android.com/develop/ui/compose/designsystems/anatomy
+    - https://developer.apple.com/documentation/swiftui/environmentkey
 
 - id: seed-color-scheme
   area: theming
-  flutter: "ColorScheme.fromSeed"
-  android: "dynamicLightColorScheme / custom ColorScheme"
+  flutter: "ColorScheme.fromSeed(seedColor: ...)"
+  android: "no seed function in Compose Material 3: lightColorScheme() and darkColorScheme() set only the roles you pass, the Material Theme Builder tool generates all roles from source colors, and dynamicLightColorScheme(context) derives them from the wallpaper"
   ios: "no built-in seed palette"
-  notes_en: "Derive a full palette from a few colours. Android 12+ can also derive one from the wallpaper (dynamic color); iOS has no equivalent."
-  notes_ar: "اشتقاق لوحة ألوان كاملة من ألوان قليلة. Android 12 وما بعده يستطيع اشتقاقها من خلفية الشاشة (dynamic color)، ولا يوجد ما يقابل ذلك في iOS."
+  notes_en: "Derive a full, consistent palette from a few colours. Flutter does it in code. Compose does not: the lab passed one primary to lightColorScheme() and every other role stayed on the purple baseline. Android 12+ can derive a palette from the wallpaper (dynamic color); iOS has no equivalent."
+  notes_ar: "اشتقاق لوحة ألوان كاملة ومتسقة من ألوان قليلة. Flutter يفعل ذلك في الكود، أما Compose فلا: في التجربة مررنا primary واحدًا إلى lightColorScheme() وبقيت كل الأدوار الأخرى على الألوان البنفسجية الافتراضية. Android 12 وما بعده يستطيع اشتقاق لوحة من خلفية الشاشة (dynamic color)، ولا يوجد ما يقابل ذلك في iOS."
+  verify: [ios]
   since: { android: "Android 12 (API 31)" }
   status: stable
   lessonSlug: android/compose-material3-theming
   repo: "lib/config/theme/theme_derivation.dart"
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/material/ColorScheme/ColorScheme.fromSeed.html
     - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://developer.android.com/develop/ui/views/theming/dynamic-colors
 
 - id: dark-mode
   area: theming
   flutter: "ThemeMode.system / .light / .dark"
-  android: "isSystemInDarkTheme()"
+  android: "isSystemInDarkTheme() in Compose; values-night/ resources and the uiMode configuration in Views"
   ios: "@Environment(\\.colorScheme) / .preferredColorScheme"
-  notes_en: "Follow the system or let the user choose. lnastaqim stores the choice in `ThemeCubit`."
-  notes_ar: "اتبع النظام أو دع المستخدم يختار. lnastaqim يحفظ الاختيار في `ThemeCubit`."
+  notes_en: "Follow the system or let the user choose. On Android the system sets the night flag in the configuration, the system picks values-night/ resources when it is on, and the Activity is recreated when it changes (observed with C17). lnastaqim stores the choice in `ThemeCubit`."
+  notes_ar: "اتبع النظام أو دع المستخدم يختار. في Android يضع النظام علم الوضع الليلي في الـ configuration، ويختار موارد values-night/ عند تفعيله، ويعيد إنشاء الـ Activity عند تغيّره (لوحظ في C17). lnastaqim يحفظ الاختيار في `ThemeCubit`."
   status: stable
   lessonSlug: android/resources-locales-rtl
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/material/ThemeMode.html
     - https://developer.android.com/develop/ui/compose/designsystems/material3
     - https://developer.apple.com/documentation/swiftui/environmentvalues/colorscheme
     - https://developer.apple.com/documentation/swiftui/view/preferredcolorscheme(_:)
+    - https://developer.android.com/develop/ui/views/theming/darktheme
+    - https://developer.android.com/guide/topics/resources/providing-resources
 
 - id: localized-strings
   area: theming
   flutter: "gen-l10n AppLocalizations"
-  android: "strings.xml (values-ar)"
+  android: "strings.xml in values/ (default) and values-ar/; the system picks the folder by locale"
   ios: "String Catalog (.xcstrings)"
   notes_en: "Translated text looked up by key. lnastaqim generates `AppLocalizations` for `ar` and `en`, but fixes `locale` to Arabic and still has many hardcoded strings."
   notes_ar: "نصوص مترجمة يُبحث عنها بمفتاح. lnastaqim يولّد `AppLocalizations` للعربية والإنجليزية، لكنه يثبّت `locale` على العربية وما زالت فيه نصوص كثيرة مكتوبة مباشرة في الكود."
@@ -59,27 +65,31 @@
   status: stable
   lessonSlug: ios/string-catalogs-rtl
   repo: "lib/config/localization/loclizationconfig/app_localization.dart"
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://docs.flutter.dev/ui/accessibility-and-internationalization/internationalization
     - https://developer.android.com/guide/topics/resources/localization
     - https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog
+    - https://developer.android.com/guide/topics/resources/providing-resources
+    - https://developer.android.com/guide/topics/resources/app-languages
 
 - id: layout-direction
   area: theming
   flutter: "Directionality / EdgeInsetsDirectional"
-  android: "LocalLayoutDirection / start, end"
+  android: "start/end attributes, LocalLayoutDirection; needs android:supportsRtl=\"true\" in the manifest for Views"
   ios: "\\.layoutDirection / leading, trailing"
-  notes_en: "Mirror the layout for right-to-left languages. Use start/end (leading/trailing) instead of left/right everywhere."
-  notes_ar: "عكس التخطيط للغات التي تُكتب من اليمين إلى اليسار. استخدم start/end (أو leading/trailing) بدل left/right في كل مكان."
+  notes_en: "Mirror the layout for right-to-left languages. Use start/end (leading/trailing) instead of left/right everywhere. On Android Views the manifest switch android:supportsRtl decides whether the framework mirrors at all: in the C17 lab the Arabic configuration was RTL either way, but the views mirrored only with the switch on."
+  notes_ar: "عكس التخطيط للغات التي تُكتب من اليمين إلى اليسار. استخدم start/end (أو leading/trailing) بدل left/right في كل مكان. في Views الخاصة بـ Android يقرّر مفتاح android:supportsRtl في الـ manifest هل يعكس النظام التخطيط أصلًا: في تجربة C17 كانت إعدادات العربية RTL في الحالتين، لكن الـ views انعكست فقط والمفتاح مفعّل."
   status: stable
   lessonSlug: fundamentals/localization-and-rtl
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/widgets/Directionality-class.html
     - https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html
     - https://developer.android.com/reference/kotlin/androidx/compose/ui/platform/package-summary
     - https://developer.apple.com/documentation/swiftui/environmentvalues/layoutdirection
+    - https://developer.android.com/training/basics/supporting-devices/languages
+    - https://developer.android.com/guide/topics/manifest/application-element
 
 - id: runtime-fonts
   area: theming
@@ -100,16 +110,17 @@
 - id: bundled-assets
   area: theming
   flutter: "assets: in pubspec.yaml"
-  android: "res/ (R.drawable …) + assets/"
+  android: "res/ (R.drawable, R.font …) + assets/"
   ios: "Assets.xcassets / Bundle.main"
   notes_en: "Images, sounds and fonts shipped inside the app. Android picks density and night variants from resource folders; iOS from the asset catalog."
   notes_ar: "صور وأصوات وخطوط تُشحن داخل التطبيق. Android يختار الكثافة والوضع الليلي من مجلدات الموارد، وiOS من الـ asset catalog."
   status: stable
   lessonSlug: android/resources-locales-rtl
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://docs.flutter.dev/ui/assets/assets-and-images
     - https://developer.android.com/guide/topics/resources/providing-resources
+    - https://developer.android.com/develop/ui/views/text-and-emoji/fonts-in-xml
     - https://developer.apple.com/documentation/xcode/managing-assets-with-asset-catalogs
     - https://developer.apple.com/documentation/foundation/bundle/main
 
@@ -118,13 +129,174 @@
   flutter: "ARB {count, plural, …}"
   android: "<plurals> + quantity"
   ios: "String Catalog plural variations"
-  notes_en: "A count changes the words around it, and the number of forms depends on the language. English needs two (one, other); Arabic uses six CLDR categories (zero, one, two, few, many, other). Never build the sentence by hand with an if on the count."
-  notes_ar: "العدد يغيّر الكلمات المحيطة به، وعدد الصيغ يختلف باختلاف اللغة. الإنجليزية تحتاج صيغتين (one وother)، أما العربية فتستعمل ست فئات في CLDR (zero وone وtwo وfew وmany وother). لا تركّب الجملة بيدك بـ if على العدد."
+  notes_en: "A count changes the words around it, and the number of forms depends on the language. English needs two (one, other); Arabic uses six CLDR categories (zero, one, two, few, many, other). Never build the sentence by hand with an if on the count. Android picks the item for you with getQuantityString; in the C17 lab 0, 1, 2, 3, 11 and 100 picked zero, one, two, few, many and other, and an English `zero` item was ignored."
+  notes_ar: "العدد يغيّر الكلمات المحيطة به، وعدد الصيغ يختلف باختلاف اللغة. الإنجليزية تحتاج صيغتين (one وother)، أما العربية فتستعمل ست فئات في CLDR (zero وone وtwo وfew وmany وother). لا تركّب الجملة بيدك بـ if على العدد. Android يختار العنصر عنك عبر getQuantityString؛ وفي تجربة C17 اختارت الأعداد 0 و1 و2 و3 و11 و100 الفئات zero وone وtwo وfew وmany وother، وتجاهل النظام عنصر `zero` الإنجليزي."
   status: stable
   lessonSlug: fundamentals/localization-and-rtl
-  verified_on: 2026-11-07
+  verified_on: 2026-11-18
   sources:
     - https://docs.flutter.dev/ui/accessibility-and-internationalization/internationalization
     - https://developer.android.com/guide/topics/resources/string-resource
     - https://developer.apple.com/documentation/xcode/localizing-and-varying-text-with-a-string-catalog
     - https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html
+
+- id: color-roles
+  area: theming
+  flutter: "ColorScheme fields: primary, onPrimary, primaryContainer, surface, surfaceContainer*, outline, error ..."
+  android: "MaterialTheme.colorScheme.primary and the same role names (ColorScheme)"
+  ios: "semantic Color values (.primary, .secondary, .accentColor) and named asset-catalog colors"
+  notes_en: "Components ask for a role (primary, onPrimary, surface), not a colour, so one swap of the scheme re-colours the app. Lab: the default light and dark schemes of Compose and of Flutter's ThemeData() gave the same baseline values (light primary #6750A4, dark primary #D0BCFF)."
+  notes_ar: "المكوّنات تطلب دورًا (primary وonPrimary وsurface) وليس لونًا، فتبديل الـ scheme مرة واحدة يعيد تلوين التطبيق. في التجربة أعطى الـ scheme الافتراضي الفاتح والداكن في Compose وفي ThemeData() في Flutter القيم الأساسية نفسها (primary فاتح #6750A4 وداكن #D0BCFF)."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://api.flutter.dev/flutter/material/ThemeData-class.html
+    - https://developer.apple.com/documentation/swiftui/color
+
+- id: type-scale
+  area: theming
+  flutter: "ThemeData.textTheme (TextTheme: displayLarge ... labelSmall), read with Theme.of(context).textTheme"
+  android: "MaterialTheme.typography (Typography: displayLarge ... labelSmall; fifteen TextStyles)"
+  ios: "semantic Font styles (.largeTitle, .title, .body, .caption) that follow Dynamic Type"
+  notes_en: "Fifteen named text styles instead of loose font sizes. Lab: Compose and Flutter reported the same sizes (57, 28, 22, 16, 14, 11) for the styles read; Compose's line heights are in sp (64 for 57), Flutter's are ratios (1.12)."
+  notes_ar: "خمسة عشر نمط نص بأسماء بدل أحجام خطوط متفرقة. في التجربة أعطى Compose وFlutter الأحجام نفسها (57 و28 و22 و16 و14 و11) للأنماط التي قُرئت، مع فرق أن ارتفاع السطر في Compose بوحدة sp (64 لـ 57) وفي Flutter نسبة (1.12)."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://api.flutter.dev/flutter/material/ThemeData-class.html
+    - https://developer.apple.com/documentation/swiftui/font
+
+- id: shape-scale
+  area: theming
+  flutter: "ThemeData component themes (CardThemeData.shape, ShapeBorder) and, in M3, the component defaults"
+  android: "MaterialTheme.shapes (extraSmall 4 dp, small 8, medium 12, large 16, extraLarge 28 in the lab)"
+  ios: "RoundedRectangle(cornerRadius:) and ContainerRelativeShape chosen per view"
+  notes_en: "Five named corner sizes that components pick from. Flutter has no single shape scale: each component theme holds its own shape. Lab values come from the M3 1.4.0 defaults on the lab's BOM; the docs' sample uses other numbers for its own app."
+  notes_ar: "خمسة أحجام مسمّاة لزوايا الأسطح تختار منها المكوّنات. Flutter ليس فيه سلّم أشكال واحد: كل component theme يحمل شكله. القيم من تجربة المعمل (الافتراضيات في M3 1.4.0 مع الـ BOM المستعمل)، أما مثال التوثيق فيستعمل أرقامًا أخرى لتطبيقه."
+  verify: [flutter, ios]
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://api.flutter.dev/flutter/material/ThemeData-class.html
+
+- id: composition-local
+  area: theming
+  flutter: "InheritedWidget / InheritedTheme, read with Theme.of(context) or context.dependOnInheritedWidgetOfExactType"
+  android: "CompositionLocal: compositionLocalOf (only readers recompose) and staticCompositionLocalOf (the whole provided content recomposes), provided with CompositionLocalProvider(Local provides value)"
+  ios: "EnvironmentKey and EnvironmentValues, set with .environment(\\.key, value) and read with @Environment"
+  notes_en: "A value that flows down the tree without being passed as a parameter. Lab: after a value change, the reader and an unrelated sibling under a staticCompositionLocalOf both recomposed, while under compositionLocalOf only the reader did. Without a provider the default factory runs (here it threw IllegalStateException)."
+  notes_ar: "قيمة تنزل في الشجرة من دون تمريرها كوسيط. في التجربة بعد تغيير القيمة أُعيد تركيب القارئ وأخٍ غير معني به تحت staticCompositionLocalOf، أما تحت compositionLocalOf فأُعيد تركيب القارئ وحده. وإذا لم يوجد provider يعمل الـ default factory (هنا رمى IllegalStateException)."
+  verify: [flutter]
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/compositionlocal
+    - https://developer.android.com/develop/ui/compose/designsystems/custom
+    - https://developer.apple.com/documentation/swiftui/environmentkey
+    - https://api.flutter.dev/flutter/material/Theme-class.html
+
+- id: dynamic-color
+  area: theming
+  flutter: "no built-in support; the dynamic_color package (published under material.io) builds a ColorScheme from the platform's dynamic palette"
+  android: "dynamicLightColorScheme(context) and dynamicDarkColorScheme(context), Android 12 (API 31) and up, guarded by Build.VERSION.SDK_INT"
+  ios: "no equivalent"
+  notes_en: "Colours derived from the user's wallpaper. Lab on an API 37 emulator: dynamic light primary #4E5E8B and dynamic dark primary #BAC5EE, against the baseline #6750A4 and #D0BCFF. The values depend on the wallpaper, which the lab did not change."
+  notes_ar: "ألوان مشتقة من خلفية شاشة المستخدم. في تجربة على محاكي API 37: primary الديناميكي الفاتح #4E5E8B والداكن #BAC5EE مقابل القيمتين الأساسيتين #6750A4 و#D0BCFF. القيم تتبع الخلفية، والتجربة لم تغيّرها."
+  verify: [flutter, ios]
+  since: { android: "Android 12 (API 31)" }
+  status: stable
+  lessonSlug: android/compose-material3-theming
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/designsystems/material3
+    - https://developer.android.com/develop/ui/views/theming/dynamic-colors
+    - https://pub.dev/packages/dynamic_color
+
+
+- id: resource-resolution
+  area: theming
+  flutter: "Localizations picks one locale from supportedLocales (basicLocaleListResolution); a device locale that matches nothing gets the first supported locale"
+  android: "the system compares the device locale list with the res/ folder qualifiers, drops folders that contradict it, then keeps the folders with the highest-precedence qualifier present (language before night before density); res/values/ is the fallback"
+  ios: "the bundle picks the best language from its localizations (.lproj or string catalog) for the user's preferred languages, falling back to the development region"
+  notes_en: "Android resolves each resource separately, so one string can come from values-ar-rEG, the next from values-ar and a third from values/. A region folder needs no copy of the strings it does not change. The fallback is the unqualified folder, not the first language you support, which is where Flutter differs."
+  notes_ar: "Android يحسم كل مورد على حدة، فقد يأتي نص من values-ar-rEG وآخر من values-ar وثالث من values/. مجلد المنطقة لا يحتاج نسخة من النصوص التي لا يغيّرها. الاحتياطي هو المجلد بلا qualifier وليس أول لغة تدعمها، وهنا يختلف Flutter."
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/topics/resources/providing-resources
+    - https://developer.android.com/reference/android/app/LocaleManager
+    - https://docs.flutter.dev/ui/internationalization
+
+- id: per-app-locale
+  area: theming
+  flutter: "MaterialApp(locale: ...) set from your own state (a cubit or provider); the OS has no per-app language screen that Flutter reads for you on its own"
+  android: "LocaleManager.setApplicationLocales on API 33 and later (AppCompatDelegate.setApplicationLocales for older versions through AndroidX); an android:localeConfig file lists the languages the system settings may offer"
+  ios: "a per-app language entry in the system Settings app, and the app can read the preferred languages; setting it from code is not a public API"
+  notes_en: "The app locales are put in front of the system locales (the lab saw ar,en-US) and the Activity is recreated unless it handles locale changes itself. Android stored a locale (fr, fa) that was not in the lab's localeConfig; whether the Settings screen would offer it was not run."
+  notes_ar: "لغات التطبيق توضع أمام لغات النظام (رأى المختبر ar,en-US) ويُعاد إنشاء الـ Activity ما لم يعالج التغيير بنفسه. خزّن Android لغة (fr وfa) غير موجودة في localeConfig الخاص بالمختبر؛ أما هل ستعرضها شاشة الإعدادات فلم يُجرَّب."
+  since: { android: "API 33" }
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/guide/topics/resources/app-languages
+    - https://developer.android.com/reference/android/app/LocaleManager
+
+- id: numbering-system
+  area: theming
+  flutter: "intl NumberFormat.decimalPattern(locale); the digits follow the intl data for that locale code"
+  android: "java.text.NumberFormat.getInstance(locale) and String.format(locale, ...); the digits follow the locale (ar-EG and ar-SA Arabic-Indic, ar and ar-AE Western in the lab) unless a -u-nu- extension forces them"
+  ios: "NumberFormatter with a Locale; the digits follow the locale, and a numbers keyword in the locale identifier can force them"
+  notes_en: "Which digits a language uses is a property of the locale, not of the language: the same code ar printed Western digits and ar-EG printed Arabic-Indic digits. Do not hand-convert digits; pass the locale to the formatter."
+  notes_ar: "الأرقام التي تستعملها اللغة خاصية في الـ locale وليست في اللغة: الرمز ar نفسه طبع أرقامًا غربية وar-EG طبع أرقامًا هندية. لا تحوّل الأرقام بيدك؛ مرّر الـ locale إلى الـ formatter."
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/reference/java/text/NumberFormat
+    - https://docs.flutter.dev/ui/internationalization
+
+- id: font-resource
+  area: theming
+  flutter: "fonts: entries with family and asset in pubspec.yaml, used by fontFamily in TextStyle"
+  android: "font files in res/font/ (R.font.name) and, optionally, a font-family XML that groups weights and styles; downloadable fonts ask a font provider at run time"
+  ios: "font files added to the app and listed under UIAppFonts in Info.plist, used by name; system fonts need nothing"
+  notes_en: "Fonts in XML need API 26 (older versions use the support library). A bundled font is part of the APK; a downloadable one needs a provider such as Google Play services. The C17 lab had no font file, so none of this was run."
+  notes_ar: "الخطوط في XML تحتاج API 26 (والإصدارات الأقدم تستعمل مكتبة الدعم). الخط المضمّن جزء من الـ APK، والخط القابل للتنزيل يحتاج مزوّدًا مثل Google Play services. لم يكن في مختبر C17 ملف خط، فلم يُجرَّب شيء من هذا."
+  since: { android: "API 26" }
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verify: [ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/views/text-and-emoji/fonts-in-xml
+    - https://developer.android.com/develop/ui/views/text-and-emoji/downloadable-fonts
+    - https://docs.flutter.dev/cookbook/design/fonts
+
+- id: auto-mirrored-drawable
+  area: theming
+  flutter: "Icon with matchTextDirection: true, or Transform / Directionality-aware icons such as Icons.arrow_back_ios_new with RTL flipping done by the widget"
+  android: "android:autoMirrored=\"true\" on a drawable (API 19 and later); the system flips it when the layout direction is RTL"
+  ios: "flipsForRightToLeftLayoutDirection(_:) in SwiftUI and the flipped-for-RTL image setting"
+  notes_en: "Only simple drawables should be mirrored automatically; the docs say a drawable with several elements, or one whose meaning changes when reflected, should be handled by hand. In the lab a drawable with autoMirrored true reported true and the one with false reported false; the screenshots show the two arrows pointing in opposite directions."
+  notes_ar: "تُعكس تلقائيًا الـ drawables البسيطة فقط؛ تقول الوثائق إن الـ drawable الذي فيه عناصر عدة، أو يتغيّر معناه عند انعكاسه، يُعالج يدويًا. في المختبر أبلغ الـ drawable ذو autoMirrored=true عن true وذو false عن false، وتُظهر اللقطات السهمين متجهين إلى جهتين متعاكستين."
+  status: stable
+  lessonSlug: android/resources-locales-rtl
+  verify: [flutter, ios]
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/training/basics/supporting-devices/languages
+    - https://developer.android.com/reference/android/graphics/drawable/VectorDrawable

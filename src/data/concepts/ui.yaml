@@ -27,9 +27,10 @@
   since: { android: "Compose 1.0 (2021)", ios: "iOS 13" }
   status: stable
   lessonSlug: android/compose-state-recomposition
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://api.flutter.dev/flutter/widgets/State/setState.html
+    - https://api.flutter.dev/flutter/widgets/ValueListenableBuilder-class.html
     - https://developer.android.com/develop/ui/compose/state
     - https://developer.apple.com/documentation/swiftui/state
 
@@ -43,10 +44,11 @@
   since: { ios: "iOS 13" }
   status: stable
   lessonSlug: android/compose-state-recomposition
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://api.flutter.dev/flutter/foundation/ValueChanged.html
     - https://developer.android.com/develop/ui/compose/state-hoisting
+    - https://developer.android.com/develop/ui/compose/state
     - https://developer.apple.com/documentation/swiftui/binding
 
 - id: linear-layout
@@ -58,11 +60,11 @@
   notes_ar: "ترتيب الأبناء على محور واحد. الأسماء نفسها في Flutter وCompose، أما SwiftUI فيسمّيها stacks."
   status: stable
   lessonSlug: android/compose-modifiers-layouts
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://developer.android.com/develop/ui/compose/layouts/basics
     - https://developer.apple.com/documentation/swiftui/creating-performant-scrollable-stacks
-
+    - https://api.flutter.dev/flutter/widgets/Expanded-class.html
 - id: overlay-layout
   area: ui
   flutter: "Stack + Positioned"
@@ -72,38 +74,37 @@
   notes_ar: "وضع الأبناء فوق بعضهم. في RTL استخدم `PositionedDirectional` ومحاذاة Start/End في Compose، وleading/trailing في SwiftUI."
   status: stable
   lessonSlug: android/compose-modifiers-layouts
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://api.flutter.dev/flutter/widgets/PositionedDirectional-class.html
     - https://developer.android.com/develop/ui/compose/layouts/basics
     - https://developer.apple.com/documentation/swiftui/zstack
     - https://developer.apple.com/documentation/swiftui/view/overlay(alignment:content:)
-
 - id: styling-chain
   area: ui
   flutter: "wrapper widgets (Padding, DecoratedBox …)"
   android: "Modifier chain"
   ios: "view modifiers (.padding() …)"
-  notes_en: "Flutter wraps a widget in more widgets; Compose passes an ordered `Modifier` chain; SwiftUI chains modifiers that each return a new view. In Compose and SwiftUI the order of the chain changes the result."
-  notes_ar: "Flutter يلفّ الـ widget داخل widgets أخرى، وCompose يمرّر سلسلة `Modifier` مرتّبة، وSwiftUI يسلسل modifiers كل منها يعيد View جديدًا. ترتيب السلسلة في Compose وSwiftUI يغيّر النتيجة."
+  notes_en: "Flutter wraps a widget in more widgets; Compose passes an ordered immutable `Modifier` chain in which each element wraps the rest; SwiftUI chains modifiers that each return a new view. In Compose and SwiftUI the order of the chain changes the result: in the lab padding then background painted a 60 dp square and background then padding painted a 92 dp one, and clickable before padding made the padding tappable."
+  notes_ar: "Flutter يلفّ الـ widget داخل widgets أخرى، وCompose يمرّر سلسلة `Modifier` مرتّبة وثابتة (immutable) يلفّ كل عنصر فيها ما بعده، وSwiftUI يسلسل modifiers كل منها يعيد View جديدًا. ترتيب السلسلة في Compose وSwiftUI يغيّر النتيجة: في المختبر رسم padding ثم background مربعًا بقياس 60 dp، ورسم background ثم padding مربعًا بقياس 92 dp، وجعل clickable قبل padding مساحة الحشو قابلة للنقر."
   status: stable
   lessonSlug: android/compose-modifiers-layouts
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://developer.android.com/develop/ui/compose/modifiers
     - https://developer.apple.com/documentation/swiftui/configuring-views
-
+    - https://developer.android.com/develop/ui/compose/layouts/constraints-modifiers
 - id: lazy-list
   area: ui
-  flutter: "ListView.builder"
-  android: "LazyColumn { items(…) }"
-  ios: "List / ScrollView + LazyVStack"
-  notes_en: Build only the rows that are on screen. Flutter builds visible children, `LazyColumn` composes and lays out only visible items, and SwiftUI `List` and `LazyVStack` create rows on demand.
-  notes_ar: بناء الصفوف الظاهرة على الشاشة فقط. Flutter يبني الأبناء الظاهرين، و`LazyColumn` يركّب ويخطّط العناصر الظاهرة فقط، و`List` و`LazyVStack` في SwiftUI تنشئان الصفوف عند الحاجة.
+  flutter: "ListView.builder (itemBuilder, itemCount; lazily builds the visible children and a small buffer)"
+  android: "LazyColumn { items(count, key, contentType) { } } (LazyRow and LazyVerticalGrid are the twins)"
+  ios: "ScrollView + LazyVStack with ForEach; List"
+  notes_en: "Build only the rows that are on screen. Lab on an emulator: a LazyColumn of 1000 items had 18 items in the composition at start and 24 after five swipes, while Column(Modifier.verticalScroll) composed all 1000 and took about 15 s to the first frame against about 2 s. Flutter's ListView.builder built 22 of 1000 states at start; ListView(children:) over 1000 prebuilt widgets also built only 22 states, and SingleChildScrollView with a Column built all 1000. SwiftUI's LazyVStack is documented as not creating items until it needs to render them; not run."
+  notes_ar: "بناء الصفوف الظاهرة على الشاشة فقط. في تجربة على المحاكي كان في LazyColumn بألف عنصر 18 عنصرًا داخل الـ composition عند البدء و24 بعد خمس سحبات، بينما Column مع Modifier.verticalScroll ركّب الألف كلها واحتاج نحو 15 ثانية لأول إطار مقابل نحو ثانيتين. ListView.builder في Flutter بنى 22 حالة من 1000 عند البدء، وكذلك ListView(children:) فوق 1000 widget جاهزة بنى 22 حالة فقط، أما SingleChildScrollView مع Column فبنى الألف كلها. وثائق LazyVStack في SwiftUI تقول إنه لا ينشئ العناصر حتى يحتاج رسمها؛ لم تُشغَّل."
   since: { ios: "List: iOS 13; LazyVStack: iOS 14" }
   status: stable
   lessonSlug: android/compose-lists-pagers
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://api.flutter.dev/flutter/widgets/ListView/ListView.builder.html
     - https://developer.android.com/develop/ui/compose/lists
@@ -112,15 +113,16 @@
 
 - id: pager
   area: ui
-  flutter: "PageView (reverse: true)"
-  android: "HorizontalPager"
-  ios: "TabView + .tabViewStyle(.page)"
-  notes_en: "Swipe between full pages. lnastaqim's Mushaf uses a reversed `PageView` over 604 pages; a native pager must also follow the layout direction."
-  notes_ar: "التقليب بين صفحات كاملة. مصحف lnastaqim يستخدم `PageView` معكوسًا على 604 صفحة، والـ pager الأصلي يجب أن يتبع اتجاه التخطيط أيضًا."
+  flutter: "PageView (PageController, reverse, itemBuilder or PageView.custom)"
+  android: "HorizontalPager and VerticalPager with a PagerState (rememberPagerState(pageCount = { n }), reverseLayout, beyondViewportPageCount)"
+  ios: "TabView with .tabViewStyle(.page), or a horizontal ScrollView with .scrollTargetBehavior(.paging)"
+  notes_en: "Swipe between full pages, one at a time, composed lazily. Lab: Compose composed the visible page plus the next one while a swipe started and the pager followed the layout direction (a forced RTL, the real Arabic app locale and reverseLayout all made the finger move left to right to go forward); Flutter's PageView with Directionality rtl and with reverse: true behaved the same, and the two together (the lnastaqim Mushaf combination) cancel out. lnastaqim's Mushaf reads 604 pages with a reversed PageView.custom inside a forced RTL Directionality."
+  notes_ar: "التقليب بين صفحات كاملة واحدة تلو الأخرى وبتركيب كسول. في التجربة ركّب Compose الصفحة الظاهرة والتالية عند بدء السحب، وتبع الـ pager اتجاه التخطيط (فرض RTL ولغة التطبيق العربية الفعلية وreverseLayout كلها جعلت حركة الإصبع من اليسار إلى اليمين تتقدم للأمام)، وسلوك PageView في Flutter مع Directionality وreverse: true كان مماثلًا، والجمع بينهما (تركيبة مصحف lnastaqim) يلغي أحدهما الآخر. مصحف lnastaqim يقرأ 604 صفحة بـ PageView.custom معكوس داخل Directionality مفروض عليه RTL."
+  since: { ios: "PageTabViewStyle: iOS 14; scrollTargetBehavior: iOS 17" }
   status: stable
   lessonSlug: android/compose-lists-pagers
   repo: "lib/features/quran/presentation/view/screens/moshaf_view.dart"
-  verified_on: 2026-11-03
+  verified_on: 2026-11-17
   sources:
     - https://api.flutter.dev/flutter/widgets/PageView-class.html
     - https://developer.android.com/develop/ui/compose/layouts/pager
@@ -129,18 +131,19 @@
 
 - id: implicit-animation
   area: ui
-  flutter: "AnimatedContainer / flutter_animate"
-  android: "animate*AsState / AnimatedVisibility"
+  flutter: "AnimatedContainer / AnimatedOpacity / TweenAnimationBuilder"
+  android: "animate*AsState (spring by default, per the docs) / AnimatedVisibility"
   ios: "withAnimation { } / .animation(_:value:)"
-  notes_en: "Change a value and let the framework animate between old and new. All three have an explicit, controller-based API too."
-  notes_ar: "غيّر قيمة ودع الإطار يحرّك الانتقال بين القديمة والجديدة. والثلاثة لديها أيضًا واجهة صريحة تعتمد على controller."
+  notes_en: "Change a value and let the framework animate between old and new. Flutter's implicit widgets ask for a duration and a curve and restart a full-duration tween from the current value when the target changes (widget test: width 400 at the retarget, 370 after 100 ms, 100 after 1000 ms). All three have an explicit, controller-based API too."
+  notes_ar: "غيّر قيمة ودع الإطار يحرّك الانتقال بين القديمة والجديدة. تطلب widgets الـ implicit في Flutter مدة ومنحنى، وتعيد tween كاملة المدة من القيمة الحالية حين يتغيّر الهدف (في الاختبار: العرض 400 عند تغيير الهدف و370 بعد 100 ms و100 بعد 1000 ms). والثلاثة لديها أيضًا واجهة صريحة تعتمد على controller."
+  verify: [ios]
   status: stable
   lessonSlug: android/compose-animation
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/widgets/AnimatedContainer-class.html
     - https://developer.android.com/develop/ui/compose/animation/value-based
-    - https://developer.android.com/develop/ui/compose/animation/composables-modifiers
+    - https://developer.android.com/develop/ui/compose/animation/customize
     - https://developer.apple.com/documentation/swiftui/withanimation(_:_:)
     - https://developer.apple.com/documentation/swiftui/view/animation(_:value:)
 
@@ -166,15 +169,16 @@
   flutter: "initState()"
   android: "LaunchedEffect(key)"
   ios: ".task { }"
-  notes_en: "Start work when a piece of UI appears. `LaunchedEffect` and `.task` run a coroutine/async task that is cancelled automatically when the UI leaves."
-  notes_ar: "ابدأ عملًا عند ظهور قطعة الواجهة. `LaunchedEffect` و`.task` يشغّلان coroutine أو مهمة async تُلغى تلقائيًا عند اختفاء الواجهة."
+  notes_en: "Start work when a piece of UI appears. `LaunchedEffect(key)` and `.task(id:)` run a coroutine/async task that is cancelled when the UI leaves and cancelled and restarted when the key changes. Flutter has no key: `initState` runs once and `didUpdateWidget` is where you compare old and new."
+  notes_ar: "ابدأ عملًا عند ظهور قطعة الواجهة. `LaunchedEffect(key)` و`.task(id:)` يشغّلان coroutine أو مهمة async تُلغى عند اختفاء الواجهة، وتُلغى وتبدأ من جديد عند تغيّر الـ key. في Flutter لا يوجد key: يعمل `initState` مرة واحدة، و`didUpdateWidget` هو مكان المقارنة بين القديم والجديد."
   since: { ios: ".task: iOS 15" }
   status: stable
   lessonSlug: android/compose-side-effects
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/widgets/State/initState.html
     - https://developer.android.com/develop/ui/compose/side-effects
+    - https://developer.apple.com/documentation/swiftui/view/task(id:name:priority:file:line:_:)
     - https://developer.apple.com/documentation/swiftui/view/task(name:priority:file:line:_:)
 
 - id: cleanup-on-leave
@@ -186,11 +190,71 @@
   notes_ar: "حرّر المستمعين والـ controllers عند خروج الواجهة. نسيان ذلك تسريب ذاكرة كلاسيكي في كل المنصات."
   status: stable
   lessonSlug: android/compose-side-effects
-  verified_on: 2026-11-03
+  verified_on: 2026-11-18
   sources:
     - https://api.flutter.dev/flutter/widgets/State/dispose.html
     - https://developer.android.com/develop/ui/compose/side-effects
     - https://developer.apple.com/documentation/swiftui/view/ondisappear(perform:)
+
+- id: updated-state-capture
+  area: ui
+  flutter: "reading widget.onX inside a callback (State.widget is always the latest)"
+  android: "rememberUpdatedState(value)"
+  ios: "reading the current value inside the task (struct view values are re-created)"
+  notes_en: "A long-lived effect must not restart just because a lambda parameter changed, yet it must call the latest lambda. `rememberUpdatedState` gives the effect a State that always holds the newest value. In Flutter the `State` object reads `widget.onTimeout` at call time, which is the same idea."
+  notes_ar: "الـ effect طويل العمر يجب ألا يعيد التشغيل لمجرد أن lambda تغيّرت، لكن يجب أن يستدعي آخر نسخة منها. `rememberUpdatedState` يعطي الـ effect قيمة State تحمل دائمًا أحدث نسخة. في Flutter يقرأ كائن الـ State القيمة `widget.onTimeout` وقت الاستدعاء، وهي الفكرة نفسها."
+  status: stable
+  lessonSlug: android/compose-side-effects
+  verified_on: 2026-11-18
+  verify: [ios]
+  sources:
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://api.flutter.dev/flutter/widgets/State/didUpdateWidget.html
+
+- id: event-coroutine-scope
+  area: ui
+  flutter: "an async method called from onPressed (check mounted after await)"
+  android: "rememberCoroutineScope().launch { }"
+  ios: "Task { } in a button action (a .task modifier is for work tied to appearing)"
+  notes_en: "Work that starts from an event, not from the UI appearing. `rememberCoroutineScope` returns a scope bound to the place in the Composition where you call it and cancels it when that place leaves. Flutter has no scope: an `async` handler keeps running and must check `mounted` itself."
+  notes_ar: "عمل يبدأ من حدث (ضغطة زر) وليس من ظهور الواجهة. `rememberCoroutineScope` يعيد scope مرتبطًا بالمكان الذي استُدعي فيه داخل الـ Composition ويُلغيه عندما يغادر ذلك المكان. في Flutter لا يوجد scope: الـ handler من نوع async يواصل العمل وعليك فحص `mounted` بنفسك."
+  status: stable
+  lessonSlug: android/compose-side-effects
+  verified_on: 2026-11-18
+  verify: [ios]
+  sources:
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://api.flutter.dev/flutter/widgets/State/mounted.html
+
+- id: produce-state
+  area: ui
+  flutter: "StreamBuilder / FutureBuilder"
+  android: "produceState(initial, keys) { value = ... }"
+  ios: ".task(id:) that writes to a @State"
+  notes_en: "Turn something outside Compose (a Flow, a callback, a suspend call) into a `State` that composables can read. The producer coroutine starts when it enters the Composition and is cancelled when it leaves."
+  notes_ar: "تحويل شيء خارج Compose (Flow أو callback أو دالة suspend) إلى `State` تقرأه الـ composables. تبدأ الـ coroutine المنتجة عند دخول الـ Composition وتُلغى عند خروجها."
+  status: stable
+  lessonSlug: android/compose-side-effects
+  verified_on: 2026-11-18
+  verify: [ios, flutter]
+  sources:
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://developer.apple.com/documentation/swiftui/view/task(id:name:priority:file:line:_:)
+
+- id: post-composition-effect
+  area: ui
+  flutter: "WidgetsBinding.instance.addPostFrameCallback"
+  android: "SideEffect { }"
+  ios: ".onChange(of:) / .onAppear (no exact twin)"
+  notes_en: "Run something after the UI work of this pass has succeeded, every time. `SideEffect` runs after every successful recomposition; Flutter's post-frame callback runs once after the current frame. The match is loose: say so when you port."
+  notes_ar: "تشغيل شيء بعد نجاح عمل الواجهة في هذه الجولة، في كل مرة. يعمل `SideEffect` بعد كل recomposition ناجحة، أما الـ post-frame callback في Flutter فيعمل مرة واحدة بعد الإطار الحالي. التطابق تقريبي، فاذكر ذلك عند النقل."
+  status: stable
+  lessonSlug: android/compose-side-effects
+  verified_on: 2026-11-18
+  verify: [ios]
+  sources:
+    - https://developer.android.com/develop/ui/compose/side-effects
+    - https://api.flutter.dev/flutter/widgets/WidgetsBinding/addPostFrameCallback.html
 
 - id: ui-toolkit
   area: ui
@@ -499,3 +563,376 @@
   verified_on: 2026-11-13
   sources:
     - https://developer.apple.com/documentation/swiftui/navigationsplitview
+
+- id: composition
+  area: ui
+  flutter: "Element tree (one Element per widget at a place in the tree)"
+  android: "the Composition: the tree of composable calls, each identified by its call site (key() adds identity)"
+  ios: "the view hierarchy that SwiftUI keeps for a View value (identity from position and type)"
+  notes_en: "The long-lived record of what your UI functions emitted last time. Flutter keeps Elements and matches a new widget to an old Element by type, position and Key. Compose keeps a Composition (stored in a slot table inside the runtime) and matches a new call to an old one by call site, execution order and key(). The widget or the function call is a description; the Element or the Composition entry is what lives on."
+  notes_ar: "السجل الطويل العمر لما أخرجته دوال واجهتك في المرة السابقة. يحتفظ Flutter بكائنات Element ويطابق الـ widget الجديد مع Element قديم بالنوع والموضع والـ Key. ويحتفظ Compose بـ Composition (مخزَّنة في slot table داخل الـ runtime) ويطابق الاستدعاء الجديد مع القديم بموضع الاستدعاء في الكود وترتيب التنفيذ والدالة key()؛ الـ widget أو استدعاء الدالة وصف فقط، أما الـ Element أو مدخل الـ Composition فهو ما يبقى حيًّا."
+  since: { android: "Compose 1.0 (2021-07-28)", ios: "iOS 13 (SwiftUI)" }
+  status: stable
+  lessonSlug: android/compose-mental-model
+  verify: [ios]
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/lifecycle
+    - https://developer.android.com/develop/ui/compose/mental-model
+    - https://docs.flutter.dev/resources/architectural-overview
+    - https://api.flutter.dev/flutter/foundation/Key-class.html
+    - https://developer.apple.com/documentation/swiftui/view
+
+- id: compose-compiler-plugin
+  area: build
+  flutter: "no counterpart (widgets are ordinary Dart classes and build() is an ordinary method)"
+  android: "the Compose Kotlin compiler plugin (org.jetbrains.kotlin.plugin.compose), versioned with Kotlin since Kotlin 2.0"
+  ios: "Swift result builders (@ViewBuilder); SwiftUI needs no separate plugin"
+  notes_en: "A @Composable function is not plain Kotlin: a compiler plugin rewrites it to take a hidden Composer and an int of change flags, and to wrap its body in groups the runtime can skip. That is why the Gradle build applies a Compose compiler plugin. In the lab, javap showed Title(String, Composer, int) returning void."
+  notes_ar: "الدالة المعلَّمة بـ @Composable ليست Kotlin عاديًا: يعيد compiler plugin كتابتها لتأخذ Composer مخفيًا ورقمًا من أعلام التغيّر، ويلفّ جسمها في مجموعات (groups) يستطيع الـ runtime تخطّيها. لذلك يطبّق ملف Gradle إضافة compiler خاصة بـ Compose. في المختبر أظهر javap الدالة Title(String, Composer, int) وهي ترجع void."
+  since: { android: "Gradle plugin from Kotlin 2.0" }
+  status: stable
+  lessonSlug: android/compose-mental-model
+  verify: [ios]
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler
+    - https://developer.android.com/develop/ui/compose/bom
+    - https://developer.apple.com/documentation/swiftui/viewbuilder
+
+- id: compose-view-interop
+  area: interop
+  flutter: "FlutterActivity or FlutterView hosting the Flutter UI inside a native Activity (platform views the other way round)"
+  android: "setContent { } on a ComponentActivity, or a ComposeView placed in a View hierarchy"
+  ios: "UIHostingController hosting a SwiftUI view inside UIKit"
+  notes_en: "How a declarative UI gets onto the screen of a platform that started with Views. Compose is hosted by one ComposeView, which contains one AndroidComposeView; the composables themselves are not Views. setContent does this for you, and a ComposeView lets you add Compose to an existing View screen one piece at a time."
+  notes_ar: "كيف تصل واجهة تصريحية إلى شاشة منصة بدأت بالـ Views. يستضيف Compose عنصر ComposeView واحد يحتوي AndroidComposeView واحدًا، والـ composables نفسها ليست Views. تفعل setContent ذلك عنك، ويتيح ComposeView إضافة Compose إلى شاشة Views موجودة قطعةً قطعة."
+  since: { android: "Compose 1.0 (2021-07-28)", ios: "iOS 13 (SwiftUI)" }
+  status: stable
+  lessonSlug: android/compose-mental-model
+  verify: [flutter, ios]
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/compose-in-views
+    - https://developer.apple.com/documentation/swiftui/uihostingcontroller
+
+- id: recomposition
+  area: ui
+  flutter: "State.build() running again after setState (the whole build of that State, minus const or identical children)"
+  android: "recomposition: Compose runs again only the composable scopes that read a State whose value changed, and may skip callees whose parameters did not change"
+  ios: "SwiftUI re-evaluating the body of a view whose @State or observed value changed"
+  notes_en: "What runs again after state changes. In the lab, three taps on a button whose label read a counter made only the label scope run again; the parent and an unrelated sibling did not. Flutter reruns the whole build of the State and relies on const or identical widgets to stop deeper work. The scope that reruns is chosen by where the State is read, so reading late (inside the child, or in a lambda) shrinks it."
+  notes_ar: "ما الذي يعمل من جديد بعد تغيّر الحالة. في المختبر ضغطات على زر تقرأ تسميته عدّادًا جعلت نطاق التسمية وحده يعمل من جديد، أما الأب وأخوه غير المرتبط فلا. يعيد Flutter تشغيل build الخاص بالـ State كاملًا ويعتمد على const أو الـ widgets المتطابقة لإيقاف العمل الأعمق. والنطاق الذي يعمل من جديد يتحدد بمكان قراءة الحالة، فالقراءة المتأخرة (داخل الابن أو داخل lambda) تصغّره."
+  since: { android: "Compose 1.0 (2021-07-28)", ios: "iOS 13 (SwiftUI)" }
+  status: stable
+  lessonSlug: android/compose-state-recomposition
+  verify: [ios]
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/state
+    - https://developer.android.com/develop/ui/compose/performance/bestpractices
+    - https://developer.android.com/develop/ui/compose/lifecycle
+    - https://api.flutter.dev/flutter/widgets/State/setState.html
+    - https://developer.apple.com/documentation/swiftui/state
+
+- id: compose-stability
+  area: ui
+  flutter: "no counterpart (a widget is skipped only when it is the identical instance, for example a const widget)"
+  android: "stable versus unstable parameter types, and strong skipping: stable parameters are compared with equals(), unstable ones with ===, and nearly every restartable composable is skippable"
+  ios: "no counterpart (SwiftUI compares view values it can compare and otherwise re-evaluates the body)"
+  notes_en: "Compose decides whether to skip a composable by comparing its parameters with the previous run. Stable types (for example Int, String, or a data class with only val properties of stable types) are compared with equals(); unstable ones (a class with a var property, or the List interface) with instance identity (===). The compiler report lists each parameter as stable or unstable. Strong skipping, on by default from Kotlin 2.0.20 per the docs, makes composables with unstable parameters skippable too."
+  notes_ar: "يقرر Compose تخطّي الـ composable بمقارنة معاملاته بآخر تشغيل. الأنواع stable (مثل Int وString أو data class كل خصائصه val من أنواع stable) تُقارَن بـ equals()، والـ unstable (صنف فيه خاصية var أو الواجهة List) بهوية الكائن (===). ويعرض تقرير الـ compiler كل معامل stable أو unstable. وstrong skipping، المفعّل افتراضيًا منذ Kotlin 2.0.20 بحسب الوثائق، يجعل حتى الـ composables ذات المعاملات unstable قابلة للتخطّي."
+  since: { android: "strong skipping on by default from Kotlin 2.0.20 (docs)" }
+  status: stable
+  lessonSlug: android/compose-state-recomposition
+  verify: [flutter, ios]
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/performance/stability
+    - https://developer.android.com/develop/ui/compose/performance/stability/strongskipping
+    - https://developer.android.com/develop/ui/compose/performance/stability/diagnose
+
+- id: derived-state
+  area: ui
+  flutter: "no direct counterpart; BlocSelector or buildWhen narrow a rebuild to a derived value, ValueListenable.map-style helpers need a package"
+  android: "derivedStateOf { ... } (or computedStateOf from Compose runtime 1.13 per the docs): a State that changes only when the computed result changes"
+  ios: "a computed property on an @Observable model or view; SwiftUI re-evaluates only views that read what changed"
+  notes_en: "A value computed from other state, observed only through its result. In the lab a badge reading derivedStateOf { n >= 3 } ran at start and once when the answer flipped from false to true, while a reader of n itself ran on every change. Use it when the input changes much more often than the answer you care about."
+  notes_ar: "قيمة محسوبة من حالة أخرى، ولا تُلاحَظ إلا نتيجتها. في المختبر عملت شارة تقرأ derivedStateOf { n >= 3 } عند البدء ومرة واحدة حين انقلبت الإجابة من false إلى true، بينما عمل القارئ المباشر لـ n عند كل تغيّر. استعملها حين تتغيّر المدخلات أكثر بكثير من الإجابة التي تهمّك."
+  since: { android: "Compose 1.0 (2021-07-28)" }
+  status: stable
+  lessonSlug: android/compose-state-recomposition
+  verify: [flutter, ios]
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/performance/bestpractices
+    - https://developer.android.com/reference/kotlin/androidx/compose/runtime/package-summary
+    - https://developer.android.com/develop/ui/compose/side-effects
+
+- id: layout-constraints
+  area: ui
+  flutter: "BoxConstraints (minWidth, maxWidth, minHeight, maxHeight; tight when min equals max, loose when min is 0)"
+  android: "Constraints (the same four bounds; exact when min equals max, unbounded when max is infinity), handed to each child by its parent"
+  ios: "ProposedViewSize: a proposal the parent offers, which the child may accept or ignore (iOS 16 type; SwiftUI views use it through the Layout protocol)"
+  notes_en: "The parent passes bounds down, the child picks a size inside them and reports it up, and the parent positions the child. Flutter's docs state it as one rule, Compose's docs as measure children, decide own size, place children. Tight incoming constraints make a child's own size request lose: Flutter's SizedBox(50) inside a tight 300 by 200 box measured 300 by 200, and so did Compose's fillMaxSize().size(50). A Center in Flutter and wrapContentSize in Compose loosen them again."
+  notes_ar: "الأب يمرّر الحدود إلى الأسفل، والابن يختار حجمًا داخلها ويبلّغه إلى الأعلى، والأب هو من يحدّد موضع الابن. تصوغها وثائق Flutter قاعدة واحدة، وتصوغها وثائق Compose قياس الأبناء ثم تحديد الحجم الذاتي ثم وضع الأبناء. القيود الضيقة (tight) تُسقط طلب الابن لحجمه: SizedBox(50) داخل صندوق ضيق 300 في 200 قاس 300 في 200 في Flutter، وكذلك fillMaxSize().size(50) في Compose. وCenter في Flutter وwrapContentSize في Compose يعيدان تخفيف القيود."
+  verify: [ios]
+  since: { android: "Compose 1.0 (2021-07-28)", ios: "ProposedViewSize iOS 16.0" }
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/constraints-modifiers
+    - https://developer.android.com/develop/ui/compose/layouts/custom
+    - https://docs.flutter.dev/ui/layout/constraints
+    - https://api.flutter.dev/flutter/rendering/BoxConstraints-class.html
+    - https://developer.apple.com/documentation/swiftui/proposedviewsize
+
+- id: flex-weight
+  area: ui
+  flutter: "Expanded (flex, loose fit forced to tight) and Flexible (flex, FlexFit.loose by default); a child without either takes its own size"
+  android: "Modifier.weight(w, fill = true) inside RowScope or ColumnScope; weight(w, fill = false) is the loose twin; a child without it takes its own size"
+  ios: "no flex factor: layoutPriority(_:) orders who shrinks first, Spacer() takes the leftover along the stack axis, frame(maxWidth: .infinity) stretches a view"
+  notes_en: "Free space is shared among the weighted children in proportion to their weights after the unweighted children are measured. Lab and Dart twin gave the same numbers: weights 2 and 1 in a 210-wide row measured 140 and 70; a fixed 60 plus weights 1 and 2 measured 50 and 100; a loose child of 30 beside a weight-1 sibling stayed 30 while the sibling took 105, so loose does not hand the unused 75 to the sibling."
+  notes_ar: "تُقسَّم المساحة الفارغة بين الأبناء ذوي الوزن بنسبة أوزانهم بعد قياس الأبناء بلا وزن. أعطى المختبر والتوأم في Dart الأرقام نفسها: وزنان 2 و1 في صف عرضه 210 قاسا 140 و70؛ وعنصر ثابت 60 مع وزنين 1 و2 قاسوا 50 و100؛ وعنصر مرن بعرض 30 بجانب أخ بوزن 1 بقي 30 بينما أخذ الأخ 105، فالمرن لا يمنح الأخ الـ 75 غير المستعملة."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/modifiers
+    - https://api.flutter.dev/flutter/widgets/Expanded-class.html
+    - https://api.flutter.dev/flutter/widgets/Flexible-class.html
+    - https://developer.apple.com/documentation/swiftui/view/layoutpriority(_:)
+    - https://developer.apple.com/documentation/swiftui/spacer
+
+- id: custom-layout
+  area: ui
+  flutter: "a RenderBox subclass with performLayout, or CustomMultiChildLayout; most screens never need one"
+  android: "the layout modifier (changes one composable) and the Layout composable (measures and places several children); each child may be measured once"
+  ios: "the Layout protocol with sizeThatFits and placeSubviews (iOS 16)"
+  notes_en: "Both Compose entry points give you a measurable and the incoming constraints and ask you to report a size and place each child. Row and Column are built with the same Layout composable. Measuring one child twice threw IllegalStateException in the lab; the docs point to intrinsic measurements for 'what size do you want before I decide' questions."
+  notes_ar: "تعطيك نقطتا الدخول في Compose measurable والقيود الواردة وتطلبان منك أن تبلّغ حجمًا وتضع كل ابن. وRow وColumn مبنيان بـ composable الـ Layout نفسه. قياس ابن واحد مرتين رمى IllegalStateException في المختبر، وتشير الوثائق إلى القياسات الذاتية (intrinsics) لسؤال «كم تريد قبل أن أقرر»."
+  verify: [flutter]
+  since: { android: "Compose 1.0 (2021-07-28)", ios: "Layout protocol iOS 16.0" }
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/custom
+    - https://developer.android.com/develop/ui/compose/layouts/intrinsic-measurements
+    - https://developer.apple.com/documentation/swiftui/layout
+
+- id: intrinsic-size
+  area: ui
+  flutter: "IntrinsicHeight and IntrinsicWidth (documented as relatively expensive: an extra speculative layout pass)"
+  android: "Modifier.height(IntrinsicSize.Min or Max) and Modifier.width(...), or minIntrinsicHeight and friends in a custom layout"
+  ios: "no counterpart used in this lesson (SwiftUI sizes through proposals; fixedSize and ideal sizes were not checked)"
+  notes_en: "Ask a subtree how big it would like to be before the parent fixes the constraints it measures with. In the lab a Row with height(IntrinsicSize.Min) made a 1 dp divider as tall as the taller text (152.4 dp); without it the divider took the whole 300 dp the parent allowed. The Flutter twin did the same with IntrinsicHeight (162 logical px in the test font)."
+  notes_ar: "اسأل الشجرة الفرعية كم تودّ أن يكون حجمها قبل أن يثبّت الأب القيود التي يقيس بها. في المختبر جعل Row مع height(IntrinsicSize.Min) فاصلًا بعرض 1 dp بطول النص الأطول (152.4 dp)، وبدونه أخذ الفاصل الـ 300 dp كلها التي يسمح بها الأب. وفعل توأم Flutter الشيء نفسه بـ IntrinsicHeight (162 وحدة منطقية بخط الاختبار)."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-modifiers-layouts
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/layouts/intrinsic-measurements
+    - https://api.flutter.dev/flutter/widgets/IntrinsicHeight-class.html
+
+- id: list-item-key
+  area: ui
+  flutter: "ValueKey / ObjectKey on the child (an element and its State follow the key; without one, the position decides)"
+  android: "items(list, key = { it.id }) (state remembered inside an item follows the key; the default key is the position)"
+  ios: "ForEach(items) with Identifiable, or ForEach(items, id: \\.id): the id is the identity"
+  notes_en: "Without a key, state is tied to the position. Lab: three rows A, B, C, tap B, then insert a row at the top. Without a key the mark stayed in the second row, now A (Compose and Flutter printed the same result); with a key it followed B. The Compose key must be a type a Bundle can save (primitives, enums, Parcelable) per the lists page."
+  notes_ar: "من دون مفتاح تُربط الحالة بالموضع. في التجربة: ثلاثة صفوف A وB وC، نضغط B، ثم نُدرج صفًّا في الأعلى. من دون مفتاح بقيت العلامة في الصف الثاني وصار A (طبع Compose وFlutter النتيجة نفسها)، ومع المفتاح تبعت B. ويجب أن يكون نوع مفتاح Compose قابلًا للحفظ في Bundle (أنواع أولية وenum وParcelable) بحسب صفحة القوائم."
+  verify: [ios]
+  since: { ios: "ForEach: iOS 13" }
+  status: stable
+  lessonSlug: android/compose-lists-pagers
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/lists
+    - https://api.flutter.dev/flutter/foundation/ValueKey-class.html
+    - https://developer.apple.com/documentation/swiftui/foreach
+
+- id: list-scroll-state
+  area: ui
+  flutter: "ScrollController (position.pixels, jumpTo, animateTo) plus PageStorageKey for restoring the offset"
+  android: "LazyListState (firstVisibleItemIndex, firstVisibleItemScrollOffset, scrollToItem, animateScrollToItem, layoutInfo); rememberLazyListState() is saveable"
+  ios: "ScrollViewReader and ScrollViewProxy.scrollTo(_:anchor:) (iOS 14); scrollPosition(id:) (iOS 17)"
+  notes_en: "A hoisted state object lets the screen read and set the scroll position. Lab: after scrollToItem(500) and animateScrollToItem(300), a dark-mode recreation restored index 300 with rememberLazyListState() and reset to 0 with remember { LazyListState() }. Reading firstVisibleItemIndex > 5 directly recomposed the reader 5 times in three swipes, derivedStateOf twice."
+  notes_ar: "كائن حالة مرفوع يسمح للشاشة بقراءة موضع التمرير وضبطه. في التجربة: بعد scrollToItem(500) ثم animateScrollToItem(300) أعادت إعادة إنشاء الـ Activity بسبب الوضع الداكن الفهرس 300 مع rememberLazyListState()، وصفّرته مع remember { LazyListState() }. قراءة firstVisibleItemIndex > 5 مباشرة أعادت تركيب القارئ 5 مرات في ثلاث سحبات، وderivedStateOf مرتين."
+  verify: [flutter, ios]
+  since: { ios: "ScrollViewReader: iOS 14; scrollPosition(id:): iOS 17" }
+  status: stable
+  lessonSlug: android/compose-lists-pagers
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/lists
+    - https://api.flutter.dev/flutter/widgets/ScrollController-class.html
+    - https://developer.apple.com/documentation/swiftui/scrollviewreader
+    - https://developer.apple.com/documentation/swiftui/view/scrollposition(id:anchor:)
+
+- id: sticky-header
+  area: ui
+  flutter: "SliverPersistentHeader(pinned: true) inside a CustomScrollView"
+  android: "stickyHeader { } inside LazyColumn (LazyListScope)"
+  ios: "LazyVStack(pinnedViews: [.sectionHeaders]) with Section headers"
+  notes_en: "A header that stays at the top while its group scrolls. Lab: after scrollToItem(15, 20) the Group 1 header sat at the list top (210 px) although its own position was above the viewport, and with no background it was drawn on top of the item under it."
+  notes_ar: "ترويسة تبقى في الأعلى بينما تتحرك مجموعتها. في التجربة: بعد scrollToItem(15, 20) ظهرت ترويسة Group 1 عند أعلى القائمة (210 بكسل) مع أن موضعها الأصلي فوق الشاشة، ومن دون خلفية رُسمت فوق العنصر الذي تحتها."
+  verify: [flutter]
+  since: { ios: "pinnedViews: iOS 14" }
+  status: stable
+  lessonSlug: android/compose-lists-pagers
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/lists
+    - https://developer.apple.com/documentation/swiftui/pinnedscrollableviews
+    - https://developer.apple.com/documentation/swiftui/lazyvstack
+
+- id: nested-scroll-constraints
+  area: ui
+  flutter: "a ListView inside a Column needs bounded height: Expanded, SizedBox or shrinkWrap (\"Vertical viewport was given unbounded height\")"
+  android: "a LazyColumn inside Column(Modifier.verticalScroll()) throws IllegalStateException (infinite maximum height); use item { } headers in one LazyColumn or give a fixed height"
+  ios: "a ScrollView proposes no limit to its content; lazy stacks inside a vertical ScrollView are the normal pattern"
+  notes_en: "A scrollable measured with an infinite maximum height cannot decide how many items fit. Lab: the Compose app crashed on launch with the exception text quoted in the lesson; Flutter's widget test reported 'Vertical viewport was given unbounded height'."
+  notes_ar: "العنصر القابل للتمرير إذا قيس بأقصى ارتفاع لا نهائي لا يستطيع تحديد عدد العناصر التي تتسع. في التجربة انهار تطبيق Compose عند الفتح بنص الاستثناء المقتبس في الدرس، وأبلغ اختبار Flutter عن 'Vertical viewport was given unbounded height'."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-lists-pagers
+  verified_on: 2026-11-17
+  sources:
+    - https://developer.android.com/develop/ui/compose/lists
+    - https://api.flutter.dev/flutter/widgets/ListView-class.html
+
+- id: explicit-animation
+  area: ui
+  flutter: "AnimationController + Tween (+ AnimatedBuilder)"
+  android: "Animatable { animateTo / snapTo }"
+  ios: "withAnimation { } / PhaseAnimator"
+  notes_en: "You own the animation: start it, interrupt it, read its value every frame. In Compose the animation is a coroutine, so leaving the Composition cancels it and the value stays where it was (lab: cancelled at 0.872 with isRunning=false); in Flutter you own the controller and must dispose it (a forgotten dispose raised 'was disposed with an active Ticker' in a widget test)."
+  notes_ar: "أنت تملك الـ animation: تبدؤها وتقاطعها وتقرأ قيمتها في كل إطار. في Compose الـ animation هي coroutine، فمغادرة الـ Composition تُلغيها وتبقى القيمة حيث كانت (في التجربة أُلغيت عند 0.872 مع isRunning=false)، أما في Flutter فأنت تملك الـ controller ويجب أن تستدعي dispose (نسيانه أطلق 'was disposed with an active Ticker' في widget test)."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://api.flutter.dev/flutter/animation/AnimationController-class.html
+    - https://developer.android.com/develop/ui/compose/animation/value-based
+    - https://developer.android.com/develop/ui/compose/animation/advanced
+    - https://developer.apple.com/documentation/swiftui/withanimation(_:_:)
+    - https://developer.apple.com/documentation/swiftui/phaseanimator
+
+- id: animation-spec
+  area: ui
+  flutter: "Duration + Curve (Curves.fastOutSlowIn), SpringSimulation"
+  android: "tween / spring / keyframes / snap (AnimationSpec)"
+  ios: ".easeInOut(duration:) / .spring(duration:bounce:) / .linear"
+  notes_en: "The rule that turns 'from A to B' into a curve. Real values from the library: tween() lasts 300 ms; tween(500, FastOutSlowInEasing) gives 0.026, 0.134, 0.367 at 50, 100, 150 ms (Flutter's Curves.fastOutSlowIn: 0.026, 0.135, 0.367); the default spring is done at 171 ms and a high-bounce spring reaches 1.423 before settling at 597 ms. A spring has no duration parameter."
+  notes_ar: "القاعدة التي تحوّل 'من A إلى B' إلى منحنى. قيم حقيقية من المكتبة: tween() تستغرق 300 ms؛ وtween(500, FastOutSlowInEasing) تعطي 0.026 و0.134 و0.367 عند 50 و100 و150 ms (وCurves.fastOutSlowIn في Flutter: 0.026 و0.135 و0.367)؛ والـ spring الافتراضي ينتهي عند 171 ms والـ spring كثير الارتداد يصل 1.423 قبل أن يستقر عند 597 ms. الـ spring ليس له معامل مدة."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/animation/customize
+    - https://api.flutter.dev/flutter/animation/Curves-class.html
+    - https://api.flutter.dev/flutter/physics/SpringSimulation-class.html
+    - https://developer.apple.com/documentation/swiftui/animation/easeinout
+
+- id: enter-exit-animation
+  area: ui
+  flutter: "AnimatedSwitcher / AnimatedCrossFade / FadeTransition"
+  android: "AnimatedVisibility / AnimatedContent / Crossfade"
+  ios: ".transition(_:) with withAnimation"
+  notes_en: "Animate content appearing, leaving or being swapped. The leaving content stays in the Composition until its exit animation ends (lab: a 500 ms fade left composition about 1.26 s after the state change on a slow emulator), so its onDispose runs late."
+  notes_ar: "تحريك ظهور المحتوى أو مغادرته أو استبداله. يبقى المحتوى المغادر في الـ Composition حتى تنتهي حركة الخروج (في التجربة غادر بعد نحو 1.26 s من تغيّر الحالة على محاكٍ بطيء بحركة fade مدتها 500 ms)، فيتأخر تشغيل onDispose."
+  verify: [ios, flutter]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/animation/composables-modifiers
+    - https://api.flutter.dev/flutter/widgets/AnimatedSwitcher-class.html
+
+- id: shared-clock-transition
+  area: ui
+  flutter: "one AnimationController driving several Tweens"
+  android: "updateTransition { animateDp / animateFloat }"
+  ios: "PhaseAnimator / one withAnimation changing several properties"
+  notes_en: "Several values animate from one state on one clock, so they stay in step (lab: size 106.7 and red 0.067 at the same sample, both 0.067 of their journey). With separate animate*AsState calls they are in step only if their specs are."
+  notes_ar: "عدة قيم تتحرك من حالة واحدة على ساعة واحدة فتبقى متزامنة (في التجربة: الحجم 106.7 والأحمر 0.067 في العيّنة نفسها، وكلاهما عند 0.067 من رحلته). مع استدعاءات animate*AsState منفصلة لا تتزامن إلا إذا تطابقت الـ specs."
+  verify: [ios, flutter]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/animation/value-based
+    - https://api.flutter.dev/flutter/animation/AnimationController-class.html
+
+- id: infinite-animation
+  area: ui
+  flutter: "controller.repeat(reverse: true)"
+  android: "rememberInfiniteTransition + infiniteRepeatable"
+  ios: ".repeatForever(autoreverses:) / PhaseAnimator"
+  notes_en: "A loop with no end. Lab: a 1000 ms linear loop with RepeatMode.Reverse rose to about 1, fell to about 0 at 2.2 s and rose again (period 2 s). Use it only where the loop has to run, and let the user's reduced-motion preference and the system scale reach it."
+  notes_ar: "حلقة بلا نهاية. في التجربة: حلقة خطية 1000 ms مع RepeatMode.Reverse ارتفعت إلى نحو 1 ثم نزلت إلى نحو 0 عند 2.2 s ثم ارتفعت من جديد (الدورة 2 s). استعملها حيث يجب أن تستمر الحلقة، ودع تفضيل تقليل الحركة عند المستخدم ومقياس النظام يصلان إليها."
+  verify: [ios, flutter]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/animation/value-based
+    - https://api.flutter.dev/flutter/animation/AnimationController-class.html
+    - https://developer.apple.com/documentation/swiftui/animation/repeatforever(autoreverses:)
+
+- id: animation-interruption
+  area: ui
+  flutter: "AnimatedContainer restarts a full-duration tween from the current value; animateWith(SpringSimulation) can take velocity"
+  android: "a second animateTo cancels the first (MutationInterruptedException) and starts from the current value with the old velocity; a spring keeps it, a tween drops it"
+  ios: "SwiftUI springs (verify)"
+  notes_en: "What an animation does when its target changes mid-flight. Lab: the new animation started with the old velocity (5132.6 for the spring, 1000 for the tween), but the tween's next sample already had -1250 (a jump); the docs say springs guarantee continuity of velocity. Flutter's AnimatedContainer retargeted from width 400 (no position jump) and took the full 1000 ms again."
+  notes_ar: "ما تفعله الحركة حين يتغيّر هدفها وهي جارية. في التجربة بدأت الحركة الجديدة بسرعة القديمة (5132.6 للـ spring و1000 للـ tween)، لكن العيّنة التالية للـ tween كانت -1250 (قفزة)؛ وتقول الوثائق إن الـ springs تضمن استمرار السرعة. أعاد AnimatedContainer في Flutter الاتجاه من العرض 400 (بلا قفزة في الموضع) وأخذ 1000 ms كاملة من جديد."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/animation/customize
+    - https://developer.android.com/develop/ui/compose/animation/advanced
+    - https://api.flutter.dev/flutter/widgets/AnimatedContainer-class.html
+
+- id: deferred-state-read
+  area: ui
+  flutter: "AnimatedBuilder(child: ...) / a Listenable read low in the tree"
+  android: "read the value in graphicsLayer { } / offset { } / drawBehind { } lambdas, not in the body"
+  ios: "no direct twin (body is re-evaluated; verify)"
+  notes_en: "Where an animated value is read decides which phases re-run. Lab, one 1 s animation, three runs: the composable reading it in its body ran 5, 6 and 7 times; the layout-lambda and draw-lambda readers ran once. Flutter twin: AnimatedBuilder with a child rebuilt the parent once and the inner builder 12 times, a setState listener rebuilt the parent 12 times."
+  notes_ar: "المكان الذي تُقرأ فيه القيمة المتحركة يحدد أي مراحل تعيد العمل. في التجربة (حركة واحدة مدتها ثانية، ثلاث مرات): الـ composable الذي قرأها في جسمه عمل 5 و6 و7 مرات، وقارئا layout وdraw عملا مرة واحدة. توأم Flutter: AnimatedBuilder مع child أعاد بناء الأب مرة والـ builder الداخلي 12 مرة، أما listener مع setState فأعاد بناء الأب 12 مرة."
+  verify: [ios]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/develop/ui/compose/phases
+    - https://developer.android.com/develop/ui/compose/performance/phases
+    - https://developer.android.com/develop/ui/compose/performance/bestpractices
+    - https://api.flutter.dev/flutter/widgets/AnimatedBuilder-class.html
+
+- id: animation-duration-scale
+  area: ui
+  flutter: "timeDilation (debug) and MediaQuery.disableAnimations"
+  android: "Settings.Global.ANIMATOR_DURATION_SCALE, which Compose followed in the lab (MotionDurationScale)"
+  ios: "accessibilityReduceMotion environment value"
+  notes_en: "The system and the user can slow animations down or turn them off. Lab, 1000 ms tween: 1149 ms at scale 1, 133 ms (2 frames) at 0, 766 ms at 0.5, 3350 ms at 3 (software emulator, read the ratios). Flutter: timeDilation 2.0 made a 500 ms controller need 1000 ms. Reduced motion for the user is a separate accessibility preference."
+  notes_ar: "النظام والمستخدم يستطيعان إبطاء الحركات أو إيقافها. في التجربة (tween مدتها 1000 ms): 1149 ms عند المقياس 1 و133 ms (إطاران) عند 0 و766 ms عند 0.5 و3350 ms عند 3 (محاكٍ برمجي، اقرأ النسب). في Flutter جعل timeDilation=2.0 الـ controller ذا الـ 500 ms يحتاج 1000 ms. أما تقليل الحركة عند المستخدم فتفضيل منفصل في إعدادات إمكانية الوصول."
+  verify: [ios, flutter]
+  status: stable
+  lessonSlug: android/compose-animation
+  verified_on: 2026-11-18
+  sources:
+    - https://developer.android.com/reference/android/provider/Settings.Global
+    - https://developer.android.com/reference/kotlin/androidx/compose/ui/MotionDurationScale
+    - https://api.flutter.dev/flutter/scheduler/timeDilation.html
+    - https://api.flutter.dev/flutter/widgets/MediaQueryData/disableAnimations.html
+    - https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityreducemotion

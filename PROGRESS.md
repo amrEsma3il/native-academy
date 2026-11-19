@@ -1,6 +1,137 @@
 # Progress
 
-Last updated: 2026-11-07. State: **Part B batch 2 (B7 to B12) done; gate passed, waiting for approval.** Batch 1 approved. Part B batches 3 and 4 NOT started. Compare the next gate against Baseline 8 below.
+Last updated: 2026-11-19. State: **Part C batches 1 to 6 approved; session scope complete (C1 to C23, C12 counted). C24 onward and Part D not started. Next session: C24 to C46, then the independent fact-check and the screenshots project.** Final full `npm run check`: 729 passed, 96 skipped, 0 failed.
+
+## Part C batch 6 gate (C22 and C23), 2026-11-19: approved 2026-11-19
+
+| Lesson | Slug | Real (run or built) | Docs-only (verify badge) |
+|---|---|---|---|
+| C22 | `android/networking-retrofit-okhttp` | local mock server at the emulator host alias: cleartext policy, interceptor order, four timeouts, cache with ETag/304, connection reuse, dispatcher limits, Retrofit suspend/`Response`/`HttpException`/error body, cancellation, Authenticator (1 refresh vs 3, 21-follow-up limit), retry with `Retry-After`, log redaction, 6 MockWebServer tests, Dart/Dio twin, Swift macOS twin | TLS and pinning, HTTP/2, WebSockets, `@Streaming`, non-Gson converters, R8 rules, `BODY` logging, Android below 17 |
+| C23 | `android/networking-ktor-serialization` | 11 lab scenario groups (Ktor 3.6.1, serialization-json 1.12.0): 13-input decode table in Kotlin/Dart/Swift, polymorphism and custom serializers, Ktor refuses valid JSON labelled `text/plain` while Retrofit accepts, CIO ignores the cleartext rule while the OkHttp engine honors it, plugin order (retry before timeout = 3 requests vs 1), single-flight bearer refresh, retried POST, shared `OkHttpClient`, 9 MockEngine tests, Dart and Swift twins | Kotlin Multiplatform/Darwin engine, TLS, HTTP/2, WebSockets, `ConnectTimeoutException`, R8 rules, other engines, `LogLevel.ALL`, large downloads, newer releases |
+
+- Concepts: C22 8 new in `data.yaml` (and patched stale `http-client` note); C23 concepts in `data.yaml`. Snapshot keys: `network_client_usage`, `json_models_usage` (HEAD `53fe292` on `v3`). The older key `network_setup` (read at `c98f438`) disagrees with `network_client_usage` on cleartext facts; left unchanged, the lesson cites only the new one.
+- Toolchain: Retrofit 3.0.0, OkHttp 5.5.1 (needs compileSdk 37 / AGP 9.1+, same as C20 and C21), Ktor 3.6.1, kotlinx-serialization-json 1.12.0, converter 3.0.0.
+- Follow-up after the gate: the search flake was fixed (D-046, polling assertion), and the Arabic of C16 and C18 to C23 got a phrasing review (about 43 minimal language edits, no facts, code or structure changed; headings across lessons still vary slightly, e.g. quiz and run-it titles). Final full check: 729 passed, 96 skipped, 0 failed. First gate run was: astro check 0 errors, build, 9 content checks, Playwright 728 passed, 96 skipped, 1 failed. The failure was `search en: "first frame"` (the startup lesson was not among the results read). It is the load-dependent search flake class of D-043: the same file passed 21/21 on four reruns (once with `--workers=1`, three with default workers). I did not change a test or content for it; the full-run value is therefore not a clean 0 failed.
+- Git: Baseline 21 (start of batch 6) = HEAD `53fe292` on `v3`; at the gate HEAD is unchanged. The status lists only the owner's own uncommitted Flutter work (header, sibha, memorial, prayers stepper, tests, `test/flutter_test_config.dart`, `test/zz_font_audit_extra_test.dart` and others), which grew during the batch and which the owner already said is theirs. Nothing outside `_study/native-academy/` was written by this work; no Flutter or Gradle command ran in the repo.
+- Devices: no emulator or qemu process, no adb device, mock servers stopped, lab packages uninstalled, no device setting changed. Disk 12 GB free.
+- Open: Arabic files of C22 and C23 were written in one pass (native-speaker read advisable). Emulator timings show ordering, not benchmarks. The Android-tab "combined client" sketches are condensed; their parts ran separately. No Dio equivalent of OkHttp `Authenticator` was found (stated as "I did not find"). Fact-check subagent and screenshots project still pending for after all 46 Part C lessons.
+
+## Part C batch 5 gate (C18 to C21), 2026-11-19: approved 2026-11-19
+
+| Lesson | Slug | Real (run or built) | Docs-only (verify badge) |
+|---|---|---|---|
+| C18 | `android/viewmodel-stateflow` | ViewModel across dark-mode switch and `am kill`, `viewModelScope` cancel/`onCleared`, `collectAsStateWithLifecycle` vs `collectAsState` with `WhileSubscribed(5000)`, four one-time-event carriers, JVM StateFlow runs, Dart Cubit twin | Channel event-loss warning, factory/`SavedStateHandle` details, ViewModel best-practice rules |
+| C19 | `android/coroutines-on-android` | `Main.immediate` vs `Main`, IO vs Default threads, main-thread freeze and a real ANR, cooperative cancellation, exception propagation, cold Flow, `repeatOnLifecycle`, `callbackFlow` leak, Dart and Swift twins | `GlobalScope`/dispatcher injection, `shareIn`/`buffer`/`conflate`, deprecated lifecycle APIs, Service/WorkManager scopes |
+| C20 | `android/navigation-compose` | back stack, typed vs string routes, three bottom-tab modes, nested graphs and ViewModel scope, process death, results, deep links (cold, warm, singleTop), predictive-back sample; library needs compileSdk 37 / AGP 9.1+ (lab rebuilt on AGP 9.2.1) | Navigation 3, App Links, `TaskStackBuilder`, predictive-back defaults per Android version |
+| C21 | `android/dependency-injection` | manual container survives recreation, Hilt scope table and build-time `MissingBinding`, Koin runtime `NoDefinitionFoundException`, `verify()`, Koin Compiler Plugin build error, Dart and Swift twins | `@TestInstallIn`/`@UninstallModules`, injectable, KSP vs kapt speed claims |
+
+- Concepts: C18 `viewmodel-lifetime`, `view-model-scope`, `saved-state-handle`, `sharing-policy`, `event-as-state` (+ patched `screen-state-holder`, `observe-state-in-ui`); C19 `coroutine-scope-job`, `dispatcher-main-safety`, `coroutine-cancellation`, `coroutine-exception-propagation`, `lifecycle-aware-collection`, `callback-flow`; C20 navigation concepts (see research/part-c-c20.md); C21 8 new entries plus updated `dependency-injection`.
+- Snapshot keys: `viewmodel_state_usage`, `coroutines_async_usage`, `navigation_usage`, `di_usage` (all read at HEAD `53fe292` on `v3`).
+- Toolchains: C18/C19 AGP 8.13.2 / compileSdk 36; C20 AGP 9.2.1 with navigation 2.10.2; C21 Gradle 9.7.1, AGP 9.2.1, compileSdk 37, Hilt 2.60.1, Koin 4.2.2 (all at least 14 days old).
+- Full `npm run check`: astro check 0 errors, build, 9 content checks, Playwright 711 passed, 96 skipped, 0 failed (second run). The first run had 1 failure, `/ar/compare/` at 320 px (325 vs 320). It reproduced alone, so it was real, not a race: the C18 note holds the unbreakable identifier `WhileSubscribed(stopTimeoutMillis)`. Fixed with `overflow-wrap: anywhere` on `.notes, .lesson` in `CompareExplorer.astro` (DECISIONS D-045).
+- Git: Baseline 20 (start of batch 5) = HEAD `53fe292` on `v3`, status empty. At the gate HEAD is unchanged, but status now lists the owner's own uncommitted work (`app_header.dart`, `feature_item.dart`, `home_header.dart`, `pubspec.yaml`, `app_header_test.dart`, `home_header_test.dart`, untracked `text_scale_for_width.dart` and its test, earlier `test/zz_audit/`). The owner confirmed in chat that these edits are theirs. Nothing outside `_study/native-academy/` was written by this work, and no Flutter or Gradle command ran in the repo.
+- Devices: no emulator or qemu process, no adb device, lab packages uninstalled, settings restored (night mode, font scale, display size, `hide_error_dialogs`). Disk 12 GB free. Stale emulator overlay files remain in the system temp folder.
+- Open: the Arabic files of C18 to C21 were each written in one pass, so a native-speaker read would help. C20 lab used AGP 9.2.1 while the app's `android/` uses AGP 8.13.2. Cold-build timings in C21 were taken under heavy load; only warm numbers are clean. C19 notes the `main-thread` concept cites an ANR URL that redirects (not changed). No D-entry for C21 toolchain choices beyond the research log.
+
+## Part C batch 4 gate (C14 to C17), 2026-11-18: approved 2026-11-18 (batch 5 not started)
+
+| Lesson | Slug | Status |
+|---|---|---|
+| C14 | compose-side-effects | done (en + ar); real: effect keys restart and cancel, `onDispose` on removal and on recreation, observer leak without `removeObserver` (7, 9, 10), body work launching on every composition, `rememberCoroutineScope` cancel, `produceState`, `snapshotFlow`; the "stale lambda" case did NOT reproduce with a `by` delegate (the lesson says so; copied-value Compose case docs-only, Dart twin shows it) |
+| C15 | compose-material3-theming | done; real: default and dynamic color role values on API 37, partial `lightColorScheme`, type and shape scales, `CompositionLocal` behaviours and the `No Brand provided` crash, three screenshots, Flutter and SwiftUI twins; Theme Builder, animated scheme changes, `dynamic_color` package, the 108-token port labelled docs-only |
+| C16 | compose-animation | done; real: spec curves from the library's own evaluation (emulator frame timestamps were unreliable and the lesson says so), phase-read recomposition counts, spring vs tween interruption, exit disposal order, `updateTransition`, animator duration scale 0 / 0.5 / 1 / 3; default spring, Compose reduce-motion, `animateContentSize`/`animateItem`, Compose animation tests labelled docs-only |
+| C17 | resources-locales-rtl | done; real: ar-EG vs ar-AE lookup, `b+ar+SA`, Arabic plural categories at 0, 1, 2, 3, 11, 100, 103, 111, per-app locale recreation, digits by locale, `supportsRtl` true/false, `-ldrtl` precedence, `values-night`, three screenshots; fonts (`res/font`, downloadable), `generateLocaleConfig`, AppCompat and Compose resource functions, `BidiFormatter` labelled docs-only |
+
+Method: one fork per lesson, one at a time (D-040); all labs on the headless `Medium_Phone_API_37.0` emulator with `-s emulator-5554`; no physical phone attached. Concepts added: `updated-state-capture`, `event-coroutine-scope`, `produce-state`, `post-composition-effect` (C14); `color-roles`, `type-scale`, `shape-scale`, `composition-local`, `dynamic-color` (C15); `explicit-animation`, `animation-spec`, `enter-exit-animation`, `shared-clock-transition`, `infinite-animation`, `animation-interruption`, `deferred-state-read`, `animation-duration-scale` (C16); `resource-resolution`, `per-app-locale`, `numbering-system`, `font-resource`, `auto-mirrored-drawable` (C17); several existing ids re-verified or rewritten. Snapshot keys added: `side_effect_cleanup_usage`, `theme_setup`, `animation_usage`, `locale_resources_usage`. Research: research/part-c-c14.md to part-c-c17.md.
+
+Gate: `npm run check` passed first time: astro check 0 errors, build, 9 content checks, Playwright 675 passed, 96 skipped (screenshots), 0 failed. No bidi characters in src/content; the phone serial is in no file.
+
+Git: Baseline 19 (session start of batch 4) = HEAD `bd0bed1` on `feature/smart-khatmas`, `git status --porcelain` empty. At the gate: HEAD `53fe292` ("Merge pull request #83 from amrEsma3il/v2") on `v3`, status empty. HEAD moved through your own merges (PR #82 and #83); `git diff --name-only bd0bed1 53fe292` is empty, so no file changed and every repo fact recorded at `bd0bed1` still holds. Nothing outside `_study/native-academy/` was written by this work, and no Flutter or Gradle command ran in the repo.
+
+Disk: the system volume dropped to 2.1 GB free during C14 and C15 (the forks deleted only their own scratch data, including the C5 and C9 scratch Gradle homes, so Compose labs re-downloaded about 950 MB each time) and you freed space (15 GB); 13 GB free now. A 4.5 GB stale emulator overlay (`emulator-x9RNCN.qcow2`) and four small ones from this session's labs, left in `/private/tmp/android-amresmail` with no emulator running, were deleted by me at the gate; the crash-report folder there is not mine and stays.
+
+Devices: no physical device attached; no qemu process; `~/.android/avd` holds only `Medium_Phone`; each fork uninstalled its lab package and restored night mode, locale and `hide_error_dialogs`, read back. No lab Gradle daemon remains (builds used `--no-daemon`).
+
+Notes: C16's Arabic file was written in one pass and would benefit from a native-speaker read of its phrasing (C16 report); C17 patched five existing concept rows to point at the lesson. The Arabic `appliesTo` block in C17 uses the English strings to satisfy the parity check.
+
+## Part C batch 3 gate (C9, C10, C11, C13), 2026-11-17: approved 2026-11-18
+
+| Lesson | Slug | Status |
+|---|---|---|
+| C9 | compose-mental-model | done (en + ar); real: Compose lab (AGP 8.13.2, Kotlin 2.3.20, BOM 2025.12.01) on the headless emulator, `javap` of compiled composables, compiler report, logcat of composition, `dumpsys` view hierarchy (ComposeView > AndroidComposeView), Flutter and Swift twins; slot-table layout and `Composer` internals labelled docs-only |
+| C10 | compose-state-recomposition | done; real: skipping and read scope, mutated vs new list, stability and strong skipping on/off, `derivedStateOf`, keys, `remember` vs `rememberSaveable` across dark-mode recreation, five Flutter widget tests; one unexplained skip (`listOf("a")`) stated as such |
+| C11 | compose-modifiers-layouts | done; real: measured sizes for modifier order, tap areas, `weight`, intrinsics, custom `Layout` and its double-measure exception, RTL positions (forced direction = real Arabic locale), seven Flutter widget tests, three emulator screenshots; one unexplained probe value labelled |
+| C13 | compose-lists-pagers | done; real: 1000-item lazy vs eager composition counts, keys, nested-scroll crash text, list-state restoration, `derivedStateOf`, sticky header, pager and RTL, Flutter twin tests, one screenshot; `contentType` benefit, lazy grid run, Mushaf sketch, Paging 3 labelled docs-only |
+
+Method: one fork per lesson, one at a time (D-040); the physical phone was not attached, all labs on the headless `Medium_Phone_API_37.0` emulator with `-s emulator-5554`. Concepts added: `composition`, `compose-compiler-plugin`, `compose-view-interop` (C9); `recomposition`, `compose-stability`, `derived-state` (C10); `layout-constraints`, `flex-weight`, `custom-layout`, `intrinsic-size` (C11); `list-item-key`, `list-scroll-state`, `sticky-header`, `nested-scroll-constraints` (C13), with `lazy-list`, `pager`, `local-ui-state`, `state-hoisting`, `linear-layout`, `overlay-layout`, `styling-chain` re-verified. Snapshot keys added: `widget_tree_usage`, `state_management_usage`, `layout_widget_usage`, `list_and_pager_usage`. Research: research/part-c-c9.md to part-c-c13.md (no part-c-c12 file; C12 has its own).
+
+Gate: `npm run check` passed first time: astro check 0 errors, build, 9 content checks, Playwright 639 passed, 96 skipped (screenshots), 0 failed (the D-044 fix held). Housekeeping: the phone's serial, left in PROGRESS.md and DECISIONS.md by Part B, was removed (replaced by "the attached phone"); no file under the site folder contains it now; 15 stray RLM marks typed into the C11 Arabic file were caught by the bidi check and removed; no bidi characters remain in src/content.
+
+Git: Baseline 18 (session start of batch 3) = HEAD `bd0bed1` on `feature/smart-khatmas`, one untracked file outside `_study/`: `docs/google_play_full_screen_intent_ar.html`. At the gate: identical (same HEAD, same single untracked file). Nothing outside `_study/native-academy/` was written by this work; I ran no Flutter or Gradle command in the repo (the Flutter twins ran in scratch projects).
+
+Devices: no physical device attached; no emulator or qemu process; `~/.android/avd` holds only `Medium_Phone`; each fork uninstalled its lab package and restored night mode, font scale and `hide_error_dialogs` on the emulator (read back). Lab Gradle daemons stopped.
+
+Notes for later batches: the AVD name is `Medium_Phone_API_37.0`; the first Compose build takes ~8 min; a freshly booted emulator can render black windows until restarted (C13).
+
+## Part C batch 2 gate (C5 to C8), 2026-11-16: approved 2026-11-16
+
+| Lesson | Slug | Status |
+|---|---|---|
+| C5 | project-anatomy | done (en + ar); real: scratch AGP 8.13.2 app built offline, APK listing, aapt2 dumps, R.txt, merged manifest, `src/debug` override, three real build errors (incl. invalid `values-night-ar` directory); Flutter APK contents, flavor merge priority, `gradlew` run labelled docs-only |
+| C6 | manifest | done; real: app plus library module, merged manifests debug/release, merger report, `tools:node`, `tools:replace`, provoked merge conflict, missing-`exported` error, placeholder error; Swift Info.plist reader compiled; Studio's Merged Manifest tab, plugin reasons, `<queries>` device effect and an Apple page (404) labelled |
+| C7 | app-components-intents | done; real: lab APK with four component types built, aapt2 xmltree/badging, undeclared activity still builds, filter-matching model run with kotlinc (labelled a model, no device resolved an intent); two cited doc pages 404 and not cited |
+| C8 | activity-lifecycle | done; real: lifecycle logcat on the headless `Medium_Phone_API_37.0` emulator (cold start, home, back, dark mode and font scale recreation, `configChanges`, `am kill` with saved state); the physical phone refused the install (`INSTALL_FAILED_USER_RESTRICTED`), so it was not used and nothing on it was changed |
+
+Method: one fork per lesson, one at a time (D-040). Concepts added: `gradle-module`, `source-set`, `resource-qualifiers` (C5); `app-manifest`, `manifest-merge`, `exported-component`, `package-visibility` (C6); `app-component`, `intent`, `intent-filter`, `pending-intent` (C7); `activity-lifecycle`, `configuration-change`, `saved-instance-state`, `launch-mode` (C8). Snapshot keys added: `android_project_layout`, `manifest_setup`, `components_intents_usage`, `activity_lifecycle_usage`. Research: research/part-c-c5.md to part-c-c8.md. Note: `exported-component` and `package-visibility` are `area: platform` but sit in build.yaml (data check passes).
+
+Gate: `npm run check`: astro check 0 errors, build, 9 content checks pass; Playwright 602 passed, 96 skipped (screenshots), 1 failed: "no horizontal page scroll at 320px" on `en/fundamentals/api-design-auth-pagination` (received 1001 against 320) under a load average of 130 to 140. Same page and same value as the batch 1 gate: re-run alone 3 of 3 passed. Not touched by this batch; treated as the D-043 load-flake family, but it recurred on the same page twice, so it is a candidate for a real fix (a render race on that page, probably the Mermaid figure), not yet investigated. Tests not weakened.
+
+Git at this gate (Baseline 17 = HEAD `6f70ea9` on `feature/smart-khatmas`, 18 status lines of your khatma work): HEAD is now `4eceb33` ("feat(khatma): add smart khatma plans ...") on `feature/smart-khatmas`; status shows only two modified files, `lib/features/khatma/presentation/widgets/khatma_parts.dart` and `test/features/khatma/khatma_view_test.dart`. The rest of Baseline 17 was committed by you. All of it is your khatma work; I wrote only under `_study/native-academy/` and the scratchpad, ran no Flutter command and no Gradle command in the repo. Honest side notes: `~/.gradle/caches/modules-2` had two files newer than the C5 lab marker, not attributable (your build ran at the same time); the C6 fork wrote one file to `/tmp/x` and deleted it at once.
+
+Device and cleanup: `adb devices` shows the one attached phone (untouched: not rooted, no signing or display override changes; it reported night mode, font scale 1.0 and no override before and after, and no lab package). C8 changed night mode and font scale on the emulator only, restored and checked them, uninstalled the lab package, and killed the emulator: no qemu process remains, `~/.android/avd` holds only `Medium_Phone`. No lab Gradle daemon from this batch remains. The phone's serial and IP are in no file.
+
+320 px failure fixed 2026-11-17 (D-044): it was a test race, not load: the test waited for the first of two Mermaid figures; reproduced on demand (1001 after figure 1 of 2, 320 after both) and the waits now cover all figures. All `site.spec.ts` page-scroll tests for that page pass; the earlier full run's one failure is therefore resolved. Open for you: (1) (resolved, see above). (2) C8 says the physical phone blocks installs from adb (vendor restriction); later lessons that want a real-device run need that setting changed by you, or they use the emulator.
+
+## Part C, first 23 lessons (C1 to C23) – session 2026-11-13 (current)
+
+Scope: C1 to C23 in CONTENT_MAP.md order, C12 included (already written and approved, status `done` confirmed; it counts as lesson 12 of the 23, so 22 lessons are written now). Batches of 4 pairs: batch 1 = C1 to C4, batch 2 = C5 to C8, batch 3 = C9 to C11 + C13, batch 4 = C14 to C17, batch 5 = C18 to C21, batch 6 = C22 and C23. The fact-check subagent and the screenshots project do NOT run in this session (they run once after C46, next session).
+
+**Baseline 15 (session start, `git status --porcelain` plus HEAD):** HEAD `1e92a7b` ("refactor(moshaf_overlay): simplify code formatting and improve readability") on `main`; outside `_study/` only eight untracked docs/ files: backend_api_spec.md, f3_investigation.md, features_plan.md, fixes_plan.md, memorial_drawer_item_reference.html, memorial_popup_design_reference.html, memorial_popup_v2_reference.html, occasion_decorations_reference.html. No modified tracked files. (Versus Baseline 14: HEAD moved 85bc75e to 1e92a7b by the owner's commits, the occasion perf test file is now committed.) Compare every gate with this.
+
+### Batch 1 gate (C1 to C4), 2026-11-13: waiting for approval
+
+| Lesson | Slug | Status |
+|---|---|---|
+| C1 | history-of-android | done (en + ar); real: API level to Android version table read from the nine installed SDK platforms, `javap` on `Build$VERSION_CODES`, Kotlin `SDK_INT` guard compiled (not run) |
+| C2 | studio-sdk-emulator | done; real: `sdkmanager`, `avdmanager`, a scratch AVD booted headless (about 260 s), `adb`, `flutter doctor`, `flutter emulators`; Android Studio's windows are docs-only and labelled |
+| C3 | gradle-kotlin-dsl | done; real: Gradle 8.14.6 in the scratchpad, three phases, tasks, dependencies, Groovy twin, configuration and build cache, real errors, an AGP 8.13.2 library build; found the repo has six variants (profile build type), not four |
+| C4 | version-catalogs | done; real: catalog migration, `dependencyInsight`, BOM resolution, lockfile, real alias errors, a Dart `pubspec.lock` comparison and a SwiftPM resolve; the Compose BOM itself could not be resolved offline and is stated as docs-only |
+
+Method: one fork per lesson, one at a time (D-040). Concepts added: `api-level`, `androidx` (C1), `android-sdk`, `avd` (C2), `gradle-build-model`, `dependency-configuration` (C3), `version-catalog`, `bom-platform`, `dependency-lockfile` (C4). Snapshot keys added: `android_api_level_usage`, `android_sdk_setup`, `dependency_management_setup`. Research: research/part-c-c1.md to part-c-c4.md.
+
+Gate: first `npm run check` run failed the build: an Arabic `</Hint>` on its own line in C4 broke MDX (the fast checks do not compile MDX); fixed. Second run: astro check, build, 9 content checks passed; Playwright 565 passed, 96 skipped (screenshots), 2 failed, both on pages this session did not touch and both under a load average of 270 to 370: the search test "first frame" and "no horizontal page scroll at 1280px" on `en/fundamentals/api-design-auth-pagination`. Re-run: the search test passed; at 1280 px that page passed, and a different test, 320 px on the same page, failed once (1001 against 320) and then passed 5 of 5 run one at a time at lower load. Classified as load flakes of the D-037 and D-040 family, not reproduced on demand (D-043).
+
+Git at this gate: branch `chore/pre-release-cleanup`, HEAD `2e4953e` ("Merge pull request #78 ..."). Baseline 15 was taken on `main` at HEAD `1e92a7b`. You moved the repo through `v2` (ea4971f) to this branch during the session, so the status is not comparable file by file: it now shows a large cleanup of your own (about 190 staged deletions of android res, assets and lib files, modified pubspec.yaml, pubspec.lock, generated plugin registrants for linux, macos and windows, routing, settings and test files). None of it was written by this work: I wrote only under `_study/native-academy/` and the scratchpad, ran no Flutter command in the repo, and no Gradle command in the repo (an untracked `android/.kotlin/` folder that appeared at 21:25 is not mine). One read-only side effect to be honest about: the C3 fork found `~/Library/Android/sdk/.knownPackages` modified at 21:45; its lab used only read-only access to the SDK and this cannot be attributed (your own build finished at the same time), no SDK package was installed or removed. The C4 SwiftPM lab touched `~/.swiftpm/security` despite a scratch security path (recorded in research/part-c-c4.md).
+
+### Batch 1 re-review (C1 to C4), 2026-11-16: waiting for approval
+
+Owner chose "re-review batch 1 first" (not approve, not rewrite). No lesson text was changed.
+
+**Baseline 16 (session start, 2026-11-16):** HEAD `6f70ea9` ("fix(memorial): drop the Quran section ...") on `feature/smart-khatmas`; `git status --porcelain` was one line, untracked `lib/features/khatma/`. At the gate it shows five modified files (routing, app_initializer, features_grid_view, main.dart) and six untracked ones (khatma notifications, ports, utilities, `lib/features/khatma/`, a Quran cubit): your own khatma feature work, not mine; I wrote only under `_study/native-academy/` and the scratchpad. Versus Baseline 15 (HEAD 1e92a7b on main) and the 2026-11-13 gate state (branch chore/pre-release-cleanup): the repo moved again, the pre-release cleanup is merged.
+
+Re-verification against HEAD 6f70ea9: the repo facts C1 to C4 cite were re-measured (`android_api_level_usage`, `android_sdk_setup`, `dependency_management_setup`). One value drifted and was updated in `repo-snapshot.yaml`: XML files under android/app/src 39 to 21 (no lesson text hard-codes it). Unchanged: 1 Kotlin and 1 Java file, 0 `SDK_INT`/`Build.VERSION`, 3 androidx import lines, `useAndroidX=true`, 10 `Platform.isAndroid` in 6 files, `local.properties` ignored, 8 Gradle dependency lines with the Firebase BoM, no catalog and no lockfile, 50 direct pubspec entries, 228 packages in `pubspec.lock`, no `dependency_overrides`. The branch question from the first gate resolves itself: the snapshot now follows `feature/smart-khatmas` (which contains the rename), and the six `repo:` paths pass the `data` check.
+
+Full `npm run check`: exit 0. astro check 0 errors, build, 9 content checks, Playwright 567 passed, 96 skipped (screenshots), 0 failed (load average stayed under 30, no flakes this time). Re-ran `check-all` after the snapshot edit: 9 of 9 pass.
+
+Toolchain now: kotlinc 2.3.20 on JRE 21.0.12; SDK platforms 31 to 37.0; a physical phone IS attached over wireless adb this session (identifier not recorded; not touched, no display override changed, no lab package installed); no emulator or qemu process; `~/.android/avd` holds only your `Medium_Phone` AVD.
+
+Not re-run: the lesson labs themselves (Gradle, emulator boot, catalog resolution); their recorded outputs and docs-only labels from 2026-11-13 stand. The fact-check subagent and screenshots still wait until after C46.
+
+Branch effect on the lessons: concept rows whose `repo:` paths use the 2026-11-08 rename failed the `data` check while the repo was on `v2` (6 rows) and pass again on the current branch. The rename-dependent snapshot values (`application_id`, `namespace`, `ios_bundle_id`, flavors) still describe the renamed state. Decision for you: which branch the snapshot follows.
+
+Devices: none attached all session; one scratch AVD created by the C2 fork (a first attempt died on an API error and left its emulator running; I killed it and deleted its AVD, the second attempt cleaned up after itself). Now: `adb devices` empty, no qemu or netsimd process, `~/.android/avd` holds only your `Medium_Phone` AVD. Two Gradle daemons not started by this work remain.
+
+Toolchain at session start: no physical device attached (`adb devices` empty); Android SDK at ~/Library/Android/sdk (platforms 31 to 37.0, build-tools 34 to 36, emulator, system-images present, one AVD `Medium_Phone_API_37.0`); kotlinc in ~/tools/kotlinc; `gradle` is not on PATH (labs use a Gradle download inside the scratchpad, as C12 did).
 
 ## Git baseline (use for every gate report)
 
@@ -100,7 +231,7 @@ Known gaps for the Part B close-out list (batch 2): Android lifecycle-aware Flow
 
 ## Part B, batch 1 (B1 to B6), gate report (2026-11-07)
 
-Owner answers recorded first: no rooted or jailbroken device or emulator; the attached device (41bdebfb) is not to be rooted or touched. `mobile-security/dynamic-analysis-concepts` is docs-only on both platforms (D-035).
+Owner answers recorded first: no rooted or jailbroken device or emulator; the attached device is not to be rooted or touched. `mobile-security/dynamic-analysis-concepts` is docs-only on both platforms (D-035).
 
 | Lesson | Slug | Status |
 |---|---|---|

@@ -1,0 +1,464 @@
+---
+title: "القوائم الكسولة والـ Pagers"
+description: "الأصناف LazyColumn وLazyRow وLazyVerticalGrid بجانب ListView.builder في Flutter، ومفاتيح العناصر بجانب ValueKey، والـ LazyListState بجانب ScrollController، والترويسات اللاصقة، والـ HorizontalPager بجانب PageView وكيف يتبع كلاهما اتجاه التخطيط، مع أعداد التركيب ونتائج المفاتيح واستعادة الحالة من مختبر حقيقي على محاكي بجانب نسخة Flutter مشغّلة في widget tests، وقارئ مصحف lnastaqim مثالًا جاريًا."
+kind: lesson
+goal: "تختار بين قائمة كسولة وشبكة كسولة وPager، وتشرح لماذا لا يوجد إلا العناصر الظاهرة، وتعطي كل عنصر ديناميكي مفتاحًا ثابتًا، وتحفظ موضع التمرير وتستعيده بـ LazyListState وPagerState، وتتجنب انهيار الارتفاع اللانهائي، وترسم قارئ مصحف lnastaqim على هيئة Pager من اليمين إلى اليسار."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-modifiers-layouts]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Foundation 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator at 420 dpi only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [lazy-list, list-item-key, list-scroll-state, sticky-header, nested-scroll-constraints, pager, layout-direction]
+feedsInto: [M7]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import stickyShot from '../../../../assets/lessons/compose-lists-sticky.png';
+
+## في جملة واحدة
+
+القائمة الكسولة (lazy list) هي `ListView.builder` من Flutter بإملاء مختلف: تقول كم عنصرًا لديك وكيف تعرض العنصر `i`، فتُبقي القائمة حيًّا العناصر القريبة من الشاشة فقط؛ ويؤدي `key` دور `ValueKey`، ويؤدي `LazyListState` دور `ScrollController`، ويؤدي `HorizontalPager` دور `PageView`.
+
+## لماذا وُجد، وتاريخ مختصر
+
+الـ `Column` العادي يركّب (compose) كل أبنائه مهما كثروا، فالخلاصة الطويلة المبنية به تدفع ثمن كل صف قبل أن تعرض الصف الأول. وتقول وثائق Android إن المكوّنات الكسولة تختلف عن بقية تخطيطات Compose: بدل كتلة محتوى تعطيها كتلة `LazyListScope` (لغة صغيرة مخصصة لمجال محدد، أي DSL)، ويضيف المكوّن كل عنصر "بحسب ما يحتاجه التخطيط وموضع التمرير". وتقول وثائق Flutter الشيء نفسه عن `ListView.builder`: يناسب عددًا كبيرًا أو لا نهائيًا من الأبناء لأن الـ builder لا يُستدعى إلا للأبناء الظاهرين فعلًا.
+
+والقائمة الكسولة هي أيضًا جواب Compose عن `RecyclerView`، قائمة نظام الـ Views التي تحتاج adapter وview holders (الدرس C45 يشرحها بوصفها قديمة). وتقول صفحة القوائم إن التخطيطات الكسولة تحرّك إعادة ترتيب العناصر كما يفعل `RecyclerView`، عبر الـ modifier المسمّى `animateItem`، وإنها تحتاج مفتاحًا ثابتًا لتعرف الموضع الجديد للعنصر.
+
+وللـ pager الشكل نفسه. تقول صفحة الـ pager إن `HorizontalPager` و`VerticalPager` يعملان كـ `ViewPager` في نظام الـ Views، ويأخذان كامل العرض أو الارتفاع افتراضيًا، ويقفزان صفحة واحدة في كل رمية (fling)، ويركّبان الصفحات بكسل.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (النص العربي يشرح كلًّا منها عند أول استعمال):
+- **الكسول (lazy)**: العناصر تُركَّب (وتُقاس) فقط حين يحتاجها التخطيط، أي حين تكون قرب المنطقة المرئية.
+- **مفتاح العنصر (item key)**: قيمة ثابتة وفريدة تعطيها لكل عنصر ليتبعه ما حفظه من حالة، لا موضعه.
+- **`contentType`**: وسم يقول أي العناصر متشابهة البنية، فيجوز لـ Compose إعادة استعمال تركيب بين عناصر النوع نفسه.
+- **`LazyListState`**: الكائن الذي يحمل موضع تمرير القائمة الكسولة ويتحكم فيه.
+- **الـ Pager**: قائمة عناصرها صفحات كاملة تستقر في مكانها؛ ويحمل `PagerState` الصفحة الحالية.
+
+مختبر هذا الدرس تطبيق Compose تجريبي على محاكي Android 17. كل عنصر فيه يسجّل متى يدخل التركيب ومتى يغادره، وزر يسجّل الإجماليات. والنسخة الموازية بلغة Dart تشغّل الأفكار نفسها في widget tests على سطح 411 في 800. الأرقام أدناه منسوخة من هذه التشغيلات.
+
+### 1. القائمة الكسولة ليست Column يتمرّر
+
+```kotlin title="CountLab, built and run on the emulator: 1000 rows, lazy and eager"
+LazyColumn(Modifier.weight(1f)) {
+    items(1000, key = { it }) { i -> RowItem(i) }          // lazy
+}
+Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    for (i in 0 until 1000) RowItem(i)                      // eager
+}
+```
+
+مع القائمة الكسولة كانت الإجماليات بعد الإطلاق `entered=18 left=0 alive=18`. وبعد خمس سحبات بطول نحو 1200 بكسل لكل منها صارت `entered=45 left=21 alive=24`، وكان أول صف على الشاشة `Item 26`: العناصر التي غادرت الشاشة غادرت التركيب، ودخلت عناصر جديدة. ومع الـ column المتعطش (eager) كانت `entered=1000 alive=1000`، واستغرق أول إطار نحو 15 ثانية مقابل 1.5 إلى 4.5 ثانية للقائمة الكسولة عبر التشغيلات (ملاحظة على محاكٍ يرسم بالبرمجيات، لا قياس معياري). وتقول صفحة القوائم إن أداء التمرير لا يُقاس بموثوقية إلا في نسخ release مع R8، فاعتبر التوقيتات إشارة لا رقمًا.
+
+والنسخة الموازية في Flutter تعطي الصورة نفسها مع دقيقة واحدة:
+
+| الـ widget (سطح اختبار 411 في 800) | عدد كائنات الحالة المبنية عند البدء |
+|---|---|
+| `ListView.builder`، 1000 عنصر | 22 |
+| `ListView(children: [...1000 widget جاهزة])` | 22 |
+| `SingleChildScrollView` مع `Column` من 1000 | 1000 |
+
+بعد خمس سحبات بطول 600 بكسل كان الـ builder قد بنى 85 حالة في المجموع، وأتلف 57، وأبقى 28 حيّة. الصف الثاني هو الدقيقة: `ListView(children:)` أيضًا لا يبني إلا العناصر الظاهرة، لكن كودك أنشأ مسبقًا كائنات الـ widget الألف كلها. وصفحة هذا الـ constructor في Flutter تقول ذلك بالضبط: يناسب هذا الشكل عددًا قليلًا من الأبناء لأن إنشاء القائمة يعمل عملًا لكل ابن يمكن عرضه. والرقم المهم ليس واحدًا في النظامين: في Flutter التكلفة التي تتحكم بها هي عدد الـ widgets التي ينشئها `build` عندك؛ وفي Compose تعمل الكتلة الكسولة لكل عنصر عند الحاجة، فالتكلفة التي تتحكم بها هي عدد العناصر التي تعلنها الكتلة وتركّبها.
+
+لماذا 18 لا عدد الصفوف الظاهرة فقط؟ تقول صفحة القوائم إن كل المجموعات الكسولة تستعمل نافذة تخزين مؤقت (cache window) استراتيجيةً افتراضية للجلب المسبق، فيُركَّب بضعة عناصر خلف الحافة سلفًا. والعدد الدقيق يتوقف على الشاشة وارتفاع العنصر وإصدار Compose: قسته على هذا المحاكي فقط.
+
+### 2. الكتلة DSL لا محتوى composable
+
+داخل `LazyColumn { }` لست داخل composable. أنت تستدعي `item { }` و`items(count) { i -> }` و`items(list) { x -> }` و`itemsIndexed(list)`، والـ lambdas التي تمرّرها وحدها composable. ويمكن للكتلة الواحدة أن تخلط الأنواع:
+
+```kotlin title="One LazyColumn with a header, rows and a footer (the docs' pattern, not run as shown: the lab used only items)"
+LazyColumn {
+    item { Header() }
+    items(data) { row -> RowView(row) }
+    item { Footer() }
+}
+```
+
+أما `ListView` في Flutter فتأخذ قائمة أبناء مسطّحة أو builder، فأقرب عادة هي builder واحد مع `if` على الفهرس. وهنا تعلن الأقسام استدعاءاتٍ منفصلة وتتولى القائمة حساب الفهارس.
+
+`LazyRow` هي القائمة نفسها بتخطيط أفقي. و`LazyVerticalGrid(GridCells.Adaptive(96.dp))` هي الشبكة: تقول الوثائق إن `Fixed(n)` يعطي n عمودًا، وإن `Adaptive` يسمح لك بإعطاء عرض للعنصر فيناسب أكبر عدد ممكن من الأعمدة. وشبكة الصفحة الرئيسية في المستودع `GridView.count` بثلاثة أعمدة. بنيت مختبر الشبكة لكنني لم أشغّله، فسلوكها كلام الوثائق لا كلامي. <Verify />
+
+### 3. المفاتيح: الحالة تتبع العنصر لا الموضع
+
+```kotlin title="KeysLab, built and run: three rows, tap B, then insert a row at the top"
+items(list, key = { e -> e.id }) { e -> KeyRow(e) }   // keyed
+items(list) { e -> KeyRow(e) }                         // default key: the position
+```
+
+كل صف يتذكر علم `tapped`. ضغطت `B`، ثم أضفت `N4` في الأعلى. الشاشة بعد الإدراج:
+
+- من دون مفتاح: `N4 -` و`A X` و`B -` و`C -`. بقيت العلامة في الصف الثاني الذي صار `A`؛
+- مع مفتاح: `N4 -` و`A -` و`B X` و`C -`. تبعت العلامة `B`.
+
+وهذا ما تقوله صفحة القوائم بالضبط: افتراضيًا ترتبط حالة العنصر بموضعه، فالعناصر التي تغيّر موضعها تفقد ما تذكّرته. وتضيف أن نوع المفتاح يجب أن يكون نوعًا يستطيع `Bundle` حفظه (أنواع أولية وenum وParcelable)، لأن `rememberSaveable` داخل عنصر يجب أن ينجو من إعادة الإنشاء ومن التمرير بعيدًا ثم الرجوع.
+
+والنسخة الموازية بلغة Dart تطبع القائمتين نفسيهما: مع مفاتيح `null` تكون `[N4 -, A X, B -, C -]`، ومع `ValueKey(name)` تكون `[N4 -, A -, B X, C -]`. قاعدة Flutter هي نفسها، والإملاء يختلف: `StatefulWidget` مع `ValueKey` يحتفظ بـ `State` عندما يتحرك. ويذكر المستودع `ValueKey` أو `ObjectKey` أو `UniqueKey` أو `GlobalKey` في 103 أسطر (انظر اللقطة)، لكنني قرأت ثلاثة استعمالات فقط منها، كلها لمفاتيح اختبار وصفوف بحث، فلا أستطيع القول هل لصفوف القوائم مفاتيح. <Verify />
+
+والوسيط الثاني المهم للأداء هو `contentType`. تقول صفحة القوائم إنه، منذ Compose 1.2، يتيح إعطاء كل نوع من العناصر `contentType` أن يعيد Compose استعمال التركيبات بين عناصر النوع نفسه فقط، وهذا أرخص من تركيب صف من النوع A فوق صف من النوع B. في المختبر شغّلت السحبات العشر نفسها مع `contentType` ومن دونه ولم تفصل العدّادات بينهما (89 عنصرًا دخل مقابل 93، ضمن ضجيج توقيت السحب)، فعدّاداتي لا تستطيع إظهار الفائدة. فالادعاء من الوثائق وحدها. <Verify />
+
+### 4. لا تعشّش تمريرًا بالاتجاه نفسه دون حدّ
+
+```kotlin title="NestedLab, built and run: a LazyColumn inside a vertically scrollable Column"
+Column(Modifier.verticalScroll(rememberScrollState())) {
+    Text("header")
+    LazyColumn { items(50) { Text("Item $it") } }
+}
+```
+
+انهار التطبيق عند الإطلاق. وكان في crash buffer الاستثناء `IllegalStateException: Vertically scrollable component was measured with an infinity maximum height constraints, which is disallowed.`، وتابع النص فسمّى السبب الشائع (تعشيش `LazyColumn` و`Column(Modifier.verticalScroll())`)، واقترح ترويسة بوصفها `item()` مستقلًّا، وعدّد أسبابًا أخرى مثل `ComposeView` بوزن أو `wrapContentSize(unbounded = true)`. تذكّر الدرس C11: القابل للتمرير يعطي ابنه ارتفاعًا غير محدود، والقائمة الكسولة تحتاج ارتفاعًا محدودًا لتعرف كم عنصرًا يتسع، فيصطدمان.
+
+وتعدّد صفحة القوائم الأشكال الآمنة: `LazyColumn` واحدة مع `item { }` للترويسة والتذييل؛ أو أب يتمرّر في الاتجاه الآخر؛ أو ابن بارتفاع ثابت (`Modifier.height(200.dp)`). وتحذّر أيضًا من فخّين أهدأ: عنصر ارتفاعه 0 بكسل (صورة لم تُحمَّل بعد) يجعل القائمة تركّب كل العناصر عند القياس الأول، فأعطِ العناصر قيد التحميل حجمًا افتراضيًا؛ وعدة composables داخل `item { }` واحد تُركَّب معًا، فظهور عنصر واحد منها يركّبها كلها.
+
+ولدى Flutter الجدار نفسه برسالة مختلفة. `ListView` داخل `Column` دون `Expanded` أبلغت `Vertical viewport was given unbounded height.` (14 بلاغًا في الـ widget test). والحلول الأفكار نفسها: أعطها حدًّا (`Expanded` أو `SizedBox`)، أو استعمل `shrinkWrap: true` الذي يجعل القائمة تقيس كل أبنائها فيتخلى عن الكسل. وفي المستودع `shrinkWrap: true` في 6 أسطر و`NeverScrollableScrollPhysics` في 6، وهذا شكل تلك المقايضة؛ وهل أي من تلك القوائم طويلة لم أتحقق منه. <Verify />
+
+### 5. LazyListState: قراءة موضع التمرير وضبطه
+
+```kotlin title="StateLab, built and run: hoisted state, jumps, and recreation (dark mode toggled while it ran)"
+val state = rememberLazyListState()            // saveable
+// val state = remember { LazyListState() }     // the plain twin
+Button(onClick = { scope.launch { state.scrollToItem(500) } }) { Text("jump") }
+Button(onClick = { scope.launch { state.animateScrollToItem(300) } }) { Text("animate") }
+LazyColumn(state = state) { /* ... */ }
+```
+
+قفز `scrollToItem(500)` فورًا (`firstVisibleItemIndex` صار 500). وحرّك `animateScrollToItem(300)`: مرّ الفهرس بـ `500, 493, 400, 347, 341, 300` في ذلك التشغيل. كلتاهما دالة تعليق (suspending)، فتحتاجان نطاق coroutine؛ تقول ذلك صفحة القوائم ويقوله المختبر، إذ أطلقتهما نسخة أولى من `LaunchedEffect` مفتاحه العلم نفسه الذي تعيد ضبطه، فلم ينتهِ التمرير المتحرك قط (فسّرت ذلك بأن الـ effect يُعاد تشغيله حين يتغير العلم؛ ونقل الإطلاق إلى `onClick` أصلحه).
+
+ثم بدّلت المحاكي إلى الوضع الداكن، وهو يعيد إنشاء الـ Activity (الدرس C8). النتيجة:
+
+- `rememberLazyListState()`: عادت القائمة عند الفهرس 300؛
+- `remember { LazyListState() }`: عادت القائمة عند الفهرس 0.
+
+هذا هو `remember` مقابل `rememberSaveable` من الدرس C10، لكن مع قائمة. ومثال الوثائق، إخفاء زر "اصعد إلى الأعلى"، يقرأ `firstVisibleItemIndex` عبر `derivedStateOf`. وقد عدّ المختبر إعادات تركيب القارئ في ثلاث سحبات: قراءة `firstVisibleItemIndex > 5` مباشرة أعادت تركيبه 5 مرات (بحساب التركيب الأول)، وقراءتها عبر `derivedStateOf { ... > 5 }` مرتين فقط، عند البدء وعند انقلاب الجواب. أما لأثر ليس واجهة (إرسال حدث تحليلات حين يتجاوز المستخدم العنصر الأول) فتستعمل الوثائق `snapshotFlow` داخل `LaunchedEffect`، وهذا موضوع الدرس C14.
+
+ونظيره في Flutter هو `ScrollController` (`position.pixels` و`jumpTo` و`animateTo`). وتصف وثائقه `PageStorageKey` بأنه مفتاح يحفظ حالة الـ widget في التخزين بعد التدمير ويستعيدها عند إعادة الإنشاء، ولدى `PageController` المعامل `keepPage` الذي يحفظ الصفحة الحالية بـ `PageStorage`. لم أشغّل أي استعادة في Flutter، فأيّ هذين يحفظ إزاحة التمرير بعد إعادة إنشاء الـ Activity في تطبيق Flutter حقيقي لم أتحقق منه. <Verify />
+
+### 6. الترويسات اللاصقة
+
+```kotlin title="StickyLab, built and run: five groups of ten rows, each with a header"
+LazyColumn(state = state) {
+    for (g in 0 until 5) {
+        stickyHeader(key = "h$g") { Text("Group $g", Modifier.fillMaxWidth().padding(8.dp)) }
+        items(10, key = { "g${g}_$it" }) { Text("g$g item $it", Modifier.fillMaxWidth().height(48.dp).padding(8.dp)) }
+    }
+}
+```
+
+بعد `scrollToItem(15, 20)` (الفهرس 15 هو الصف الرابع من المجموعة 1، وقد تمرّر 20 بكسل)، كانت ترويسة المجموعة 1 عند أعلى القائمة (210 بكسل) مع أن مكانها الأصلي في القائمة فوق الشاشة، وكانت ترويسة المجموعة 2 عند 1072 بكسل في طريقها إلى الأعلى لتحل محلها.
+
+<figure>
+	<img src={stickyShot.src} width={stickyShot.width} height={stickyShot.height} alt="مختبر الترويسة اللاصقة على المحاكي: النص Group 1 مرسوم فوق النص g1 item 3 في أعلى القائمة فيتداخل النصان، يليهما g1 item 4 إلى 9، ثم Group 2 وg2 item 0 إلى 4." loading="lazy" />
+	<figcaption>الترويسة مثبّتة لكن لا خلفية لها: رُسمت فوق الصف الذي تحتها (النص المتداخل في الأعلى). أعطِ الترويسة لون خلفية.</figcaption>
+</figure>
+
+ونظيرها في Flutter هو `SliverPersistentHeader(pinned: true)` داخل `CustomScrollView`، ونظيرها في SwiftUI هو `LazyVStack(pinnedViews: [.sectionHeaders])` مع ترويسة `Section`. و`CustomScrollView` الوحيد في المستودع (جدول الختمة) يستعمل `SliverFixedExtentList` مع `itemExtent`، وهي طريقة Flutter لإخبار القائمة بأن كل الصفوف بالارتفاع نفسه؛ وقوائم Compose الكسولة لا معامل لها بهذا المعنى فيما قرأت، ولم أبحث عن مكافئ. <Verify />
+
+### 7. الـ Pagers: HorizontalPager وPageView
+
+```kotlin title="PagerLab, built and run: ten pages, with a log of which pages exist"
+val pager = rememberPagerState(pageCount = { 10 })
+LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { L("currentPage=$it") } }
+HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 0) { p ->
+    DisposableEffect(Unit) { L("page $p enters"); onDispose { L("page $p leaves") } }
+    Box(Modifier.fillMaxSize()) { Text("Page $p") }
+}
+```
+
+عند البدء سُجّل `page 0 enters` فقط. وعند أول سحبة سُجّل `page 1 enters` و`page 2 enters` أولًا (تبدو الصفحة 2 مجهّزة وقت سحب الصفحة 1)، ثم `currentPage=1` و`page 0 leaves`. والسحب راجعًا أدخل الصفحة 0 وأزال الصفحتين 1 و2. ومع `beyondViewportPageCount = 1` رُكّبت الصفحتان 0 و1 عند البدء، وبعد أول سحبة دخلت الصفحتان 2 و3 والصفحة 0 ما زالت حيّة. تقول صفحة الـ pager إن الصفحات تُركَّب بكسل وإنه يمكن تحميل المزيد خارج الشاشة، لكنها تسمّي المعامل `beyondBoundsPageCount`؛ ومختبر الإصدار 1.10.0 تجمّع بالاسم `beyondViewportPageCount`، فنص الوثائق أقدم من الكود. لم أختبر هل ما زال الاسم القديم يتجمّع.
+
+وللـ `PagerState` ثلاث خصائص للصفحات بحسب الوثائق: `currentPage` (أقرب صفحة إلى موضع الالتقاط، وتتحدث فور أن تقترب الصفحة بما يكفي)، و`settledPage` (لا تتغير إلا بعد أن يتوقف التمرير والحركة)، و`targetPage` (الوجهة التي يسير إليها التمرير). ونظيره `PageController` في Flutter (`page` و`jumpToPage` و`animateToPage`) مع `onPageChanged` للحدث.
+
+### 8. الاتجاه: القوائم والـ pagers تتبع اتجاه التخطيط
+
+شغّل المختبر الـ pager بأربع طرق وسجّل أي صفحة صارت حالية بعد سحبة بإصبع يتحرك من اليمين إلى اليسار (x من 900 إلى 200) وسحبة بإصبع يتحرك من اليسار إلى اليمين:
+
+| التشغيل | الإصبع من اليمين إلى اليسار | الإصبع من اليسار إلى اليمين |
+|---|---|---|
+| من اليسار إلى اليمين (الافتراضي) | الصفحة 1 | الصفحة 0 (رجوع) |
+| `LayoutDirection.Rtl` مفروضًا | تبقى الصفحة 0 | الصفحة 1 |
+| لغة التطبيق العربية الحقيقية دون فرض شيء | تبقى الصفحة 0 | الصفحة 1 |
+| `reverseLayout = true` مع اتجاه من اليسار إلى اليمين | تبقى الصفحة 0 | الصفحة 1 |
+
+فتطبيق عربي يحصل على pager يتقدم حين يتحرك الإصبع من اليسار إلى اليمين دون أي كود، وأعطت اللغة الحقيقية والاتجاه المفروض الجواب نفسه. والنسخة الموازية في Flutter، مشغّلة في widget tests، وافقت في الصفوف الثلاثة التي لها (الافتراضي و`Directionality(rtl)` و`reverse: true`) وأضافت حالة رابعة: `Directionality(rtl)` مع `reverse: true` يلغي أحدهما الآخر (الإصبع من اليمين إلى اليسار أعطى الصفحة 1 ثم رجع إلى 0 كالافتراضي). وهذه الحالة هي بالضبط ما يفعله قارئ مصحف lnastaqim كما تصفه اللقطة أدناه.
+
+### 9. قارئ المصحف مرسومًا على هيئة pager
+
+قارئ Flutter هو `PageView.custom` واحد على 604 صفحات، مع `reverse: true`، داخل `Directionality` مفروض عليه RTL، ويُحسب رقم الصفحة بوصفه 604 ناقص الفهرس. يقول تعليق الكود إن جذر التطبيق يبقى من اليسار إلى اليمين حتى مجموعة تغييرات لاحقة، فيفرض القارئ RTL بنفسه ليضع الصفحة 1 على اليمين وتاليتها على اليسار. وفي تطبيق Compose أصلي يكون اتجاه تخطيطه من اليمين إلى اليسار أصلًا (الدرس C17)، فإن `HorizontalPager(pageCount = { 604 })` سيضع الصفحة 0 على اليمين ويتقدم عند سحبة من اليسار إلى اليمين، بحسب الجدول أعلاه، فلا يحتاج الرسم إلى `reverseLayout` ولا إلى حساب 604 ناقص الفهرس: `page = index + 1`. هذه قراءتي للجدول وللكود، لا شيء بنيته: شاشة المصحف لم تُكتب، ولم يُشغَّل في Compose pager تحت اتجاه مفروض داخل تطبيق LTR. <Verify />
+
+وهناك فكرتان أخريان تنتقلان من المستودع. القارئ يسجّل الصفحة في `onPageChanged`، ولا يحمّل خطوط الصفحات المحيطة إلا حين ينتهي التمرير (مستمع `ScrollEndNotification`، حتى لا يتعطل تحميل الخط سحبة ما زالت تتحرك كما يقول تعليقه). ونظير "حين ينتهي التمرير" في Compose هو، بحسب قراءتي لوثائق الـ pager، `settledPage` لا `currentPage`؛ ولم أختبره. <Verify /> أما Paging 3، المكتبة التي تحمّل قائمة طويلة من الشبكة أو قاعدة البيانات على دفعات، فتتصل بـ `LazyColumn` عبر `collectAsLazyPagingItems()`؛ لا يغطيها هذا الدرس ولم أبنِها. <Verify />
+
+## شاهده
+
+<Mermaid
+	caption="ما تبقيه القائمة الكسولة في التركيب. العناصر الظاهرة مركّبة، وبضعة عناصر خلف الحافة مجهّزة، والباقي غير موجود. عند التمرير تغادر العناصر من جهة وتدخل من الجهة الأخرى."
+	chart={`flowchart LR
+    A[Items 0 to 999 declared by items] --> B[Layout asks: which fit the viewport?]
+    B --> C[Compose visible items]
+    B --> D[Prefetch a few beyond the edge]
+    C --> E[Scroll]
+    D --> E
+    E --> F[Items that left are disposed or reused]
+    E --> G[New items enter]
+    F --> B
+    G --> B`}
+/>
+
+<Mermaid
+	caption="الموضع أو المفتاح هوية للعنصر. الحالة المتذكَّرة تنتمي إلى الهوية: مع الموضع هوية، يحرّك الإدراج في الأعلى الحالة إلى العنصر الخطأ؛ ومع المعرّف تسافر مع عنصرها."
+	chart={`flowchart TB
+    subgraph Position
+      P1[slot 0 holds state of A] --> P2[insert N at the top]
+      P2 --> P3[slot 0 is now N, slot 1 is A and holds B's state]
+    end
+    subgraph Key
+      K1[key A holds state of A] --> K2[insert N at the top]
+      K2 --> K3[key N is new, key A and key B keep their state]
+    end`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['lazy-list', 'list-item-key', 'list-scroll-state', 'sticky-header', 'nested-scroll-constraints', 'pager', 'layout-direction']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): the Dart twins"
+ListView.builder(itemCount: 1000, itemBuilder: (c, i) => Cell(i))   // 22 states built at start
+ListView(children: [for (var i = 0; i < 1000; i++) Cell(i)])        // 22 states, but 1000 widgets constructed
+ListView(children: [for (final n in names) Tick(n, key: ValueKey(n))])  // state follows the key
+PageView.builder(controller: c, reverse: true, itemCount: 10, itemBuilder: ...)
+Directionality(textDirection: TextDirection.rtl, child: pageView)   // rtl + reverse cancel
+```
+
+الكسل هنا على مستوى العناصر (elements): الـ widgets في قائمة `children:` موجودة، لكن الظاهرة منها فقط تأخذ `State`. والمفاتيح كائنات تضعها على الـ widget. والاتجاه widget (`Directionality`) يمكنك فرضه محليًّا، وهذا ما يفعله مصحف المستودع.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the same ideas in Compose"
+LazyColumn(state = rememberLazyListState()) {
+    stickyHeader(key = "h$g") { Header(g) }
+    items(list, key = { it.id }, contentType = { it.kind }) { RowFor(it) }
+}
+val pager = rememberPagerState(pageCount = { 10 })
+HorizontalPager(pager, beyondViewportPageCount = 1, reverseLayout = false) { page -> Page(page) }
+```
+
+كتلة نطاق واحدة لكل قائمة، و`key` و`contentType` على `items`، والحالة مرفوعة إلى `rememberLazyListState` أو `rememberPagerState`، والاتجاه مأخوذ من اتجاه تخطيط التركيب.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+ScrollView { LazyVStack { ForEach(entries) { TickRow(entry: $0) } } }       // Identifiable: the id is the key
+LazyVStack(pinnedViews: [.sectionHeaders]) { Section { rows } header: { Text("Group") } }
+ScrollViewReader { proxy in /* proxy.scrollTo(500, anchor: .top) */ }
+TabView(selection: $page) { /* pages */ }.tabViewStyle(.page(indexDisplayMode: .never))
+ScrollView(.horizontal) { LazyHStack(spacing: 0) { /* pages */ }.scrollTargetLayout() }
+    .scrollTargetBehavior(.paging)
+```
+
+تقول صفحات Apple إن `LazyVStack` لا ينشئ العناصر حتى يحتاج رسمها، وإن `ForEach` يحتاج عناصر `Identifiable` أو مسار `id`، وإن `PageTabViewStyle` و`pinnedViews` من iOS 14 بينما `scrollTargetBehavior` و`scrollPosition(id:)` من iOS 17. لم أشغّل هذا الملف، فلم أتحقق كم صفًّا ينشئ `LazyVStack`، ولا هل تتبع حالته المعرّف بعد الإدراج، ولا كيف يستعيد `ScrollViewReader` الموضع بعد إعادة الإنشاء، ولا كيف تنعكس الـ pagers من اليمين إلى اليسار. <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="الـ Column المتعطش داخل verticalScroll يركّب كل شيء">
+`Column(Modifier.verticalScroll(...))` على 1000 عنصر ركّب الألف كلها (`alive=1000`) واستغرق نحو 15 ثانية لأول إطار في المختبر؛ وكان في القائمة الكسولة 18 حيًّا. هو `SingleChildScrollView` مع `Column` في Flutter، الذي بنى 1000 حالة في النسخة الموازية بـ Dart. استعمل قائمة كسولة لكل ما هو طويل أو مجهول الطول.
+</Callout>
+
+<Callout type="pitfall" title="لا مفتاح يعني حالة مربوطة بالموضع">
+الإدراج في الأعلى نقل علامة الضغط من `B` إلى `A` في Compose وFlutter كليهما. أعطِ كل عنصر قد تتغير قائمته مفتاحًا ثابتًا وفريدًا. وفي Compose يجب أن يكون نوعًا يستطيع `Bundle` حفظه.
+</Callout>
+
+<Callout type="pitfall" title="LazyColumn داخل Column بـ verticalScroll ينهار عند الإطلاق">
+نص الاستثناء في crash buffer يقول كل شيء، ويسمّي الحل: ضع الترويسة داخل الـ `LazyColumn` بوصفها `item { }`. ونظيره في Flutter هو `Vertical viewport was given unbounded height`.
+</Callout>
+
+<Callout type="gotcha" title="الـ remember يفقد موضع التمرير، والـ rememberLazyListState يحفظه">
+بعد إعادة الإنشاء بسبب الوضع الداكن عادت الحالة القابلة للحفظ عند العنصر 300، وعاد `remember { LazyListState() }` عند العنصر 0. الـ `rememberLazyListState()` هو الافتراضي؛ لا تستبدل به `remember` عاديًا إلا إن أردت التصفير.
+</Callout>
+
+<Callout type="tip" title="اقرأ موضع التمرير عبر derivedStateOf">
+قراءة `firstVisibleItemIndex > 5` مباشرة أعادت تركيب القارئ 5 مرات في ثلاث سحبات؛ وعبر `derivedStateOf` كانت مرتين. أما لحدث لا لواجهة فاستعمل `snapshotFlow` في `LaunchedEffect`.
+</Callout>
+
+<Callout type="pitfall" title="الترويسة اللاصقة تحتاج خلفية">
+في المختبر رُسمت الترويسة المثبّتة فوق الصف الذي تحتها (انظر الصورة). أعطها لون خلفية.
+</Callout>
+
+<Callout type="gotcha" title="تحت RTL يتقلب الـ pager وحده، وRTL المفروض في Flutter مع reverse يلغي أحدهما الآخر">
+في Compose حرّك اتجاه من اليمين إلى اليسار، مفروضٌ أو حقيقي، الـ pager للأمام عند سحبة من اليسار إلى اليمين دون كود في الـ pager. وفي Flutter يتصرف `Directionality(rtl)` مع `reverse: true` معًا كالافتراضي من اليسار إلى اليمين؛ وعليه يعتمد قارئ المصحف في المستودع، ولهذا لا ينبغي لإعادة كتابة أصلية أن تنسخ المفتاحين.
+</Callout>
+
+<Callout type="verify" title="ما لم يُتحقق منه في هذا الدرس">
+ما يمنحه `contentType` (لم تُظهره عدّاداتي)؛ والشبكة الكسولة التي بنيتها ولم أشغّلها؛ وهل لصفوف قوائم المستودع مفاتيح، وهل قوائم `shrinkWrap` فيه طويلة؛ واستعادة التمرير في Flutter بـ `PageStorageKey` أو `keepPage` عند إعادة إنشاء حقيقية؛ وpager في Compose تحت اتجاه مفروض داخل تطبيق LTR؛ واسم معامل الـ pager القديم `beyondBoundsPageCount`؛ ومكافئ `itemExtent` في `LazyColumn`؛ وPaging 3؛ وكل سلوك في SwiftUI (الملف جرى فحص أنواعه فقط)؛ والتوقيتات (محاكٍ برمجي، تشغيل واحد لكل منها)؛ وإصدارات Compose وFlutter وAndroid غير المذكورة في `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['list_and_pager_usage', 'layout_widget_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. عُدّ العادات بنفسك (`grep -rF 'ListView.separated' lib | wc -l`، ثم `ListView.builder` و`PageView` و`shrinkWrap: true`) وافتح `moshaf_view.dart` عند `PageView.custom`. وللنسخ الموازية، في مجلد تجريبي خارج المستودع، شغّل `flutter create --empty --platforms=android c13flutter`، واكتب widget tests تعرض `ListView.builder` و`SingleChildScrollView` مع `Column` من 1000 `StatefulWidget` تعدّ `initState` و`dispose`، و`PageView` تحت `Directionality` و`reverse`، ثم شغّل `flutter test`.
+
+**Android**: استعمل مشروع Compose التجريبي (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف عدّادًا: composable يفعل `DisposableEffect(Unit) { entered++; onDispose { left++ } }`، وزر "report" يسجّل الإجماليات، و`MainActivity` واحدًا يختار تجربة من extra في الـ intent (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp count`). أبقِ المحتوى داخل المنطقة الآمنة (`safeDrawingPadding()`) وإلا وقعت نقرات الأزرار العلوية تحت شريط الحالة.
+2. ابنِ بـ `gradle :app:assembleDebug`، وثبّت بـ `adb -s emulator-5554 install -r`، ثم `adb -s emulator-5554 logcat -c`، وابدأ تجربة، وانتظر أول سطر سجل، ثم قُدها بـ `adb -s emulator-5554 shell input swipe 540 1800 540 600 150` واقرأ `logcat -d -s <tag>:I`. اعثر على مواضع الأزرار في `uiautomator dump` وانقرها بـ `input tap`.
+3. لإعادة الإنشاء: `adb -s emulator-5554 shell cmd uimode night yes`، ثم `night no` بعدها، واقرأ السجل.
+4. للانهيار: شغّل تجربة التعشيش واقرأ `adb logcat -d -b crash`.
+5. لـ RTL: افرض `LayoutDirection.Rtl`، أو اضبط لغة التطبيق (`adb shell cmd locale set-app-locales <pkg> --user 0 --locales ar`، والـ manifest فيه `android:supportsRtl="true"`)، ثم امسحها بـ `--locales ""` واقرأها للتأكد.
+6. إن اسودّت الشاشة والتطبيق يعمل ولم تفعل النقرات شيئًا، فإن رسم المحاكي عالق (حدث مرة في هذا المختبر)؛ أعد تشغيل المحاكي بدل الوثوق بالسجلات.
+7. أعد الوضع الداكن إلى حاله، وألغِ تثبيت حزمة المختبر، وتحقق أن `adb shell pm list packages <pkg>` فارغ، وأغلق المحاكي وتحقق أنه لا توجد عملية `qemu`. استعمل `-s emulator-5554` في كل أمر حتى لا يُمَسّ هاتف حقيقي أبدًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ النسخة الموازية في SwiftUI وقل أي view يؤدي دور المفتاح وأيها يؤدي دور الترويسة اللاصقة.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع ما يبقى حيًّا">
+`LazyColumn` من 1000 صف بارتفاع 48 dp يتسع نحو 17 صفًّا على الشاشة. دون تشغيل أي شيء، قل: (a) كم صفًّا تقريبًا في التركيب عند البدء، (b) كم لنفس البيانات في `Column(Modifier.verticalScroll())`، (c) ماذا يحدث لـ `remember { mutableStateOf(false) }` في صف حين يخرج من النظر ثم تعود إليه، (d) ما الذي يتغير إن أضفت `key`.
+
+<Criteria>
+- (a) نحو الصفوف الظاهرة وبضعة صفوف مجهّزة مسبقًا، لا 1000 ولا عدد الظاهر بالضبط (كان في المختبر 18 لنحو 17 ظاهرًا).
+- (b) الألف كلها.
+- (c) قلت إن قيمة `remember` العادية تُنشأ من جديد حين يدخل الصف التركيب، وإن `rememberSaveable` جواب الوثائق للنجاة من التمرير بعيدًا ثم الرجوع؛ وقلت ما قرأته وما شغّلته.
+- (d) تتبع الحالة المفتاح حين تتغير القائمة، ويجب أن يكون المفتاح نوعًا يستطيع Bundle حفظه.
+</Criteria>
+
+<Hint>اسأل من يملك العنصر بعدما يتمرّر بعيدًا: التركيب، أم لا أحد.</Hint>
+
+<Solution>
+(a) نحو 18 (المختبر، محاكٍ واحد)؛ (b) 1000؛ (c) في المختبر شغّل `remember { counter++ }` مرة لكل عنصر دخل (45 مُنشأة لـ 45 داخلًا)، فالقيم المتذكَّرة تُصنع من جديد عند كل دخول؛ وتسمّي الوثائق `rememberSaveable` لاستعادة الحالة عند التمرير بعيدًا ثم الرجوع. لم أتمرّر إلا إلى الأمام، فحالة الرجوع ادعاء الوثائق. (d) مع المفتاح تتبع الحالة العنصر حين يُعاد ترتيب القائمة أو يُدرج شيء فوقه (المختبر: بقيت العلامة على B).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج خلل المفتاح وفرق الاستعادة">
+في مشروعك التجريبي أعد إنتاج نتيجتين على محاكٍ: (1) اضغط الصف الثاني من ثلاثة صفوف، بمفتاح وبدونه، وأدرج صفًّا في الأعلى، وانظر أين تقع العلامة في الحالتين؛ (2) مرّر قائمة إلى العنصر 300، وبدّل الوضع الداكن، وقارن `rememberLazyListState()` بـ `remember { LazyListState() }`. أعد كل ما غيّرته.
+
+<Criteria>
+- يُظهر سجلك أو تفريغ شاشتك العلامة على `A` من دون مفتاح وعلى `B` مع مفتاح.
+- سجّلت `firstVisibleItemIndex` بعد إعادة الإنشاء: 300 للحالة القابلة للحفظ و0 للعادية.
+- استعملت التمرير المتحرك من نطاق coroutine لا من `LaunchedEffect` يلغي نفسه، وقلت ما يحدث خلاف ذلك.
+- أعدت الوضع الداكن، وألغيت تثبيت حزمة المختبر، وأغلقت المحاكي، وتحققت أنه لا توجد عملية `qemu`.
+</Criteria>
+
+<Hint>أطلق التمرير من `onClick` الزر بـ `rememberCoroutineScope()`.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: من دون مفتاح `N4 -, A X, B -, C -`، ومع مفتاح `N4 -, A -, B X, C -`؛ وبعد `scrollToItem(500)` و`animateScrollToItem(300)` عادت القائمة القابلة للحفظ عند 300 والعادية عند 0. جهاز آخر أو مسافة سحب مختلفة يغيّران الفهارس الوسيطة لا النهايات.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ارسم قارئ المصحف على هيئة pager">
+على الورق، صمّم تقليب صفحات شاشة المصحف الأصلية في lnastaqim: أي pager، وكم صفحة، وكيف يُحوَّل فهرس الصفحة إلى صفحة مصحف، وأي حالة تُرفع، وما الذي يُحفظ عبر موت العملية، ومتى تُسجَّل الصفحة، وماذا تفعل بشأن فرض الاتجاه. وقل أي العبارات شغّلتها وأيها من الوثائق أو من قراءة المستودع.
+
+<Criteria>
+- اخترت pager أفقيًا بـ 604 صفحات وهوية ثابتة أو مفتاحًا للصفحة، وقلت هل يلزم `reverseLayout` في تطبيق RTL (المختبر يقول لا؛ والاتجاه المفروض داخل تطبيق LTR غير متحقَّق منه).
+- حوّلت الفهرس إلى رقم صفحة (`index + 1` في تطبيق أصلي RTL) ووصفت كيف يفعل كود Flutter ذلك (604 ناقص الفهرس).
+- رفعت `PagerState`، وحفظت الصفحة الحالية بـ `rememberSaveable` أو saved-state handle (الدرس C8)، وسمّيت ما يحدث عند إعادة الإنشاء.
+- راقبت تغيّر الصفحات بـ `snapshotFlow` على `settledPage` لا `currentPage`، وشرحت السبب لتحميل الخطوط وتسجيل الصفحة.
+- وسمت ما لم تتحقق منه.
+</Criteria>
+
+<Hint>اقرأ `moshaf_view.dart` عند `PageView.custom` وتعليق `Directionality` أولًا، ثم قرّر ما يعطيه اتجاه تخطيط التطبيق الأصلي أصلًا.</Hint>
+
+<Solution>
+لا جواب واحد. رسم سليم (لم يُجمَّع): `HorizontalPager(rememberPagerState(initialPage = saved) { 604 })`، و`key = { it }`، ومحتوى الصفحة عنصر يحمّل خط صفحته حين يصل إليه `settledPage`؛ و`pageIndex + 1` رقمًا لصفحة المصحف؛ و`rememberSaveable` للصفحة الأخيرة مع تخزين التطبيق نفسه للاستئناف؛ و`LaunchedEffect` يجمع `snapshotFlow { pager.settledPage }` لتسجيل تقدّم القراءة. ضع علامة غير متحقَّق منه على: سلوك RTL لـ pager داخل مضيف LTR، وتوقيت تحميل خط الصفحة، وأي قياس لأداء 604 صفحة.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Column(Modifier.verticalScroll()) يحمل 1000 عنصر وLazyColumn تحمل الألف نفسها. في المختبر، كم عنصرًا كان حيًّا عند البدء؟"
+	options={['1000 و1000', '1000 و18', '18 و18', '18 و1000']}
+	answer={1}
+	explain="ركّب الـ column المتعطش كلها، والقائمة الكسولة الظاهر وبضعة عناصر مجهّزة فقط؛ وبنى SingleChildScrollView مع Column في Flutter 1000 حالة مقابل 22 لـ ListView.builder."
+/>
+<Question
+	id="q2"
+	prompt="تضغط الصف B ثم تدرج صفًّا جديدًا في الأعلى. من دون مفتاح، أين تستقر علامة الضغط؟"
+	options={['على B', 'على A، الصف الثاني الجديد', 'على الصف الجديد', 'تختفي']}
+	answer={1}
+	explain="من دون مفتاح تكون الهوية هي الموضع، فتبقى حالة الخانة 1 في الخانة 1؛ ومع مفتاح تبعت B، في Compose وفي Flutter سواء."
+/>
+<Question
+	id="q3"
+	prompt="ماذا فعلت LazyColumn داخل Column(Modifier.verticalScroll()) في المختبر؟"
+	options={['عرضت العنصر الأول فقط', 'تمرّرت بضعف السرعة', 'رمت IllegalStateException عن أقصى ارتفاع لا نهائي', 'ركّبت كل العناصر وعملت']}
+	answer={2}
+	explain="كان في crash buffer نص الاستثناء، الذي يسمّي هذا التعشيش السبب المعتاد ويقترح ترويسة item داخل LazyColumn."
+/>
+<Question
+	id="q4"
+	prompt="بعد التمرير إلى العنصر 300 وتبديل الوضع الداكن، أي حالة أعادت القائمة عند العنصر 300؟"
+	options={['remember { LazyListState() }', 'rememberLazyListState()', 'كلتاهما', 'لا واحدة منهما']}
+	answer={1}
+	explain="عادت الحالة القابلة للحفظ الافتراضية عند 300؛ وبدأ remember العادي من جديد عند 0، كما في remember مقابل rememberSaveable في الدرس C10."
+/>
+<Question
+	id="q5"
+	prompt="لماذا أعادت قراءة firstVisibleItemIndex عبر derivedStateOf تركيب القارئ مرات أقل؟"
+	options={['تعمل على خيط خلفي', 'لا تعيد التركيب إلا حين يتغير الجواب المشتق', 'تخزّن القائمة', 'تتخطى التركيب الأول']}
+	answer={1}
+	explain="لم يتغير القارئ إلا حين عبر firstVisibleItemIndex الرقم 5: تركيبان مقابل 5 للقراءة المباشرة في ثلاث سحبات."
+/>
+<Question
+	id="q6"
+	prompt="تحت لغة تطبيق عربية حقيقية ودون كود في الـ pager، أي سحبة قدّمت HorizontalPager للأمام؟"
+	options={['الإصبع من اليمين إلى اليسار', 'الإصبع من اليسار إلى اليمين', 'كلتاهما', 'لا واحدة منهما']}
+	answer={1}
+	explain="في المختبر بقيت الصفحة 0 عند السحب من اليمين إلى اليسار، وانتقلت إلى الصفحة 1 عند السحب من اليسار إلى اليمين، وهي النتيجة نفسها لـ LayoutDirection.Rtl المفروض."
+/>
+<Question
+	id="q7"
+	prompt="في قارئ Flutter، ماذا يفعل Directionality(rtl) وreverse: true معًا؟"
+	options={['يضاعفان القلب', 'يلغي أحدهما الآخر، فتتصرف السحبات كالاتجاه من اليسار إلى اليمين', 'يرميان خطأ', 'يعطّلان التقليب']}
+	answer={1}
+	explain="أعطى الـ widget test الصفحة 1 بعد سحبة من اليمين إلى اليسار كالافتراضي؛ ولهذا يحسب المستودع رقم الصفحة 604 ناقص الفهرس."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Lists and grids (Android)](https://developer.android.com/develop/ui/compose/lists)
+- [Pager in Compose (Android)](https://developer.android.com/develop/ui/compose/layouts/pager)
+- [ListView.builder (Flutter)](https://api.flutter.dev/flutter/widgets/ListView/ListView.builder.html)
+- [ListView (Flutter)](https://api.flutter.dev/flutter/widgets/ListView-class.html)
+- [PageView (Flutter)](https://api.flutter.dev/flutter/widgets/PageView-class.html)
+- [PageController (Flutter)](https://api.flutter.dev/flutter/widgets/PageController-class.html)
+- [PageStorageKey (Flutter)](https://api.flutter.dev/flutter/widgets/PageStorageKey-class.html)
+- [ValueKey (Flutter)](https://api.flutter.dev/flutter/foundation/ValueKey-class.html)
+- [SliverPersistentHeader (Flutter)](https://api.flutter.dev/flutter/widgets/SliverPersistentHeader-class.html)
+- [LazyVStack (Apple)](https://developer.apple.com/documentation/swiftui/lazyvstack)
+- [ForEach (Apple)](https://developer.apple.com/documentation/swiftui/foreach)
+- [ScrollViewReader (Apple)](https://developer.apple.com/documentation/swiftui/scrollviewreader)
+- [PageTabViewStyle (Apple)](https://developer.apple.com/documentation/swiftui/pagetabviewstyle)
+- [PinnedScrollableViews (Apple)](https://developer.apple.com/documentation/swiftui/pinnedscrollableviews)
+
+## يغذّي
+
+<FeedsInto>
+في **M7**، أي مرحلة قارئ المصحف، الشاشة كلها pager من 604 صفحات. قرّر أربع عادات من اليوم الأول: أبقِ حالة الـ pager مرفوعة ومحفوظة، وأعطِ كل صفحة هوية ثابتة، وراقب الصفحة المستقرة (لا الحالية) لتحميل الخطوط وتقدّم القراءة، ودع اتجاه التخطيط يقلب الـ pager بدل نسخ مفتاحي كود Flutter. الدرسان C14 (التأثيرات الجانبية) وC18 (ViewModel) يقدّمان الـ effect وحامل الحالة لهذه الشاشة.
+</FeedsInto>

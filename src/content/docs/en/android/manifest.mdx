@@ -1,0 +1,464 @@
+---
+title: "The Manifest"
+description: "AndroidManifest.xml as the app's declaration to the system: identity, components, intent filters, exported, permissions, features, queries, and how Gradle merges the manifests of your app, build types and libraries into one, shown with a real scratch build, real merge errors and lnastaqim's own manifest, compared with Flutter's android folder and iOS Info.plist."
+kind: lesson
+goal: "Read any AndroidManifest.xml and say what each element tells the system, tell the namespace, applicationId and manifest package apart, explain why a component with an intent filter needs android:exported, and open the merged manifest to see what libraries and build types added, then fix a merge conflict with the right tools marker."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/project-anatomy]
+status: stable
+appliesTo:
+  flutter: "3.29+ (only the repo's android manifests were read; no Flutter command was run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36; the lab merged manifests offline in a scratch project (an app module plus a library module) with processDebugMainManifest and processReleaseMainManifest. No app was installed or launched, and Android Studio's Merged Manifest tab was not run"
+  ios: "Info.plist keys read from the repo's ios folder by name; one Swift file type-checked with Swift 6.2.4 and run as a command-line tool. Xcode was not run"
+verified_on: 2026-11-16
+concepts: [app-manifest, manifest-merge, exported-component, package-visibility, app-identity]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+The manifest is the sign-in desk of a building: before the system lets any of your code run, it reads this one file to learn who you are, which doors (components) other people may knock on, what you want to touch (permissions, hardware) and which other apps you want to see.
+
+## Why it exists, and a short history
+
+In Flutter you start at `main()` and your Dart code decides everything. Android does not work like that: the system starts your app's pieces, not you. When the user taps an icon, when a link opens, when a notification fires, when the phone boots, the system has to find the right piece of your app without running any of your code first. So your app hands the system a declaration file at install time, and the system answers every later question from it.
+
+The Android Developers manifest overview puts it this way: the file "describes essential information about your app to the Android build tools, the Android operating system, and Google Play", and it must declare the components, the permissions and the hardware and software features the app needs. If you subclass a component and do not declare it, "the system can't start it".
+
+Flutter apps still have this file. The `android/app/src/main/AndroidManifest.xml` in lnastaqim is a normal Android manifest, and the Flutter engine runs inside one activity it declares. On iOS the nearest file is `Info.plist` plus the entitlements file, but there is no single file that lists every component.
+
+<Callout type="verify" title="No dates in this lesson">
+No page opened for this lesson dates when the manifest, `android:exported` or package-visibility filtering were introduced, so none is claimed. The Android 12 and Android 11 behaviour is cited below only as the documentation states it. <Verify />
+</Callout>
+
+## Step by step
+
+### 1. The smallest useful manifest, built for real
+
+The lab is the scratch project from lesson C5 (never your repo), now with a second module. Its app manifest has one `<application>` and one launcher activity:
+
+```xml title="app/src/main/AndroidManifest.xml (scratch project)"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+
+Read it as three statements: the app has a label and an icon (both resources from C5), it has one activity, and that activity answers the `MAIN` action in the `LAUNCHER` category, which is how the launcher knows to draw an icon for it.
+
+Look at `android:name=".MainActivity"`. The documentation says that when the first character is a period, "the app's namespace, from the module-level build.gradle file's namespace property, is prefixed to the name". The lab's merged manifest (step 7) printed the result:
+
+```xml title="Real output: the merged manifest, same activity"
+<activity
+    android:name="dev.example.anatomy.MainActivity"
+    android:exported="true" >
+```
+
+The source file keeps the short form; the file the system receives has the full class name. Flutter parallel: a `MaterialApp(home: ...)` names a Dart class that your code builds. Here the manifest names a Kotlin class by string, and the system builds it by reflection-like lookup, which is why a typo is a crash at launch time, not a compile error. That last sentence is my reading of how a string name behaves; the documentation page only says the name must resolve. <Verify />
+
+### 2. Three names for "the package"
+
+An Android app has up to three ids, and the manifest is the place people mix them up:
+
+- `namespace` in `build.gradle.kts`: the Kotlin package of generated code such as `R` (lesson C5), and the prefix for `.MainActivity`.
+- `applicationId` in `build.gradle.kts`: the id of the installed app, which stores and the system use. A flavor or build type can change it.
+- `package` in the manifest: in the old days written by hand in the source file. The source manifest above has no `package` attribute at all.
+
+The lab added `applicationIdSuffix = ".debug"` to the debug build type, then merged both variants. The merged files printed:
+
+```text title="Real output: the package attribute of each merged manifest"
+debug   : package="dev.example.anatomy.debug"
+release : package="dev.example.anatomy"
+```
+
+So the merged manifest's `package` is the application id, and the `R` class stayed in the namespace (C5's `javap` run). The manifest-element page says the `package` value in the APK's manifest "represents your" app's unique package name; the lab shows where Gradle writes it. lnastaqim has a `nastaqim_dev` flavor with its own application id, which is why its dev and prod builds can sit on one phone. In the repo's own build output the prod merged manifest has `package="com.islamic.nastaqim"`.
+
+Flutter parallel: Flutter's `flavor` flag selects these Gradle values; Dart never sees them. iOS parallel: `CFBundleIdentifier` in `Info.plist` plays the id role, filled from the target's build settings.
+
+### 3. Components: the four kinds of door
+
+Each component class you write needs an element in `<application>`:
+
+- `<activity>`: a screen the user can be in.
+- `<service>`: work without a screen.
+- `<receiver>`: reacts to a broadcast (boot completed, alarm, media button).
+- `<provider>`: shares data between apps.
+
+Lesson C7 takes them one by one. For now, the point is that the manifest is a list of doors. The lab's library module declares a `SyncService`; it appears in the app's merged manifest without the app writing a line (step 7). In lnastaqim the source manifest has one activity, one service and four receivers; the owner's existing merged build output (not rebuilt for this lesson) has 5 activities, 12 services, 17 receivers and 3 providers, because the plugins bring their own. Counts drift; the point is the ratio.
+
+An `<intent-filter>` inside a component says "I can be started by this kind of message". The `MAIN`/`LAUNCHER` pair above is one. lnastaqim's activity has a second filter with the `VIEW` action, the `BROWSABLE` category and a custom scheme and host, which is how a `qr://` link can open the app. What intents are and how the system matches them is C7's lesson, and deep links are C39.
+
+### 4. `android:exported`: who may knock
+
+`android:exported` says whether other apps can start the component. The activity page: with `true`, the activity "is accessible to any app, and is launchable by its exact class name"; with `false`, only the same app, apps with the same user ID, or privileged system components can launch it. The Android 12 behaviour-changes page adds the rule: if your app targets Android 12 or higher and a component has an intent filter, you must declare `android:exported` explicitly, and for a component with the `LAUNCHER` category it must be `true`. In most other cases the page says to set it to `false`.
+
+The lab provoked the error. I added a second activity with a `SEND` intent filter and no `exported` value, and ran `processDebugMainManifest`:
+
+```text title="Real output: a component with an intent filter and no exported value"
+> Manifest merger failed : android:exported needs to be explicitly specified for element
+  <activity#dev.example.anatomy.ShareActivity>. Apps targeting Android 12 and higher are required
+  to specify an explicit value for `android:exported` when the corresponding component has an
+  intent filter defined.
+```
+
+The build stops before any code compiles. Adding `android:exported="false"` fixed it (the next lab step ran past this point). Which value is right is a security decision: exported components are doors for other apps, so export only what must be reachable. lnastaqim exports its launcher activity (required), and two audio plugin components (a media service and a media-button receiver, each with an intent filter); its three notification receivers are `false`. Why the audio plugin needs its service exported was not checked. <Verify />
+
+Flutter parallel: you never write this for your Dart screens, because one activity hosts them all. iOS parallel: there is no per-component switch; what other apps can open is decided by the URL schemes, universal links and extensions you declare.
+
+### 5. Permissions and features
+
+`<uses-permission>` declares what the app may ask for. The overview says that "no matter which Android version your app supports, you must declare all permission requests" in the manifest, even though from Android 6.0 the user approves some at run time (lesson A14 covered the two halves: declare in the manifest, ask in code).
+
+`<uses-feature>` declares hardware or software the app uses, and "Google Play Store doesn't let users install your app on devices that don't provide the features or system version that your app requires". The `android:required` attribute decides whether the missing feature blocks installation. A trap from the feature page: asking for the `CAMERA` permission implies a required back camera for Play's filtering unless you declare the `android.hardware.camera` feature with `required="false"`. lnastaqim declares exactly that, with a comment saying phones without a back camera must still install.
+
+The scratch library asked for `CAMERA` and `RECORD_AUDIO` and declared the camera feature as `required="true"`. The app's merged debug manifest, with the app's own manifest not mentioning any of them:
+
+```xml title="Real output: what the library added to the app (debug variant)"
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+<uses-feature android:name="android.hardware.camera" android:required="true" />
+```
+
+`INTERNET` came from `src/debug/AndroidManifest.xml` (step 7); the other three came from the library. This is the most important sentence of the lesson: your app's permissions are your manifest plus every library's. A Flutter plugin does the same to lnastaqim, and the repo's manifest shows how to answer: lines with `tools:node="remove"` for `RECORD_AUDIO`, the two external-storage permissions and the advertising-id permission, with comments saying the camera plugin adds them and the app does not use them. The merged build output has neither `RECORD_AUDIO` nor the advertising-id permission, which is the removal working.
+
+### 6. `<queries>`: which other apps you may see
+
+Since Android 11, "when an app targets Android 11 (API level 30) or higher and queries for information about the other apps that are installed on a device, the system filters this information by default", the package-visibility page says. The `<queries>` element declares what you need to see: packages, intents or providers. lnastaqim declares four intent queries (processing text, viewing `https`, dialing, and mail), with a comment that url_launcher cannot see a browser, a dialer or a mail app without them. Their runtime effect was not tested here (no device lab); the documentation statement is all this lesson rests on. <Verify />
+
+iOS parallel: `UIApplication.canOpenURL` returns false for a scheme you have not declared in `Info.plist`, per its page. The key name (`LSApplicationQueriesSchemes`) was read from the repo's `Info.plist`, which has it; Apple's page for the key was not opened. <Verify />
+
+### 7. Merging: one manifest out of many
+
+The APK holds one manifest, but a project can have several: `src/main`, one per build type and flavor, and one in each library. The manage-manifests page says Gradle "merges all manifest files into a single manifest", in priority order, highest first: the variant's, then the build type's, then the flavor's, then the app's `main`, then each library's. The merger adds elements from lower-priority files, combines attributes when the element matches, and reports a conflict when the same attribute has two different values.
+
+The lab merged four sources: `src/main`, `src/debug` (which only adds `INTERNET`), the `:lib` module and Gradle's own injected values. Gradle also writes a log of every decision. A trimmed part of `app/build/outputs/logs/manifest-merger-debug-report.txt` (paths shortened):
+
+```text title="Real output: manifest-merger-debug-report.txt (trimmed, paths shortened)"
+uses-permission#android.permission.INTERNET
+ADDED from app/src/debug/AndroidManifest.xml:3:5-67
+uses-permission#android.permission.CAMERA
+ADDED from [:lib] lib/build/.../processDebugManifest/AndroidManifest.xml:7:5-65
+service#dev.example.lib.SyncService
+ADDED from [:lib] lib/build/.../processDebugManifest/AndroidManifest.xml:15:9-17:40
+meta-data#lab.tag
+INJECTED from app/src/main/AndroidManifest.xml:6:9-71
+```
+
+Debug and release merged differently. The release merged manifest had `CAMERA`, `RECORD_AUDIO` and the camera feature from the library, but no `INTERNET` and no `android:debuggable`, while debug had both. This matches the repo's habit: lnastaqim's `src/debug` and `src/profile` manifests contain only the `INTERNET` permission, with a comment that Flutter's tooling needs it for hot reload and breakpoints, while `src/main` has `INTERNET` on its own. The `uses-sdk` element in the merged file was injected from Gradle: the docs say build configuration "override[s]" the manifest's own `<uses-sdk>`, so leave `<uses-sdk>` out of the source file.
+
+Where to read the real result: `app/build/intermediates/merged_manifest/<variant>/process<Variant>MainManifest/AndroidManifest.xml` and `app/build/outputs/logs/manifest-merger-<variant>-report.txt` (the page names the second path). In Android Studio the Merged Manifest tab shows the same thing graphically; I did not run Studio. <Verify />
+
+### 8. Merge markers: telling the merger what you want
+
+When the merger cannot decide, or you want something removed, you write a `tools:` marker in the higher-priority file (this needs `xmlns:tools="http://schemas.android.com/tools"` on `<manifest>`). Three real lab results:
+
+**Remove an element a library added.** I put `tools:node="remove"` on `RECORD_AUDIO` in the app manifest. The merged debug manifest no longer had it; `CAMERA` stayed.
+
+**`uses-feature` merges with OR.** The docs say `android:required` in `<uses-feature>` uses an OR merge: "true is applied". I declared the camera feature `required="false"` in the app, with the library saying `true`:
+
+```text title="Real output: the merged feature with and without tools:replace"
+app says required="false", no marker   ->  android:required="true"
+app says required="false" + tools:replace="android:required"  ->  android:required="false"
+```
+
+The lnastaqim manifest has this very line for `camera.any`, with `tools:replace="android:required"`. Without the marker, a plugin's `required="true"` would silently make the app uninstallable on phones without that hardware.
+
+**An attribute conflict is a build error.** I gave the library's `<application>` a different `android:label` and rebuilt:
+
+```text title="Real output: an attribute conflict"
+> Manifest merger failed : Attribute application@label value=(@string/app_name)
+  from AndroidManifest.xml:7:9-41
+  is also present at [:lib] AndroidManifest.xml:14:18-43 value=(Lib label).
+  Suggestion: add 'tools:replace="android:label"' to <application> element
+  at AndroidManifest.xml to override.
+```
+
+The tool printed the fix. After I added `tools:replace="android:label"` to the app's `<application>`, the merged label was the app's `@string/app_name`.
+
+**Placeholders.** A `${name}` in the manifest is filled from `manifestPlaceholders` in `build.gradle.kts`. The lab set `manifestPlaceholders["labTag"] = "lab-main"` and `<meta-data android:value="${labTag}" />` merged to `lab-main`. When I changed the manifest to use an undefined name, the merge stopped with `requires a placeholder substitution but no value for <missingTag> is provided`. lnastaqim's application name is `${applicationName}`: its merged build output has `android:name="android.app.Application"`, so something filled it. Which part of Flutter's Gradle tooling sets it was not checked. <Verify />
+
+## See it
+
+<Mermaid
+	caption="How the lab's merged manifest was built. Priority runs from the variant's own manifest down to library manifests; Gradle injects values such as package and uses-sdk; tools markers in the app's files settle conflicts; the result goes into the APK."
+	chart={`flowchart TD
+    V[src/debug or src/release manifest: highest priority] --> MERGE
+    A[src/main manifest of the app] --> MERGE
+    L[library manifests: :lib adds CAMERA, RECORD_AUDIO, SyncService] --> MERGE
+    G[Gradle injects: package from applicationId, uses-sdk, placeholders] --> MERGE
+    MERGE[manifest merger with tools markers: remove, replace] --> OUT[merged AndroidManifest.xml in app/build]
+    MERGE --> RPT[manifest-merger report: ADDED, MERGED, INJECTED]
+    OUT --> APK[binary manifest inside the APK]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-manifest', 'manifest-merge', 'exported-component', 'package-visibility', 'app-identity']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```xml title="android/app/src/main/AndroidManifest.xml of lnastaqim (excerpt, read at HEAD 6f70ea9)"
+<uses-permission android:name="android.permission.CAMERA"/>
+<uses-feature android:name="android.hardware.camera" android:required="false"/>
+<!-- camera_android_camerax adds these ... so they are removed -->
+<uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+<uses-feature android:name="android.hardware.camera.any"
+    android:required="false" tools:replace="android:required"/>
+```
+
+This is a normal Android manifest inside the generated host project. Dart cannot add a permission: the permission plugin's Dart call only asks for what this file already declares. The excerpt is from the repo and was not run.
+
+</TabItem>
+<TabItem label="Android">
+
+```xml title="Scratch project: the app marker lines the lab tested"
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <uses-feature android:name="android.hardware.camera"
+        android:required="false" tools:replace="android:required" />
+    <application
+        android:label="@string/app_name"
+        tools:replace="android:label">
+        <meta-data android:name="lab.tag" android:value="${labTag}" />
+        <!-- more children -->
+    </application>
+</manifest>
+```
+
+```kotlin title="app/build.gradle.kts: the values the manifest takes from Gradle"
+android {
+    defaultConfig {
+        applicationId = "dev.example.anatomy"
+        manifestPlaceholders["labTag"] = "lab-main"
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+    }
+}
+```
+
+Each marker, and the placeholder, was merged by the real build in the lab. The edits were tested one at a time, not all at once as shown; this combined block was not built as one file.
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="ios/Runner/Info.plist of lnastaqim: key names only (read at HEAD 6f70ea9)"
+CFBundleIdentifier  CFBundleDisplayName  CFBundleShortVersionString
+NSCameraUsageDescription  NSLocationWhenInUseUsageDescription
+UIBackgroundModes  LSApplicationQueriesSchemes  UISupportedInterfaceOrientations
+```
+
+```swift title="PlistRead.swift: read Info.plist values by key (type-checked in Swift 5 and 6 modes, run once as a command-line tool)"
+import Foundation
+
+func infoString(_ key: String) -> String? {
+    Bundle.main.object(forInfoDictionaryKey: key) as? String
+}
+
+func infoStrings(_ key: String) -> [String] {
+    Bundle.main.object(forInfoDictionaryKey: key) as? [String] ?? []
+}
+
+func describeApp() -> String {
+    let name = infoString("CFBundleDisplayName") ?? "(no display name)"
+    let camera = infoString("NSCameraUsageDescription") == nil ? "missing" : "present"
+    let schemes = infoStrings("LSApplicationQueriesSchemes").count
+    return "\(name): camera usage text \(camera), \(schemes) query schemes"
+}
+```
+
+Run as a bare command-line tool (which has no `Info.plist`), the function printed `(no display name): camera usage text missing, 0 query schemes`: a missing key is `nil`, not a crash. Apple describes the information property list as "a resource containing key-value pairs that identify and configure a bundle". On iOS the usage-description text is part of this file, while on Android the permission and its explanation text are in different places. What the app reads from a real `Info.plist` on a device was not run here.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Your permission list is not the list in your file">
+The lab app wrote no permission and the merged manifest had three, all from a library. Always read the merged manifest (and the Play Console's view of it) before a release, not the source file. In lnastaqim the source file has 15 permission lines (4 of them removals), and the owner's merged build output has 14 `uses-permission` elements.
+</Callout>
+
+<Callout type="pitfall" title="A plugin update can change your manifest silently">
+Libraries edit the merged result, and you never see their manifests in your project. The `tools:node="remove"` lines in lnastaqim exist for that reason. After a plugin upgrade, diff the merged manifests. The lab can show you the diff method (save the merged file, upgrade, save again) but I did not run an upgrade here.
+</Callout>
+
+<Callout type="gotcha" title="Debug builds have more permissions than release">
+`INTERNET` came from `src/debug` in the lab and the release merged manifest lacked it. In a real app `INTERNET` is in `main`, as in lnastaqim, so this only bites you when you rely on a debug overlay for something release needs.
+</Callout>
+
+<Callout type="tip" title="Do not write uses-sdk">
+The merged manifest in the lab got its `minSdkVersion` and `targetSdkVersion` from Gradle, and the docs say the Gradle values override the manifest's. Set them in `build.gradle.kts` only.
+</Callout>
+
+### What lnastaqim's manifest looks like
+
+<RepoSnapshot keys={['manifest_setup', 'android_project_layout', 'dependency_management_setup']} />
+
+Read against this lesson, and labelled as a reading:
+
+- The activity's `configChanges` list is 11 values long, so the system does not recreate it on those changes. What that does to Compose is lesson C8, so it is not explained here.
+- `android:enableOnBackInvokedCallback="true"` and `android:networkSecurityConfig` are repo facts; this lesson did not open their reference pages, so it does not say what they do beyond their names. <Verify />
+- The audio plugin's service and media-button receiver are exported, so any app can ask them for media browsing and button events. That is a design choice of that plugin (not checked) and an attack surface you will want to know about in a native app.
+
+## Run it yourself
+
+**Flutter**: look, don't build. `sed -n 1,80p android/app/src/main/AndroidManifest.xml`; `grep -c "<uses-permission" android/app/src/main/AndroidManifest.xml`; `cat android/app/src/debug/AndroidManifest.xml`. If the owner already has a build, `ls build/app/intermediates/merged_manifest/` shows the merged files; open one read-only. Do not run `flutter` or `gradlew` for this.
+
+**Android**: in your scratch project from lesson C5:
+
+1. Add a library module `:lib` (plugin `com.android.library`, its own `namespace`) with a manifest that declares `CAMERA`, `RECORD_AUDIO`, a `uses-feature` camera with `required="true"` and a `<service android:exported="false">`. Add `implementation(project(":lib"))` to the app.
+2. Add `app/src/debug/AndroidManifest.xml` with `INTERNET`.
+3. Run `gradle :app:processDebugMainManifest :app:processReleaseMainManifest`, then open both files under `app/build/intermediates/merged_manifest/` and the report under `app/build/outputs/logs/`.
+4. Add the markers from step 8 one at a time and look at the merged file after each.
+5. Add an activity with an intent filter and no `android:exported`, and read the error.
+
+Keep `GRADLE_USER_HOME` in a scratch folder and run `gradle --stop` when you finish.
+
+**iOS**: in the repo, `/usr/libexec/PlistBuddy -c Print ios/Runner/Info.plist | head -40` prints the keys. Do not edit it.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Count the doors">
+Open lnastaqim's source manifest and the owner's merged build output (read-only). How many activities, services and receivers does each have, and why do the numbers differ?
+
+<Criteria>
+- You counted components in both files, not only permissions.
+- You said the difference comes from library manifests merged in.
+- You did not run Flutter or Gradle in the repo.
+</Criteria>
+
+<Hint>`grep -c "<service" file` counts lines; compare the source with `build/app/intermediates/merged_manifest/*/process*MainManifest/AndroidManifest.xml`.</Hint>
+
+<Solution>
+At the time of this lesson the source manifest had 1 activity, 1 service and 4 receivers, and the merged output had 5 activities, 12 services and 17 receivers. The extra ones were declared by the plugins' own manifests and merged in. Your counts may differ because the repo moves; the relationship (merged is larger) is the point.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce a merge and fix two conflicts">
+In the scratch project, add the `:lib` module, then (a) make the library's `uses-feature` `required="true"` and the app's `required="false"`, show what the merged file says, and fix it so the app wins; (b) give both `<application>` elements different labels, read the error and fix it with the marker the tool suggests.
+
+<Criteria>
+- You showed the merged `android:required` before and after `tools:replace`.
+- You quoted the real error text for the label conflict.
+- You showed the merged `android:label` after the fix.
+- You did not touch the lnastaqim repo.
+</Criteria>
+
+<Hint>Open `app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml` after every run.</Hint>
+
+<Solution>
+Before the marker, the merged file has `android:required="true"` (OR merge: the library's `true` wins). With `tools:replace="android:required"` on the app's `uses-feature`, it has `"false"`. The label conflict stops the build with `Attribute application@label value=(@string/app_name) from AndroidManifest.xml ... is also present at [:lib] AndroidManifest.xml ... Suggestion: add 'tools:replace="android:label"' to <application> element`. After adding that to the app's `<application>`, the merged label is the app's.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Design the native manifest of lnastaqim before you write it">
+Without creating files, list the manifest you would write for the native Android lnastaqim: components (what activity, service, receivers), intent filters, exported values and why, permissions (with the reason and the version where it asks at run time), the camera feature, and the queries. Say which entries you would not copy from the Flutter manifest and what you would check in the merged manifest before a release.
+
+<Criteria>
+- You listed the launcher activity as exported and gave an `exported` value and a reason for every other component.
+- Every permission has a one-line reason, and the camera feature is `required="false"` with the Play-filtering reason.
+- You did not carry over `tools:node="remove"` lines unless a library of yours adds the permission.
+- You said you would diff the merged manifest after every dependency upgrade.
+</Criteria>
+
+<Hint>Start from the repo's list in the snapshot, and ask for each entry: is it mine, or did a Flutter plugin add or need it?</Hint>
+
+<Solution>
+A sketch: one `MainActivity` (exported, launcher, plus a VIEW filter for the app's custom scheme); one media playback service for audio (decide its export value once you choose Media3 in C33; the Flutter plugin's value was not verified); a boot receiver, not exported, for rescheduling alarms; permissions `INTERNET`, `POST_NOTIFICATIONS` (asked at run time on Android 13 and up, from the lnastaqim list), exact-alarm and boot permissions as the C31 lesson decides, location (fine and coarse, runtime), `CAMERA` (runtime) with the camera feature `required="false"`, foreground-service and media-playback permissions. No `RECORD_AUDIO` or storage entries and no removal lines, because no Flutter camera plugin brings them. Queries only for what you query natively (`https`, dial, mail, as lnastaqim does). Before a release, open the merged manifest and the Play Console's device-compatibility view, and diff the merged manifest after every dependency upgrade.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which value is in the source manifest of the lab app but NOT the merged debug manifest of the same app?"
+	options={['android:exported on the launcher activity', 'The short name .MainActivity (the merged file has the full class name)', 'The intent filter for MAIN and LAUNCHER', 'The application label']}
+	answer={1}
+	explain="The merger prefixed the namespace to the leading-dot name; the merged file printed dev.example.anatomy.MainActivity."
+/>
+<Question
+	id="q2"
+	prompt="Your app targets Android 12 or higher and a service has an intent filter but no android:exported value. What happens?"
+	options={['The service is exported by default', 'The service is not exported by default', 'The manifest merge fails with an error that asks for an explicit value', 'The app installs but the service is never started']}
+	answer={2}
+	explain="The lab's real error said android:exported needs to be explicitly specified for the element, citing Android 12 and higher."
+/>
+<Question
+	id="q3"
+	prompt="A library declares uses-feature camera with required=true. Your manifest declares the same feature with required=false and no tools marker. What does the merged manifest say?"
+	options={['required=false, your file wins', 'required=true, because required merges with OR', 'A merge error', 'The feature is removed']}
+	answer={1}
+	explain="The lab printed android:required=true. Adding tools:replace on android:required in your file made it false."
+/>
+<Question
+	id="q4"
+	prompt="In the lab, the debug merged manifest had package dev.example.anatomy.debug while the namespace stayed dev.example.anatomy. Why?"
+	options={['The manifest package is the application id, and debug adds a suffix to it', 'Gradle renamed the namespace for debug', 'The library changed it', 'Debug builds always append .debug']}
+	answer={0}
+	explain="The lab set applicationIdSuffix to .debug for the debug build type; the merged package follows applicationId, and R stays in the namespace."
+/>
+<Question
+	id="q5"
+	prompt="You want a library's RECORD_AUDIO permission out of your app. What do you write, and where?"
+	options={['Delete it from the library jar', 'uses-permission with tools:node=remove in your own manifest', 'A Gradle exclude for the permission', 'Nothing: the system ignores unused permissions']}
+	answer={1}
+	explain="A merge marker in the higher-priority manifest removes it; the lab's merged file lost RECORD_AUDIO and lnastaqim does this for four entries."
+/>
+<Question
+	id="q6"
+	prompt="Which file has the highest merge priority for a debug build of an app with one library?"
+	options={['The library manifest', 'src/main/AndroidManifest.xml', 'src/debug/AndroidManifest.xml', 'They all have the same priority']}
+	answer={2}
+	explain="Build variant, then build type, then flavor, then main, then libraries, as the manage-manifests page lists it."
+/>
+</Quiz>
+
+## Further reading
+
+- [App manifest overview (Android)](https://developer.android.com/guide/topics/manifest/manifest-intro)
+- [The manifest element and package (Android)](https://developer.android.com/guide/topics/manifest/manifest-element)
+- [Manage manifest files: merging, markers, placeholders (Android)](https://developer.android.com/build/manage-manifests)
+- [The activity element and android:exported (Android)](https://developer.android.com/guide/topics/manifest/activity-element)
+- [Behavior changes for Android 12: safer component exporting (Android)](https://developer.android.com/about/versions/12/behavior-changes-12)
+- [The uses-feature element (Android)](https://developer.android.com/guide/topics/manifest/uses-feature-element)
+- [Package visibility filtering on Android (Android)](https://developer.android.com/training/package-visibility)
+- [The queries element (Android)](https://developer.android.com/guide/topics/manifest/queries-element)
+- [Information property list (Apple)](https://developer.apple.com/documentation/bundleresources/information-property-list)
+- [canOpenURL(_:) (Apple)](https://developer.apple.com/documentation/uikit/uiapplication/canopenurl(_:))
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you write the native Android manifest by hand. Use this lesson as the checklist: the launcher activity with an explicit `android:exported`, every permission with a reason, the camera feature as not required, the four package-visibility queries, no `uses-sdk`, and a habit of opening the merged manifest after each build.
+</FeedsInto>

@@ -1,0 +1,516 @@
+---
+title: "Anatomy of an Android project"
+description: "What every file and folder of a Gradle Android project is for: settings and build files, modules, the Gradle wrapper, source sets and how they merge, res folders with qualifiers, the generated R class, and what ends up inside an APK, shown by building a scratch project for real and comparing it with Flutter's android folder and an Xcode project."
+kind: lesson
+goal: "Open any Android project and say what each top-level file is for, where code, resources and the manifest live, how src/main and src/debug combine, how a res folder name selects a resource at run time, what the build writes into build/ and the APK, and which of lnastaqim's android files are tracked in git and which are not."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/version-catalogs]
+status: stable
+appliesTo:
+  flutter: "3.29+ (only the repo's android folder was read; no Flutter command was run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36, build-tools 36.0.0; the lab was a scratch app built offline with assembleDebug. Android Studio was not run and nothing was installed on a device"
+  ios: "Xcode project layout read from the repo's ios folder; one SwiftUI file type-checked with Swift 6.2.4. Xcode was not run"
+verified_on: 2026-11-16
+concepts: [gradle-module, source-set, resource-qualifiers, tracked-project-files]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+An Android project is an office building: `settings.gradle.kts` is the directory board in the lobby (which offices exist), each module is an office with its own door sign (`build.gradle.kts`), `src/main` is the furniture every office shares, and the `res` folder is a wall of labelled drawers where the phone picks the drawer that matches the user's language, theme and screen.
+
+## Why it exists, and a short history
+
+In Flutter you rarely look at the layout of a project: `pubspec.yaml` plus `lib/` is almost everything, and the `android/` folder is a host that Flutter generated for you. When you build natively, that host becomes the whole project, so you need to know it. Every part exists to answer one question the build must answer without you.
+
+- Which pieces make up the build? The settings file lists them.
+- How is each piece built? Each module has a build file.
+- Which files go into which variant of the app (debug, release, a flavor)? Source sets answer that.
+- Which text, image or color does this phone need? Resource folders with qualifiers answer that, so you never write `if (language == "ar")` for a string.
+
+Android Studio's page on projects says a module "is a collection of source files and build settings", that you can build, test and debug each one independently, and that Gradle's documentation calls modules "projects" or "subprojects".
+
+<Callout type="verify" title="No dates in this lesson">
+No page opened for this lesson dates when the Gradle-based layout replaced earlier ones, so none is claimed. What follows is the layout as the documentation describes it today and as the scratch build printed it. <Verify />
+</Callout>
+
+## Step by step
+
+### 1. The tree, built for real
+
+The lab is a scratch app (never in your repo): one activity, three kinds of resources, built with Gradle 8.14.6 and the Android Gradle plugin 8.13.2 against the installed SDK, offline. `gradle wrapper` generated the wrapper files and `assembleDebug` built the APK. Here are the files that existed before and after, with generated folders marked:
+
+```text title="Real output: the scratch project's source files"
+settings.gradle.kts
+build.gradle.kts
+gradle.properties
+local.properties
+gradlew
+gradlew.bat
+gradle/wrapper/gradle-wrapper.jar
+gradle/wrapper/gradle-wrapper.properties
+app/build.gradle.kts
+app/src/main/AndroidManifest.xml
+app/src/main/kotlin/dev/example/anatomy/MainActivity.kt
+app/src/main/res/drawable/ic_foreground.xml
+app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+app/src/main/res/values/strings.xml
+app/src/main/res/values/colors.xml
+app/src/main/res/values-ar/strings.xml
+app/src/main/res/values-night/colors.xml
+```
+
+```text title="Real output: folders the build created (not written by hand)"
+.gradle/          Gradle's own state for this project
+.kotlin/          Kotlin plugin session files
+build/            root build folder (only reports here)
+app/build/        everything the app module produced
+```
+
+In Flutter terms: the first block is the `android/` folder, the second block is the same as `.dart_tool/` and `build/`. The next steps read each part.
+
+### 2. Settings and the root build: which modules exist
+
+`settings.gradle.kts` is the first file Gradle reads (lesson C3's three phases). In the lab it did three jobs:
+
+```kotlin title="settings.gradle.kts (scratch project)"
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+
+plugins {
+    id("com.android.application") version "8.13.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+}
+
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+
+rootProject.name = "anatomy"
+include(":app")
+```
+
+It says where plugins come from, which plugin versions exist (`apply false` means "make this version available, don't apply it to the root"), where libraries come from, and which modules exist: `include(":app")`. The Gradle manual describes the same roles: the root project "contains the settings.gradle(.kts) file and typically aggregates all subprojects", and the settings file defines "which subprojects are part of it". `gradle projects` printed the result:
+
+```text title="Real output: gradle projects"
+Root project 'anatomy'
+\--- Project ':app'
+```
+
+The root `build.gradle.kts` of the lab has one comment and no code: with the plugins declared in settings there was nothing to configure at the root. Many projects keep shared settings there. The root build runs no code of your app.
+
+Flutter parallel: `pubspec.yaml` answers "which packages" for the Dart side; in the Flutter-generated `android/` folder the settings file answers "which Gradle modules". Flutter's settings file also does one extra thing: it adds Flutter's own tooling to the build, which the repo section below shows.
+
+### 3. A module: build file, manifest, sources, resources
+
+A module is a folder with its own build file. The lab's `app/build.gradle.kts` is short:
+
+```kotlin title="app/build.gradle.kts (scratch project)"
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "dev.example.anatomy"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "dev.example.anatomy"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+```
+
+The plugin line decides what the module is: `com.android.application` makes an app module that builds an APK, while a library module uses `com.android.library` and builds an AAR (the Android page lists app, feature, library and test modules). `namespace` names the Kotlin package of the generated `R` class (step 6), and `applicationId` is the id of the installed app. Android's page says they are separate and recommends keeping them the same unless you have a reason; lnastaqim has one `namespace` and a different flavor `applicationId`, so they can differ.
+
+<Callout type="gotcha" title="The first build failed on a Java and Kotlin mismatch">
+My first `assembleDebug` stopped at `compileDebugKotlin` with `Inconsistent JVM-target compatibility detected for tasks 'compileDebugJavaWithJavac' (17) and 'compileDebugKotlin' (21)`. The Java side had been told 17 and the Kotlin side defaulted to the JDK running Gradle (21). The `kotlin { compilerOptions { jvmTarget ... } }` line above is the fix. In the repo's app file the Java side is set to 17 (`sourceCompatibility`); how its Kotlin side is set was not checked, so I cannot say why you may never have met this error in Flutter. <Verify />
+</Callout>
+
+The module's `src` folder holds one folder per source set. The one every variant uses is `main`:
+
+- `src/main/AndroidManifest.xml`: the app's declaration of itself (lesson C6).
+- `src/main/kotlin/...` (or `java/`): code. The Android page: "kotlin/ contains only Kotlin code sources" and "java/ contains Kotlin or Java code sources, or both". The folder path under it follows the package; the compiler does not require it, tools expect it.
+- `src/main/res/`: resources (steps 5 and 6).
+- `src/main/assets/` (not in the lab): files copied into the APK as they are, read with `AssetManager`, with no generated id.
+
+### 4. Source sets: how `main` and `debug` combine
+
+A source set is a folder under `src/` with the same inner layout as `main`. Android's build-variants page says Studio creates `main` for "everything you want to share between all your build variants", and that you create others for build types, flavors and variants (`src/debug/kotlin`, for example). The Android Gradle plugin lists them. `gradle :app:sourceSets` printed this for `main` (trimmed):
+
+```text title="Real output: gradle :app:sourceSets (main, trimmed)"
+main
+Kotlin sources: [app/src/main/kotlin, app/src/main/java]
+Manifest file: app/src/main/AndroidManifest.xml
+Android resources: [app/src/main/res]
+Assets: [app/src/main/assets]
+```
+
+The same task listed 12 source sets for this plain project: `androidTest`, `androidTestDebug`, `androidTestRelease`, `debug`, `main`, `release`, `test`, `testDebug`, `testFixtures`, `testFixturesDebug`, `testFixturesRelease` and `testRelease`. None needs its folder to exist.
+
+What happens when two sets define the same thing? The lab's check: I created `app/src/debug/res/values/strings.xml` with a different `greeting`, rebuilt, and asked `aapt2` for the APK's resources:
+
+```text title="Real output: aapt2 dump resources, after adding src/debug"
+resource 0x7f040001 string/greeting
+  () "Hello from src/debug"
+  (ar) "مرحبًا من res/values-ar"
+```
+
+The default value came from the higher-priority `debug` set; the Arabic variant, which `debug` did not define, still came from `main`. That is a merge by resource name and qualifier, not a replacement of the whole folder. Android's page gives the same ordering for flavors: "Manifests are merged together into a single manifest" with priority, and `values/` files are merged. Which exact order applies when a flavor and a build type collide was not tested here. <Verify />
+
+Flutter has no equivalent: `lib/` is one Dart tree, and `--flavor` selects native build configuration plus, by convention, an entry file. In Android the flavor owns a folder whose files override or add to `main`, which is how the repo gives its two flavors different `google-services.json` and app names.
+
+### 5. `res/`: resources and qualifiers
+
+Every file under `res/` belongs to a type given by its folder: `drawable/`, `mipmap/` (launcher icons), `values/` (strings, colors, dimensions in XML), `raw/`, `xml/`, `font/`. The Android page adds two rules worth memorizing: never save a file directly in `res/` ("It causes a compiler error"), and a `values/` file can hold several resources because "each child of the `<resources>` element defines a single resource", so the file name does not matter, but a drawable's file name is its resource name.
+
+A qualifier is a suffix that says when this version applies: `values-ar` (Arabic), `values-night` (dark theme), `drawable-hdpi` (a screen density), `mipmap-anydpi-v26` (any density, from API level 26 on). You can chain several, but the page warns: "you must place them in the same order in which they are listed in Table 2". The lab's `res` used `values-ar`, `values-night` and `mipmap-anydpi-v26`. The page's own example is "Wrong: drawable-hdpi-night/ Correct: drawable-night-hdpi/": night mode comes before density. lnastaqim's own `res` has `values-night-v31` (night, then API level), and its build accepts it; I did not read where the API-level row sits in Table 2. <Verify />
+
+The page also says always provide the default (no qualifier) version, or the app can crash when the configuration changes. At run time the system compares the device's configuration with the folder names and picks the best match; you refer to the resource by name only. In Compose apps, the Android page says layout and dimension qualifiers are no longer needed, while language, night mode and density still matter.
+
+I tested what "ignored" means. The page says out-of-order qualifiers make "the resources" ignored. I added `values-night-ar` (wrong order: Table 2 lists language before night mode) and ran `assembleDebug` with AGP 8.13.2:
+
+```text title="Real output: a qualifier in the wrong order"
+Execution failed for task ':app:mergeDebugResources'.
+> .../app/src/main/res/values-night-ar: Error: Invalid resource directory name
+BUILD FAILED
+```
+
+So with this plugin version the build stops instead of silently ignoring the folder. That is observed behaviour of one plugin version; the documentation's sentence describes the rule, and this lesson does not claim the page is wrong. <Verify />
+
+Flutter parallel: assets are files you list in `pubspec.yaml` (the repo lists folders under `assets/`) and load by path; language strings come from ARB files and generated code; density variants use `2.0x/` folders. Android's resources are looked up by name and configuration by the system, so a `res/` folder is closer to `Localizable` and asset catalogs in iOS than to Flutter's plain asset files.
+
+### 6. The `R` class: names become numbers
+
+The build compiles `res/` and generates `R`: a class of integer constants, one per resource. The lab produced this `R.txt`:
+
+```text title="Real output: app/build/intermediates/.../R.txt"
+int color surface 0x7f010000
+int drawable ic_foreground 0x7f020000
+int mipmap ic_launcher 0x7f030000
+int string app_name 0x7f040000
+int string greeting 0x7f040001
+```
+
+and `javap` on the generated `dev.example.anatomy.R$string` printed `public static int greeting = 2130968577`, which is `0x7f040001`. The generated classes live in the namespace you set in `build.gradle.kts`: `R.string.greeting` in Kotlin is that number. The same numbers appear in the compiled manifest: `aapt2 dump xmltree` showed `android:label ... =@0x7f040000`, the id of `app_name`. A resource is identified by type and name, which is why `values` and `values-ar` both define `string/greeting` and the code never changes.
+
+<Callout type="tip" title="Identifiers are Kotlin names, so folder file names for drawables must be too">
+A drawable's file name becomes a field name. Use lowercase letters, digits and underscores (`ic_foreground.xml`). In the lab the generated field was `R.drawable.ic_foreground`. A name with a dash would not make a valid Kotlin or Java identifier; I did not test that or read the page's naming rule for resource files. <Verify />
+</Callout>
+
+### 7. What the build wrote: `build/` and the APK
+
+`assembleDebug` wrote to `app/build/`, and the APK sits at `app/build/outputs/apk/debug/app-debug.apk` (875 624 bytes in the lab). The `intermediates` folder held 51 subfolders, one per build step, which is what you look in when a step fails. `unzip -l` on the APK printed the whole thing:
+
+```text title="Real output: unzip -l app-debug.apk (sizes in bytes)"
+    57  META-INF/com/android/build/gradle/app-metadata.properties
+2492872  classes.dex
+   1840  classes2.dex
+   1428  classes3.dex
+   1984  AndroidManifest.xml
+    564  res/drawable/ic_foreground.xml
+    448  res/mipmap-anydpi-v26/ic_launcher.xml
+   1448  resources.arsc
+   ... (kotlin/*.kotlin_builtins files omitted)
+16 files
+```
+
+Read it against the source tree:
+
+- No `res/values/`, `res/values-ar/` or `res/values-night/` files exist in the APK. The strings and colors were compiled into `resources.arsc`; `aapt2 dump resources` printed `string/greeting` with `() "Hello from res/values"` and `(ar) "..."`, and `color/surface` with `() #ffffffff` and `(night) #ff121212`.
+- File-per-resource types stay files: `res/drawable/ic_foreground.xml` and `res/mipmap-anydpi-v26/ic_launcher.xml` are in the APK, in a compiled binary form (`aapt2` can print the compiled manifest as a tree, and `AndroidManifest.xml` starts with a binary header, not `<?xml`).
+- The qualifier folders `-night` and `-ar` disappeared as folders: the qualifier is now data in `resources.arsc`.
+- The Kotlin code is `classes.dex`: Dalvik bytecode, not `.class` files. The three dex files and the Kotlin built-ins are in this debug build because nothing removes unused code yet (the repo's release build and R8 are lesson C42).
+- Source `AndroidManifest.xml` had no `package` attribute; the merged copy under `app/build/intermediates/merged_manifest/...` has `package="dev.example.anatomy"` plus `android:debuggable="true"`, which the build added (lesson C6 returns to the merge).
+
+`aapt2 dump badging` summarized the same file in one line of facts: package name, `versionCode='1'`, `minSdkVersion:'24'`, `targetSdkVersion:'36'`, `application-debuggable`, and the launchable activity `dev.example.anatomy.MainActivity`.
+
+Flutter parallel: `flutter build apk` produces the same kind of APK, with the Flutter engine library and an `assets/flutter_assets` folder inside it; that part of the Flutter APK's content was not inspected here. <Verify />
+
+### 8. The Gradle wrapper and what goes into git
+
+`gradle wrapper` generated `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` and `gradle-wrapper.properties`. The properties file named the distribution:
+
+```text title="Real output: gradle/wrapper/gradle-wrapper.properties"
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.6-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+```
+
+The Gradle manual: the wrapper is "a script (called gradlew or gradlew.bat) that invokes a declared version of Gradle, downloading it beforehand if necessary", and "to make the Wrapper files available to other developers and execution environments, you need to check them into version control"; "adding the JAR file to version control is expected". I created the wrapper but did not run `./gradlew`, since that would download another Gradle copy; the build ran with a Gradle already installed, which does not prove the wrapper works. <Verify />
+
+Which files belong in git is lesson A21's topic. For this layout: commit settings, build files, `gradle.properties`, the wrapper and the sources; do not commit `local.properties` (it holds your SDK path), `.gradle/`, `build/` or signing keys.
+
+## See it
+
+<Mermaid
+	caption="How the files of the lab project relate. Settings lists the modules; each module has a build file and its source sets; Gradle merges main with the variant's set; aapt2 compiles res into resources.arsc and R; the compiler turns Kotlin into dex; everything is packed into the APK."
+	chart={`flowchart TD
+    S[settings.gradle.kts: include :app, plugin versions, repositories] --> M[app module: build.gradle.kts]
+    M --> SS[source sets: main + debug or release + flavor]
+    SS --> RES[res/ with qualifiers]
+    SS --> SRC[kotlin/ or java/]
+    SS --> MAN[AndroidManifest.xml, merged]
+    RES --> ARSC[resources.arsc + res/ files + generated R]
+    SRC --> DEX[classes.dex]
+    ARSC --> APK[app-debug.apk]
+    DEX --> APK
+    MAN --> APK
+    W[gradle wrapper + local.properties] -.-> S`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['gradle-module', 'source-set', 'resource-qualifiers', 'tracked-project-files']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```yaml title="pubspec.yaml of lnastaqim (excerpt)"
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/images/reciters/
+    - assets/images/quran_opening/
+```
+
+Files are listed by folder and loaded by path in Dart. The `android/` folder next to it is a generated host project that holds the Gradle build described above; you edit it only for native needs. This excerpt is from the repo and was not run.
+
+</TabItem>
+<TabItem label="Android">
+
+```text title="The scratch project, reduced to what you edit by hand"
+app/
+  build.gradle.kts          module: plugins, namespace, applicationId, SDK levels
+  src/
+    main/                   shared by every variant
+      AndroidManifest.xml
+      kotlin/dev/example/anatomy/MainActivity.kt
+      res/values/ values-ar/ values-night/ drawable/ mipmap-anydpi-v26/
+    debug/res/values/       overrides greeting for debug builds only
+```
+
+```kotlin title="Using a resource by name (the lab's MainActivity)"
+val view = TextView(this)
+view.setText(R.string.greeting)   // the system picks values or values-ar
+setContentView(view)
+```
+
+The lab built this class and its resources into the APK. The `setText(R.string...)` line compiled; the app was not installed or launched, so what text appears on screen was not observed.
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="ios/ of lnastaqim, tracked file names only (read at HEAD 6f70ea9)"
+Runner.xcodeproj/project.pbxproj     targets, build settings, file membership
+Runner.xcworkspace/                  workspace that also holds CocoaPods
+Podfile  Podfile.lock
+Flutter/Debug.xcconfig ... Release-nastaqim_prod.xcconfig
+Runner/Info.plist  Runner.entitlements  GoogleService-Info.plist
+Runner/AppDelegate.swift
+Runner/Base.lproj/   Runner/Assets.xcassets
+RunnerTests/RunnerTests.swift
+```
+
+```swift title="Anatomy.swift: looking resources up by name (type-checked with Swift 5 and 6 modes)"
+import SwiftUI
+
+struct Greeting: View {
+    var body: some View {
+        VStack {
+            Image("logo")                          // asset catalog, by name
+            Text("greeting")                       // string table key
+            Text(String(localized: "greeting"))    // the same lookup from code
+        }
+    }
+}
+```
+
+An Xcode project is one file, `project.pbxproj`, that lists targets (the app, the tests) with their settings and which files belong to which target; Apple's page says "a target specifies a product to build" and that settings on a target affect that target only. Resources are in asset catalogs, where one asset set holds variations "for different device characteristics, for example, platform, screen size, resolution, appearance, and language". That is the nearest iOS idea to Android's qualifier folders. The snippet was type-checked only: it does not prove the asset or string exists.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="The wrapper in lnastaqim's android folder is half tracked">
+Only `gradle/wrapper/gradle-wrapper.properties` is committed. `gradlew`, `gradlew.bat` and `gradle-wrapper.jar` exist on disk but are ignored by `android/.gitignore`. This differs from the Gradle manual's advice above, which a native project should follow: commit all four wrapper files. A fresh clone of lnastaqim has no `gradlew` on disk. The ignore rules look like Flutter's template defaults, but I did not check Flutter's templates or docs, so why Flutter ignores them is unverified. <Verify />
+</Callout>
+
+<Callout type="pitfall" title="Editing generated files is a trap">
+`app/build/`, the `R` class and the merged manifest are outputs. Change the source file, not the output. In Flutter you already know the rule for `GeneratedPluginRegistrant`; `R.java` and `build/` are the same kind of file.
+</Callout>
+
+<Callout type="tip" title="Find the file that won">
+When a resource shows the wrong value, `aapt2 dump resources your.apk` lists each value with its qualifier, and the `app/build/intermediates` folder shows each step's output. Android Studio's APK Analyzer does the same graphically (not run here).
+</Callout>
+
+### What lnastaqim's android folder looks like
+
+<RepoSnapshot keys={['android_project_layout', 'android_sdk_setup', 'dependency_management_setup']} />
+
+Read against this lesson, and labelled as a reading:
+
+- It has one module, `:app`, and no library modules. The Flutter plugins' native code arrives through Flutter's tooling, not as `include` lines you can see.
+- `main` holds the shared code and 26 `res` folders. The flavors `nastaqim_dev` and `nastaqim_prod` have source sets with only a `google-services.json` and two `strings.xml` files each, which is the flavor-owns-a-folder idea from step 4. Which `strings.xml` wins for each flavor was not tested here. <Verify />
+- Most of the project's own native code is one Kotlin file (`MainActivity.kt`), and its folder is `kotlin/`, not `java/`.
+- A native app will have these same pieces, plus a UI written in Kotlin instead of Dart.
+
+## Run it yourself
+
+**Flutter**: look, don't build. `ls android android/app/src android/app/src/main/res` in the repo shows the layout; `git ls-files android | wc -l` counts the tracked files; `git check-ignore -v android/gradlew` shows why `gradlew` is not tracked. Never run `flutter` or `gradlew` build commands in the repo for this.
+
+**Android**: in a scratch folder outside lnastaqim:
+
+1. Create the files from step 1 (you need the SDK path in `local.properties`, as `sdk.dir=/path/to/Android/sdk`).
+2. Run `gradle wrapper --gradle-version 8.14.6`, then `gradle projects`, `gradle :app:sourceSets`, `gradle :app:assembleDebug`.
+3. Run `unzip -l app/build/outputs/apk/debug/app-debug.apk`, then `aapt2 dump resources` and `aapt2 dump badging` on the APK (`aapt2` is in the SDK's `build-tools/<version>/`).
+4. Add `app/src/debug/res/values/strings.xml`, rebuild and dump again.
+5. Add `values-night-ar` and read the error. Remove it.
+
+Keep `GRADLE_USER_HOME` in a scratch folder and run `gradle --stop` when you finish. Installing the APK on your phone is optional and not needed for this lesson.
+
+**iOS**: in the repo, `ls ios ios/Runner` and `git ls-files ios | head -40`. Open `project.pbxproj` as text and find the `PBXNativeTarget` entries. Do not edit it.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Where did the Arabic go?">
+Using the real `unzip -l` listing in step 7: the lab has `res/values-ar/strings.xml` in the source tree, and the APK has no such file. Explain where the Arabic string is, and which tool shows it.
+
+<Criteria>
+- You said the strings are compiled into `resources.arsc`.
+- You named the tool that prints them with their qualifier (`aapt2 dump resources`).
+- You said the qualifier is kept as data, not as a folder.
+</Criteria>
+
+<Hint>Look for the file with a size of 1448 bytes in the listing, and at the `(ar)` line of the resource dump.</Hint>
+
+<Solution>
+The Arabic text is inside `resources.arsc`, next to the default text, tagged with the `ar` qualifier. `aapt2 dump resources app-debug.apk` prints `string/greeting` with `()` for the default and `(ar)` for Arabic. Files like `res/drawable/ic_foreground.xml` stay files because each is one resource, but `values-*` XML is compiled into the table.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the project and the override">
+Build the scratch project from step 1 in your own scratch folder, then add `src/debug/res/values/strings.xml` and show with `aapt2` that the debug build changes the default greeting and keeps the Arabic one. Do it for a release build too if you can build one without signing problems, and say what you saw.
+
+<Criteria>
+- The project builds with `assembleDebug` and you have the `unzip -l` listing.
+- You showed the `aapt2 dump resources` output before and after adding the debug set.
+- You said which source set the Arabic value still came from.
+- You did not touch the lnastaqim repo.
+</Criteria>
+
+<Hint>If a dependency cannot be downloaded, build with no libraries first, as the lab did; add one only after the plain build works.</Hint>
+
+<Solution>
+Before: `() "Hello from res/values"` and `(ar) "..."`. After: `() "Hello from src/debug"` and the same `(ar)` line, because `debug` did not define an Arabic variant and `main` still supplies it. A release build uses `main` plus `release`, so it keeps the original default; whether it builds unsigned depends on your signing setup, which this lesson did not test.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Draw the native project of lnastaqim before you create it">
+Without writing any project files, sketch the folder tree you would create for the native Android version of lnastaqim: modules, source sets for the two flavors, which of the repo's 26 `res` folders you would keep as they are, and which files you would commit. Use the snapshot, and say what you would check before trusting your sketch.
+
+<Criteria>
+- You placed `settings.gradle.kts`, the root and app build files, `gradle/libs.versions.toml` (lesson C4) and the wrapper files, and said all wrapper files are tracked.
+- You used two flavor source sets and said what each holds (at least the Firebase config and the app name).
+- You kept `values`, `values-ar`, `values-night` style qualifiers in the documented order.
+- You listed what is not committed: `local.properties`, `build/`, `.gradle/`, signing files.
+- You named one check that needs no release build (for example `gradle :app:sourceSets`, or `aapt2 dump resources` on a debug APK).
+</Criteria>
+
+<Hint>Open `git ls-files android/app/src` read-only and group the files by source set. The wrapper is the part where the repo and the Gradle manual disagree.</Hint>
+
+<Solution>
+A reasonable sketch: `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `gradle/libs.versions.toml`, `gradle/wrapper/*` (all four files tracked), `app/build.gradle.kts` with two flavors, `app/src/main` (manifest, `kotlin/`, `res/` with the same default folders), `app/src/nastaqim_dev` and `app/src/nastaqim_prod` (each with `google-services.json` and a `strings.xml` for the app name), and `app/src/debug` for the debug-only manifest entry. Ignore `local.properties`, `.gradle/`, `build/`, `key.properties` and keystores. Before trusting it, build the debug variants and compare `aapt2 dump resources` of the old Flutter debug APK and the new one for the strings, which needs no release build.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Which file tells Gradle which modules exist?"
+	options={['app/build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'local.properties']}
+	answer={1}
+	explain="The settings file lists the modules with include(':app') and declares plugin versions and repositories."
+/>
+<Question
+	id="q2"
+	prompt="You add src/debug/res/values/strings.xml redefining greeting. What does a debug build contain?"
+	options={['Only the debug strings; every other language disappears', 'The debug default for greeting, with main still supplying the Arabic variant', 'Both defaults, chosen at random', 'The build fails because greeting is defined twice']}
+	answer={1}
+	explain="Resources merge by name and qualifier; the higher-priority set wins only for what it defines. The lab printed the debug default and the main (ar) value."
+/>
+<Question
+	id="q3"
+	prompt="Where do the values of res/values-ar/strings.xml live inside the APK?"
+	options={['In res/values-ar/strings.xml', 'In classes.dex', 'In resources.arsc, tagged with the ar qualifier', 'In AndroidManifest.xml']}
+	answer={2}
+	explain="The unzip listing has no values folders; aapt2 dump resources shows the (ar) value from the compiled table."
+/>
+<Question
+	id="q4"
+	prompt="Which folder name follows the documented qualifier order?"
+	options={['values-night-ar', 'values-ar-night', 'values-night-v31-ar', 'night-values']}
+	answer={1}
+	explain="Table 2 lists language before night mode, so values-ar-night is the right order. values-night-ar was rejected by the build with an Invalid resource directory name error."
+/>
+<Question
+	id="q5"
+	prompt="What is R.string.greeting at run time?"
+	options={['A String', 'An integer resource id the system maps to the best matching value', 'A file path', 'A Compose function']}
+	answer={1}
+	explain="R.txt and javap showed int constants such as 0x7f040001."
+/>
+<Question
+	id="q6"
+	prompt="In lnastaqim's android folder, which wrapper file is tracked in git?"
+	options={['gradlew', 'gradle-wrapper.jar', 'gradle-wrapper.properties', 'all of them']}
+	answer={2}
+	explain="Only gradle-wrapper.properties is tracked; gradlew, gradlew.bat and the jar are ignored by android/.gitignore."
+/>
+</Quiz>
+
+## Further reading
+
+- [Meet Android Studio projects: modules, the Project view, src folders (Android)](https://developer.android.com/studio/projects)
+- [Configure build variants and source sets (Android)](https://developer.android.com/build/build-variants)
+- [App resources overview and configuration qualifiers (Android)](https://developer.android.com/guide/topics/resources/providing-resources)
+- [Configure the app module: applicationId and namespace (Android)](https://developer.android.com/build/configure-app-module)
+- [aapt2 command-line tool (Android)](https://developer.android.com/tools/aapt2)
+- [Organizing Gradle projects (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/organizing_gradle_projects.html)
+- [Gradle Wrapper basics (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/gradle_wrapper.html)
+- [Configuring a new target in your project (Apple)](https://developer.apple.com/documentation/xcode/configuring-a-new-target-in-your-project)
+- [Managing assets with asset catalogs (Apple)](https://developer.apple.com/documentation/xcode/managing-assets-with-asset-catalogs)
+- [Localization (Apple)](https://developer.apple.com/documentation/xcode/localization)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you create the native Android project by hand. Use this lesson as the checklist: one `settings.gradle.kts` with `include(":app")`, an app module with `namespace` and `applicationId`, `src/main` plus a `src/debug` and the two flavor sets, the default `res` folders with their Arabic and night variants in the right order, and all four Gradle wrapper files committed.
+</FeedsInto>

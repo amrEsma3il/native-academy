@@ -1,0 +1,556 @@
+---
+title: "Gradle بلغة Kotlin DSL"
+description: "ماذا يفعل Gradle حين تضغط Run، وكيف تترابط ملفات الإعدادات والبناء والـ plugins والمهام والاعتماديات والـ wrapper، وكيف تُقرأ ملفات بناء Android في lnastaqim سطرًا سطرًا، وكيف يتصل Gradle plugin الخاص بـ Flutter بها، مع مشروعَي بناء تجريبيَّين شُغّلا فعليًا وطُبعت مخرجاتهما."
+kind: lesson
+goal: "تقول ماذا تفعل مراحل بناء Gradle الثلاث وأين يُقرأ كل ملف، وتقرأ ملف الإعدادات وملف بناء التطبيق في lnastaqim سطرًا سطرًا، وتختار بين implementation وapi، وتفرّق بين build type وproduct flavor، وتقرأ البناء نفسه بـ Groovy وبـ Kotlin DSL، وتشرح كيف ينتهي flutter build apk داخل Gradle."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/studio-sdk-emulator]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the plugin source read here is from Flutter 3.44.9)"
+  android: "Gradle 8.14.6 (the version the repo's wrapper names), AGP 8.13.2, Kotlin Gradle plugin 2.3.20, JDK 21; two scratch builds were run, a Kotlin JVM project and an Android library. Android Studio itself was not run"
+  ios: "Swift 6.2.4 with a one-package scratch project; Xcode's own build was not run"
+verified_on: 2026-11-13
+concepts: [gradle-build-model, dependency-configuration, build-flavors, app-identity]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+Gradle هو نظام الطلبات في مطبخ: ملف الإعدادات يقرر أطباق اليوم، وكل ملف build وصفة، والـ plugins هي الأجهزة، والمهمة (task) تذكرة واحدة على السكة، ومهمة Gradle أن يرتّب التذاكر بالترتيب الصحيح ويتخطى كل طبق لم تتغير مكوناته.
+
+## لماذا وُجد، وتاريخ مختصر
+
+في Flutter تكتب `flutter run` أو `flutter build apk` فيجري بناء Android في مكان ما تحت السطح. ذلك المكان هو Gradle. وكود أداة Flutter نفسه يُظهر الطريقة: تختار الأداة مهمة Gradle، إما مهمة `assemble` لوضع البناء أو مهمة bundle، وتشغّل سكربت `gradlew` في مجلد `android/` من مشروعك. (قُرئ هذا من `flutter_tools/lib/src/android/gradle.dart` في Flutter SDK المحلي 3.44.9، ولم يُشغَّل بناء Flutter في هذا الدرس.)
+
+لم يُبنَ Android بهذه الطريقة دائمًا. روى الدرس [C1](/ar/android/history-of-android/) كيف أُعلن Android Studio في مايو 2013 وكيف قال الإعلان إن بيئة التطوير تستخدم "a new build system based on Gradle". وهناك تغييران لاحقان يصنعان شكل الملفات التي ستفتحها هنا. يقول دليل Android إن الإصدار 4.0 من Android Gradle plugin أضاف دعم كتابة ملفات البناء بـ Kotlin بدل Groovy، وإن المشاريع الجديدة تستخدم Kotlin DSL (أي `build.gradle.kts`) افتراضيًا منذ Android Studio Giraffe (Migrate your build configuration from Groovy to Kotlin، فُتحت 2026-11-13). لهذا تنتهي ملفات lnastaqim بـ `.kts`، ولهذا تُظهر الشروحات الأقدم `build.gradle` بعلامات اقتباس مفردة.
+
+تنبيه صريح عن الإصدارات: صفحات "current" في دليل Gradle تصف Gradle 9.9.1 بتاريخ 2026-11-13، بينما يستخدم المشروع ومعامل هذا الدرس 8.14.6. نسخ 8.14.6 من الصفحات المذكورة أدناه موجودة وتفتح، لكنني قرأت نص دورة الحياة والـ wrapper على صفحات current ولم أقارنه سطرًا سطرًا بنسخة 8.14.6. <Verify />
+
+## خطوة بخطوة
+
+### 1. المفردات بكلمات Gradle نفسها
+
+يسرد دليل Gradle ست مفاهيم. الـ **build** هو "the process and environment for producing outputs". والـ **project** هو "a piece of software that can be built, such as an application or library" (للبناء مشروع جذر واحد وربما مشاريع فرعية، وهي ما يسميه عالم Android وحدات modules). والـ **task** هي "a basic unit of work, like compiling code or running tests". والـ **build script** ملف `build.gradle(.kts)`. والـ **plugin** يوسّع Gradle ويضيف غالبًا مهامّ واصطلاحات. والـ **dependency** مورد خارجي أو داخلي يحتاجه المشروع ويحلّه Gradle أثناء البناء (Gradle, Core Concepts).
+
+قابِل كل مفهوم بما تعرفه من Flutter وستجد أن معظمه مألوف:
+
+- **وحدة التطبيق** هي مجلد `android/app` (ومجلد `android/` الجذر هو البناء الذي يحتويها)؛
+- ملف `pubspec.yaml` هو ملف اعتماديات جانب Dart، وكتلة `dependencies {}` في Gradle هي الفكرة نفسها لجانب Android: المكتبات التي يحتاجها كود Kotlin وJava؛
+- **المهمة** مثل `flutter build apk` في طرفيتك: وحدة عمل واحدة لها اسم؛ وGradle يشغّل منها الكثير ويربطها بالترتيب.
+
+### 2. الملفات، ومن يقرأ أيًّا منها
+
+يُعرف مشروع Gradle بوجود `gradlew` و`gradlew.bat` في جذره، مع `settings.gradle(.kts)` وملف `build.gradle(.kts)` لكل مشروع (Gradle, Core Concepts). في مجلد `android/` في lnastaqim:
+
+```text title="android/ (read-only; names only)"
+android/
+├── settings.gradle.kts        which projects exist, which plugins and where to find them
+├── build.gradle.kts           root project: shared repositories, build-folder move, clean task
+├── app/
+│   ├── build.gradle.kts       the app module: plugins, android { }, dependencies { }
+│   └── proguard-rules.pro     a rules file named in the release build type's proguardFiles
+├── gradle/wrapper/
+│   └── gradle-wrapper.properties   which Gradle to download and run
+├── gradle.properties          flags for Gradle and the Android plugin (JVM memory, AndroidX)
+├── gradlew, gradlew.bat       the wrapper scripts (ignored by git here; see the gotcha)
+└── local.properties           this machine's paths (ignored by git; lesson C2)
+```
+
+يقسّم دليل Android المجموعة نفسها إلى الأدوار نفسها: ملف الإعدادات "informs Gradle which modules it should include"، والملف الأعلى يعلن plugins مشتركة بين الوحدات (مع `apply false` لإضافة الـ plugin إلى البناء دون تطبيقه على الجذر)، وملف الوحدة يحمل إعدادات تلك الوحدة وحدها (Android build overview، فُتحت 2026-11-13).
+
+### 3. المراحل الثلاث، مشغّلة فعليًا
+
+لا يشغّل Gradle ملف البناء من أعلاه إلى أسفله كما يفعل سكربت عادي. تقول صفحة دورة الحياة في الدليل إن للبناء ثلاث مراحل: **initialization** ("detects projects and included builds"، وفيها يُقيَّم ملف الإعدادات)، و**configuration** ("registers tasks and other properties"، وفيها يُقيَّم ملف build لكل مشروع ويُبنى مخطط المهام)، و**execution** ("schedules and executes the selected tasks") (Gradle, Build Lifecycle).
+
+جعل المعمل ذلك مرئيًا. هو مشروع Kotlin تجريبي بجذر ووحدتين `:core` و`:app`، تطبع كل واحدة سطرًا واحدًا أثناء تقييم ملفها، مع مهمة `hello` تطبع في `doFirst` وفي `doLast`. كان الأمر `gradle :app:hello`:
+
+```text title="Real output, trimmed (Gradle 8.14.6, scratch project)"
+[settings] initialization phase: settings file evaluated
+
+> Configure project :
+[root] configuration phase: root build.gradle.kts evaluated
+
+> Configure project :core
+[core] configuration phase
+[app] configuration phase: registering task hello
+
+> Task :app:hello
+[app:hello] doFirst, execution phase
+[app:hello] doLast, execution phase
+
+BUILD SUCCESSFUL
+```
+
+اقرأه بالترتيب: سطر الإعدادات أولًا، ثم ملفات البناء، ثم، بعد كل الـ configuration فقط، عمل المهمة نفسه. وهناك شيئان يستحقان الحفظ. الأول: التشغيل التجريبي `gradle :app:build --dry-run` طبع أسطر الإعدادات والجذر و`core` ولم يطبع سطر `[app]`، وعرض كل المهام بحالة `SKIPPED`؛ أي أن الـ configuration عملت ولم يعمل الـ execution. وغاب سطر `[app]` لأن المهمة سُجّلت بـ `tasks.register` وكتلتها لم تُنفَّذ إلا عند الحاجة للمهمة؛ هذا ما لاحظه المعمل، ولم تُفتح صفحة الدليل عن task configuration avoidance. <Verify /> والثاني: استغرق التشغيل الأول قرابة دقيقتين لأنه بدأ daemon (عملية Gradle الخلفية) ونزّل Kotlin plugin، أما التشغيلات اللاحقة فاستغرقت من ثانية إلى ثلاث. ستختلف أزمنتك.
+
+### 4. ملف الإعدادات في lnastaqim، سطرًا سطرًا
+
+هذا هو الملف الحقيقي دون حذف سوى الإصدارات (موجودة في اللقطة أدناه). التعليقات من عندي.
+
+```kotlin title="android/settings.gradle.kts (read-only; plugin versions elided)"
+pluginManagement {
+    // Read flutter.sdk from local.properties, or stop with a clear message.
+    val flutterSdkPath = run {
+        val properties = java.util.Properties()
+        file("local.properties").inputStream().use { properties.load(it) }
+        val flutterSdkPath = properties.getProperty("flutter.sdk")
+        require(flutterSdkPath != null) { "flutter.sdk not set in local.properties" }
+        flutterSdkPath
+    }
+
+    // Make Flutter's Gradle plugins (written in Kotlin, inside the Flutter SDK) available to this build.
+    includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
+
+    // Where Gradle looks for plugins.
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
+    id("com.android.application") version "…" apply false
+    id("org.jetbrains.kotlin.android") version "…" apply false
+    // …two FlutterFire plugins, also apply false
+}
+
+include(":app")
+```
+
+كل ما هنا يحدث في مرحلة initialization. وثلاثة أشياء تلفت المطوّر القادم من Flutter.
+
+- **`pluginManagement` و`includeBuild`.** الـ Flutter SDK ليس مكتبة منشورة، فيضم البناء بناءً ثانيًا هو مجلد `flutter_tools/gradle` داخل الـ SDK ويأخذ منه الـ plugins. لذلك يجب أن يعرف الملف مكان الـ SDK، ولذلك يقرأ `flutter.sdk` من `local.properties` (الملف الذي أراك الدرس C2 أن Flutter يكتبه على جهازك).
+- **`dev.flutter.flutter-plugin-loader`.** قرأت كوده في الـ SDK المحلي. هو plugin لكائن الإعدادات: يقرأ `flutter.sdk` مرة أخرى، ويشغّل سكربتًا من Flutter، ثم يستدعي لكل Flutter plugin تذكر أداة Flutter أن له كود Android (`just_audio` واحد منها في هذا المشروع) الدالة `include(":<name>")` ويوجّه مجلد ذلك المشروع إلى مجلد `android/` الخاص بالـ plugin في pub cache. فكل Flutter plugin تضيفه إلى `pubspec.yaml` يصير مشروع Gradle فرعيًا هنا دون سطر في هذا الملف.
+- **`apply false`.** تُعلن `com.android.application` بإصدار دون تطبيقها على الجذر، ووحدة التطبيق هي التي تطبقها. يصفها دليل Android بتعليق: استخدم `apply false` في الملف الأعلى "to add a Gradle plugin as a build dependency but not apply it to the current (root) project".
+
+### 5. وحدة التطبيق، سطرًا سطرًا
+
+```kotlin title="android/app/build.gradle.kts (read-only; identifiers and values elided or summarised)"
+plugins {
+    id("com.android.application")
+    id("kotlin-android")
+    id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+android {
+    namespace = "…"
+    compileSdk = 36
+    ndkVersion = flutter.ndkVersion
+    // compileOptions: Java 17, core library desugaring on
+
+    defaultConfig {
+        applicationId = "…"
+        minSdk = 24
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    flavorDimensions += "flavors_type"
+    productFlavors {
+        create("…dev")  { dimension = "flavors_type"; /* own applicationId, resValue app_name */ }
+        create("…prod") { dimension = "flavors_type"; /* own applicationId, resValue app_name */ }
+    }
+
+    signingConfigs { create("release") { /* reads key.properties if the file exists */ } }
+    buildTypes {
+        release {
+            // key file and alias present: release signing. Otherwise: the debug signing config.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+flutter { source = "../.." }
+
+dependencies {
+    implementation("androidx.window:window:…")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:…")
+    testImplementation("junit:junit:…")
+    implementation(platform("com.google.firebase:firebase-bom:…"))
+    implementation("com.google.firebase:firebase-analytics")
+    // …
+}
+
+tasks.matching { it.name.startsWith("assemble") }.configureEach { doLast { /* copy flavored APKs to default names */ } }
+```
+
+يُقرأ هذا الملف في مرحلة configuration، وأسماء الكتل تدلّك على مصدر كل قيمة.
+
+- **`plugins {}`.** الترتيب مهم بحسب تعليق الملف نفسه: plugin الخاص بـ Flutter يأتي أخيرًا بعد plugins الخاصة بـ Android وKotlin. لم أتحقق في هذا الدرس من سبب أهمية الترتيب؛ التعليق من المشروع نفسه، وكود الـ plugin يقرأ امتداد Android، وهذا يتسق معه. <Verify />
+- **`android {}` ليست من Gradle بل من Android Gradle plugin (اختصارًا AGP).** Gradle لا يعرف سوى المهام والـ plugins. عند تطبيق `com.android.application` يضيف AGP امتدادًا (extension) اسمه `android`، ولذلك تستطيع كتابة `android { compileSdk = 36 }`. يقول دليل Android إن الـ plugin "introduces most of the DSL elements you need" (Android build overview). والأرقام الثلاثة داخلها (`compileSdk` و`minSdk` و`targetSdk`) هي أرقام SDK الثلاثة في الدرس C1؛ واللقطة أدناه تطبع قيم المشروع.
+- **`flutter { … }` و`flutter.targetSdkVersion`.** هذا هو الامتداد الذي ينشئه plugin الخاص بـ Flutter (`extensions.create("flutter", …)` في كوده). والقيمة `source = "../.."` تشير إلى جذر مشروع Flutter، مجلدين إلى الأعلى. وفي كود الـ plugin تُقرأ `flutter.versionCode` و`flutter.versionName` من `local.properties` (وفيه مفتاحا `flutter.versionCode` و`flutter.versionName` في هذا المشروع)؛ أما كيف تملؤهما أداة Flutter من `pubspec.yaml` فلم أتتبعه هنا. <Verify /> أما `flutter.ndkVersion` و`flutter.targetSdkVersion` فلهما قيم افتراضية داخل الـ plugin.
+- **`productFlavors` و`buildTypes`.** انظر الخطوة 7.
+- **`dependencies {}`.** انظر الخطوة 6. لاحظ `platform(...)` الذي يستورد BOM (قائمة إصدارات متوافقة) فلا تحتاج مكتبات Firebase المنفردة إلى إصدار، و`coreLibraryDesugaring` الذي يغذّي خيار desugaring المفعّل أعلاه.
+- **`tasks.matching { … }.configureEach { doLast { … } }`.** هذا Gradle عادي كتبه المشروع لا Flutter. بحسب قراءة الكود: بعد انتهاء كل مهمة يبدأ اسمها بـ `assemble` ينسخ ملف APK الخاص بالـ flavor إلى الاسم الافتراضي الذي تتوقعه أدوات أخرى. وهو يطابق بالاسم، وقائمة المعمل في الخطوة 7 تُظهر أن AGP ينشئ مهام للاختبار الوحدوي واختبار Android تبدأ أسماؤها بـ `assemble` أيضًا، فبحسب قراءتي تعمل الكتلة بعدها كذلك. هذه قراءة للكود لا تقرير خلل، ولم أشغّل بناء التطبيق نفسه. <Verify />
+
+### 6. الاعتماديات، ولماذا `implementation` هو الافتراضي
+
+تُعلن الاعتمادية في **configuration**، والـ configuration يحدد من يستطيع رؤيتها. يقول جدول دليل Android: `implementation` يضيف الاعتمادية إلى compile classpath وإلى مخرجات البناء لكنه لا "leak the dependency to other modules at compile time"، و"most app and test modules should use this configuration". أما `api` فيصدّرها كذلك عبر الوحدات ("transitively export")، و"use this configuration with caution". و`compileOnly` لـ compile classpath فقط، و`runtimeOnly` لمخرجات البناء فقط، و`ksp` و`kapt` و`annotationProcessor` تغذّي معالجات التعليقات التوضيحية، وهذه لا يجب أن تكون على compile classpath (Add build dependencies، فُتحت 2026-11-13).
+
+أثبت المعمل أول اثنين. تعتمد `:core` على commons-lang3 وتعتمد `:app` على `:core`. مع `implementation` في `:core`، فشل تجميع استخدام `StringUtils` من المكتبة داخل `:app`:
+
+```text title="Real output (Gradle 8.14.6, Kotlin 2.3.20); path shortened"
+e: .../app/src/main/kotlin/lab/Main.kt:3:12 Unresolved reference 'apache'.
+e: .../app/src/main/kotlin/lab/Main.kt:6:41 Unresolved reference 'StringUtils'.
+```
+
+وتغيير تلك الكلمة إلى `api` جعل التجميع ينجح وطبع البرنامج `Hello, Gradle!!!`. ويروي التقرير القصة نفسها بشجرة: عرض `gradle :app:dependencies --configuration compileClasspath` المكتبة commons-lang3 تحت `project :core` مع `api`، وعرض تحتها مكتبة Kotlin القياسية فقط مع `implementation`. ومع `implementation` بقيت المكتبة مدرجة في runtime classpath لـ `:app` (طبع المعمل تلك الشجرة أيضًا)، لأن `implementation` يخفي المكتبة عن مترجم الوحدة التالية لا عن البرنامج الجاري.
+
+أقرب فكرة في Flutter هي الاعتمادية غير المباشرة في `pubspec.yaml`. فهمي أن Dart يسمح باستيراد حزمة موجودة في الرسم المحلول فقط لأن شيئًا آخر يحتاجها، وأن lint يحذّر من ذلك؛ لم يتحقق هذا الدرس من ذلك، بينما رفض مرحلة التجميع في Gradle صريح كما يُظهر الخطأ أعلاه. <Verify />
+
+### 7. أنواع البناء والـ flavors والـ variants
+
+الـ **build type** هو "كيف" تبني (debug وrelease افتراضيًا)، والـ **product flavor** هو "أي نسخة" من التطبيق تبني. يقول دليل Android: "Build variants are the result of Gradle using a specific set of rules to combine settings, code, and resources configured by your build types and product flavors"، ومثاله flavor اسمه "demo" مع build type اسمه "debug" يعطيان الـ variant "demoDebug". لا تضبط الـ variants مباشرة (Configure build variants، فُتحت 2026-11-13).
+
+يعلن lnastaqim بُعد flavors واحدًا فيه flavor اثنان. وملف البناء يضبط `release` فقط؛ و`debug` موجود افتراضيًا، وplugin الخاص بـ Flutter ينشئ build type ثالثًا اسمه `profile` ينطلق من نسخة من `debug` (`buildTypes.create("profile")` مع `initWith(debugBuildType)` في كوده؛ ومجلد `src/` في المشروع فيه مجلد `profile` أيضًا). فالـ variants هي flavorان ضرب ثلاثة build types، أي ستة. وطبعت مكتبة Android في المعمل، وفيها بُعد واحد وflavorان لكن بـ debug وrelease الافتراضيين فقط (ولا Flutter plugin)، أسماء المهام الحقيقية:
+
+```text title="Real output of gradle :lib:tasks --all, the assemble tasks only, trimmed (AGP 8.13.2, flavors dev and prod)"
+assemble             - Assemble main outputs for all the variants.
+assembleDebug        - Assembles main outputs for all Debug variants.
+assembleRelease      - Assembles main outputs for all Release variants.
+assembleDev          - Assembles main outputs for all Dev variants.
+assembleProd         - Assembles main outputs for all Prod variants.
+assembleDevDebug     - Assembles main output for variant devDebug
+assembleDevRelease   - Assembles main output for variant devRelease
+assembleProdDebug    - Assembles main output for variant prodDebug
+assembleProdRelease  - Assembles main output for variant prodRelease
+assembleDevDebugUnitTest      - Assembles main output for variant devDebugUnitTest
+assembleDevDebugAndroidTest   - Assembles main output for variant devDebugAndroidTest
+```
+
+اقرأ النمط: مهمة لكل variant (`assembleDevDebug`)، ومهمة لكل build type (`assembleDebug` تبني كل variants الـ debug)، ومهمة لكل flavor (`assembleDev` تبني كل variants الـ dev)، و`assemble` للجميع. وصارت `resValue` الخاصة بالـ flavor مورد Android مُولَّدًا يُكتب تحت مجلد build مع تعليق يسمّي مصدره:
+
+```xml title="lib/build/generated/res/resValues/dev/debug/values/gradleResValues.xml (real, generated)"
+<resources>
+    <!-- Automatically generated file. DO NOT MODIFY -->
+    <!-- Value from product flavor: dev -->
+    <string name="lab_name" translatable="false">lab-dev</string>
+</resources>
+```
+
+ثم شغّل `gradle :lib:assembleDevDebug` خمسًا وعشرين مهمة (`BUILD SUCCESSFUL in 52s`) وأنتج `lib/build/outputs/aar/lib-dev-debug.aar`، وهو أرشيف مكتبة Android يحمل اسمه الـ flavor والـ build type معًا. (يبني المعمل مكتبة لا تطبيقًا، فالمخرج AAR لا APK؛ وقواعد الـ variants واحدة.) ولاحظ أيضًا آخر مهمتين في القائمة: ينشئ AGP variants للاختبار الوحدوي واختبار Android تبدأ أسماء مهامها بـ `assemble` أيضًا، وهذا يهمّ كتلة المطابقة بالاسم في الخطوة 5.
+
+### 8. Groovy وKotlin جنبًا إلى جنب
+
+يوجد بناء المعمل نفسه مرتين، مرة بـ Kotlin DSL ومرة بـ Groovy، وكلاهما يشغّل المهام نفسها. والفروق التي سترى في كل شرح صغيرة وآلية. هذا الجدول من صفحة الترحيل في دليل Android، عدا الصف الأخير فهو من المعمل:
+
+| ماذا | Kotlin DSL (`.kts`) | Groovy (`.gradle`) |
+|---|---|---|
+| النصوص | علامات اقتباس مزدوجة فقط | مفردة أو مزدوجة |
+| استدعاء الدوال | `compileSdkVersion(30)` | `compileSdkVersion 30` (الأقواس اختيارية) |
+| الإسناد | `sourceCompatibility = JavaVersion.VERSION_17` | `sourceCompatibility JavaVersion.VERSION_17` |
+| المتغيرات | `val x = false` | `def x = false` |
+| الخصائص المنطقية | `isMinifyEnabled = true` | `minifyEnabled true` |
+| القوائم والخرائط | `listOf("a", "b")` و`mapOf("k" to "v")` | `["a", "b"]` و`[k: 'v']` |
+| أنواع بناء مخصّصة | يجب إنشاؤها، مثل `create("benchmark")`؛ وdebug وrelease فقط موجودان ضمنيًا | تُستخدم دون إنشاء |
+| plugin بالمعرّف (المعمل) | `id("org.jetbrains.kotlin.jvm")` أو `kotlin("jvm")` | `id 'org.jetbrains.kotlin.jvm'` |
+
+وتقول الصفحة أيضًا إن ملفات Kotlin DSL وGroovy يمكن أن تُخلط في مشروع واحد، وإن ملف Groovy ينتهي بـ `.gradle` وملف Kotlin بـ `.gradle.kts`. ويمكنك رؤية قاعدتين منها في ملف lnastaqim نفسه: الخاصية المنطقية `isCoreLibraryDesugaringEnabled = true` لها البادئة `is`، والـ flavors تُكتب `create("…") { … }`. صيغة الـ flavors من الملف نفسه ولا تصفها صفحة الترحيل.
+
+ما شغّله المعمل فعلًا: طبع البناءان المراحل بالترتيب نفسه وطبع `:app:run` الجملة `Hello, Gradle` في الحالتين. وقائمتا المهام تختلفان بسطر واحد بالضبط هو `kotlinDslAccessorsReport` الموجود في بناء Kotlin DSL فقط. ورفض ملف الإعدادات بـ Groovy كتلة `pluginManagement {}` حين جاءت بعد عبارات أخرى (`The pluginManagement {} block must appear before any other statements in the script` عند السطر 4)، بينما بُني ملف Kotlin DSL بالترتيب نفسه دون ذلك الخطأ في هذا الإصدار من Gradle. هذه ملاحظة على Gradle 8.14.6 لا قاعدة موثقة، ولم أبحث عن السبب. <Verify />
+
+لماذا Kotlin؟ يقول دليل Android إن Kotlin "preferred over the Groovy" لسهولة القراءة وفحص وقت التجميع ودعم بيئة التطوير، ويقول في الجملة نفسها إن "builds using Kotlin tend to be slower than builds using Groovy". والسبب العملي لك أبسط: هي اللغة نفسها التي تتعلمها في الجزء B، مع إكمال تلقائي حقيقي وانتقال إلى التعريف في Android Studio.
+
+### 9. الـ wrapper
+
+`gradlew` سكربت صغير يشغّل نسخة Gradle المذكورة في `gradle/wrapper/gradle-wrapper.properties`، "downloading it beforehand if necessary" (Gradle, Gradle Wrapper). ويحمل ملف الخصائص رابط التوزيعة ونوعها (`-bin` فيه وقت التشغيل فقط، و`-all` فيه أيضًا الشيفرة المصدرية والتوثيق) ومهلة التنزيل واختيار التحقق من الرابط. ويضيف دليل Android أن كل المشاريع على الجهاز يجب أن تستخدم إصدار Gradle نفسه وإلا بدأ Gradle daemon منفصلًا لكل إصدار.
+
+تطبع اللقطة أدناه إصدار Gradle الذي يذكره wrapper المشروع. نزّل المعمل هذا الإصدار نفسه من `services.gradle.org` وقارن SHA-256 له بملف `.sha256` المنشور، وتطابقا.
+
+### 10. ذاكرتان مؤقتتان: شيئان مختلفان
+
+يستطيع Gradle تخطي العمل بطريقتين مختلفتين، ويفصل بينهما الدليل: **Configuration Cache** "caches the result of the configuration phase"، و**Build Cache** يخزّن "outputs and intermediate files of the build". كلتاهما مطفأة افتراضيًا: ملف `gradle.properties` في المشروع لا يضبط أيًّا منهما (لم أقرأ ملف `~/.gradle/gradle.properties` العام، فقد يفعّلهما ملف المطوّر نفسه).
+
+فعّل المعمل كلًّا منهما في المشروع التجريبي. مع `--configuration-cache` قال التشغيل الأول "Configuration cache entry stored" وطبع أسطر الـ configuration؛ وقال الثاني "Reusing configuration cache" ولم يطبع أيًّا من أسطر `[settings]` و`[root]` و`[core]` و`[app]`، بل مخرجات المهمة فقط. ومع `--build-cache`، بعد `clean`، أظهر البناء الثاني `:core:compileKotlin FROM-CACHE` و`:app:compileKotlin FROM-CACHE` والخلاصة `7 actionable tasks: 5 executed, 2 from cache`. والأسطر التي اختفت في التشغيل الثاني للـ configuration cache هي أسطر المراحل من الخطوة 3، وهذا يسهّل تذكّر المراحل.
+
+## شاهده
+
+<Mermaid
+	caption="من أمر Flutter إلى بناء. flutter build apk يشغّل gradlew الذي يشغّل نسخة Gradle المعلنة. تعمل مراحل Gradle الثلاث بالترتيب؛ وplugin الخاص بـ Flutter يربط مهام assemble في وحدة التطبيق ويبدأ بناء Flutter (flutter assemble) داخلها."
+	chart={`flowchart TD
+    CMD[flutter build apk] --> TOOL[Flutter tool picks an assemble task]
+    TOOL --> GW[android/gradlew]
+    GW --> WP[gradle-wrapper.properties: which Gradle]
+    WP --> G[Gradle 8.14.x, a daemon]
+    subgraph P1[1 Initialization]
+      S[settings.gradle.kts: pluginManagement, includeBuild Flutter tools, include :app and plugins]
+    end
+    subgraph P2[2 Configuration]
+      B1[root build.gradle.kts]
+      B2[app/build.gradle.kts: AGP, Kotlin, Flutter plugin]
+      TG[task graph]
+    end
+    subgraph P3[3 Execution]
+      FT[Flutter task: flutter assemble]
+      AGP[Android tasks: compile, package, sign]
+      OUT[APK or AAB]
+    end
+    G --> S --> B1 --> B2 --> TG --> FT --> AGP --> OUT`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['gradle-build-model', 'dependency-configuration', 'build-flavors', 'app-identity']} />
+
+كل ما يُطبع أدناه شُغّل على هذا الجهاز؛ ولم يكن هاتف فعلي موصولًا.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```bash title="What you type, and what runs underneath (the Gradle part is read from the tool's source, not run)"
+flutter build apk --flavor <your-flavor>   # picks an assemble task, then runs android/gradlew
+flutter pub get                            # Dart side only: pubspec.yaml, no Gradle
+```
+
+```yaml title="pubspec.yaml, the Dart half of the dependency story"
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+```
+
+الـ `dependencies` و`dev_dependencies` في Flutter لجانب Dart فقط. أما جانب Android لكل plugin (مشروع Gradle خاص به) فيضيفه إلى البناء plugin الإعدادات الموضّح في الخطوة 4. وإذا غاب `gradlew` أو ملف JAR الخاص بالـ wrapper، تنسخهما أداة Flutter من ذاكرتها إلى `android/` ولا تستبدل ملفًا موجودًا (`injectGradleWrapperIfNeeded` في كود الأداة).
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="A module's build file in the Kotlin DSL (the shape of the lab's Android library)"
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "lab.lib"
+    compileSdk = 36
+    defaultConfig { minSdk = 24 }
+    flavorDimensions += "flavors_type"
+    productFlavors {
+        create("dev")  { dimension = "flavors_type" }
+        create("prod") { dimension = "flavors_type" }
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+```
+
+الأوامر التي ستستخدمها أكثر: `./gradlew tasks` و`./gradlew help --task <name>` و`./gradlew :app:dependencies --configuration <name>` و`./gradlew <task> --dry-run` و`./gradlew <task>` نفسه. وكلها مطبوعة في "شغّله بنفسك".
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Package.swift, run for real in a scratch folder (Swift 6.2.4)"
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "C3Lab",
+    products: [.executable(name: "app", targets: ["App"])],
+    targets: [
+        .target(name: "Core"),
+        .executableTarget(name: "App", dependencies: ["Core"]),
+    ]
+)
+```
+
+عرض `swift package describe` المنتجات والأهداف، وطبع `swift build` الجملة `Build complete!`، وطبع البرنامج `Hello, Gradle`. الشكل هو شكل معمل Gradle نفسه: ملف manifest يعلن الوحدات ومن يعتمد على من، وأداة بناء تحوّل ذلك إلى عمل مرتّب. والفروق: manifest الحزمة في Swift كود Swift تقيّمه Swift، ولا ملف "settings" منفصل، ولا فصل مراحل كما في Gradle. أما **تطبيق** iOS فيُبنى من مشروع Xcode، وأهدافه وإعدادات بنائه، بكلمات Apple، يتولاها "the Xcode build system" الذي "analyzes your files and uses your project settings to assemble the set of tasks to perform" (Build system، توثيق Apple). ويغطي الدرس D4 (مخطَّط) أهداف Xcode والـ schemes بتفصيل. أما أن Xcode وGradle متقابلان بالطريقة التي يذكرها الجدول فهو قراءة هذا الدرس، والقول إن الـ manifest بلا مراحل لم يُتحقق منه في صفحات Apple. <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="بناء Android مشروع ثانٍ مخبّأ داخل مشروع Flutter">
+`flutter run` يخفي Gradle، فيبدو خطأ Gradle كأنه خطأ Flutter. حين يفشل البناء يكون السبب الحقيقي في كتلة `What went wrong` من Gradle. وفشلان حقيقيان في المعمل يُريان شكل تلك الكتلة: إحداثية خاطئة (`Could not find org.apache.commons:commons-lang3:9.9.9.` مع الرابط الذي بحث فيه Gradle)، ومعرّف plugin مجهول (`Plugin [id: 'com.example.does-not-exist', version: '1.0', apply: false] was not found in any of the following sources:` ثم الأماكن التي بُحث فيها). لاحظ أن الإحداثية الخاطئة فشلت عند مهمة التجميع حين احتيج إلى classpath أول مرة، لا أثناء الـ configuration.
+</Callout>
+
+<Callout type="pitfall" title="gradlew وملف JAR الخاص بالـ wrapper ليسا في git لهذا المشروع">
+يقول دليل Gradle إن إضافة ملف JAR الخاص بالـ wrapper إلى نظام التحكم بالإصدارات "is expected". أما `android/.gitignore` في هذا المشروع فيتجاهل `gradlew` و`gradlew.bat` و`gradle-wrapper.jar` (الأمر `git check-ignore -v` يسمّي القواعد)، ولا يُتتبَّع سوى `gradle-wrapper.properties`. ويصلح هذا لمشروع Flutter لأن أداة Flutter تستعيد الملفات الناقصة (علامة تبويب الخطوة 9). ومعناه أن نسخة نظيفة من المستودع لا تستطيع تشغيل `./gradlew` قبل أن تعمل أداة Flutter مرة واحدة، وهذا يهمّك إن بنيت مجلد Android يومًا دون Flutter. وسلوك الأداة مقروء من كودها ولم يُشغَّل هنا. <Verify />
+</Callout>
+
+<Callout type="tip" title="اقرأ ملف Gradle بسؤالين: أي مرحلة ومن المالك">
+اسأل عن كل سطر: أي مرحلة تشغّله (initialization أم configuration أم execution)؟ ومن يملك الاسم (Gradle نفسه أم Android Gradle plugin أم plugin الخاص بـ Flutter أم المشروع)؟ `include` من Gradle في initialization؛ و`android {}` من AGP في configuration؛ و`flutter {}` من plugin Flutter في configuration؛ و`doLast {}` من Gradle في execution.
+</Callout>
+
+<RepoSnapshot keys={['agp', 'gradle', 'kgp', 'compile_sdk', 'min_sdk', 'jvm_target', 'android_sdk_setup']} />
+
+ملاحظتان على تلك الحقائق. Android Gradle plugin وKotlin plugin وGradle ثلاثة مشاريع مختلفة بثلاثة إصدارات. وهي تتفاعل: في معمل C12 رفض إصدار AGP الخاص بالمشروع نسخة أحدث من Compose BOM لأن Gradle أبلغ أن مكتباتها تتطلب AGP 9.1.0 أو أعلى (research/part-c-responsive-adaptive-android.md). ويحمل `gradle.properties` أيضًا علمَين يقول الملف نفسه إن أداة ترحيل Flutter أضافتهما (`android.builtInKotlin` و`android.newDsl`، وكلاهما false)؛ ولم يبحث هذا الدرس عمّا يفعلانه. <Verify />
+
+## شغّله بنفسك
+
+**Flutter**: لا شيء لتشغيله لأن Flutter يستدعي Gradle عنك. لتراه اقرأ `android/settings.gradle.kts` و`android/app/build.gradle.kts` في مشروعك وأجب عن أسئلة المهمة الأساسية. لا تشغّل `flutter clean` ولا `flutter pub get` في lnastaqim أثناء القراءة.
+
+**Android (Gradle فقط، دون Android SDK)**: نزّل توزيعة Gradle التي يذكرها الـ wrapper لديك من `services.gradle.org` إلى مجلد تجريبي، وقارن SHA-256 لها بملف `.sha256` المجاور، ثم فكّ ضغطها. اضبط `GRADLE_USER_HOME` على مجلد داخل منطقتك التجريبية حتى لا يُكتب شيء في `~/.gradle`. أنشئ جذرًا فيه `settings.gradle.kts` (فيه `rootProject.name` و`include(":core", ":app")`)، وملف `build.gradle.kts` للجذر فيه `kotlin("jvm") version "<the repo's Kotlin plugin version>" apply false`، ووحدتين كما في المعمل. ثم شغّل:
+
+```bash
+gradle :app:hello                       # phases, with println lines
+gradle :app:tasks                       # what you can ask for
+gradle help --task run                  # one task in detail
+gradle :app:dependencies --configuration runtimeClasspath
+gradle :app:build --dry-run             # plan only
+gradle :app:build && gradle :app:build  # run, then run again: UP-TO-DATE
+gradle --configuration-cache :app:hello # twice; watch the phase lines disappear
+gradle --stop                           # stop the daemons of this GRADLE_USER_HOME
+```
+
+**Android (مع الـ SDK)**: أضف وحدة `com.android.library` كما في علامة Android، وضع `sdk.dir` في `local.properties` تجريبي، وشغّل `gradle :lib:tasks --all`. اضبط `ANDROID_USER_HOME` على مجلد تجريبي أيضًا. التشغيل الأول ينزّل plugin الخاص بـ Android واعتمادياته وقد يستغرق دقائق كثيرة: في هذا المعمل تعثّرت محاولتان عبر الإنترنت عند نحو 10 إلى 20 كيلوبايت في الثانية (قيس بـ `curl` على مستودع Maven الخاص بـ Google)، فاستخدمت المحاولة الناجحة ذاكرة الاعتماديات المشتركة للقراءة فقط في Gradle (`GRADLE_RO_DEP_CACHE`، ميزة incubating في صفحة Dependency Caching بالدليل) موجَّهة إلى `~/.gradle/caches` موجود، مع `--offline`. يبحث Gradle في تلك الذاكرة أولًا ولا يكتب فيها. وإن غاب شيء قال الوضع غير المتصل ذلك، كما حدث هنا حين جلبت `core-ktx` مكتبتين غير موجودتين في الذاكرة: `Could not download lifecycle-runtime-2.6.2.aar (androidx.lifecycle:lifecycle-runtime:2.6.2): No cached version available for offline mode`. وأزال المعمل تلك الاعتمادية لأن قواعد الـ variants لا تحتاجها.
+
+**iOS**: نفّذ `swift package init --type executable` في مجلد تجريبي، وأضف هدفًا ثانيًا كما في العلامة، ثم `swift package describe` و`swift build`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع الترتيب">
+في مشروع Gradle تجريبي لك، ضع `println` واحدًا في `settings.gradle.kts`، وآخر في أعلى ملف build لوحدة، وثالثًا داخل كتلة إعداد مهمة، ورابعًا داخل `doLast`. اكتب الترتيب الذي تتوقعه قبل أن تشغّل `gradle <task>`، ثم شغّله.
+
+<Criteria>
+- يذكر توقعك مرحلة كل سطر من الأسطر الأربعة.
+- شغّلت المهمة وطابق ترتيب المخرجات توقعك، أو شرحت الفرق.
+- شغّلت المهمة نفسها مع `--dry-run` وقلت أي الأسطر الأربعة ما زال يُطبع.
+</Criteria>
+
+<Hint>الـ initialization أولًا والـ execution أخيرًا. وكتلة إعداد المهمة جزء من الـ configuration فقط حين تُنشأ المهمة أو يُحتاج إليها.</Hint>
+
+<Solution>
+سطر الإعدادات (initialization)، ثم سطر أعلى الوحدة (configuration)، ثم سطر إعداد المهمة، ثم سطر `doLast` (execution). ومع `--dry-run` يُطبع الأولان (ويُطبع الثالث إن أنشأ أمرك المهمة فعلًا) ولا يُطبع `doLast` لأن لا إجراء مهمة يعمل في التشغيل التجريبي. وفي المعمل لم تطبع مهمة سُجّلت بـ `tasks.register` سطر إعدادها في تشغيل تجريبي لمهمة أخرى، وهذا شكل التسجيل الكسول.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="api مقابل implementation، بالدليل">
+في مشروعك التجريبي، اجعل `:core` تعتمد على مكتبة صغيرة بـ `implementation`، واستخدم صنفًا من تلك المكتبة داخل `:app`، وشاهد فشل التجميع. غيّر `implementation` إلى `api` وجمّع مرة أخرى. ثم اطبع `compileClasspath` و`runtimeClasspath` لـ `:app` في الحالتين.
+
+<Criteria>
+- التقطت خطأ "Unresolved reference" مع `implementation`.
+- يُجمَّع البرنامج ويعمل مع `api`.
+- تقول بجملة واحدة لماذا ظهرت المكتبة في runtime classpath حتى حين فشل التجميع.
+- رجعت إلى `implementation` وشرحت لماذا هو الافتراضي.
+</Criteria>
+
+<Hint>الأمر `gradle :app:dependencies --configuration compileClasspath` ومثله مع `runtimeClasspath` يعرضان شجرتين مختلفتين.</Hint>
+
+<Solution>
+يُبعد `implementation` المكتبة عن compile classpath للوحدات التي تعتمد على وحدتك، لكن البرنامج الجاري يحتاجها، فتبقى في runtime classpath. أما `api` فيضعها في الاثنين. ويقول دليل Android إن معظم الوحدات يجب أن تستخدم `implementation`، لأن التغيير في واجهة المكتبة مع `api` يعيد تجميع كل وحدة تراها، وكثرة اعتماديات `api` قد تزيد زمن البناء كثيرًا.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="اقرأ الملفين الحقيقيين وأجب عن خمسة أسئلة">
+اقرأ `android/settings.gradle.kts` و`android/app/build.gradle.kts` في lnastaqim (للقراءة فقط). اكتب إجابات قصيرة عن: (1) أي ملف يقرر وجود `:app` وأي سطر يفعل ذلك؛ (2) من أين يأتي `minSdk` للتطبيق ومن أين يأتي `targetSdk`؛ (3) كم variant تنتج الـ flavors وأنواع البناء (تذكّر أي build type يضيفه plugin الخاص بـ Flutter)، وأي build type يوقّع بمفتاح debug حين لا يوجد ملف مفاتيح؛ (4) ماذا تفعل كتلة `tasks.matching` ومتى تعمل؛ (5) أي ثلاثة أرقام إصدار (من اللقطة) ستفحصها أولًا إن قال Gradle sync إن الـ plugin وGradle غير متوافقين؟
+
+<Criteria>
+- كل إجابة تذكر الملف والكتلة اللذين استخدمتهما.
+- الإجابة 2 تقول إن أحدهما من الملف والآخر من امتداد Flutter.
+- الإجابة 3 تحسب flavorين ضرب ثلاثة build types (debug وrelease وprofile الخاص بـ Flutter) وتسمّي بديل release.
+- الإجابة 4 تقول إنها تعمل بعد كل مهمة assemble، في مرحلة execution.
+</Criteria>
+
+<Hint>ابحث عن `include` و`minSdk` و`flutter.targetSdkVersion` و`productFlavors` و`buildTypes` و`doLast`. وتسرد اللقطة أرقام الإصدار الثلاثة.</Hint>
+
+<Solution>
+(1) `settings.gradle.kts`، السطر `include(":app")`. (2) `minSdk` قيمة مكتوبة في `defaultConfig` بملف التطبيق؛ و`targetSdk` هو `flutter.targetSdkVersion`، يأتي من امتداد plugin الخاص بـ Flutter. (3) flavorان ضرب ثلاثة build types (debug وrelease ونوع `profile` الذي ينشئه Flutter plugin) تساوي ستة variants؛ ونوع release يوقّع بإعداد التوقيع debug حين يغيب `key.properties` أو الـ alias. (4) بعد انتهاء أي مهمة يبدأ اسمها بـ `assemble` ينسخ `doLast` فيها ملف APK الخاص بالـ flavor إلى اسم ملف افتراضي؛ وكود `doLast` يعمل في مرحلة execution. (5) إصدارات Gradle وAndroid Gradle plugin وKotlin Gradle plugin.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في أي مرحلة يقيّم Gradle ملف settings.gradle.kts؟"
+	options={['Execution', 'Configuration', 'Initialization', 'يعتمد على المهمة']}
+	answer={2}
+	explain="تقول صفحة دورة الحياة إن مرحلة initialization تقيّم ملف الإعدادات، وطبع المعمل سطر الإعدادات قبل أي سطر من ملفات البناء."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يفعل apply false في كتلة plugins بملف الإعدادات أو الجذر؟"
+	options={['يعطّل الـ plugin نهائيًا', 'يضيف الـ plugin إلى البناء لتطبقه الوحدات، دون تطبيقه على هذا المشروع', 'يطبق الـ plugin على كل الوحدات دفعة واحدة', 'ينزّل الـ plugin دون إصدار']}
+	answer={1}
+	explain="يصفه دليل Android بأنه يضيف الـ plugin إلى البناء دون تطبيقه على المشروع الجذر؛ ووحدة التطبيق هي التي تطبقه."
+/>
+<Question
+	id="q3"
+	prompt="الوحدة :app تعتمد على :core، و:core تعلن مكتبة بـ implementation. ماذا يحدث حين تستورد :app صنفًا من تلك المكتبة؟"
+	options={['يُجمَّع لأن المكتبة في runtime classpath', 'يفشل التجميع، لكن المكتبة تبقى في runtime classpath', 'يُجمَّع في بناءات release فقط', 'ينزّل Gradle المكتبة مرة أخرى لـ :app']}
+	answer={1}
+	explain="implementation لا يسرّب الاعتمادية إلى compile classpath للوحدات الأخرى. طبع المعمل Unresolved reference، وبقيت المكتبة في شجرة runtime."
+/>
+<Question
+	id="q4"
+	prompt="كم build variant في مشروع فيه flavorان في بُعد واحد وبنوعَي البناء الافتراضيين debug وrelease؟"
+	options={['2', '4', '6', '8']}
+	answer={1}
+	explain="يتحد كل flavor مع كل build type: اثنان ضرب اثنين أربعة، مثل demoDebug في مثال الدليل. (وفي lnastaqim ثلاثة build types لأن Flutter plugin يضيف profile، فالعدد ستة.)"
+/>
+<Question
+	id="q5"
+	prompt="من أين تأتي كتلة android في android { compileSdk = 36 }؟"
+	options={['من Gradle نفسه', 'من Android Gradle plugin الذي يضيف امتداد android عند تطبيقه', 'من Flutter عبر كتلة flutter', 'من مترجم Kotlin']}
+	answer={1}
+	explain="Gradle يعرف المهام والـ plugins؛ وامتداد android يضيفه AGP عند تطبيقه. وFlutter يضيف كتلته flutter."
+/>
+<Question
+	id="q6"
+	prompt="لماذا لا تستطيع نسخة git نظيفة من lnastaqim تشغيل ./gradlew في android/ قبل أن تعمل أداة Flutter مرة واحدة؟"
+	options={['Gradle يحذف gradlew', 'المستودع يتجاهل gradlew وملف JAR الخاص بالـ wrapper، وأداة Flutter تنسخهما حين يغيبان', 'gradlew موجود على Windows فقط', 'Gradle يمنع ملفات wrapper في نظام التحكم بالإصدارات']}
+	answer={1}
+	explain="يسمّي git check-ignore القواعد في android/.gitignore، وكود الأداة ينسخ ملفات wrapper من ذاكرتها حين تغيب. لم تُشغَّل الأداة في هذا الدرس."
+/>
+<Question
+	id="q7"
+	prompt="لم يطبع التشغيل الثاني لبناء بـ configuration cache أسطر [settings] ولا [root]. لماذا؟"
+	options={['تلك الأسطر تُطبع في اليوم الأول فقط', 'أعاد Gradle استخدام نتيجة مرحلة configuration المخزنة وتخطى تقييم الملفات', 'فشل البناء بصمت', 'println معطّل داخل الـ daemon']}
+	answer={1}
+	explain="يخزّن Configuration Cache نتيجة مرحلة configuration، فلا تُقيَّم الملفات التي تطبع أثناء الـ configuration مرة أخرى."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Core Concepts (Gradle)](https://docs.gradle.org/current/userguide/gradle_basics.html)
+- [Build Lifecycle (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/build_lifecycle.html)
+- [Gradle Wrapper (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/gradle_wrapper.html)
+- [Gradle Kotlin DSL Primer (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/kotlin_dsl.html)
+- [Configuration Cache (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/configuration_cache.html)
+- [Build Cache (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/build_cache.html)
+- [Dependency Caching (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/dependency_caching.html)
+- [Gradle build overview (Android)](https://developer.android.com/build)
+- [Add build dependencies (Android)](https://developer.android.com/build/dependencies)
+- [Configure build variants (Android)](https://developer.android.com/build/build-variants)
+- [Migrate your build configuration from Groovy to Kotlin (Android)](https://developer.android.com/build/migrate-to-kotlin-dsl)
+- [Android Studio: An IDE built for Android (Android Developers Blog, 2013)](https://android-developers.googleblog.com/2013/05/android-studio-ide-built-for-android.html)
+- [Build system (Apple Xcode documentation)](https://developer.apple.com/documentation/xcode/build-system)
+- [Swift Package Manager documentation](https://docs.swift.org/latest/documentation/packagemanagerdocs/)
+- [Package dependencies and pubspec (Dart)](https://dart.dev/tools/pub/pubspec)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، تنشئ مشروع Android الأصلي وملفات Gradle الخاصة به من الصفر. هذا الدرس هو الخريطة لذلك: ملف إعدادات يسرد الوحدات، ووحدة تطبيق بـ Android plugin، وملف build بـ Kotlin DSL فيه `compileSdk` و`minSdk` وبُعد flavors واحد واعتماديات في configuration اسمه `implementation`، وملف wrapper يثبّت إصدار Gradle. وسينقل الدرس C4 (مخطَّط) أرقام الإصدارات من تلك الملفات إلى كتالوج إصدارات.
+</FeedsInto>

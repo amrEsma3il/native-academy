@@ -1,0 +1,556 @@
+---
+title: "Gradle with the Kotlin DSL"
+description: "What Gradle does when you press Run, how its settings and build files, plugins, tasks, dependencies and wrapper fit together, how lnastaqim's Android build files read line by line, and how Flutter's Gradle plugin plugs in, with two scratch builds run for real and the outputs printed."
+kind: lesson
+goal: "Say what the three Gradle build phases do and where each file runs, read lnastaqim's settings and app build files line by line, choose between implementation and api, name the difference between a build type and a product flavor, read the same build in Groovy and in the Kotlin DSL, and explain how flutter build apk ends up in Gradle."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/studio-sdk-emulator]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the plugin source read here is from Flutter 3.44.9)"
+  android: "Gradle 8.14.6 (the version the repo's wrapper names), AGP 8.13.2, Kotlin Gradle plugin 2.3.20, JDK 21; two scratch builds were run, a Kotlin JVM project and an Android library. Android Studio itself was not run"
+  ios: "Swift 6.2.4 with a one-package scratch project; Xcode's own build was not run"
+verified_on: 2026-11-13
+concepts: [gradle-build-model, dependency-configuration, build-flavors, app-identity]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+Gradle is the kitchen's order system: the settings file decides which dishes are on today's menu, each build file is a recipe, the plugins are the appliances, a task is one ticket on the rail, and Gradle's job is to put the tickets in the right order and skip every dish whose ingredients have not changed.
+
+## Why it exists, and a short history
+
+In Flutter you type `flutter run` or `flutter build apk` and an Android build happens somewhere underneath. That "somewhere" is Gradle. The Flutter tool's own source shows how: it chooses a Gradle task, either an `assemble` task for the build mode or a bundle task, and runs the `gradlew` script in your project's `android/` folder. (Read from `flutter_tools/lib/src/android/gradle.dart` in the local Flutter 3.44.9 SDK; this lesson did not run a Flutter build.)
+
+Android did not always build this way. Lesson [C1](/en/android/history-of-android/) told how Android Studio was announced in May 2013 and how that announcement said the IDE uses "a new build system based on Gradle". Two later changes shape the files you will open here. The Android guide says Android Gradle plugin 4.0 added support for writing build files in Kotlin instead of Groovy, and that new projects have used the Kotlin DSL (`build.gradle.kts`) by default since Android Studio Giraffe (Migrate your build configuration from Groovy to Kotlin, opened 2026-11-13). That is why lnastaqim's files end in `.kts`, and why most older tutorials show `build.gradle` with single quotes.
+
+One honest caveat about versions: the Gradle manual's "current" pages describe Gradle 9.9.1 on 2026-11-13, while the repo and this lesson's labs use 8.14.6. The 8.14.6 copies of the pages cited below exist and load, but I read the lifecycle and wrapper text on the current pages and did not compare it line by line with the 8.14.6 copy. <Verify />
+
+## Step by step
+
+### 1. The vocabulary, in Gradle's own words
+
+The Gradle manual lists six concepts. A **build** is "the process and environment for producing outputs". A **project** is "a piece of software that can be built, such as an application or library" (a build has one root project and maybe subprojects, which the Android world calls modules). A **task** is "a basic unit of work, like compiling code or running tests". A **build script** is a `build.gradle(.kts)` file. A **plugin** extends Gradle, "often add[ing] tasks and conventions". A **dependency** is an external or internal resource the project needs, which Gradle resolves during the build (Gradle, Core Concepts).
+
+Map each one to Flutter and you already know most of it:
+
+- the **app module** is the `android/app` folder (the root `android/` folder is the build that contains it);
+- `pubspec.yaml` is the Dart side's dependency file, and Gradle's `dependencies {}` block is the same idea for the Android side: libraries the Kotlin and Java code needs;
+- a **task** is what `flutter build apk` is to your terminal, one named unit of work; Gradle runs many of them and wires them in order.
+
+### 2. The files, and who reads which
+
+A Gradle project is recognised by `gradlew` and `gradlew.bat` in its root, plus a `settings.gradle(.kts)` and one `build.gradle(.kts)` per project (Gradle, Core Concepts). In lnastaqim's `android/` folder:
+
+```text title="android/ (read-only; names only)"
+android/
+├── settings.gradle.kts        which projects exist, which plugins and where to find them
+├── build.gradle.kts           root project: shared repositories, build-folder move, clean task
+├── app/
+│   ├── build.gradle.kts       the app module: plugins, android { }, dependencies { }
+│   └── proguard-rules.pro     a rules file named in the release build type's proguardFiles
+├── gradle/wrapper/
+│   └── gradle-wrapper.properties   which Gradle to download and run
+├── gradle.properties          flags for Gradle and the Android plugin (JVM memory, AndroidX)
+├── gradlew, gradlew.bat       the wrapper scripts (ignored by git here; see the gotcha)
+└── local.properties           this machine's paths (ignored by git; lesson C2)
+```
+
+The Android guide splits the same set into the same roles: the settings file "informs Gradle which modules it should include", the top-level file declares plugins shared by modules (with `apply false` to add the plugin to the build without applying it to the root), and the module-level file holds that module's own configuration (Android build overview, opened 2026-11-13).
+
+### 3. The three phases, run for real
+
+Gradle does not run your build file top to bottom the way a script does. The manual's lifecycle page says a build has three phases: **initialization** ("detects projects and included builds", evaluating the settings file), **configuration** ("registers tasks and other properties", evaluating every project's build file and building the task graph) and **execution** ("schedules and executes the selected tasks") (Gradle, Build Lifecycle).
+
+The lab made that visible. It is a scratch Kotlin project with a root and two modules, `:core` and `:app`, each printing one line while its file is evaluated, plus a task `hello` that prints in `doFirst` and `doLast`. The command was `gradle :app:hello`:
+
+```text title="Real output, trimmed (Gradle 8.14.6, scratch project)"
+[settings] initialization phase: settings file evaluated
+
+> Configure project :
+[root] configuration phase: root build.gradle.kts evaluated
+
+> Configure project :core
+[core] configuration phase
+[app] configuration phase: registering task hello
+
+> Task :app:hello
+[app:hello] doFirst, execution phase
+[app:hello] doLast, execution phase
+
+BUILD SUCCESSFUL
+```
+
+Read it in order: the settings line first, then the build files, then, only after all configuration, the task's own work. Two things in the lab are worth keeping. First, a dry run (`gradle :app:build --dry-run`) printed the settings, root and core lines but not the `[app]` line, and listed every task as `SKIPPED`, so configuration still ran while execution did not. The `[app]` line was missing because the task was registered with `tasks.register`, and that block ran only when the task was needed; this is what the lab observed, and the manual's page on task configuration avoidance was not opened. <Verify /> Second, the first run took almost two minutes because it started a daemon and downloaded the Kotlin plugin, while later runs took one to three seconds. Your times will differ.
+
+### 4. lnastaqim's settings file, line by line
+
+This is the real file with nothing removed except versions (those are in the snapshot below). Comments are mine.
+
+```kotlin title="android/settings.gradle.kts (read-only; plugin versions elided)"
+pluginManagement {
+    // Read flutter.sdk from local.properties, or stop with a clear message.
+    val flutterSdkPath = run {
+        val properties = java.util.Properties()
+        file("local.properties").inputStream().use { properties.load(it) }
+        val flutterSdkPath = properties.getProperty("flutter.sdk")
+        require(flutterSdkPath != null) { "flutter.sdk not set in local.properties" }
+        flutterSdkPath
+    }
+
+    // Make Flutter's Gradle plugins (written in Kotlin, inside the Flutter SDK) available to this build.
+    includeBuild("$flutterSdkPath/packages/flutter_tools/gradle")
+
+    // Where Gradle looks for plugins.
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id("dev.flutter.flutter-plugin-loader") version "1.0.0"
+    id("com.android.application") version "…" apply false
+    id("org.jetbrains.kotlin.android") version "…" apply false
+    // …two FlutterFire plugins, also apply false
+}
+
+include(":app")
+```
+
+Everything here happens in the initialization phase. Three things stand out for a Flutter developer.
+
+- **`pluginManagement` and `includeBuild`.** The Flutter SDK is not a published library, so the build includes a second Gradle build, the folder `flutter_tools/gradle` inside your SDK, and takes plugins from it. That is why the file has to know where the SDK is, and why it reads `flutter.sdk` from `local.properties` (the file lesson C2 showed Flutter writes on your machine).
+- **`dev.flutter.flutter-plugin-loader`.** I read its source in the local SDK. It is a plugin for the settings object: it reads `flutter.sdk` again, runs a Flutter script, and then, for each Flutter plugin that the Flutter tool lists as having Android code (`just_audio` is one in this project), calls `include(":<name>")` and points that project's folder at the plugin's `android/` directory in the pub cache. So every Flutter plugin you add to `pubspec.yaml` becomes a Gradle subproject here, with no line in this file.
+- **`apply false`.** `com.android.application` is declared with a version but not applied to the root. The app module applies it. The Android build overview describes it in a comment: use `apply false` in the top-level file "to add a Gradle plugin as a build dependency but not apply it to the current (root) project".
+
+### 5. The app module, line by line
+
+```kotlin title="android/app/build.gradle.kts (read-only; identifiers and values elided or summarised)"
+plugins {
+    id("com.android.application")
+    id("kotlin-android")
+    id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+android {
+    namespace = "…"
+    compileSdk = 36
+    ndkVersion = flutter.ndkVersion
+    // compileOptions: Java 17, core library desugaring on
+
+    defaultConfig {
+        applicationId = "…"
+        minSdk = 24
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    flavorDimensions += "flavors_type"
+    productFlavors {
+        create("…dev")  { dimension = "flavors_type"; /* own applicationId, resValue app_name */ }
+        create("…prod") { dimension = "flavors_type"; /* own applicationId, resValue app_name */ }
+    }
+
+    signingConfigs { create("release") { /* reads key.properties if the file exists */ } }
+    buildTypes {
+        release {
+            // key file and alias present: release signing. Otherwise: the debug signing config.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
+
+flutter { source = "../.." }
+
+dependencies {
+    implementation("androidx.window:window:…")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:…")
+    testImplementation("junit:junit:…")
+    implementation(platform("com.google.firebase:firebase-bom:…"))
+    implementation("com.google.firebase:firebase-analytics")
+    // …
+}
+
+tasks.matching { it.name.startsWith("assemble") }.configureEach { doLast { /* copy flavored APKs to default names */ } }
+```
+
+This file runs in the configuration phase, and the block names tell you where each value comes from.
+
+- **`plugins {}`.** Order matters here by the file's own comment: Flutter's plugin goes last, after the Android and Kotlin plugins. Why the order matters was not checked in this lesson; the comment is the project's own and the plugin source reads the Android extension, which fits it. <Verify />
+- **`android {}` is not Gradle, it is the Android Gradle plugin (AGP).** The manual only knows about tasks and plugins. When `com.android.application` is applied, AGP adds an extension called `android`, which is why you can write `android { compileSdk = 36 }`. The Android guide says the plugin "introduces most of the DSL elements you need" (Android build overview). The three numbers in it (`compileSdk`, `minSdk`, `targetSdk`) are lesson C1's three SDK numbers; the snapshot below prints the repo's values.
+- **`flutter { … }` and `flutter.targetSdkVersion`.** This is the extension Flutter's plugin creates (`extensions.create("flutter", …)` in its source). `source = "../.."` points at the Flutter project root, two folders up. In the plugin source, `flutter.versionCode` and `flutter.versionName` are read from `local.properties` (which has `flutter.versionCode` and `flutter.versionName` keys in this project); how the Flutter tool fills them from `pubspec.yaml` was not traced here. <Verify /> `flutter.ndkVersion` and `flutter.targetSdkVersion` have defaults inside the plugin.
+- **`productFlavors` and `buildTypes`.** See step 7.
+- **`dependencies {}`.** See step 6. Notice `platform(...)`, which imports a BOM (a list of compatible versions) so that individual Firebase libraries need no version, and `coreLibraryDesugaring`, which feeds the desugaring option set above.
+- **`tasks.matching { … }.configureEach { doLast { … } }`.** This is plain Gradle, written by the project, not by Flutter. Reading the code: after every task whose name starts with `assemble` finishes, it copies the flavored APK to the default file name that other tools expect. It matches by name, and the lab's listing in step 7 shows AGP creating unit-test and Android-test tasks whose names also start with `assemble`, so by my reading the block also runs after those. That is a reading of the code, not a bug report, and I did not run the app's own build. <Verify />
+
+### 6. Dependencies, and why `implementation` is the default
+
+A dependency is declared in a **configuration**, and the configuration says who can see it. The Android guide's table says: `implementation` adds the dependency to the compile classpath and the build output but does not "leak the dependency to other modules at compile time", and "most app and test modules should use this configuration". `api` also "transitively export[s]" it, and "use this configuration with caution". `compileOnly` is compile classpath only, `runtimeOnly` is the build output only, and `ksp`, `kapt` and `annotationProcessor` feed annotation processors, which should not sit on the compile classpath (Add build dependencies, opened 2026-11-13).
+
+The lab proved the first two. `:core` depends on commons-lang3 and `:app` depends on `:core`. With `implementation` in `:core`, a use of the library's `StringUtils` inside `:app` failed to compile:
+
+```text title="Real output (Gradle 8.14.6, Kotlin 2.3.20); path shortened"
+e: .../app/src/main/kotlin/lab/Main.kt:3:12 Unresolved reference 'apache'.
+e: .../app/src/main/kotlin/lab/Main.kt:6:41 Unresolved reference 'StringUtils'.
+```
+
+Changing that one word to `api` made it compile, and the program printed `Hello, Gradle!!!`. The report tells the same story in a tree: `gradle :app:dependencies --configuration compileClasspath` listed commons-lang3 under `project :core` with `api`, and listed only the Kotlin standard library under it with `implementation`. With `implementation`, the runtime classpath of `:app` still listed commons-lang3 (the lab printed that tree too), because `implementation` hides a library from the compiler of the next module, not from the running program.
+
+In Flutter the closest idea is a transitive dependency in `pubspec.yaml`. My understanding is that Dart will let you import a package that is only in your resolved graph because something else needs it, and that a lint warns about it; this lesson did not check that, whereas Gradle's compile step refuses outright, as the error above shows. <Verify />
+
+### 7. Build types, flavors and variants
+
+A **build type** is "how" you build (debug and release by default), and a **product flavor** is "which version" of the app you build. The Android guide: "Build variants are the result of Gradle using a specific set of rules to combine settings, code, and resources configured by your build types and product flavors", with the example of a "demo" flavor and a "debug" build type producing the variant "demoDebug". You do not configure variants directly (Configure build variants, opened 2026-11-13).
+
+lnastaqim declares one flavor dimension with two flavors. Its build file configures only `release`; `debug` exists by default, and Flutter's plugin creates a third build type called `profile`, starting from a copy of `debug` (`buildTypes.create("profile")` with `initWith(debugBuildType)` in its source; the project's `src/` folder also has a `profile` folder). So its variants are two flavors times three build types, six in all. The lab's Android library, with one dimension and two flavors but only the default debug and release (no Flutter plugin), printed the real task names:
+
+```text title="Real output of gradle :lib:tasks --all, the assemble tasks only, trimmed (AGP 8.13.2, flavors dev and prod)"
+assemble             - Assemble main outputs for all the variants.
+assembleDebug        - Assembles main outputs for all Debug variants.
+assembleRelease      - Assembles main outputs for all Release variants.
+assembleDev          - Assembles main outputs for all Dev variants.
+assembleProd         - Assembles main outputs for all Prod variants.
+assembleDevDebug     - Assembles main output for variant devDebug
+assembleDevRelease   - Assembles main output for variant devRelease
+assembleProdDebug    - Assembles main output for variant prodDebug
+assembleProdRelease  - Assembles main output for variant prodRelease
+assembleDevDebugUnitTest      - Assembles main output for variant devDebugUnitTest
+assembleDevDebugAndroidTest   - Assembles main output for variant devDebugAndroidTest
+```
+
+Read the pattern: one task per variant (`assembleDevDebug`), one for each build type (`assembleDebug` builds every debug variant), one for each flavor (`assembleDev` builds every dev variant), and `assemble` for all. The flavor's `resValue` became a generated Android resource, written under the build folder with a comment naming its source:
+
+```xml title="lib/build/generated/res/resValues/dev/debug/values/gradleResValues.xml (real, generated)"
+<resources>
+    <!-- Automatically generated file. DO NOT MODIFY -->
+    <!-- Value from product flavor: dev -->
+    <string name="lab_name" translatable="false">lab-dev</string>
+</resources>
+```
+
+`gradle :lib:assembleDevDebug` then ran 25 tasks (`BUILD SUCCESSFUL in 52s`) and produced `lib/build/outputs/aar/lib-dev-debug.aar`, an Android library archive whose name carries both the flavor and the build type. (The lab builds a library, not an app, so the output is an AAR rather than an APK; the variant rules are the same.) Notice also the last two listed tasks: AGP creates unit-test and Android-test variants whose task names start with `assemble` too, which matters for the name-matching block in step 5.
+
+### 8. Groovy and Kotlin side by side
+
+The same lab build exists twice, once in the Kotlin DSL and once in Groovy, and both run the same tasks. The differences you will see in every tutorial are small and mechanical. This table is from the Android guide's migration page, except the last row, which is the lab's:
+
+| What | Kotlin DSL (`.kts`) | Groovy (`.gradle`) |
+|---|---|---|
+| Strings | double quotes only | single or double quotes |
+| Method calls | `compileSdkVersion(30)` | `compileSdkVersion 30` (parentheses optional) |
+| Assignment | `sourceCompatibility = JavaVersion.VERSION_17` | `sourceCompatibility JavaVersion.VERSION_17` |
+| Variables | `val x = false` | `def x = false` |
+| Boolean properties | `isMinifyEnabled = true` | `minifyEnabled true` |
+| Lists and maps | `listOf("a", "b")`, `mapOf("k" to "v")` | `["a", "b"]`, `[k: 'v']` |
+| Custom build types | must be created, for example `create("benchmark")`; only debug and release exist implicitly | usable without creating them |
+| Plugin by id (lab) | `id("org.jetbrains.kotlin.jvm")` or `kotlin("jvm")` | `id 'org.jetbrains.kotlin.jvm'` |
+
+The page also says Kotlin DSL and Groovy files can be mixed in one project, and that a Groovy file ends in `.gradle` while a Kotlin one ends in `.gradle.kts`. You can see two of these rules in lnastaqim's own file: the boolean `isCoreLibraryDesugaringEnabled = true` has the `is` prefix, and the flavors are written `create("…") { … }`. The flavor form is the file's, and the migration page does not describe it.
+
+What the lab did run: the two builds printed the phases in the same order and `:app:run` printed `Hello, Gradle` in both. The two task listings differ by exactly one line, `kotlinDslAccessorsReport`, which exists only in the Kotlin DSL build. Groovy's settings file also rejected a `pluginManagement {}` block that came after other statements (`The pluginManagement {} block must appear before any other statements in the script`, at line 4), while the Kotlin DSL file with the same order built without that error in this Gradle version. That is an observation of Gradle 8.14.6, not a documented rule, and I did not look for the reason. <Verify />
+
+Why Kotlin? The Android guide says Kotlin is "preferred over the Groovy" for readability, compile-time checking and IDE support, and in the same breath that "builds using Kotlin tend to be slower than builds using Groovy". For you, the practical reason is simpler: it is the same language you are learning in Part B, with real autocompletion and click-through in Android Studio.
+
+### 9. The wrapper
+
+`gradlew` is a small script that runs the Gradle version named in `gradle/wrapper/gradle-wrapper.properties`, "downloading it beforehand if necessary" (Gradle, Gradle Wrapper). The properties file holds the distribution URL, the type (`-bin` has only the runtime, `-all` also has sources and documentation), a download timeout and whether to validate the URL. The Android guide adds that all projects on a machine should use the same Gradle version, otherwise Gradle starts a separate daemon for each version.
+
+The snapshot below prints the Gradle version the repo's wrapper names. The lab downloaded exactly that version from `services.gradle.org` and checked its SHA-256 against the published `.sha256` file; the two matched.
+
+### 10. Caches: two different things
+
+Gradle can skip work in two different ways, and the manual keeps them apart: the **Configuration Cache** "caches the result of the configuration phase", the **Build Cache** stores "outputs and intermediate files of the build". Both are off by default: the repo's `gradle.properties` sets neither (I did not read a global `~/.gradle/gradle.properties`, so a developer's own file could turn them on).
+
+The lab turned each on for the scratch project. With `--configuration-cache`, the first run said "Configuration cache entry stored" and printed the configuration lines; the second said "Reusing configuration cache" and printed none of the `[settings]`, `[root]`, `[core]` or `[app]` lines, only the task output. With `--build-cache`, after a `clean`, the second build showed `:core:compileKotlin FROM-CACHE` and `:app:compileKotlin FROM-CACHE` and the summary `7 actionable tasks: 5 executed, 2 from cache`. The lines that disappeared on the second configuration-cache run are the phase lines from step 3, which makes the phases easy to remember.
+
+## See it
+
+<Mermaid
+	caption="From a Flutter command to a build. flutter build apk runs gradlew, which runs the declared Gradle. Gradle's three phases run in order; Flutter's plugin hooks the app module's assemble tasks and starts the Flutter build (flutter assemble) inside them."
+	chart={`flowchart TD
+    CMD[flutter build apk] --> TOOL[Flutter tool picks an assemble task]
+    TOOL --> GW[android/gradlew]
+    GW --> WP[gradle-wrapper.properties: which Gradle]
+    WP --> G[Gradle 8.14.x, a daemon]
+    subgraph P1[1 Initialization]
+      S[settings.gradle.kts: pluginManagement, includeBuild Flutter tools, include :app and plugins]
+    end
+    subgraph P2[2 Configuration]
+      B1[root build.gradle.kts]
+      B2[app/build.gradle.kts: AGP, Kotlin, Flutter plugin]
+      TG[task graph]
+    end
+    subgraph P3[3 Execution]
+      FT[Flutter task: flutter assemble]
+      AGP[Android tasks: compile, package, sign]
+      OUT[APK or AAB]
+    end
+    G --> S --> B1 --> B2 --> TG --> FT --> AGP --> OUT`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['gradle-build-model', 'dependency-configuration', 'build-flavors', 'app-identity']} />
+
+Everything printed below was run on this machine; no physical phone was attached.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```bash title="What you type, and what runs underneath (the Gradle part is read from the tool's source, not run)"
+flutter build apk --flavor <your-flavor>   # picks an assemble task, then runs android/gradlew
+flutter pub get                            # Dart side only: pubspec.yaml, no Gradle
+```
+
+```yaml title="pubspec.yaml, the Dart half of the dependency story"
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+```
+
+Flutter's `dependencies` and `dev_dependencies` are the Dart side only. The Android side of each plugin (its own Gradle project) is added to the build by the settings plugin shown in step 4. If the `gradlew` or the wrapper JAR is missing, the Flutter tool copies them from its own cache into `android/` and never overwrites existing files (`injectGradleWrapperIfNeeded` in the tool's source).
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="A module's build file in the Kotlin DSL (the shape of the lab's Android library)"
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "lab.lib"
+    compileSdk = 36
+    defaultConfig { minSdk = 24 }
+    flavorDimensions += "flavors_type"
+    productFlavors {
+        create("dev")  { dimension = "flavors_type" }
+        create("prod") { dimension = "flavors_type" }
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+```
+
+The commands you will use most: `./gradlew tasks`, `./gradlew help --task <name>`, `./gradlew :app:dependencies --configuration <name>`, `./gradlew <task> --dry-run`, and `./gradlew <task>` itself. They are all printed in "Run it yourself".
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Package.swift, run for real in a scratch folder (Swift 6.2.4)"
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "C3Lab",
+    products: [.executable(name: "app", targets: ["App"])],
+    targets: [
+        .target(name: "Core"),
+        .executableTarget(name: "App", dependencies: ["Core"]),
+    ]
+)
+```
+
+`swift package describe` listed the products and targets, `swift build` printed `Build complete!` and the program printed `Hello, Gradle`. The shape is the same as the Gradle lab: a manifest declares modules and which module depends on which, and a build tool turns that into ordered work. The differences: a Swift Package manifest is Swift code that Swift evaluates, there is no separate "settings" file, and there is no phase split like Gradle's. An iOS **app** is built from an Xcode project, whose targets and build settings are, in Apple's words, handled by "the Xcode build system", which "analyzes your files and uses your project settings to assemble the set of tasks to perform" (Build system, Apple documentation). Lesson D4 (planned) covers Xcode targets and schemes properly. That Xcode and Gradle are comparable in the way the table says is this lesson's own reading, and the claim that a manifest has no phases was not checked against Apple's pages. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="The Android build is a second project hiding inside your Flutter project">
+`flutter run` hides Gradle, so a Gradle error looks like a Flutter error. When a build fails, the real cause is in Gradle's `What went wrong` block. The lab's two real failures show what that block looks like: a wrong coordinate (`Could not find org.apache.commons:commons-lang3:9.9.9.` and the URL Gradle searched), and an unknown plugin id (`Plugin [id: 'com.example.does-not-exist', version: '1.0', apply: false] was not found in any of the following sources:` followed by the places searched). Notice that the wrong coordinate failed at the compile task, when the classpath was first needed, not while configuring.
+</Callout>
+
+<Callout type="pitfall" title="gradlew and the wrapper JAR are not in this repo's git">
+The Gradle manual says that adding the wrapper JAR to version control "is expected". This project's `android/.gitignore` ignores `gradlew`, `gradlew.bat` and `gradle-wrapper.jar` (`git check-ignore -v` names the rules), and only `gradle-wrapper.properties` is tracked. That works for a Flutter project because the Flutter tool restores the missing files (step 9's tab). It means a plain checkout cannot run `./gradlew` until the Flutter tool has run once, which matters if you ever build the Android folder without Flutter. The tool's behaviour is read from its source and was not run here. <Verify />
+</Callout>
+
+<Callout type="tip" title="Read a Gradle file by asking which phase and which owner">
+For every line, ask two questions. Which phase runs it (initialization, configuration, execution)? Who owns the name (Gradle itself, the Android Gradle plugin, the Flutter plugin or the project)? `include` is Gradle in initialization; `android {}` is AGP in configuration; `flutter {}` is Flutter's plugin in configuration; `doLast {}` is Gradle in execution.
+</Callout>
+
+<RepoSnapshot keys={['agp', 'gradle', 'kgp', 'compile_sdk', 'min_sdk', 'jvm_target', 'android_sdk_setup']} />
+
+Two notes on those facts. The Android Gradle plugin, the Kotlin plugin and Gradle are three different projects with three versions. They do interact: in the C12 lab, the repo's AGP version refused a newer Compose BOM because Gradle reported that its libraries required AGP 9.1.0 or higher (research/part-c-responsive-adaptive-android.md). And `gradle.properties` also holds two flags that the file itself says a Flutter migrator added (`android.builtInKotlin` and `android.newDsl`, both set to false); this lesson did not look up what they do. <Verify />
+
+## Run it yourself
+
+**Flutter**: nothing to run, because Flutter calls Gradle for you. To see it, read `android/settings.gradle.kts` and `android/app/build.gradle.kts` in your own project and answer the questions in the core task. Do not run `flutter clean` or `flutter pub get` in lnastaqim while you read.
+
+**Android (Gradle only, no Android SDK needed)**: download the Gradle distribution your wrapper names from `services.gradle.org` into a scratch folder, compare its SHA-256 with the `.sha256` file next to it, and unzip it. Set `GRADLE_USER_HOME` to a folder inside your scratch area so nothing lands in `~/.gradle`. Create a root with `settings.gradle.kts` (`rootProject.name`, `include(":core", ":app")`), a root `build.gradle.kts` with `kotlin("jvm") version "<the repo's Kotlin plugin version>" apply false`, and two modules as in the lab. Then run:
+
+```bash
+gradle :app:hello                       # phases, with println lines
+gradle :app:tasks                       # what you can ask for
+gradle help --task run                  # one task in detail
+gradle :app:dependencies --configuration runtimeClasspath
+gradle :app:build --dry-run             # plan only
+gradle :app:build && gradle :app:build  # run, then run again: UP-TO-DATE
+gradle --configuration-cache :app:hello # twice; watch the phase lines disappear
+gradle --stop                           # stop the daemons of this GRADLE_USER_HOME
+```
+
+**Android (with the SDK)**: add a `com.android.library` module as in the Android tab, put `sdk.dir` in a scratch `local.properties`, and run `gradle :lib:tasks --all`. Set `ANDROID_USER_HOME` to a scratch folder too. The first run downloads Android's plugin and its dependencies and can take many minutes: in this lab two online attempts stalled at about 10 to 20 KB per second (measured with `curl` against Google's Maven repository), so the run that worked used Gradle's shared read-only dependency cache (`GRADLE_RO_DEP_CACHE`, an incubating feature in the manual's Dependency Caching page) pointed at an existing `~/.gradle/caches`, together with `--offline`. Gradle looks in that cache first and does not write to it. If something is missing, offline mode says so, as it did here when `core-ktx` pulled two libraries that the cache did not hold: `Could not download lifecycle-runtime-2.6.2.aar (androidx.lifecycle:lifecycle-runtime:2.6.2): No cached version available for offline mode`. The lab removed that dependency, since the variant rules do not need it.
+
+**iOS**: `swift package init --type executable` in a scratch folder, add a second target as in the tab, then `swift package describe` and `swift build`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the order">
+In your own scratch Gradle project, put one `println` in `settings.gradle.kts`, one at the top level of a module's build file, one inside a task's configuration block and one inside `doLast`. Write down the order you expect before you run `gradle <task>`, then run it.
+
+<Criteria>
+- Your prediction names the phase of each of the four lines.
+- You ran the task and the output order matches, or you explain the difference.
+- You ran the same task with `--dry-run` and said which of the four lines still printed.
+</Criteria>
+
+<Hint>Initialization comes first, execution last. A task's configuration block is part of configuration only when the task is created or needed.</Hint>
+
+<Solution>
+Settings line (initialization), then the module's top-level line (configuration), then the task's configuration line, then the `doLast` line (execution). With `--dry-run`, the first two print (and the third prints if the task is realized by your command) and `doLast` does not, because no task action runs in a dry run. In the lab, a task registered with `tasks.register` did not print its configuration line in a dry run of a different task, which is what lazy registration looks like.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="api against implementation, with proof">
+In your scratch project, make `:core` depend on a small library with `implementation`, use that library's class from `:app`, and watch the compile fail. Change `implementation` to `api` and compile again. Then print `:app`'s `compileClasspath` and `runtimeClasspath` for both versions.
+
+<Criteria>
+- You captured the "Unresolved reference" error with `implementation`.
+- The program compiles and runs with `api`.
+- You can say in one sentence why the runtime classpath listed the library even when the compile failed.
+- You reverted to `implementation` and explained why it is the default.
+</Criteria>
+
+<Hint>`gradle :app:dependencies --configuration compileClasspath` and the same with `runtimeClasspath` show two different trees.</Hint>
+
+<Solution>
+`implementation` keeps the library off the compile classpath of modules that depend on yours, but the running program still needs it, so it is on the runtime classpath. `api` puts it on both. The Android guide says most modules should use `implementation`, because with `api` a change in the library's API recompiles every module that can see it, and a large number of `api` dependencies can significantly increase build time.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Read the real files and answer five questions">
+Read lnastaqim's `android/settings.gradle.kts` and `android/app/build.gradle.kts` (read-only). Write short answers to: (1) which file decides that `:app` exists and which line does it; (2) where does the app's `minSdk` come from and where does `targetSdk` come from; (3) how many variants do the flavors and build types produce (remember which build type Flutter's plugin adds), and which build type signs with the debug key when no key file exists; (4) what does the `tasks.matching` block do and when does it run; (5) which three version numbers (from the snapshot) would you check first if a Gradle sync said the plugin and Gradle do not match?
+
+<Criteria>
+- Each answer names the file and the block you used.
+- Answer 2 says one comes from the file and the other from Flutter's extension.
+- Answer 3 counts two flavors times three build types (debug, release and Flutter's profile) and names the release type's fallback.
+- Answer 4 says it runs after each assemble task, in the execution phase.
+</Criteria>
+
+<Hint>Look for `include`, `minSdk`, `flutter.targetSdkVersion`, `productFlavors`, `buildTypes` and `doLast`. The snapshot lists the three versions.</Hint>
+
+<Solution>
+(1) `settings.gradle.kts`, `include(":app")`. (2) `minSdk` is a literal in the app file's `defaultConfig`; `targetSdk` is `flutter.targetSdkVersion`, supplied by Flutter's plugin extension. (3) Two flavors times three build types (debug, release, and the `profile` type that Flutter's plugin creates) is six variants; the release build type signs with the debug signing config when `key.properties` or its alias is missing. (4) After any task whose name starts with `assemble` finishes, its `doLast` copies the flavored APK to a default file name; `doLast` code runs in the execution phase. (5) Gradle, the Android Gradle plugin and the Kotlin Gradle plugin versions.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In which phase does Gradle evaluate settings.gradle.kts?"
+	options={['Execution', 'Configuration', 'Initialization', 'It depends on the task']}
+	answer={2}
+	explain="The lifecycle page says the initialization phase evaluates the settings file, and the lab printed the settings line before any build file line."
+/>
+<Question
+	id="q2"
+	prompt="What does apply false do in a plugins block of the settings or root file?"
+	options={['Disables the plugin permanently', 'Adds the plugin to the build so modules can apply it, without applying it to this project', 'Applies the plugin to every module at once', 'Downloads the plugin without a version']}
+	answer={1}
+	explain="The Android guide describes it as adding the plugin to the build without applying it to the root project; the app module applies it."
+/>
+<Question
+	id="q3"
+	prompt="Module :app depends on :core. :core declares a library with implementation. What happens when :app imports a class from that library?"
+	options={['It compiles, because the library is on the runtime classpath', 'It fails to compile, but the library is still on the runtime classpath', 'It compiles only in release builds', 'Gradle downloads the library again for :app']}
+	answer={1}
+	explain="implementation does not leak the dependency to the compile classpath of other modules. The lab printed Unresolved reference, and the runtime tree still listed the library."
+/>
+<Question
+	id="q4"
+	prompt="How many build variants does a project with two product flavors in one dimension and the default debug and release build types have?"
+	options={['2', '4', '6', '8']}
+	answer={1}
+	explain="Each flavor combines with each build type: two times two is four, for example demoDebug in the guide's example. (lnastaqim has three build types because Flutter's plugin adds profile, so it has six.)"
+/>
+<Question
+	id="q5"
+	prompt="Where does android { compileSdk = 36 } get its android block from?"
+	options={['Gradle itself', 'The Android Gradle plugin, which adds the android extension when applied', 'Flutter, through the flutter block', 'The Kotlin compiler']}
+	answer={1}
+	explain="Gradle knows tasks and plugins; the android extension is added by AGP when the plugin is applied. Flutter adds its own flutter block."
+/>
+<Question
+	id="q6"
+	prompt="Why can a plain git checkout of lnastaqim not run ./gradlew in android/ before Flutter has run once?"
+	options={['gradlew is deleted by Gradle', 'The repo ignores gradlew and the wrapper JAR, and the Flutter tool copies them in when missing', 'gradlew only exists on Windows', 'Gradle forbids wrapper files in version control']}
+	answer={1}
+	explain="git check-ignore names the rules in android/.gitignore, and the tool's source injects the wrapper files from its cache when they are missing. The tool was not run in this lesson."
+/>
+<Question
+	id="q7"
+	prompt="The second run of a build with the configuration cache printed no [settings] or [root] lines. Why?"
+	options={['Those lines are only printed on the first day', 'Gradle reused the cached result of the configuration phase and skipped evaluating the files', 'The build failed silently', 'println is disabled in the daemon']}
+	answer={1}
+	explain="The Configuration Cache stores the result of the configuration phase, so the files that print during configuration are not evaluated again."
+/>
+</Quiz>
+
+## Further reading
+
+- [Core Concepts (Gradle)](https://docs.gradle.org/current/userguide/gradle_basics.html)
+- [Build Lifecycle (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/build_lifecycle.html)
+- [Gradle Wrapper (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/gradle_wrapper.html)
+- [Gradle Kotlin DSL Primer (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/kotlin_dsl.html)
+- [Configuration Cache (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/configuration_cache.html)
+- [Build Cache (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/build_cache.html)
+- [Dependency Caching (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/dependency_caching.html)
+- [Gradle build overview (Android)](https://developer.android.com/build)
+- [Add build dependencies (Android)](https://developer.android.com/build/dependencies)
+- [Configure build variants (Android)](https://developer.android.com/build/build-variants)
+- [Migrate your build configuration from Groovy to Kotlin (Android)](https://developer.android.com/build/migrate-to-kotlin-dsl)
+- [Android Studio: An IDE built for Android (Android Developers Blog, 2013)](https://android-developers.googleblog.com/2013/05/android-studio-ide-built-for-android.html)
+- [Build system (Apple Xcode documentation)](https://developer.apple.com/documentation/xcode/build-system)
+- [Swift Package Manager documentation](https://docs.swift.org/latest/documentation/packagemanagerdocs/)
+- [Package dependencies and pubspec (Dart)](https://dart.dev/tools/pub/pubspec)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you create the native Android project and its Gradle files from scratch. This lesson is the map for that: a settings file that lists the modules, an app module with the Android plugin, a Kotlin DSL build file with a `compileSdk`, a `minSdk`, one flavor dimension and dependencies in the `implementation` configuration, and a wrapper that pins the Gradle version. Lesson C4 (planned) moves the version numbers out of those files into a version catalog.
+</FeedsInto>

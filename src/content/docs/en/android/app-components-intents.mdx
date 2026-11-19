@@ -1,0 +1,530 @@
+---
+title: "Components and intents"
+description: "The four kinds of Android entry point (activity, service, broadcast receiver, content provider), why the system and not your code creates them, and how intents and intent filters connect them, shown with a real scratch app whose merged APK manifest was read, a JVM model of the filter tests (labelled as a model), lnastaqim's MainActivity and its platform channel, and the Flutter and iOS counterparts."
+kind: lesson
+goal: "Say what the four component types are and why Android has no main(), write an explicit and an implicit intent, read an intent filter and predict whether an intent reaches it (action, category, data), decide which components to export, and explain what a PendingIntent is."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/manifest]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the repo's Kotlin, manifest and Dart channel code were read only; no Flutter command was run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36; the lab compiled a scratch app with one component of each kind and read its APK manifest with aapt2. Nothing was installed or launched, so no intent was actually resolved by an Android device; the filter matching shown is a JVM model of the documented rules"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-16
+concepts: [app-component, intent, intent-filter, pending-intent, exported-component, package-visibility, platform-channel, deep-links]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+An Android app is a hotel, not a program with a front door: guests never walk into a room themselves, they hand a note (an intent) to the reception desk (the system), and the desk finds the right room (a component), wakes the staff and opens it.
+
+## Why it exists, and a short history
+
+In Flutter you start at `main()`, call `runApp`, and your Dart code decides what happens next. Android has no such function. The Android Developers fundamentals page says it plainly: "unlike apps on most other systems, Android apps don't have a single entry point: there's no main() function." Instead the app is a bundle of entry points, called components, and the system starts whichever one is needed: the user taps the icon, a link is opened, a notification fires, the phone boots, another app shares text with you.
+
+For that to work, the system must be able to start your code without you being alive. That is why the previous lesson's manifest lists every component, and why you never write `MainActivity()` yourself. The page explains the reason: each app runs in its own process with file permissions that keep other apps out, so "your app can't directly activate a component from another app. However, the Android system can." You deliver a message to the system, and the system activates the component. That message is an **intent**.
+
+A Flutter app is the same thing wearing a different outfit. lnastaqim's whole UI is one activity (`MainActivity`) that hosts the Flutter engine, plus services and receivers that plugins declare (audio, notifications). You have never created them: the system has, from the manifest.
+
+<Callout type="verify" title="No dates in this lesson">
+No page opened for this lesson dates when components or intents appeared, so none is claimed. Behaviour changes are cited only as the documentation states them, with the Android version the page names. <Verify />
+</Callout>
+
+## Step by step
+
+### 1. The four components, and who creates them
+
+The fundamentals page lists four types. Each is a class you subclass, declare in the manifest, and never instantiate:
+
+- **Activity**: "the entry point for interacting with the user". One screen's worth of window. Flutter parallel: `FlutterActivity` is the one activity that shows your whole Dart UI.
+- **Service**: "a general-purpose entry point for keeping an app running in the background". No UI. Flutter parallel: the audio plugin's service that plays the Quran recitation with the screen off.
+- **BroadcastReceiver**: reacts to a system or app announcement, such as boot completed or a media button press. Flutter parallel: the notification plugin's boot receiver that reschedules alarms.
+- **ContentProvider**: "an entry point into an app for publishing named data items, identified by a URI scheme". Other apps read or write your data through it, if you allow it. Flutter parallel: none that you write; some plugins and libraries ship one (the owner's merged build output lists three).
+
+The lab app (a scratch Android project, never your repo) has one of each. This is the real source, compiled by Gradle 8.14.6:
+
+```kotlin title="Scratch project: one component of each kind (trimmed; all five files compiled)"
+class MainActivity : Activity() { /* sets a TextView, see step 2 for the intents */ }
+
+class ReminderService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        stopSelf(startId)
+        return START_NOT_STICKY
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Log.d("Lab", "received ${intent.action}")
+    }
+}
+
+class NotesProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor =
+        MatrixCursor(arrayOf("_id", "title")).apply { addRow(arrayOf<Any>(1, "first note")) }
+    // getType, insert, delete, update omitted
+}
+```
+
+None of these has a constructor call anywhere in the app. The documentation says that when the system starts a component "it starts the process for that app, if it's not already running, and instantiates the classes needed for the component". The first build of this lab failed on `arrayOf(1, "first note")` ("Type argument for reified type parameter 'T' was inferred to the intersection type"), which has nothing to do with Android: a Kotlin type-inference rule, fixed by writing `arrayOf<Any>`. I mention it because the next section's real output comes from the build after that fix.
+
+Activities, services and broadcast receivers are started by an intent. A content provider is not: the documentation says it is reached through a `ContentResolver` object that "communicates with the provider object". So an intent activates three of the four types.
+
+### 2. Explicit intents: naming the class
+
+An **Intent** is a small message object: an action (a string such as `android.intent.action.VIEW`), optional data (a URI), optional extras (key and value pairs), and optionally the exact component to start. An **explicit** intent names the component, "by specifying a full ComponentName", as the intents page puts it. You use it for your own screens:
+
+```kotlin title="Scratch project, MainActivity.kt: an explicit intent with an extra"
+val explicit = Intent(this, DetailActivity::class.java).putExtra("surah", 18)
+startActivity(explicit)
+```
+
+```kotlin title="Scratch project, DetailActivity.kt: reading the extra"
+val surah = intent.getIntExtra("surah", -1)
+```
+
+Flutter parallel: this is `Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(surah: 18)))`, except that you pass the data as untyped extras inside a message instead of a constructor argument, and the system, not your code, builds the destination object. That is also why the destination reads its input from `intent` after it exists, and why a missing extra has a default (`-1` above).
+
+The manifest side of this screen is one line, and it has no filter: `<activity android:name=".DetailActivity" android:exported="false" />`. The documentation states the consequence: "if you do not declare any intent filters for an activity, then it can be started only with an explicit intent." An explicit intent "is always delivered to its target, regardless of any intent filters the component declares". If you leave `DetailActivity` out of the manifest entirely, the code still compiles, because the manifest is not part of Kotlin. The lab changed that on purpose and ran Android lint, which is described in step 8. Starting an undeclared activity at run time fails, but I did not run it on a device, so I only say what the fundamentals page implies: a component that is not declared cannot be started by the system. <Verify />
+
+### 3. Implicit intents: naming the job
+
+An **implicit** intent has no class. It says "do this to that" (an action and data) and lets the system pick. The page's example is showing a place on a map, handled by any capable app.
+
+```kotlin title="Scratch project, MainActivity.kt: an implicit intent"
+val view = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/page"))
+if (view.resolveActivity(packageManager) != null) startActivity(view)
+```
+
+If several apps can handle it, the page says the system "displays a dialog so the user can pick which app to use". Two Flutter plugins you already use do exactly this. `url_launcher`'s `launchUrl` builds a `VIEW` intent, and `share_plus` builds a `SEND` intent (step 5). In lnastaqim's source, `launchUrl` is called once and share calls appear eight times (counts in the repo card below).
+
+There is a catch from the manifest lesson: since Android 11 the question "is there an app that can do this?" is filtered. `resolveActivity` only sees apps your manifest declared a `<queries>` entry for. The scratch app declares one for `VIEW` with an `https` scheme, and the APK has it:
+
+```text title="Real output: aapt2 dump xmltree of the debug APK, queries section"
+E: queries (line=13)
+    E: intent (line=14)
+        E: action (line=15)
+            A: ...:name="android.intent.action.VIEW"
+        E: data (line=17)
+            A: ...:scheme="https"
+```
+
+Whether `resolveActivity` returns null without that entry on a real Android 11 device was not tested here (no device lab). The package-visibility page says the filtering exists. <Verify />
+
+### 4. Intent filters: how a note finds its room
+
+A component that wants implicit intents declares an `<intent-filter>`. The system delivers an implicit intent only if it "pass[es] all three tests" of at least one filter of the component:
+
+1. **Action test.** The intent's action must be one of the filter's actions. A filter with no actions matches nothing. An intent with no action passes, if the filter lists at least one action.
+2. **Category test.** Every category in the intent must be in the filter. The filter may have more. So an intent with no categories always passes this test.
+3. **Data test.** Compared are the URI (scheme, host, port, path) and the MIME type. An intent with a URI or MIME type fails if the filter has no `<data>` element at all. A filter that lists only a MIME type is presumed to accept `content:` and `file:` URIs.
+
+There is one trap the page spells out: "Android automatically applies the CATEGORY_DEFAULT category to all implicit intents passed to startActivity()". If your activity wants implicit intents, its filter must include `CATEGORY_DEFAULT`, or nothing resolves to it.
+
+The scratch app has four filters. This is what the system receives, read back out of the built APK, not from my source file (trimmed to the filters):
+
+```text title="Real output: filters inside the built debug APK (aapt2 dump xmltree, trimmed)"
+activity dev.example.anatomy.MainActivity     exported=true
+  intent-filter: action MAIN; category LAUNCHER
+activity dev.example.anatomy.DetailActivity   exported=false      (no filter)
+activity dev.example.anatomy.ShareActivity    exported=true
+  intent-filter: action SEND; category DEFAULT; data mimeType="text/plain"
+activity dev.example.anatomy.LinkActivity     exported=true
+  intent-filter: action VIEW; categories DEFAULT, BROWSABLE; data scheme="qr" host="muslim.example"
+service  dev.example.anatomy.ReminderService  exported=false
+receiver dev.example.anatomy.BootReceiver     exported=true
+  intent-filter: action BOOT_COMPLETED
+provider dev.example.anatomy.NotesProvider    exported=false  authorities="dev.example.anatomy.notes"
+```
+
+`aapt2 dump badging` on the same APK printed `package: name='dev.example.anatomy.debug'` and `launchable-activity: name='dev.example.anatomy.MainActivity'`: the one activity with the `MAIN` + `LAUNCHER` filter, which is also the filter in lnastaqim's own manifest.
+
+To make the three tests concrete without a device, I wrote the documented rules as a small Kotlin program and ran it on the JVM. **It is a model of the documentation, not the Android framework**: it knows only actions, categories, scheme, host and MIME type, and it implements the page's wording. Real Android has more rules (ports, paths, ordering by priority), which the model ignores.
+
+```text title="Model output (kotlinc 2.3.20 on JRE 21): which activity receives which intent"
+SEND text/plain (share sheet)                        -> [ShareActivity]
+SEND image/png                                       -> (no match)
+VIEW qr://muslim.example (link tap)                  -> [LinkActivity]
+VIEW qr://other.example                              -> (no match)
+VIEW https://example.com                             -> (no match)
+VIEW qr://muslim.example + BROWSABLE (browser link)  -> [LinkActivity]
+no action, no data                                   -> (no match)
+explicit LinkActivity                                -> [LinkActivity]
+startActivity MAIN + LAUNCHER                        -> (no match)
+launcher query MAIN+LAUNCHER (no auto DEFAULT)       -> [MainActivity]
+same filters, VIEW qr://muslim.example               -> [LinkActivity]
+```
+
+The core of the model, in full, is these three functions. They are the page's wording turned into code, nothing more:
+
+```kotlin title="IntentModel.kt (core; a model of the documented rules, run with kotlinc 2.3.20)"
+fun actionTest(i: Intent, f: Filter): Boolean =
+    if (f.actions.isEmpty()) false          // no actions: nothing can match
+    else if (i.action == null) true         // no action in the intent: passes
+    else i.action in f.actions
+
+fun categoryTest(i: Intent, f: Filter): Boolean =
+    f.categories.containsAll(i.categories)   // every category in the intent must be in the filter
+
+fun dataTest(i: Intent, f: Filter): Boolean {
+    val hasUri = i.scheme != null; val hasMime = i.mime != null
+    if (!hasUri && !hasMime) return f.data.none { it.scheme != null || it.mime != null }
+    if (f.data.isEmpty()) return false       // URI or MIME in the intent, no <data> in the filter
+    return f.data.any { s ->
+        val uriOk = when {
+            !hasUri -> s.scheme == null
+            s.scheme == null -> i.scheme == "content" || i.scheme == "file" // MIME-only filter
+            else -> s.scheme == i.scheme && (s.host == null || s.host == i.host)
+        }
+        val mimeOk = if (!hasMime) s.mime == null else s.mime != null && mimeMatches(s.mime, i.mime)
+        uriOk && mimeOk
+    }
+}
+// resolve(): explicit intents skip the filters; startActivity adds the DEFAULT category first
+```
+
+Read the last two output lines. In the model, `startActivity` adds `DEFAULT`, and `MainActivity`'s filter has no `DEFAULT`, so a `startActivity` with `MAIN` + `LAUNCHER` finds nothing, while a direct package-manager query (what a launcher does) finds the activity. That is the rule from the page applied literally; I did not test either path on a device. <Verify />
+
+### 5. Share and the chooser
+
+Sharing is the most common implicit intent. The sender builds a `SEND` intent and wraps it in a chooser, so the user always sees a list:
+
+```kotlin title="Scratch project, MainActivity.kt: sharing text"
+val send = Intent(Intent.ACTION_SEND).apply {
+    type = "text/plain"
+    putExtra(Intent.EXTRA_TEXT, "hello")
+}
+startActivity(Intent.createChooser(send, "Share with"))
+```
+
+The receiver is `ShareActivity` above: its filter says `SEND`, `DEFAULT`, `text/plain`, so the model run shows `text/plain` reaching it and `image/png` not. The documentation says to "always use the chooser dialog" because the user's choice may differ each time. The Compose sharing page I opened describes the Android Sharesheet as "primarily designed for sending content outside your app". I did not run a share on a device.
+
+Flutter parallel: `SharePlus.instance.share(ShareParams(text: ...))` in `share_plus` (lnastaqim's `share_service.dart` has exactly that line) ends up as this `SEND` intent plus a chooser; I did not read the plugin's Kotlin to confirm its internals. <Verify /> iOS parallel: `ShareLink` in SwiftUI (type-checked below), which presents the system share sheet.
+
+### 6. Services, receivers and providers
+
+**Services.** The docs' caution: "always use an explicit intent when starting a Service and do not declare intent filters for your services", and since Android 5.0 "the system throws an exception if you call bindService() with an implicit intent". The scratch app starts its service with `startService(Intent(this, ReminderService::class.java))` and declares it with `exported="false"` and no filter. Background limits on services are lesson C32.
+
+**Broadcast receivers.** A receiver can be declared in the manifest (like `BootReceiver`) or registered in code with `registerReceiver`, which the intents page says is allowed for receivers, "during only a specified period of time while your app is running". The broadcasts page adds a limit: from Android 8.0 an app that targets it "cannot use the manifest to declare a receiver for most implicit broadcasts". Which broadcasts are exempt, and whether `BOOT_COMPLETED` is one, was not checked in this lesson, although the lab and lnastaqim both declare a boot receiver in the manifest. <Verify />
+
+In the lab, `sendBroadcast(Intent("dev.example.anatomy.PING").setPackage(packageName))` shows the safe style for your own events: an action string only your app knows, plus `setPackage` so it stays inside the app. That line compiled; delivery was not run.
+
+**Content providers.** A provider has an **authority**, a string that is the host part of its `content://` URIs. The lab's is `dev.example.anatomy.notes`, set in the manifest and read back from the APK. Clients never call the provider class; they go through `contentResolver.query(...)`. In a Flutter app you will mostly meet providers as something a library adds (the merged manifest of lnastaqim has three). You will write one in this course only if a task needs to share files or data with other apps.
+
+### 7. PendingIntent: a note you can leave for someone else
+
+Sometimes you want another process to fire an intent later, with your identity: a notification the user taps, an alarm, an app-widget button. A `PendingIntent` is "a wrapper around an Intent object" whose purpose is to hand that right to another app. You create it with the creator that matches the component type, `getActivity`, `getService` or `getBroadcast`, and the page says you use the right one because "your app doesn't execute the intent with a call such as startActivity()".
+
+```kotlin title="Scratch project, MainActivity.kt: a PendingIntent for the explicit intent above"
+val pi = PendingIntent.getActivity(
+    this, 0, explicit,
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+)
+```
+
+The rule that bites: if the app targets Android 12 or higher and a `PendingIntent` has neither `FLAG_MUTABLE` nor `FLAG_IMMUTABLE`, "the system throws an IllegalArgumentException", per the page. I did not run this. Use `FLAG_IMMUTABLE` unless the other app must fill in part of the intent. The notification lessons (C29 and C30) and exact alarms (C31) use PendingIntents heavily; `flutter_local_notifications` builds them inside the plugin when you schedule, so in Flutter you never see one.
+
+### 8. Exported, and what a filter does not protect
+
+Two sentences from the intents page are the whole security model. First: "Using an intent filter isn't a secure way to prevent other apps from starting your components", because "another app can potentially start your app component by using an explicit intent if the developer determines your component names." Second, the cure: "If it's important that only your own app is able to start one of your components, do not declare intent filters in your manifest. Instead, set the exported attribute to 'false'."
+
+That is why the lab marks `DetailActivity`, `ReminderService` and `NotesProvider` `exported="false"` and the others `true`, as the APK shows. Review each `true` as a door you opened for every app on the phone: `ShareActivity` is open on purpose. `BootReceiver` is `true` here because it has a filter for a system action; whether the system stops other apps from sending that action to it was not checked. <Verify /> The page's own warning about nested intents (an extra that is itself an intent) is worth reading before you ever accept one; I did not build an example.
+
+Does a tool catch a forgotten declaration? The lab tested it. I removed the `DetailActivity` element from the manifest (the class and the `startActivity` call stayed), then ran `assembleDebug` and Android lint:
+
+```text title="Real output: DetailActivity removed from the manifest, class and call still in the code"
+assembleDebug : BUILD SUCCESSFUL
+APK manifest  : 0 mentions of DetailActivity (aapt2 dump xmltree | grep -c)
+lintDebug     : 1 error, 3 warnings, none about DetailActivity:
+  strings.xml:2   Error:   "app_name" is not translated in "ar" (Arabic)        [MissingTranslation]
+  build.gradle.kts:13 Warning: Not targeting the latest versions of Android      [OldTargetApi]
+  DetailActivity.kt:11 Warning: Do not concatenate text displayed with setText   [SetTextI18n]
+  DetailActivity.kt:11 Warning: String literal in setText can not be translated  [SetTextI18n]
+```
+
+So in this setup nothing at build time or in lint's default checks warned about the missing declaration; the first sign would be a crash when the screen is opened. I did not run that crash, and I do not claim which lint checks exist beyond what this run printed. The lab restored the manifest afterwards. (The lint run needed `abortOnError = false` in the scratch build file, because the unrelated missing-translation error would otherwise have stopped the build.)
+
+### 9. What lnastaqim does
+
+lnastaqim's `MainActivity` is where the Flutter world meets all of the above. Read with this lesson's words:
+
+- It extends `AudioServiceActivity`, a class from the audio_service plugin; I read the plugin's source in the local pub cache (`audio_service` 0.18.18, the version range in `pubspec.yaml`) and it is `public class AudioServiceActivity extends FlutterActivity`. So the app's activity is a subclass of the plugin's activity, which is a subclass of Flutter's.
+- The manifest gives it `launchMode="singleTop"` and two filters: `MAIN` + `LAUNCHER`, and `VIEW` + `DEFAULT` + `BROWSABLE` with a custom scheme and host for the `qr://` link. That second filter is the ShareActivity/LinkActivity pattern of the lab.
+- `onCreate` reads `intent.data`, the link that started it, and `onNewIntent` runs the same link check on a later intent. I did not open the launch-mode documentation, so this lesson does not explain when the system chooses `onNewIntent` over a new instance; the manifest's `singleTop` is the setting that matters there. <Verify />
+- It creates a `MethodChannel` named `qr.nastaqim/channel` answering `initialLink`, and an `EventChannel` named `qr.nastaqim/events`. On a link it calls `invokeMethod("navigateTo", url)` back into Dart.
+- Read statically, the `BroadcastReceiver` that `createChangeReceiver` builds is stored in a field but never passed to `registerReceiver` in this file, so nothing can deliver an intent to it. The link path that matters works through `onNewIntent` and `navigateTo`. This is my reading of the source, not a run. <Verify />
+
+This is the bridge pattern that the platform-channels lesson in the bridge part will teach properly: the only reason Dart knows about an `Intent` at all is that a few lines of Kotlin copy `intent.data` into a channel message.
+
+## See it
+
+<Mermaid
+	caption="How a link tap reaches lnastaqim's Dart code. The browser makes an implicit VIEW intent; the system matches it against the filters in installed manifests; the matching activity is created by the system, and Kotlin forwards the URL over a platform channel."
+	chart={`flowchart TD
+    B[Another app: startActivity with ACTION_VIEW and a qr link] --> SYS[Android system: package manager]
+    SYS --> T[Tests of each installed filter: action, category incl. DEFAULT, data]
+    T -->|one filter passes| NEW[System creates MainActivity, or calls onNewIntent if singleTop and on top]
+    T -->|none passes| ERR[No activity found for the intent]
+    NEW --> K[Kotlin reads intent.data]
+    K --> CH[invokeMethod navigateTo on qr.nastaqim/channel]
+    CH --> D[Dart: DeepLinkCubit emits the Uri]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['app-component', 'intent', 'intent-filter', 'pending-intent', 'exported-component', 'package-visibility']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/core/utilits/controller/deep_link_cubit.dart of lnastaqim (excerpt, read at HEAD 6f70ea9)"
+static const MethodChannel platform = MethodChannel('qr.nastaqim/channel');
+static const EventChannel streaam = EventChannel('qr.nastaqim/events');
+
+platform.setMethodCallHandler((call) async {
+  if (call.method == "navigateTo") {
+    String? url = call.arguments;
+    _onRedirected(url);
+  }
+});
+// asks Kotlin for the link that started the app
+platform.invokeMethod<String>('initialLink');
+```
+
+Dart never sees an `Intent`. It sees a method name and a string, because the Kotlin side flattened the intent for it. The excerpt is from the repo and was not run here.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Scratch project: the filters and the intents that the model run matched (source, compiled)"
+// ShareActivity.kt
+class ShareActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val text = if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+        setContentView(TextView(this).apply { this.text = text ?: "nothing" })
+    }
+}
+
+// sender side
+startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "hello")
+}, "Share with"))
+```
+
+```xml title="Its filter, as written and as found in the built APK"
+<activity android:name=".ShareActivity" android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+    </intent-filter>
+</activity>
+```
+
+Both pieces compiled in the lab, and the manifest part was read back from the APK. No device delivered a share to this activity, so the delivery is documentation plus the JVM model only.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="LinkLab: open a URL, share text, receive a custom-scheme link (type-checked in Swift 5 and 6 modes, not run)"
+import SwiftUI
+
+@main
+struct LinkLabApp: App {
+    @State private var lastLink: String = "none"
+
+    var body: some Scene {
+        WindowGroup {
+            VStack(spacing: 16) {
+                Text("last link: \(lastLink)")
+                Link("Open the web page", destination: URL(string: "https://example.com/page")!)
+                ShareLink(item: "hello")
+            }
+            .onOpenURL { url in
+                lastLink = "\(url.scheme ?? "?")://\(url.host ?? "?")"
+            }
+        }
+    }
+}
+```
+
+Apple's pages describe the three pieces this way: `onOpenURL(perform:)` "registers a handler to invoke in response to a URL that your app receives", `ShareLink` is "a view that controls a sharing presentation", and a custom URL scheme is "specially formatted URLs to link to content within your app". The scheme itself is declared in `Info.plist`, which is the iOS counterpart of the `VIEW` filter. There is no list of components and no `exported` switch on iOS; what other apps can open is what you register. The code compiled; it was not run on a simulator.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="There is no `new MainActivity()`">
+If you find yourself wanting to construct an Activity or Service, stop: ask the system with an intent. Data goes in extras (or in a ViewModel, later in Part C), not in a constructor.
+</Callout>
+
+<Callout type="pitfall" title="A filter is not a lock">
+A component with an intent filter can still be started by any app that knows its class name, if it is exported. Use `exported="false"` for anything internal, and do not declare filters for services.
+</Callout>
+
+<Callout type="gotcha" title="Activities need CATEGORY_DEFAULT">
+Leave `DEFAULT` out of a filter and implicit `startActivity` intents will not resolve to it. The JVM model shows `NoDefaultActivity`, which is the same filter as `LinkActivity` without `DEFAULT`, never being picked. The `BROWSABLE` category is the extra piece a link from a web page needs, per the docs' category list.
+</Callout>
+
+<Callout type="tip" title="Name your broadcast and keep it in the app">
+For events inside your own app use a unique action string and `setPackage`, or better, do not use broadcasts at all: lesson C19's Flow replaces most of them.
+</Callout>
+
+### What lnastaqim's native side looks like
+
+<RepoSnapshot keys={['components_intents_usage', 'manifest_setup']} />
+
+Read against this lesson, and labelled as a reading:
+
+- The native Kotlin is one file. All other component classes come from plugins and libraries, which is why the owner's merged output has far more components than the source manifest.
+- No Dart code in the app creates an `Intent` itself: `url_launcher` and `share_plus` do, inside their plugin code. In a native app you will write those lines yourself, and the `<queries>` block from lesson C6 has to match them.
+
+## Run it yourself
+
+**Flutter**: look, don't build. `sed -n 1,120p android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt`; `grep -rn "MethodChannel(\|EventChannel(" lib`; `grep -rn "SharePlus" lib`. Do not run `flutter` or `gradlew`.
+
+**Android**: in your scratch project from lessons C5 and C6:
+
+1. Add `DetailActivity`, `ShareActivity`, `LinkActivity`, `ReminderService`, `BootReceiver` and `NotesProvider` from this lesson and declare them with the filters shown.
+2. Run `gradle :app:assembleDebug` (offline, with `GRADLE_USER_HOME` in a scratch folder).
+3. Run `aapt2 dump xmltree --file AndroidManifest.xml app/build/outputs/apk/debug/app-debug.apk` from your build-tools folder and find each filter and `exported` value.
+4. Delete `DetailActivity` from the manifest only and rebuild: read what the build and `lintDebug` say. Restore it.
+5. Optional, if you later use an emulator: install the APK and run `adb shell am start -a android.intent.action.VIEW -d "qr://muslim.example"` to see `LinkActivity` open. I did not run this; it needs a device or emulator and an install, which this lesson avoided.
+
+**iOS**: create nothing. Open `ios/Runner/Info.plist` read-only and find the keys named in `CFBundleURLTypes` if present; compare with the Android `VIEW` filter.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Explicit or implicit?">
+For each line, say whether the intent is explicit or implicit and which component type it activates: (a) `Intent(this, ReminderService::class.java)` into `startService`; (b) `Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))` into `startActivity`; (c) `sendBroadcast(Intent("dev.example.anatomy.PING").setPackage(packageName))`; (d) `contentResolver.query(uri, ...)`.
+
+<Criteria>
+- (a) is explicit and starts a service; (b) is implicit and starts an activity.
+- (c) is described as a broadcast limited to your package by `setPackage`.
+- (d) is described as not an intent at all: it reaches a content provider through a resolver.
+</Criteria>
+
+<Hint>Ask two questions: does it name a class, and which of the four component types does it end in?</Hint>
+
+<Solution>
+(a) explicit, service. (b) implicit, activity, filtered by the manifest's `<queries>` if you want to ask first. (c) a broadcast with an app-specific action; `setPackage` restricts delivery to your app, so a name collision with another app does not matter. (d) not an intent; providers are reached through `ContentResolver` and a `content://` URI.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Predict the matches, then check with the model">
+Write down, before running anything, which of ShareActivity, LinkActivity and MainActivity receives each of: `SEND text/plain`, `SEND image/png`, `VIEW qr://muslim.example`, `VIEW https://example.com` and `VIEW qr://muslim.example` with the category `BROWSABLE`. Then extend the model above with the `Intent` and `Filter` data classes and a `resolve` function (explicit intents skip the filters, `startActivity` adds `DEFAULT`) in a `.kt` file and run it with `kotlinc` and `java`.
+
+<Criteria>
+- You wrote your predictions first.
+- You used the three tests (action, category with the automatic DEFAULT, data) to justify each answer.
+- You said which of your predictions the model contradicted, if any, and why (the model is not the framework).
+</Criteria>
+
+<Hint>`startActivity` adds `DEFAULT`; MainActivity's filter has no `DEFAULT`, so no implicit `startActivity` reaches it.</Hint>
+
+<Solution>
+`SEND text/plain` goes to ShareActivity; `SEND image/png` to none (MIME mismatch); `VIEW qr://muslim.example` to LinkActivity, with or without `BROWSABLE` (the filter lists both `DEFAULT` and `BROWSABLE`, and an intent's categories only need to be a subset); `VIEW https://example.com` to none (scheme mismatch; in reality a browser's own filter would take it, but none is installed in the model). The model output in step 4 shows the same.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Design the components of native lnastaqim">
+Without writing code, list the components the native Android lnastaqim needs for: the main screen, the Quran audio playback with the screen off, the daily adhan alarm that survives a reboot, the `qr://` links and sharing a verse as text. For each, give the component type, how it is started (explicit or implicit, and by whom), its `exported` value, and any filter. Say which ones the Flutter app gets from plugins today.
+
+<Criteria>
+- Each of the five needs has a component type and a start mechanism.
+- Only the launcher activity and the link activity are exported, with a reason; the others are `false`.
+- The boot-time alarm uses a receiver and says what it re-creates, and any PendingIntent uses FLAG_IMMUTABLE.
+- You said the share feature is code that sends an intent, not a component you declare.
+</Criteria>
+
+<Hint>Compare with the manifest snapshot: which of these entries are the app's own, and which belong to the audio and notification plugins?</Hint>
+
+<Solution>
+Main screen: one activity, exported, `MAIN`/`LAUNCHER`, started by the launcher. Audio with screen off: a media playback service (lesson C32 and C33 settle its type and foreground-service rules), started explicitly by your activity, not exported unless you add media browsing for other apps. Adhan alarm after reboot: a receiver on `BOOT_COMPLETED` (exported value as the docs and lesson C31 decide) that re-schedules the alarm, plus an alarm that fires a `PendingIntent` with `FLAG_IMMUTABLE`. `qr://` links: a `VIEW` filter with `DEFAULT` and `BROWSABLE` on the main activity (as lnastaqim does) or on a dedicated activity. Sharing a verse: no component; `Intent.ACTION_SEND` plus `createChooser`. Today the audio service, the media receiver and the three notification receivers are all plugin-declared.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="Why is there no main() function in an Android app?"
+	options={['Kotlin does not allow it', 'The system starts the app by creating whichever component an intent points at', 'Only Java apps have main()', 'The manifest replaces it with a script']}
+	answer={1}
+	explain="The fundamentals page says Android apps have no single entry point; the system instantiates the component class."
+/>
+<Question
+	id="q2"
+	prompt="An activity declares an intent filter with action VIEW and a qr scheme but no CATEGORY_DEFAULT. Can an implicit startActivity VIEW intent for a qr link reach it?"
+	options={['Yes, the action and data match', 'No, startActivity adds DEFAULT to implicit intents, and the filter must list it', 'Only if exported is false', 'Only on Android 12 and higher']}
+	answer={1}
+	explain="The intents page says Android applies CATEGORY_DEFAULT to implicit intents passed to startActivity, so the filter must include it."
+/>
+<Question
+	id="q3"
+	prompt="Your internal screen has no filter and exported=false. Another app uses an explicit intent with your class name. What happens?"
+	options={['It starts, because explicit intents ignore filters', 'It is blocked, because the component is not exported', 'The system shows a chooser', 'It starts only on Android 11']}
+	answer={1}
+	explain="The security advice is exported=false for components only your app may start; the filter question does not arise, and the lab's DetailActivity is exactly this."
+/>
+<Question
+	id="q4"
+	prompt="Which of the four component types is NOT activated by an intent?"
+	options={['Activity', 'Service', 'Broadcast receiver', 'Content provider']}
+	answer={3}
+	explain="A provider is reached through a ContentResolver and a content URI."
+/>
+<Question
+	id="q5"
+	prompt="What does a PendingIntent let another process do?"
+	options={['Run your intent later, with your app identity', 'Read your app memory', 'Skip the manifest', 'Replace an explicit intent with an implicit one']}
+	answer={0}
+	explain="It wraps an Intent so notifications, alarms or widgets can fire it for you; from Android 12 it must declare FLAG_IMMUTABLE or FLAG_MUTABLE."
+/>
+<Question
+	id="q6"
+	prompt="In lnastaqim, how does Dart learn that the app was opened by a qr link?"
+	options={['Dart reads the Android Intent object directly', 'Kotlin reads intent.data and sends it over the platform channel', 'The manifest passes it to pubspec.yaml', 'Flutter polls the browser history']}
+	answer={1}
+	explain="MainActivity reads intent.data in onCreate and onNewIntent and forwards the string through the MethodChannel."
+/>
+</Quiz>
+
+## Further reading
+
+- [Fundamentals of Android development: app components (Android)](https://developer.android.com/guide/components/fundamentals)
+- [Intents and intent filters (Android)](https://developer.android.com/guide/components/intents-filters)
+- [Content provider basics (Android)](https://developer.android.com/guide/topics/providers/content-provider-basics)
+- [Broadcasts overview (Android)](https://developer.android.com/develop/background-work/background-tasks/broadcasts)
+- [Send data to other apps and the Sharesheet (Android)](https://developer.android.com/develop/ui/compose/sharing/send)
+- [Package visibility filtering on Android (Android)](https://developer.android.com/training/package-visibility)
+- [onOpenURL(perform:) (Apple)](https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:))
+- [ShareLink (Apple)](https://developer.apple.com/documentation/swiftui/sharelink)
+- [Defining a custom URL scheme for your app (Apple)](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you declare the native components by hand. Use this lesson as the checklist: one launcher activity, a `VIEW` filter with `DEFAULT` and `BROWSABLE` for the `qr://` link, everything internal `exported="false"` with no filter, every `PendingIntent` immutable, and a `<queries>` entry for each implicit intent you resolve before sending.
+</FeedsInto>

@@ -1,0 +1,594 @@
+---
+title: "Retrofit + OkHttp"
+description: "How an Android app sends an HTTP request: OkHttp (connections, interceptors, timeouts, cache, the cleartext rule) and Retrofit (an annotated interface with suspend functions), with logs from a lab app on a real emulator talking to a local mock server: a call chain with two kinds of interceptor, three timeouts that fire at different moments, a 404 as an exception or as a value, cancelling a call, a token refresh that runs once or three times, a retry, a log that leaks a header, a cache that answers without the network, a dispatcher that caps parallel calls, and six MockWebServer tests, next to a Dio twin and a URLSession twin."
+kind: lesson
+goal: "Describe what OkHttp does between a Request and a Response, tell an application interceptor from a network interceptor, set connect, read, write and call timeouts and say which one fires for which failure, write a Retrofit interface with suspend functions and read a failed status as an exception or as a value, explain why a suspend call is safe on the main thread, cancel a call, write an Authenticator that refreshes a token once, retry a 503 on purpose, redact a header from a log, test a client with MockWebServer, and map the lnastaqim Dio client onto each piece."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/dependency-injection]
+status: stable
+appliesTo:
+  flutter: "Flutter 3.44.9 with Dart 3.12.2 and Dio 5.x (the Dart twin ran with dart run in a scratch project outside the repo against the same local mock server; the repo was only read)"
+  android: "Retrofit 3.0.0 with converter-gson 3.0.0, OkHttp 5.5.1 (logging-interceptor and mockwebserver3 5.5.1), kotlinx.coroutines 1.10.2, on the C20 toolchain: Gradle 9.7.1, Android Gradle plugin 9.2.1 (with android.builtInKotlin and android.newDsl set to false), Kotlin plugin 2.3.20, JDK 21 and compileSdk 37; the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one file built and run as a command-line tool on the macOS host against the same local server (not on an iPhone, and not as an app, so App Transport Security was not exercised)"
+verified_on: 2026-11-19
+concepts: [http-client, retrofit-service-interface, interceptor-chain, http-timeouts, http-error-model, request-cancellation, token-refresh, retry-backoff, http-cache, connection-pool-dispatcher, transport-security-policy, log-redaction, mock-server-test]
+feedsInto: [M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+OkHttp is the engine that opens the connection, sends the request, follows redirects and reads the response; Retrofit turns an interface of annotated Kotlin functions into calls on that engine; and the pair does for an Android app what a configured `Dio` instance does in Flutter, with a different place for each piece: interceptors, timeouts, cancellation and the error model.
+
+## Why it exists, and a short history
+
+Every Android app that talks to a server needs the same boring work: reuse connections, follow redirects, retry a dead connection on another route, compress, cache, and keep slow calls off the main thread. OkHttp does the first group. Its own documentation explains what it does to a request that you only described at a high level: it adds headers (`Host`, `User-Agent`, `Accept-Encoding`, `Content-Length` and others), asks the cache for a conditional GET, follows a redirect, answers an authorization challenge through an `Authenticator`, and retries on another route if the connection fails. It calls the whole task a `Call`, because one request you write may become several requests on the wire.
+
+Retrofit sits on top. Its introduction page puts it in one line: it turns your HTTP API into a Java (or Kotlin) interface, and you use annotations on each method to describe the request. Kotlin `suspend` functions came in Retrofit 2.6.0, according to its changelog, and behind the scenes they behave as if the function returned a `Call` and the library called `enqueue`. Both projects were started by Square; their sites now live at `lysine.dev` and their GitHub repositories moved to the `lysine-dev` organisation, so old links to `square.github.io` return a 404 (I checked the two main ones). Retrofit 3.0.0 is dated 2025-05-15 in its changelog and its only listed change is the upgrade to OkHttp 4.12; OkHttp 5.5.0 (2026-08-16) added opt-in support for Encrypted Client Hello, which the changelog says needs a TLS stack that supports it, today only Android 17.
+
+On the Flutter side, the Dart `retrofit` package (pub.dev says: a Dio client generator using `source_gen`, inspired by Chopper and Retrofit) is a different thing with the same idea. lnastaqim does not use it: the app has one `Dio` and hand-written calls. On iOS the same job is done by `URLSession`.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **Call**: one unit of work that may become several HTTP requests (redirect, retry, authentication). It can be run with `execute()` (your thread waits) or `enqueue()` (a callback on another thread).
+- **Interceptor**: code in the chain between your call and the network that can look at, change, short-circuit or repeat a request.
+- **Timeout**: a clock that fails the call when something takes too long. OkHttp has four, and each starts at a different moment.
+- **Connection pool / dispatcher**: the pool reuses sockets; the dispatcher limits how many asynchronous calls run at once.
+- **Cleartext**: plain `http://`, not encrypted.
+- **Converter**: the part that turns a response body into your Kotlin classes (Gson in this lab; the next lesson uses kotlinx.serialization).
+
+### 1. The lab
+
+One scratch Android app, never your repo, one `Activity` with no layout, and a scenario name passed as an extra (`am start --es scn retry`). Every scenario prints lines to Logcat with the milliseconds since the app started. The server is a small Python program on the host (under 150 lines) that answers `/items`, `/missing`, `/slow`, `/drip`, `/flaky`, `/secure`, `/refresh` and a few more, and writes one line per request with the client's TCP port, so I can see what the server saw. The emulator reaches the host at `10.0.2.2`, the emulator's alias for the machine it runs on. The only tokens are made up (`fake-token-1`), nothing leaves the machine and no real service was contacted. The emulator was slow and the machine was busy, so read the order of events, not the exact times.
+
+Toolchain, and the first finding. I started on the earlier lab toolchain (AGP 8.13.2, `compileSdk` 36) and the build failed in `checkStrictDebugAarMetadata`: `okhttp-android:5.5.1` "requires libraries and applications that depend on it to compile against version 37 or later of the Android APIs". The AAR metadata inside each release says where that began, so I read it from Maven Central:
+
+| `okhttp-android` | `minCompileSdk` in the AAR |
+|---|---|
+| 5.3.2 | 1 |
+| 5.4.0 | 36 |
+| 5.5.0 and 5.5.1 | 37 |
+
+So the newest OkHttp needs `compileSdk` 37 and therefore AGP 9.1 or newer, the same wall that C20 and C21 hit. I rebuilt on that toolchain (Gradle 9.7.1, AGP 9.2.1, `compileSdk` 37). Retrofit 3.0.0 still declares OkHttp 4.12.0; Gradle resolved it to 5.5.1 (`okhttp:4.12.0 -> 5.5.1` in the dependency report), and every Retrofit call below ran on OkHttp 5.5.1. Versions I used were the newest at least 14 days old when I looked: Retrofit 3.0.0 (2025-05-15), OkHttp 5.5.1 (2026-10-22).
+
+```kotlin title="Lab: dependencies and the two product flavors (build.gradle.kts, trimmed)"
+android {
+    flavorDimensions += "net"
+    productFlavors {
+        create("strict") { dimension = "net"; applicationIdSuffix = ".strict" }   // no network security config
+        create("open") { dimension = "net"; applicationIdSuffix = ".open" }       // allows cleartext to 10.0.2.2 only
+    }
+}
+dependencies {
+    implementation("com.squareup.retrofit2:retrofit:3.0.0")
+    implementation("com.squareup.retrofit2:converter-gson:3.0.0")
+    implementation(platform("com.squareup.okhttp3:okhttp-bom:5.5.1"))
+    implementation("com.squareup.okhttp3:okhttp")
+    implementation("com.squareup.okhttp3:logging-interceptor")
+    testImplementation("com.squareup.okhttp3:mockwebserver3")
+}
+```
+
+### 2. The first request fails, on purpose
+
+A request needs the `INTERNET` permission (the Android networking page lists it as a normal permission: granted at install, no runtime prompt). With it, the first call to `http://10.0.2.2:8099/items` failed in the build without a network security config:
+
+```text title="Log: the same call in the two flavors"
+strict:  clear: THREW java.net.UnknownServiceException: CLEARTEXT communication to 10.0.2.2 not permitted by network security policy in 321 ms
+open:    clear: code=200 proto=http/1.1 body=[{"id": 1, "name": "alpha"}, {"id": 2, "name": "beta"}] in 616 ms
+```
+
+The failure is fast (321 ms) because the platform refuses before any socket is opened, and it never reaches the server. The Android security configuration page says that from Android 9 (API 28) cleartext is off by default, and shows the opt-in: a `domain-config` with `cleartextTrafficPermitted="true"` for the host you need (it warns that a global opt-in should be avoided). The `open` flavor adds exactly that for `10.0.2.2`, which also shows that an IP address works in a `domain` entry. lnastaqim already does this in its `network_security_config.xml`: base cleartext off and six streaming domains allowed. <Verify />
+
+### 3. OkHttp, the engine
+
+```kotlin title="Lab: what a bare OkHttpClient() starts with (log from the open flavor)"
+defaults connect=10000 read=10000 write=10000 call=0 retryOnConnectionFailure=true followRedirects=true maxRequests=64 maxPerHost=5 pool=0
+```
+
+Ten seconds each to connect, to read and to write; no limit on the call as a whole (`call=0`; the API page says "By default there is no timeout for complete calls"); redirects followed; a stale connection retried; 64 asynchronous calls at once and 5 per host. The Dio defaults of a bare `Dio()` are different: the twin printed `connect=null receive=null sendTimeout=null`, so a Dio call without options waits for as long as the server does; lnastaqim sets 10 s and 60 s on its one instance.
+
+**Interceptors.** The OkHttp page lists both kinds. An application interceptor (added with `addInterceptor`) never worries about redirects and retries, is called once even when the cache answers, sees the request as you wrote it, and may skip `proceed`. A network interceptor (`addNetworkInterceptor`) sees each hop, is not called for a cached response, sees the request as it goes out, and has the `Connection`. The lab put one logging interceptor of each kind on a client with a cache:
+
+```text title="Log: /redirect (the server answers 302 to /items), then /items again, then /headers"
+APP -> GET /redirect headers=[]
+NET -> GET /redirect headers=[Accept-Encoding, Connection, Host, User-Agent]
+NET <- 302 /redirect
+NET -> GET /items    headers=[Accept-Encoding, Connection, Host, User-Agent]
+NET <- 200 /items
+APP <- 200 /redirect                       (one call for the app, two requests on the wire)
+APP -> GET /items headers=[]               (second /items: answered by the cache, code=200 cache=true network=false)
+APP <- 200 /items                          (no NET line, no server line)
+APP -> GET /headers headers=[]   NET -> GET /headers headers=[Accept-Encoding, Connection, Host, User-Agent]
+```
+
+The application interceptor saw no headers at all (the request as written) while the network interceptor saw the four OkHttp had added; the redirect was one APP line and two NET lines; the cached repeat produced no NET line and the server log has no second request. This is the answer to "which one do I write?": put your own auth header, tracing id or retry in an application interceptor (it runs once, whatever the cache or redirects do); use a network interceptor when you must see what really went out, or when you rewrite a response before it reaches the cache.
+
+**Timeouts.** Four clocks, tested in the lab with a client set to 1 s connect and 1 s read:
+
+```text title="Log: four failures, four exceptions"
+read timeout, server sleeps 3 s before any byte:     THREW java.net.SocketTimeoutException: timeout in 1266 ms
+5 chunks, 700 ms apart, read timeout 1 s:            code=200 body=chunk0 .. chunk4 in 3740 ms      (no exception)
+same drip with callTimeout 2 s:                      THREW java.io.InterruptedIOException: timeout in 2089 ms
+connect to a port where nobody listens:              THREW java.net.ConnectException: Failed to connect to /10.0.2.2:8098 in 44 ms
+```
+
+A read timeout is the gap between bytes: a response that arrives slowly but steadily (3.7 s in total) never trips a 1 s read timeout. Only `callTimeout` bounds the whole exchange, and it failed with `InterruptedIOException`, not `SocketTimeoutException`. A refused connection is not a timeout at all and fails at once. Dio has the same idea with different names: the twin's 1 s `receiveTimeout` fired as `DioExceptionType.receiveTimeout` after 1 s of silence, and a refused connection became `connectionError`. `URLSession` has `timeoutIntervalForRequest` (Apple's page: how long to wait for additional data, and the timer is reset whenever new data arrives; default 60 s in the twin's printout) and `timeoutIntervalForResource` (the whole transfer, 7 days by default), so `URLSession` has the same two clocks as OkHttp's read and call timeouts. The twin printed `URLError code=-1001` (`timedOut`) for a 1 s request timeout against the slow endpoint.
+
+**Cache.** Off by default (the caching page: "optional, off by default"); you turn it on with `Cache(directory, maxSize)`. The server in the lab sends `ETag` and `Cache-Control: max-age=60`:
+
+```text title="Log: five calls on a client with a cache (server counters in the right column)"
+1 first                                   code=200 cache=false network=true     server items_hits=1
+2 second                                  code=200 cache=true  network=false    server items_hits=1   (the cache answered)
+3 request header Cache-Control: no-cache  code=200 cache=false network=true     server items_hits=2   (full 200, no 304)
+4 /items?cc=no-cache, first               code=200 cache=false network=true
+5 /items?cc=no-cache, again               code=200 cache=true  network=true     server items_304=1    (conditional GET, 304, merged)
+```
+
+Call 2 never reached the server. Call 5 did: the response said `no-cache`, so OkHttp sent `If-None-Match`, got a 304 and built the answer from its stored copy plus the 304's headers (`cacheResponse` and `networkResponse` both set). Call 3 is the surprise worth remembering: a request-side `Cache-Control: no-cache` made OkHttp skip the cache without a conditional request, so the server sent the whole body again. The rules behind all of this are HTTP caching (RFC 9111), which the `caching-and-offline-first` lesson covers. Dio caches nothing out of the box and `URLSession` caches by default: in the twin, two GETs of a `max-age=60` resource were both answered from `URLSession.shared`'s cache and the server counted none of them.
+
+**Connections and parallel calls.** The connections page: the `ConnectionPool` reuses HTTP/1.x connections, and OkHttp turns a URL into an address and then a route. In the lab three sequential calls to the same server used the same client port (the server's log shows `client_port=55698` three times, then `55712` for the fourth); after `connectionPool.evictAll()` the fourth call used a new one. And the dispatcher's limit applies only to `enqueue()`:
+
+```text title="Log: eight 800 ms calls at once, and the peak number of requests the server saw at the same moment"
+8 x execute() on 8 threads, maxRequestsPerHost=5:   peak=8   (took 1516 ms)
+8 x enqueue(),               maxRequestsPerHost=5:   peak=5   (took 1698 ms)
+8 x execute() on 8 threads, maxRequestsPerHost=2:   peak=8   (took 895 ms)
+8 x enqueue(),               maxRequestsPerHost=2:   peak=2   (took 3273 ms)
+```
+
+The OkHttp calls page says the same in words: for synchronous calls you bring your own threads and own the limit; for asynchronous calls the `Dispatcher` applies it. Retrofit `suspend` functions use `enqueue` (see the next section), so they respect it.
+
+### 4. Retrofit, the interface
+
+```kotlin title="Lab: the service interface and the client (built and run)"
+interface Api {
+    @GET("items")   suspend fun items(): List<Item>                                // body, or an exception
+    @GET("items")   suspend fun itemsResponse(): Response<List<Item>>               // never throws for a status
+    @GET("missing") suspend fun missing(): Item
+    @GET("missing") suspend fun missingResponse(): Response<Item>
+    @GET("items")   fun itemsCall(): Call<List<Item>>                               // the classic form
+    @GET("slow")    suspend fun slow(@Query("ms") ms: Int): Map<String, Int>
+}
+val api = Retrofit.Builder().baseUrl("http://10.0.2.2:8099/").client(okHttp)
+    .addConverterFactory(GsonConverterFactory.create()).build().create(Api::class.java)
+```
+
+The declarations page lists the HTTP annotations (the eight built-in ones, `HTTP`, `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `HEAD`) and the Kotlin section: a `suspend` method may return a `Response` object, or the body itself, and "If a non-2XX status is returned an `HttpException` will be thrown containing the response". The lab ran each form:
+
+```text title="Log: the coroutine runs on main, the HTTP work on an OkHttp thread"
+coroutine thread before: main
+NET -> GET /items thread=OkHttp http://10.0.2.2:8099/...
+suspend items: [Item(id=1, name=alpha), Item(id=2, name=beta)]
+coroutine thread after: main
+suspend missing(): HttpException code=404 message=Not Found errorBody={"error": "not_found", "message": "no such item"} parsed=ApiError(error=not_found, message=no such item)
+suspend missingResponse(): isSuccessful=false code=404 body=null errorBody={"error": "not_found", "message": "no such item"}
+itemsResponse: code=200 body=[Item(id=1, name=alpha), ...] headers.ETag="v1"
+enqueue callback thread=main code=200
+execute() on main thread THREW android.os.NetworkOnMainThreadException: null
+```
+
+Four things to take from it. First, a `suspend` call is main-safe: the coroutine started and finished on the main thread and the network interceptor ran on an `OkHttp` thread, because Retrofit enqueues the call; nothing in your code needs `withContext(Dispatchers.IO)` around it (a blocking `execute()` is another matter: on the main thread it threw `NetworkOnMainThreadException`, as the Android networking page says it will). Second, the same 404 is an exception when the function returns the body and a value when it returns `Response`; in both cases `errorBody()` still holds the server's JSON, and it can be read once. Third, the callback form delivers on the main thread on Android (the declarations page says so, and the log agrees). Fourth, the converter only runs for a 2xx body; the error JSON is yours to parse (here with `Gson().fromJson(body, ApiError::class.java)`). Decide the shape of that error JSON once for the whole API; the `api-design-auth-pagination` lesson covers that.
+
+The Flutter side differs in where the exception goes. The Dio twin: a 404 threw `DioException` of type `badResponse` with the body in `response.data` already decoded to a Map, and `Options(validateStatus: (_) => true)` made the same call return normally, which is Retrofit's `Response` style. lnastaqim's `NetworkExceptions.getDioException` maps those types (and the status codes) to one sealed class; the same mapper on Android would catch `HttpException` and `IOException`. On iOS, `URLSession.data(from:)` threw nothing for a 404; the twin printed `status=404` and left the check to the caller.
+
+### 5. Cancelling a call
+
+```text title="Log: cancel a coroutine 500 ms into a 3 s call, then a streaming call"
+APP -> GET /slow thread=OkHttp ...
+cancelling job
+coroutine got JobCancellationException
+APP threw SocketException: Socket closed isCanceled=true
+job.isCancelled=true
+--- server: after cancelling /drip at ~1.3 s (chunks every 500 ms):
+drip sent chunk3
+drip client went away: BrokenPipeError
+```
+
+Cancelling the coroutine cancelled the OkHttp `Call` (the application interceptor saw the `IOException` and `isCanceled` was true), the socket closed, and the server found out on its next write. The server did not see the cancel at the moment it happened: the `/slow` handler kept sleeping, as a server would. This is the property that a Dart `Future` lacks: the twin stopped waiting after 300 ms and the request kept running on the server, while a Dio `CancelToken` did cancel (`DioExceptionType.cancel`, `isCancel` true). On iOS, cancelling the surrounding `Task` ended the request with `URLError.cancelled` (-999). Pass `CancellationException` on rather than catching it (see C19): Retrofit and OkHttp already did their part.
+
+### 6. Authentication: a token and an Authenticator
+
+The `Authenticator` page: it implements reactive authentication after a challenge; it returns a follow-up request with credentials, or `null` to decline; and it should check whether the request already carried an attempt, "if so it is likely that further attempts will not be useful". The fundamentals lesson explained why a refresh must be shared. Here are three Authenticators, run against a server that keeps only the newest token (so a second refresh invalidates the first):
+
+```kotlin title="Lab: the Authenticator (the three variants differ in two flags)"
+class RefreshAuth(val s: TokenStore, val singleFlight: Boolean, val guard: Boolean) : Authenticator {
+    override fun authenticate(route: Route?, response: Response): Request? {
+        val tries = generateSequence(response) { it.priorResponse }.count()
+        if (guard && tries >= 2) return null                               // give up
+        val used = response.request.header("Authorization")?.removePrefix("Bearer ")
+        fun again() = response.request.newBuilder().header("Authorization", "Bearer ${s.token}").build()
+        if (!singleFlight) { s.token = refresh(); return again() }
+        synchronized(s) {
+            if (s.token != used) return again()                             // someone else already refreshed
+            s.token = refresh(); return again()
+        }
+    }
+}
+```
+
+```text title="Log: token expired, three calls in parallel (server counters at the end)"
+[single] parallel #0 200, #1 200, #2 200      server: refreshes=1 secure_200=4 secure_401=3
+[naive]  parallel #0 200, #1 401, #2 200      server: refreshes=3 secure_200=3 secure_401=4     ("giving up after 2 responses" on #1)
+[deny, guard=true]  code=401  after 2 responses      server: refreshes=1 secure_401=2
+[deny, guard=false] THREW java.net.ProtocolException: Too many follow-up requests: 21    server: refreshes=22 secure_401=23   (7.4 s)
+```
+
+With the lock (`single`) three expired calls caused one refresh and all three succeeded. Without it (`naive`) the three calls caused three refreshes, the later refreshes made the earlier tokens invalid, and one call ended as a 401 for the user. Against an endpoint that always says 401, the guard stopped after one refresh; without it OkHttp refreshed 21 times and then gave up on its own limit of follow-up requests ("Too many follow-up requests: 21"). The Dio twin hit the same race with a hand-written interceptor: three parallel 401s caused three refreshes in one run, and in another run one request failed with an unhandled 401 after the others had replaced its token (the races differ run to run). I found no `Authenticator` equivalent in the Dio pages I read, so the "retry once and give up" logic is yours to write there, which is exactly what the `token-refresh` concept says about lnastaqim (it has no refresh code at all today).
+
+### 7. Retries
+
+`retryOnConnectionFailure` (true by default) only retries a connection that failed or went stale. A 503 is a valid response and OkHttp returns it as is:
+
+```text title="Log: /flaky answers 503 with Retry-After: 1 the first time"
+no retry:                      code=503 body={"error": "busy"}                    server saw 1 request for id=a
+retry interceptor (3 tries):   retry: attempt 1 got 503, waiting 1000 ms
+                               code=200 body={"attempt": 2} in 1566 ms            server saw 2 requests for id=b
+```
+
+The interceptor in the lab honours `Retry-After` (seconds), caps the attempts, and closes the first response before trying again (the interceptors page says earlier response bodies must be closed when `proceed` is called more than once). It sleeps on an OkHttp thread, which is fine for a worker thread and wrong for the main thread. A retry also needs the call to be safe to repeat: this lab retried a GET. A POST that creates something needs an idempotency key first; the `api-design-auth-pagination` lesson covers both, with the 429 and jitter rules.
+
+### 8. A log that leaks, and a log that does not
+
+```text title="Log: HttpLoggingInterceptor at level HEADERS with the lab's fake token"
+redact=false   --> GET http://10.0.2.2:8099/secure
+               Authorization: Bearer fake-token-1
+redact=true    --> GET http://10.0.2.2:8099/secure
+               Authorization: ██
+```
+
+`HttpLoggingInterceptor` has four levels (`NONE`, `BASIC`, `HEADERS`, `BODY`), and from `HEADERS` on it prints headers, including `Authorization`, unless you call `redactHeader("Authorization")`. Its page also says the format is not stable and may change between releases. A debug log that is on in a release build is a data leak: gate it with `BuildConfig.DEBUG` or leave it out. lnastaqim's own Dio interceptor logs the method and URI, the status or the error type, and nothing else, so it cannot leak a header; if it ever gets a token, keep it that way. <Verify />
+
+### 9. Testing without a network
+
+```kotlin title="Lab: plain JVM tests with mockwebserver3 (six passed)"
+server.enqueue(json(404, """{"error":"not_found","message":"no such item"}"""))
+try { api().missing(); fail() } catch (e: HttpException) { assertEquals(404, e.code()) }
+
+server.enqueue(MockResponse.Builder().code(401).build()); server.enqueue(json(200, """{"secret":"ok"}"""))
+// ... an Authenticator that sends "Bearer t2" once
+assertEquals("Bearer t1", server.takeRequest().headers["Authorization"])
+assertEquals("Bearer t2", server.takeRequest().headers["Authorization"])
+```
+
+The tests cover success, a 404 error body, `Response` not throwing, a retry after 503, no retry by default, and an `Authenticator` that sent the new token exactly once, and none of them needs an emulator or the lab's Python server: `MockWebServer` is a real HTTP server in the test process that plays back the responses you enqueued and lets you read the requests it received. The `mockwebserver3` artifact is the one in the 5.x docs (the API page for `MockWebServer` is in its 5.x section). Hilt or Koin from C21 would hand the same Retrofit instance to a repository; these tests need neither. <Verify />
+
+### 10. TLS and certificates
+
+All traffic in the lab was cleartext to a local server, so TLS was not exercised. The OkHttp HTTPS page covers TLS versions, `ConnectionSpec`, certificate pinning and custom trust; I read it as a reference and ran none of it. <Verify />
+
+### 11. Mapping lnastaqim's habits
+
+- The one `Dio` with `connectTimeout` 10 s and `receiveTimeout` 60 s maps to an `OkHttpClient` with `connectTimeout(10 s)` and `readTimeout(60 s)`; there is no `sendTimeout` in the app, and OkHttp's default write timeout is 10 s, so decide on purpose for uploads (the app downloads files and audio, so it matters less).
+- The per-call `timeout:` argument (23 lines in 16 files) becomes `client.newBuilder().readTimeout(...)` for one call or a Retrofit method with a different client; `newBuilder()` shares the pool and the dispatcher.
+- The one logging `InterceptorsWrapper` becomes one application interceptor, or `HttpLoggingInterceptor` at `BASIC` in debug only.
+- `NetworkService.get / getBytes / download` (25 lines in 17 files) become the methods of one Retrofit interface (for `download`, a `@Streaming` method that returns `ResponseBody`; I did not run a download, so do not trust the size or speed of that part).
+- The `NetworkExceptions.getDioException` mapping (by `DioExceptionType` and status code) becomes one function that takes `Throwable`: `HttpException` by code, `SocketTimeoutException` and `InterruptedIOException` for timeouts, `UnknownServiceException` for the cleartext rule, `IOException` for the rest, and `CancellationException` rethrown. Note that today `receiveTimeout` maps to the `sendTimeout` case in that Dart file, a mix-up that a typed `when` on Kotlin exceptions would not make.
+- `network_security_config.xml` (base cleartext off, six audio domains allowed) works unchanged with OkHttp: it is a platform rule, applied below the client. The Android side of the repo has no OkHttp, Retrofit or Ktor reference, because Flutter's `Dio` runs in Dart.
+
+## See it
+
+<Mermaid
+	caption="One Retrofit suspend call, from the coroutine to the server and back. The three places a failure can surface: an IOException from the engine, an HttpException from Retrofit, or a value you inspect yourself."
+	chart={`sequenceDiagram
+    participant C as Coroutine (main)
+    participant R as Retrofit
+    participant O as OkHttp (worker thread)
+    participant S as Server
+    C->>R: api.items()
+    R->>O: enqueue Call
+    O->>S: GET /items (application interceptors, then network interceptors)
+    S-->>O: 404 and a JSON error body
+    O-->>R: Response
+    R-->>C: HttpException (or Response with isSuccessful false)
+    Note over C,O: cancelling the coroutine cancels the Call and closes the socket`}
+/>
+
+<Mermaid
+	caption="The order a request travels in OkHttp. Application interceptors sit outside retries, redirects and the cache; network interceptors sit inside them, next to the socket."
+	chart={`flowchart LR
+    A["your code: client.newCall"] --> B["application interceptors"]
+    B --> C["OkHttp core: retry, redirect, cache, headers"]
+    C --> D["network interceptors"]
+    D --> E["socket: connection pool"]
+    E --> F["server"]`}
+/>
+
+<Mermaid
+	caption="Three timeouts and where each one starts. Read restarts on every byte; only the call timeout covers the whole exchange."
+	chart={`flowchart LR
+    A["call starts"] --> B["connect timeout: until the socket is open"]
+    B --> C["write timeout: while sending the request"]
+    C --> D["read timeout: between bytes of the response, restarts on each byte"]
+    A -.-> E["call timeout: from the start to the last byte of the body"]
+    D --> F["response complete"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['http-client', 'retrofit-service-interface', 'interceptor-chain', 'http-timeouts', 'http-error-model', 'request-cancellation', 'token-refresh', 'retry-backoff', 'http-cache', 'connection-pool-dispatcher', 'transport-security-policy', 'log-redaction', 'mock-server-test']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (dart run in a scratch project outside the repo, Dio 5.x, against the same local server)"
+final dio = Dio(BaseOptions(baseUrl: base, connectTimeout: const Duration(seconds: 1), receiveTimeout: const Duration(seconds: 1)));
+dio.interceptors.add(InterceptorsWrapper(
+  onRequest: (o, h) { say('onRequest ${o.method} ${o.uri.path}'); h.next(o); },
+  onError: (e, h) { say('onError ${e.type} status=${e.response?.statusCode}'); h.next(e); },
+));
+try { await dio.get('missing'); } on DioException catch (e) { /* e.type == badResponse, e.response?.data is the decoded map */ }
+await dio.get('missing', options: Options(validateStatus: (_) => true));      // returns a Response, like Retrofit's Response
+final token = CancelToken(); Timer(const Duration(milliseconds: 500), () => token.cancel('user left'));
+await dio.get('slow', queryParameters: {'ms': 3000}, cancelToken: token);     // throws DioException of type cancel
+```
+
+```text title="Dart twin log"
+defaults of a bare Dio(): connect=null receive=null sendTimeout=null
+404 threw DioException type=DioExceptionType.badResponse data={error: not_found, message: no such item}
+validateStatus all: status=404 data={error: not_found, message: no such item}
+slow 3000 ms with receiveTimeout 1 s: type=DioExceptionType.receiveTimeout (after about 1 s)
+connect refused: type=DioExceptionType.connectionError
+cancelled: type=DioExceptionType.cancel isCancel=true message=user left
+stopped waiting after 300 ms (result=null); the request is still in flight on the server
+auth: status=200 refreshes=1
+3 parallel after expiry: statuses=[200, 200, 200] refreshes=3 server refreshes=4 (no single flight by default)
+```
+
+`dart analyze` on the twin reported no issues. The last line is one run of two: in the other run a parallel call ended in an unhandled 401 because a later refresh had replaced its token, so treat the numbers as a race, not a constant. The twin has no equivalent of OkHttp's cache, `Authenticator` or dispatcher: Dio's README (pub.dev) lists interceptors, cancellation and timeouts as features and the cache and the refresh are separate code or packages. I did not run `retrofit` for Dart or `dio_cache_interceptor`. <Verify />
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the pieces of one client, condensed"
+val client = OkHttpClient.Builder()
+    .connectTimeout(10, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+    .cache(Cache(File(cacheDir, "http"), 10L * 1024 * 1024))
+    .addInterceptor(AuthInterceptor(tokens))                                  // application interceptor: runs once per call
+    .authenticator(RefreshAuth(tokens, singleFlight = true, guard = true))    // after a 401
+    .addInterceptor(HttpLoggingInterceptor { Log.i("Net", it) }.apply { level = Level.BASIC; redactHeader("Authorization") })
+    .build()
+val api = Retrofit.Builder().baseUrl(BASE).client(client)
+    .addConverterFactory(GsonConverterFactory.create()).build().create(Api::class.java)
+// in a ViewModel: viewModelScope.launch { try { state = Ok(api.items()) } catch (e: HttpException) { ... } catch (e: IOException) { ... } }
+```
+
+Each part ran in the lab as part of the longer code above. The block is a condensed summary of those pieces, not one built file; in particular the `Cache` plus `Authenticator` plus logging interceptor combination was not run together. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc, built and run as a command-line tool on macOS against the same local server; also type-checked in Swift 6 mode)"
+let (d, r) = try await URLSession.shared.data(from: url)                 // a 404 does not throw
+let status = (r as! HTTPURLResponse).statusCode
+let short = URLSessionConfiguration.ephemeral; short.timeoutIntervalForRequest = 1
+_ = try await URLSession(configuration: short).data(from: slowURL)         // URLError code -1001 timedOut
+let task = Task { try await URLSession(configuration: .ephemeral).data(from: slowURL) }
+task.cancel()                                                              // URLError code -999 cancelled
+```
+
+```text title="Swift twin log (macOS host, not an iPhone)"
+defaults: timeoutIntervalForRequest=60.0 timeoutIntervalForResource=604800.0 urlCache=true
+404: no throw, status=404 body={"error": "not_found", "message": "no such item"}
+slow with 1 s request timeout: URLError code=-1001 timedOut=true
+connect refused: URLError code=-1004 cannotConnectToHost=true
+cancelled task: URLError code=-999 cancelled=true
+```
+
+Apple's pages (read as DocC data) agree: the request timeout is "how long to wait for additional data" and restarts when new data arrives, the resource timeout defaults to 7 days, and cancelling a task reports an error in the `URLError` domain with the code `cancelled`. The twin used `localhost` over `http`, which App Transport Security (ATS) would treat differently inside an app; the concept table says what ATS does and I did not test it in an app. There is no interceptor list: the hook is a `URLProtocol` subclass or a delegate, which I did not run. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A 404 is an exception or a value, depending on the return type">
+`suspend fun missing(): Item` throws `HttpException` for a 404; `suspend fun missingResponse(): Response<Item>` returns normally with `isSuccessful` false. Dio throws by default and `validateStatus` flips it; `URLSession` never throws for a status. Pick one style for the whole repository layer and map it in one place, then write one test per failure kind.
+</Callout>
+
+<Callout type="pitfall" title="The default client has no limit on the whole call, and a read timeout does not cap a slow stream">
+A bare `OkHttpClient()` waits up to 10 s at each step but has `callTimeout` 0. In the lab a response that trickled in over 3.7 s passed a 1 s read timeout; only `callTimeout` cut it. Set a call timeout for anything a user waits on, and keep a longer one for downloads.
+</Callout>
+
+<Callout type="gotcha" title="Cleartext fails before the network, with an exception that does not mention the server">
+`UnknownServiceException: CLEARTEXT communication to 10.0.2.2 not permitted by network security policy` came back in 321 ms and the server never saw a request. Prefer HTTPS; if you must use `http://` in debug, allow one host in a debug-only network security config, not the whole app.
+</Callout>
+
+<Callout type="pitfall" title="An Authenticator without a lock refreshes once per failed call, and without a guard it can loop">
+Three parallel expired calls caused three refreshes and one 401 for the user; an endpoint that always answers 401 caused 21 refreshes before OkHttp's own limit stopped it. Share one refresh (a lock and a check of the token that failed), give up when `priorResponse` shows an earlier attempt, and keep the refresh call off the authenticated client so it cannot trigger itself.
+</Callout>
+
+<Callout type="legacy" title="Old tutorials: Retrofit 2 with Call everywhere, RxJava adapters, square.github.io, OkHttp 3 or 4">
+Many tutorials show `Call<T>` with `enqueue` and callbacks, RxJava adapters or `LiveData`, and links to `square.github.io`, which returns a 404 now. `suspend` functions have been supported since Retrofit 2.6.0. The OkHttp 4 to 5 and Retrofit 2 to 3 steps are listed in their changelogs; read them before you copy a Gradle line. OkHttp 5.5.x needs `compileSdk` 37, which older tutorials never mention. <Verify />
+</Callout>
+
+<Callout type="tip" title="Share one client">
+Build one `OkHttpClient` for the app (the container from C21) and derive per-call variants with `newBuilder()`: the variants share the connection pool and the dispatcher. Two separate clients mean two pools and two sets of limits.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+TLS, certificate pinning, custom trust managers and HTTP/2 behaviour (the lab used cleartext HTTP/1.1 to a local server); the OkHttp response and request body caps; WebSockets and server-sent events; a real download with `@Streaming`; multipart uploads and progress; Retrofit converters other than Gson (kotlinx.serialization is C23); R8 and ProGuard rules; the `HttpLoggingInterceptor` at level `BODY`; OkHttp's own `retryOnConnectionFailure` on a real broken connection; DNS and Encrypted Client Hello; behaviour on Android versions below 17; the Dart `retrofit` and `dio_cache_interceptor` packages; and SwiftUI or `URLSession` behaviour inside an app on a device.
+</Callout>
+
+<RepoSnapshot keys={['network_client_usage', 'agp']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Read `lib/core/network/dio_client.dart`, `lib/core/network/network_service.dart` and `lib/core/errors/network_exceptions.dart`, then count the habits: `git grep -n 'NetworkService.instance' lib | wc -l`, `git grep -n 'timeout:' lib`, `git grep -n 'CancelToken' lib`. For the twin, make a scratch Dart project outside the repo (`dart create`, `dart pub add dio`), run a small local server (any language), and put the Dart tab's lines in `bin/`.
+
+**Android**: use a scratch project (never the lnastaqim repo) and an emulator.
+
+1. Create a plain `Activity` app on the C20 toolchain (AGP 9.2 or newer, `compileSdk` 37). Add Retrofit, `converter-gson`, the OkHttp BOM, `logging-interceptor` and the `INTERNET` permission. Check each version on Maven Central and that it is at least 14 days old.
+2. Start a local server on the host (a short script is enough: `/items`, `/missing` with a JSON error body, `/slow?ms=`, `/flaky`). Use `http://10.0.2.2:PORT/` in the app. Send `adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es scn <name>` and read `adb -s emulator-5554 logcat -s NetLab:I`. Use `-s emulator-5554` on every adb command so that a real phone is never touched.
+3. Reproduce the cleartext error, then add a `network_security_config.xml` that allows only `10.0.2.2` and run the same call again.
+4. Add an application interceptor and a network interceptor that print the request headers, and call a URL that redirects and one that the cache can answer.
+5. Make the server slow, then try `readTimeout` and `callTimeout`; make it drip, then see which timeout fires.
+6. Write the `Api` interface with `suspend fun items()`, `suspend fun missing()` and a `Response` variant; print `Thread.currentThread().name` inside a network interceptor and in the coroutine.
+7. Add an Authenticator. Make the server invalidate the token, fire three calls at once and count the refreshes on the server; then add the lock and the guard.
+8. Write three JVM tests with `mockwebserver3` (success, a 404 with a body, a retry) and run them with Gradle.
+9. When you finish, stop the server, uninstall the app (`adb -s emulator-5554 uninstall <pkg>`), check `pm list packages` for it, shut the emulator down and check that no `qemu` process remains.
+
+**iOS**: create nothing. Read the Swift twin and say which line corresponds to `Response<T>.isSuccessful`, which setting corresponds to OkHttp's read timeout, and what you would add to make a 404 an error.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which timeout fires?">
+For each case say which OkHttp timeout (connect, read, write, call or none) fires and the exception class: (a) the server never accepts the connection; (b) the server accepts, then sends nothing for 30 s; (c) the server sends one byte every 2 s for a minute; (d) the same as (c) but the client set `callTimeout(10 s)`; (e) nobody listens on the port. Then check your answers against the logs of section 3.
+
+<Criteria>
+- You gave an answer for all five cases and named the exception class for each.
+- You said that (c) fires nothing under a 10 s read timeout, with the lab's number as the reason.
+- You said what is different when the exception is `InterruptedIOException` and when it is `SocketTimeoutException`.
+- You said which case fails at once and why it is not a timeout.
+</Criteria>
+
+<Hint>A read timeout restarts when a byte arrives; ask what the call timeout measures.</Hint>
+
+<Solution>
+(a) the connect timeout, `SocketTimeoutException`; (b) the read timeout, `SocketTimeoutException: timeout` after 10 s with the default client; (c) nothing fires: each gap is under the read timeout, so the call runs for a minute unless `callTimeout` is set (the lab's drip finished in 3.7 s under a 1 s read timeout); (d) the call timeout, `InterruptedIOException: timeout` at about 10 s; (e) none: the connection is refused at once, `ConnectException`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Make the same 404 three ways">
+In your scratch app, call an endpoint that returns a 404 with a JSON error body in three styles: a `suspend` function returning the body, one returning `Response`, and a `Call` with `enqueue`. For each, print the thread, what the caller receives and how you read the error body. Then do the same 404 in the Dart twin (`validateStatus` on and off) and in the Swift twin.
+
+<Criteria>
+- Your three Android results differ as in section 4 (exception, value, callback on the main thread) and you printed the thread for each.
+- You parsed the error body into your own class and said when it can be read (once).
+- You wrote down the Dio and `URLSession` equivalents, with the exact type names.
+- You uninstalled the lab package and shut the emulator down.
+</Criteria>
+
+<Hint>`HttpException` carries the `Response`; `errorBody()` is a stream you can read one time.</Hint>
+
+<Solution>
+From this lesson's lab: `HttpException code=404` with the body readable from `e.response()?.errorBody()`; `Response` with `isSuccessful=false`, `body=null`, `errorBody()` readable; the callback on `thread=main`. Dio: `DioException` of type `badResponse` (or a normal `Response` when `validateStatus` accepts the status); `URLSession`: no error, `HTTPURLResponse.statusCode == 404`. Write down your own numbers, not these.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port the Dio client to OkHttp on paper">
+Read `lib/core/network/dio_client.dart`, `lib/core/network/network_service.dart` and `lib/core/errors/network_exceptions.dart` (read only). Write, on paper: the `OkHttpClient` builder lines that reproduce the Dio options (timeouts, redirects, headers); which of the 25 `NetworkService` call lines become Retrofit methods and which (the downloads) need `@Streaming`; the one function that maps `Throwable` to the app's `NetworkExceptions` cases, listing each Dio type and the Android exception that replaces it; what you would put in an interceptor and what in an `Authenticator` if the backend added a token tomorrow; where the client and the Retrofit interface live in the C21 container; and two MockWebServer tests. Do not write the whole client, and mark everything you did not run.
+
+<Criteria>
+- You mapped every `DioExceptionType` in the Dart file to an Android exception or status, and named the one that has no direct equivalent.
+- You said which timeout replaces `receiveTimeout` and why it is not the same clock as a call timeout.
+- You chose application or network interceptor for logging, the auth header and the retry, with a reason from the lab.
+- You said how one refresh is shared among parallel calls.
+- You said what you did not verify (downloads, TLS, audio streaming).
+</Criteria>
+
+<Hint>List the Dio exception types in a column and write the OkHttp exception from section 3 and 4 next to each; leave a blank where you have none.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: `connectionTimeout` and `connectionError` become `SocketTimeoutException` (connect) and `ConnectException` or `UnknownHostException`; `receiveTimeout` becomes the read timeout (`SocketTimeoutException`), and a total cap needs `callTimeout`; `sendTimeout` the write timeout; `cancel` becomes a cancelled coroutine; `badResponse` becomes `HttpException` by code; `badCertificate` becomes an `SSLException` subclass, which I did not run. Logging and the auth header are application interceptors; the refresh is an `Authenticator` with a lock and a guard; downloads use `@Streaming` and a longer client built with `newBuilder()`.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, which interceptor saw the Accept-Encoding header that OkHttp adds?"
+	options={['The application interceptor', 'The network interceptor', 'Both', 'Neither: the server added it']}
+	answer={1}
+	explain="The application interceptor logged headers=[] and the network interceptor logged [Accept-Encoding, Connection, Host, User-Agent]."
+/>
+<Question
+	id="q2"
+	prompt="A repeated GET of a max-age=60 response was answered by the OkHttp cache. Which of these is true?"
+	options={['The application and network interceptors both ran', 'Only the application interceptor ran, and the server counted one request in total', 'Neither ran', 'The server counted two requests']}
+	answer={1}
+	explain="The log had an APP line and no NET line for the cached call, and the server's items_hits stayed at 1."
+/>
+<Question
+	id="q3"
+	prompt="A response arrives as five chunks 700 ms apart, 3.7 s in total. A client with a 1 s read timeout and no call timeout does what?"
+	options={['Fails with SocketTimeoutException after 1 s', 'Completes: each gap is shorter than the read timeout', 'Fails with ConnectException', 'Retries three times']}
+	answer={1}
+	explain="The lab call finished with code=200 in 3740 ms. Adding callTimeout(2 s) made it fail with InterruptedIOException at 2089 ms."
+/>
+<Question
+	id="q4"
+	prompt="What does a Retrofit suspend function that returns the body do on a 404?"
+	options={['Returns null', 'Throws HttpException with the response inside', 'Returns the error body parsed by the converter', 'Retries once']}
+	answer={1}
+	explain="The lab printed HttpException code=404 with errorBody readable from the exception; the same call returning Response did not throw."
+/>
+<Question
+	id="q5"
+	prompt="Why did calling a Retrofit suspend function from the main thread not throw NetworkOnMainThreadException?"
+	options={['Retrofit switches to a new coroutine on Dispatchers.IO', 'Retrofit enqueues the call, so the request runs on an OkHttp thread and the coroutine only suspends', 'The emulator disables the check', 'Gson does the work']}
+	answer={1}
+	explain="The log shows the coroutine on main before and after, and the network interceptor on a thread named OkHttp. A blocking execute() on main threw NetworkOnMainThreadException."
+/>
+<Question
+	id="q6"
+	prompt="Three parallel calls all got a 401 after the token expired. An Authenticator without a lock does what?"
+	options={['Refreshes once and shares the token', 'Refreshes three times, and a later refresh can invalidate an earlier call token', 'Gives up at once', 'Blocks the main thread']}
+	answer={1}
+	explain="The naive run had refreshes=3 on the server and one call ended as a 401; with the lock refreshes=1 and all three succeeded."
+/>
+<Question
+	id="q7"
+	prompt="Which sentence about the dispatcher is correct?"
+	options={['maxRequestsPerHost limits execute() calls too', 'It limits enqueue() calls only; eight execute() calls on eight threads peaked at 8 on the server', 'It limits the cache', 'It is 5 per host and cannot change']}
+	answer={1}
+	explain="With maxRequestsPerHost set to 2, eight enqueue calls peaked at 2 but eight execute calls still peaked at 8."
+/>
+<Question
+	id="q8"
+	prompt="The first request to http://10.0.2.2 failed in 321 ms with UnknownServiceException. What fixes it with the least damage?"
+	options={['usesCleartextTraffic on the whole app for every build', 'A network security config that allows cleartext for that one host (debug only), or HTTPS', 'Switching to Dio', 'A longer connect timeout']}
+	answer={1}
+	explain="The strict flavor failed before any socket opened; the open flavor with a domain-config for 10.0.2.2 returned code=200."
+/>
+</Quiz>
+
+## Further reading
+
+- [OkHttp (lysine.dev)](https://lysine.dev/okhttp/)
+- [OkHttp interceptors](https://lysine.dev/okhttp/features/interceptors/)
+- [OkHttp calls](https://lysine.dev/okhttp/features/calls/)
+- [OkHttp connections](https://lysine.dev/okhttp/features/connections/)
+- [OkHttp caching](https://lysine.dev/okhttp/features/caching/)
+- [OkHttp HTTPS](https://lysine.dev/okhttp/features/https/)
+- [OkHttp recipes](https://lysine.dev/okhttp/recipes/)
+- [OkHttp change log](https://lysine.dev/okhttp/changelogs/changelog/)
+- [OkHttpClient (API)](https://lysine.dev/okhttp/5.x/okhttp/okhttp3/-ok-http-client/)
+- [Authenticator (API)](https://lysine.dev/okhttp/5.x/okhttp/okhttp3/-authenticator/)
+- [HttpLoggingInterceptor (API)](https://lysine.dev/okhttp/5.x/logging-interceptor/okhttp3.logging/-http-logging-interceptor/)
+- [MockWebServer (API)](https://lysine.dev/okhttp/5.x/mockwebserver3/mockwebserver3/-mock-web-server/)
+- [Retrofit (lysine.dev)](https://lysine.dev/retrofit/)
+- [Retrofit declarations](https://lysine.dev/retrofit/declarations/)
+- [Retrofit change log (GitHub)](https://github.com/lysine-dev/retrofit/blob/trunk/CHANGELOG.md)
+- [Network security configuration (Android)](https://developer.android.com/privacy-and-security/security-config)
+- [Connect to the network (Android)](https://developer.android.com/develop/connectivity/network-ops/connecting)
+- [dio (pub.dev)](https://pub.dev/packages/dio)
+- [CancelToken (pub.dev)](https://pub.dev/documentation/dio/latest/dio/CancelToken-class.html)
+- [DioException (pub.dev)](https://pub.dev/documentation/dio/latest/dio/DioException-class.html)
+- [retrofit (pub.dev)](https://pub.dev/packages/retrofit)
+- [URLSession (Apple)](https://developer.apple.com/documentation/foundation/urlsession)
+- [timeoutIntervalForRequest (Apple)](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/timeoutintervalforrequest)
+- [timeoutIntervalForResource (Apple)](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/timeoutintervalforresource)
+- [URLSessionTask.cancel() (Apple)](https://developer.apple.com/documentation/foundation/urlsessiontask/cancel())
+
+## Feeds into
+
+<FeedsInto>
+In **M6**, the first real network call, the app has one `OkHttpClient` built in one place with timeouts you chose (connect, read and a call timeout), one Retrofit interface whose failures are mapped once from `HttpException` and `IOException`, an `Authenticator` with a lock and a guard if a token ever exists, a cache you configured on purpose, and a logger that redacts headers and is off in release. In **M8** the audio streams reuse the same engine, so the cleartext allow-list stays one explicit list of domains. Let lesson C23 show the same client with Ktor and kotlinx.serialization.
+</FeedsInto>

@@ -1,0 +1,530 @@
+---
+title: "Activity lifecycle and configuration changes"
+description: "The callbacks the system runs as an Activity appears, leaves and is destroyed, why a rotation or a dark-mode switch destroys and recreates it, what survives (a field, a saved-state value, a ViewModel, a file), and what process death changes, shown with a real lab logged on an Android emulator, lnastaqim's manifest and the Flutter and iOS equivalents."
+kind: lesson
+goal: "Read an Activity's lifecycle log and say why each callback ran, predict what a configuration change or process death does to a field and to a saved-state value, explain what android:configChanges really changes, and choose where each piece of UI state should live."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/app-components-intents]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the manifest of a fresh flutter create with Flutter 3.44.9 and the repo's Kotlin and Dart files were read; the Dart snippet passes flutter analyze but was not run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36; the lab APK was installed and logged on an Android 17 (API 37) emulator only. A physical phone refused the install (a vendor restriction on installs over adb), so it was not used. Older Android versions were not run"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-16
+concepts: [activity-lifecycle, configuration-change, saved-instance-state, launch-mode, app-lifecycle-events, state-restoration]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+An Activity is a stage set that the system builds and strikes whenever it likes: the props on stage (your fields) go in the bin each time, the prompt book (the saved-state Bundle) is kept by the stage manager, and only the archive (a file or a database) outlives the whole theatre closing.
+
+## Why it exists, and a short history
+
+The fundamentals lesson on [app lifecycle and process death](/en/fundamentals/app-lifecycle-process-death/) gave you the map: a phone has little memory, so the system may end a background app, and Flutter reports the native changes as one `AppLifecycleState`. This lesson opens the Android half of that map. It is about one class, `Activity`, because on Android the screen is that class, and the system calls its methods in a fixed order.
+
+Two forces make the order matter:
+
+- **The user comes and goes.** Calls, notifications, split screen and the home button all move your screen in and out of view. The Android Developers lifecycle page lists what good callbacks avoid: crashing on a phone call, wasting resources in the background, losing progress when the user leaves and returns, and losing it when the screen rotates.
+- **The device changes under you.** The runtime-changes page lists display size, density, orientation, font size and weight, locale, dark theme and keyboard availability. For these the platform has a purpose-built mechanism, "Activity recreation": the system destroys the instance and builds a new one with the new configuration.
+
+For a Flutter developer the surprise is the second one. In Flutter a rotation or a dark-mode switch rebuilds widgets; no `State` object is thrown away for it. On Android the default is harsher: the whole Activity object is thrown away. lnastaqim's Flutter app avoids that by telling Android that it handles those changes itself, which is why this lesson reads its manifest closely.
+
+<Callout type="verify" title="No dates in this lesson">
+None of the pages opened for this lesson dates when these callbacks or the recreation rule appeared, so none is claimed. Version-specific behaviour is cited only as the documentation words it. <Verify />
+</Callout>
+
+## Step by step
+
+Terms first:
+- **Lifecycle callback**: a method of `Activity` that the system calls, such as `onResume`. You override it; you never call it.
+- **Configuration change**: a runtime change of the device's `Configuration` (see above).
+- **Recreation**: destroying an Activity instance and creating a new one, for the same screen.
+- **Saved state**: a small `Bundle` that the system holds for you while the Activity is gone, and gives back to `onCreate`.
+- **Process death**: the system ends the whole app process while the user is away (covered in the fundamentals lesson).
+
+### 1. The callbacks, with a real log
+
+The lifecycle page says the `Activity` class provides "a core set of six callbacks: onCreate, onStart, onResume, onPause, onStop, and onDestroy", plus `onRestart` if "the activity comes back" after being stopped. In short: created, visible, in focus, then the same steps in reverse.
+
+| Callback | The system runs it when | Typical work (from the page) |
+|---|---|---|
+| `onCreate(savedInstanceState)` | the Activity is first created; the `Bundle` is `null` "if the activity has never existed before" | one-time setup for the whole life of the instance |
+| `onStart` | the Activity becomes visible | initialise the code that maintains the UI |
+| `onResume` | it comes to the foreground and the user can interact | start what needs focus, such as a camera preview |
+| `onPause` | focus is taken away (a call, another Activity, screen off) | undo what `onResume` started |
+| `onStop` | it is no longer visible | release UI resources; the page prefers `onStop` for this in multi-window |
+| `onRestart` | it comes back after `onStop` | rarely needed |
+| `onDestroy` | it is about to be destroyed, either because it finished or because of a configuration change | clean up; `isFinishing` tells the two cases apart |
+
+I wrote a tiny lab app (a scratch project like the ones in lessons C5 to C7, never your repo) whose `MainActivity` logs every callback with `Log.i` under one tag. It has two counters: a plain field, `memoryTaps`, and `savedTaps`, which it copies into the saved-state `Bundle`. Tapping the screen increments both. Here is the full Kotlin of the lifecycle part:
+
+```kotlin title="Scratch project, MainActivity.kt (compiled; trimmed to the lifecycle part)"
+open class MainActivity : Activity() {
+    private var memoryTaps = 0   // lives only in this instance
+    private var savedTaps = 0    // copied into the Bundle below
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        savedTaps = savedInstanceState?.getInt("savedTaps") ?: 0
+        log("onCreate savedState=${if (savedInstanceState == null) "null" else "present(savedTaps=$savedTaps)"}")
+        /* builds a TextView; each tap does memoryTaps++ and savedTaps++ */
+    }
+    override fun onStart() { super.onStart(); log("onStart") }
+    override fun onResume() { super.onResume(); log("onResume") }
+    override fun onPause() { super.onPause(); log("onPause isFinishing=$isFinishing isChangingConfigurations=$isChangingConfigurations") }
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putInt("savedTaps", savedTaps)
+        log("onSaveInstanceState wrote savedTaps=$savedTaps")
+    }
+    override fun onStop() { super.onStop(); log("onStop isChangingConfigurations=$isChangingConfigurations") }
+    override fun onDestroy() { super.onDestroy(); log("onDestroy isFinishing=$isFinishing isChangingConfigurations=$isChangingConfigurations") }
+}
+```
+
+I installed it on an Android 17 (API 37) emulator, cold-started it and read `logcat` filtered to my tag. The first lines of a cold start:
+
+```text title="Real output: cold start (adb logcat filtered to the lab tag; times removed, the pid is the process id)"
+MainActivity@806558 pid=4041 onCreate savedState=null night=false fontScale=1.0
+MainActivity@806558 pid=4041 onStart
+MainActivity@806558 pid=4041 onResume
+```
+
+The `@806558` part is the instance's identity hash, a label I added so you can tell instances apart; its digits mean nothing. `savedState=null` is the "never existed before" case.
+
+Flutter parallel: `onCreate` is roughly `initState`, but only roughly. A `State` object is built once per widget; an Activity can be built many times for the same screen. And `onResume` and `onPause` are the nearest thing to Flutter's `resumed` and `inactive` states, which `WidgetsBindingObserver` hands you in Dart. The mapping table is in the fundamentals lesson, so it is not repeated here.
+
+### 2. Home, then back: pausing is not dying
+
+Pressing the home key and then reopening the app from the launcher intent gave, on the same instance and the same process:
+
+```text title="Real output: HOME, then reopen (the same instance and pid)"
+MainActivity@806558 pid=4888 onPause isFinishing=false isChangingConfigurations=false
+MainActivity@806558 pid=4888 onStop isChangingConfigurations=false
+MainActivity@806558 pid=4888 onSaveInstanceState wrote savedTaps=1
+        ... the user is somewhere else ...
+MainActivity@806558 pid=4888 onRestart
+MainActivity@806558 pid=4888 onStart
+MainActivity@806558 pid=4888 onResume
+```
+
+Three things to see. The instance is the same, so the fields kept their values: nothing was destroyed. `onPause` came about two seconds before `onStop` in my run (it depends on the transition and on the machine; no gap is promised). And `onSaveInstanceState` printed after `onStop`. The documentation pages I opened do not state that order, so treat it as an observation on API 37, not a rule, and do not write code that depends on it. <Verify />
+
+Pressing **back** on the only Activity of the task is different:
+
+```text title="Real output: BACK on the root Activity, then launch again (same process, new instance)"
+MainActivity@806558 pid=4888 onPause isFinishing=true isChangingConfigurations=false
+MainActivity@806558 pid=4888 onStop isChangingConfigurations=false
+MainActivity@806558 pid=4888 onDestroy isFinishing=true isChangingConfigurations=false
+MainActivity@c71fdcf pid=4888 onCreate savedState=null night=false fontScale=1.0
+```
+
+`isFinishing=true` is the user dismissing the screen: no `onSaveInstanceState` ran, the instance was destroyed, and the next launch got `savedState=null` and a new instance, although the process (`pid=4888`) was still alive. That matches the saving-states page, which says that when the user completely dismisses a screen (it names `finish()`, swiping the app from Recents, force-quitting and rebooting) the instance is destroyed together with its saved state, because the user expects a clean start. The page does not name the back key, so I only claim what the log shows, on this Android version. <Verify />
+
+The Flutter lesson from this: `AppLifecycleState.detached` is not something you can wait for before saving. Android may end your Activity with `isFinishing=true` and no save call, or end the whole process with no callback at all.
+
+### 3. Tasks, the back stack and `launchMode`, briefly
+
+The Activities of one flow form a **task**, shown to the user as one entry in Recents, and inside it they are stacked in the order opened: the **back stack**. By default (`launchMode="standard"`) every start makes a new instance; the tasks page shows a stack growing to `A-B-C-D-D` when D starts itself. With `"singleTop"`, if the instance is already on top, the system "routes the intent to that instance through a call to its onNewIntent() method, rather than creating a new instance".
+
+lnastaqim's `MainActivity` is `singleTop`, as is the manifest a fresh `flutter create` writes. That is why its Kotlin overrides `onNewIntent`, for the `qr://` links of lesson C7. There are three more modes (`singleTask`, `singleInstance`, `singleInstancePerTask`); I did not read their details, so this lesson does not explain them.
+
+### 4. Configuration changes destroy and recreate by default
+
+I toggled dark mode while the lab was in the foreground, with `adb shell cmd uimode night yes`. This is what the system did to a default Activity:
+
+```text title="Real output: dark mode turned on while the Activity is in the foreground"
+MainActivity@806558 pid=4041 onPause isFinishing=false isChangingConfigurations=true
+MainActivity@806558 pid=4041 onStop isChangingConfigurations=true
+MainActivity@806558 pid=4041 onSaveInstanceState wrote savedTaps=2
+MainActivity@806558 pid=4041 onDestroy isFinishing=false isChangingConfigurations=true
+MainActivity@e8eca56 pid=4041 onCreate savedState=present(savedTaps=2) night=true fontScale=1.0
+MainActivity@e8eca56 pid=4041 onStart
+MainActivity@e8eca56 pid=4041 onRestoreInstanceState
+MainActivity@e8eca56 pid=4041 onResume
+```
+
+The old instance (`@806558`) was destroyed with `isChangingConfigurations=true`, and a new one (`@e8eca56`) was created in the same process, now reading `night=true`. That is exactly the documented mechanism: "the system calls onDestroy and destroys the existing Activity instance. It then creates a new instance using onCreate". The `Bundle` written before the destruction arrived in the new `onCreate`, and `onRestoreInstanceState` ran too.
+
+Now the point of the two counters. One tap on the new instance logged:
+
+```text title="Real output: one tap on the NEW instance"
+MainActivity@e8eca56 pid=4041 tap memoryTaps=1 savedTaps=3
+```
+
+The saved counter went 2 → 3 and carried on. The plain field restarted from 0 and reached 1: it lived in the old object. The documentation says the same in words: "the recreation also clears out any state kept as fields in the Activity." Changing the font scale to 1.3 (`settings put system font_scale 1.3`) did the same destroy-and-recreate (`fontScale=1.3` in the new `onCreate`), and my restoring both settings to their original values caused two more recreations, one per setting.
+
+So both a dark-mode switch and a font-size change replace the object. Flutter parallel: in a Flutter app these two changes make widgets rebuild while your `State` objects and their fields stay (this is Flutter's usual behaviour, not something I ran here). If you have ever stored a value in a `State` field and trusted it across a theme change, you relied on that, and in lnastaqim it holds because the manifest opts out of recreation (step 5).
+
+### 5. `android:configChanges`: tell the system you handle it
+
+The runtime-changes page says: "if you declare that your Activity handles the configuration change itself, the system prevents this. Instead, only the Configuration object updates." You list the changes in the manifest, and the page also warns that "even when you disable activity recreation for a given configuration change, the change itself continues to occur": you take over the work of updating whatever depended on the configuration.
+
+The lab has a second Activity, `HandledActivity`, the same class with this manifest entry (the `uiMode` value is documented as covering "the night mode changes", and `fontScale` as "a new global font size"):
+
+```xml title="Scratch project, AndroidManifest.xml (the lab, compiled into the APK)"
+<activity
+    android:name=".HandledActivity"
+    android:exported="true"
+    android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|locale|layoutDirection" />
+```
+
+The same two changes, now:
+
+```text title="Real output: HandledActivity, dark mode on, then font scale 1.3 (same instance every time)"
+HandledActivity@806558 pid=5281 onConfigurationChanged night=true fontScale=1.0
+HandledActivity@806558 pid=5281 onConfigurationChanged night=true fontScale=1.3
+```
+
+No `onPause`, no `onDestroy`, no new instance: only `onConfigurationChanged`, with the new values. That is the whole difference.
+
+**Why Flutter apps declare it.** lnastaqim's manifest has this on `MainActivity`: `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode`. I ran `flutter create` in a scratch folder outside the repo and its manifest has exactly the same string, so the repo did not choose this list; the template did. The reason, as I read it (the pages opened for this lesson do not state Flutter's reason): Flutter draws everything itself and learns about the new size, brightness or text scale from the engine, so recreating the Activity would only tear down and rebuild the view that hosts the engine. <Verify />
+
+<Callout type="pitfall" title="configChanges does not save you from state loss">
+Opting out covers only the listed changes. The docs say it plainly: "it is impossible to entirely disable Activity recreation in an Android app, so it is still necessary to save state correctly". Process death still destroys everything, and so does any recreation that is not on your list. A native app that adds `configChanges` to stop losing state has hidden the bug on rotation, not fixed it.
+</Callout>
+
+<Callout type="verify" title="Android 17 changes which changes recreate">
+The runtime-changes page says that from Android 17 (API 37) the system no longer restarts activities by default for keyboard, keyboard-hidden, navigation, touchscreen and colour-mode changes (and for `uiMode` only when it changes to or from a desk mode), and that `android:recreateOnConfigChanges` opts back in. My emulator ran Android 17, so the lab's results (dark mode recreating, font scale recreating) hold there for those two changes; the other changes in that list were not tried. In one first launch right after the install, `MainActivity` (which declares nothing) received a single `onConfigurationChanged`; it did not appear in the later cold starts and I did not investigate why. <Verify />
+</Callout>
+
+### 6. Where state should live
+
+The saving-states page compares three places. This is its table, read with the lab's results next to it:
+
+| | Survives configuration change | Survives process death | Survives the user finishing the screen | Limits |
+|---|---|---|---|---|
+| Plain field (a `var` in the Activity) | no (lab: reset to 0) | no | no | any object |
+| `ViewModel` | yes | no | no | memory only |
+| Saved state (`onSaveInstanceState` `Bundle`, `SavedStateHandle`, `rememberSaveable`) | yes (lab: kept) | yes | no | small, simple values; serialised |
+| Persistent storage (file, DataStore, Room) | yes | yes | yes | disk or network speed |
+
+The page also says saved state is for "a minimal amount of data necessary, such as an ID", and that "most apps should implement this to handle system-initiated process death". Flutter's own Android restoration page says the instance state is limited to 1 MB and a larger one "crashes with a TransactionTooLargeException". Both are guidance to keep it small.
+
+The three Android spellings of saved state, from lowest to highest level:
+
+```kotlin title="Android: three spellings of the same idea (the first is the lab's code; the other two are docs-only, not compiled here)"
+// 1) Views and plain Activity: the Bundle (compiled and run in the lab, see the logs above)
+override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("savedTaps", savedTaps) }
+
+// 2) ViewModel: SavedStateHandle (androidx, docs-only: the offline lab could not resolve androidx)
+class TapsViewModel(private val handle: SavedStateHandle) : ViewModel() {
+    var taps: Int
+        get() = handle["taps"] ?: 0
+        set(v) { handle["taps"] = v }
+}
+
+// 3) Compose: rememberSaveable (docs-only)
+var taps by rememberSaveable { mutableIntStateOf(0) }
+```
+
+Lesson C18 covers `ViewModel` and `StateFlow`; this lesson only needs you to know that saved state exists at each level and that the `Bundle` version is the one the lab ran. <Verify />
+
+### 7. Process death: the system kills the process, the Bundle comes back
+
+The last experiment is the one Flutter hides best. I started the app, tapped three times, pressed home (so it was stopped, with its state saved), and ended its process with `adb shell am kill`, a command that kills the app's process. Then I reopened it:
+
+```text title="Real output: process death, then reopening the app"
+MainActivity@806558 pid=5629 onStop isChangingConfigurations=false
+MainActivity@806558 pid=5629 onSaveInstanceState wrote savedTaps=3
+    ... am kill: the old process is gone, no callback ran ...
+MainActivity@806558 pid=5839 onCreate savedState=present(savedTaps=3) night=false fontScale=1.0
+MainActivity@806558 pid=5839 onStart
+MainActivity@806558 pid=5839 onRestoreInstanceState
+MainActivity@806558 pid=5839 onResume
+```
+
+The pid changed from 5629 to 5839: a new process. `onDestroy` never ran in the old one. And `savedState=present(savedTaps=3)`: the system server kept the Bundle outside your process and handed it to the new `onCreate`, so the user's counter came back while `memoryTaps` was 0 again. This is the documented story: the system "may destroy the application process while the user is away", and saved state is what bridges it.
+
+I did not find `am kill` on the adb page, so how closely it imitates what the system does is my understanding, not a documented fact. <Verify /> Do not read it as "the system always does exactly this": the process-lifecycle page says the system decides from the importance of the components running and from memory pressure, and that a cached process, one the system does not currently need, is "free to kill" when it needs memory.
+
+### 8. Compose and the lifecycle
+
+The lifecycle page gives this advice for Compose: avoid putting business logic or manual observer setup in callbacks like `onStart` and `onResume`; use lifecycle-aware effects and `collectAsStateWithLifecycle`, which "automatically starts collecting when the UI enters the Started state and stops when it goes to the background". Lesson C14 covers the effects and C18 and C19 the Flow side. The idea to take now is the one Flutter already taught you: observe the lifecycle where the work is, not in the one big host object.
+
+### 9. What lnastaqim does
+
+Measured read-only; the card below shows the same facts:
+
+- `MainActivity` is the only declared activity. It is `singleTop` and declares the eleven-value `configChanges` string from the Flutter template. So a rotation, a dark-mode switch, a font change or a locale change never recreates it: Flutter hears about them from the engine.
+- `MainActivity.kt` overrides `onCreate` and `onNewIntent` (to read `qr://` links) and does not override any other lifecycle callback or `onSaveInstanceState`. So the native side saves nothing.
+- On the Dart side, 8 files observe the app lifecycle (`WidgetsBindingObserver` or `AppLifecycleListener`), for things like the adhan scheduler, the compass and the calendar. None uses `RestorationMixin` or `restorationScopeId`.
+- Reading the two together: nothing in the repo asks Flutter to restore UI state after Android ends the process. After process death the user would come back to a fresh start, not to the page they left. I did not run that on the app: this is a reading of the code. <Verify />
+
+## See it
+
+<Mermaid
+	caption="What the system does with an Activity, from the lab logs. A configuration change on a default Activity goes through destroy and create with a saved Bundle; pressing back finishes it and drops the Bundle; process death happens with no callback and the Bundle survives outside the process."
+	chart={`flowchart TD
+    C[onCreate with Bundle or null] --> S[onStart]
+    S --> R[onResume: in focus]
+    R -->|focus lost| P[onPause]
+    P -->|focus back| R
+    P -->|not visible| T[onStop, then onSaveInstanceState]
+    T -->|user returns| RS[onRestart then onStart]
+    RS --> R
+    T -->|process killed, no callback| K[process gone, Bundle kept by the system]
+    K -->|user reopens| C
+    R -->|configuration change| D1[onPause, onStop, onSaveInstanceState, onDestroy]
+    D1 --> C
+    R -->|back or finish| F[onPause, onStop, onDestroy with isFinishing true: no Bundle]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['activity-lifecycle', 'configuration-change', 'saved-instance-state', 'launch-mode', 'app-lifecycle-events', 'state-restoration']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project: the same two counters (flutter analyze: no issues; not run)"
+class _CounterPageState extends State<CounterPage>
+    with WidgetsBindingObserver, RestorationMixin {
+  int _memoryTaps = 0; // plain field: gone when the State object is gone
+  final RestorableInt _savedTaps = RestorableInt(0); // kept by the restoration system
+
+  @override
+  String? get restorationId => 'counter_page';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_savedTaps, 'saved_taps');
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint('lifecycle: $state');
+  }
+  // initState adds the observer, dispose removes it; MaterialApp(restorationScopeId: 'app')
+}
+```
+
+The app must also set `restorationScopeId` on `MaterialApp`, as the Flutter restoration page describes. Without it the `RestorableInt` is not saved. On a rotation of lnastaqim's app none of this runs, because the activity is never recreated (step 5). Whether the restoration snippet really survives an Android process death was not run here. <Verify />
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (compiled, installed on an emulator and logged): a field versus a Bundle value"
+private var memoryTaps = 0   // lost on recreation and on process death
+private var savedTaps = 0    // restored from the Bundle on both
+
+override fun onSaveInstanceState(out: Bundle) {
+    super.onSaveInstanceState(out)
+    out.putInt("savedTaps", savedTaps)
+}
+// onCreate: savedTaps = savedInstanceState?.getInt("savedTaps") ?: 0
+```
+
+```kotlin title="Compose (docs-only, not compiled here)"
+var taps by rememberSaveable { mutableIntStateOf(0) }
+```
+
+The manifest side: add a name to `android:configChanges` only after you have thought about what must refresh by hand.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="LifecycleLab: ScenePhase and SceneStorage (type-checked in Swift 5 and 6 modes, not run)"
+import SwiftUI
+import os
+
+@main
+struct LifecycleLabApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    private let log = Logger(subsystem: "dev.example.lifecyclelab", category: "C8LAB")
+
+    var body: some Scene {
+        WindowGroup { CounterView() }
+            .onChange(of: scenePhase) { _, newPhase in
+                log.info("scenePhase: \(String(describing: newPhase))")
+            }
+    }
+}
+
+struct CounterView: View {
+    @State private var memoryTaps = 0                        // lives with the view
+    @SceneStorage("savedTaps") private var savedTaps = 0     // kept per scene by the system
+    var body: some View {
+        VStack { Text("memory taps: \(memoryTaps)"); Text("saved taps: \(savedTaps)") }
+            .contentShape(Rectangle())
+            .onTapGesture { memoryTaps += 1; savedTaps += 1 }
+    }
+}
+```
+
+Apple's pages describe `ScenePhase` as "an indication of a scene's operational state", `SceneStorage` as "a property wrapper type that reads and writes to persisted, per-scene storage", and the scene delegate as "the core methods you use to respond to life-cycle events occurring within a scene". Which iOS callbacks fire on a rotation or on a dark-mode switch was not run or looked up here, so the iOS column of the table is partly from memory. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A field is not state that survives">
+Anything you keep in a plain field of an Activity (or a plain `var` inside a composable without `remember`) is a prop on a stage that the system may strike. The lab's `memoryTaps` went back to 0 after a dark-mode switch. In lnastaqim's Flutter app the equivalent `State` fields survive that, only because its manifest opts out of recreation.
+</Callout>
+
+<Callout type="gotcha" title="onPause is not leaving">
+`onPause` runs for a call, a dialog or a split-screen focus change as well as for leaving. Stopping a recording there and starting it again in `onResume` is correct; saving the user's work only there is not, because nothing guarantees `onStop` or `onDestroy` after it.
+</Callout>
+
+<Callout type="pitfall" title="Do not save only in onDestroy">
+In the lab the process-death run printed no `onDestroy` and the back run printed `isFinishing=true` with no save call. Write small pieces of state as they change, or in the saved-state APIs, and real data to storage immediately.
+</Callout>
+
+<Callout type="tip" title="Test with real changes, both ways">
+The runtime-changes page tells you to check state after rotation, a theme change, a font-size change and similar changes, both in the foreground and while backgrounded. For process death, kill the background process as the lab did and reopen the app.
+</Callout>
+
+### What lnastaqim's native side looks like
+
+<RepoSnapshot keys={['activity_lifecycle_usage', 'manifest_setup']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build. `grep -n "configChanges\|launchMode" android/app/src/main/AndroidManifest.xml`; `grep -rlE "WidgetsBindingObserver|AppLifecycleListener" lib`; `git grep -nE "RestorationMixin|restorationScopeId" -- lib`. Do not run `flutter` inside the repo.
+
+**Android**: use your scratch project from lesson C7 and an emulator (or a phone that allows installs over adb; some phones refuse, as the one attached during this lesson did, and changing that setting is yours to decide).
+
+1. Add the `MainActivity` above and a second Activity, `HandledActivity`, that extends it and declares `configChanges` as shown. Run `gradle :app:assembleDebug`.
+2. Note the original values first: `adb shell cmd uimode night` and `adb shell settings get system font_scale`. Install with `adb install`, then `adb logcat -c`.
+3. Start it (`adb shell am start -n <package>/.MainActivity`), tap the screen, then `adb logcat -d -s <your tag>:I` after each step: home key, reopen, back, dark mode (`adb shell cmd uimode night yes`), font scale (`adb shell settings put system font_scale 1.3`).
+4. Repeat the two settings on `HandledActivity`. Then background the app and run `adb shell am kill <package>`, reopen it and read `onCreate`.
+5. Restore the two settings to the values you noted, check them, `adb uninstall <package>` and check `adb shell pm list packages <package>` is empty.
+
+**iOS**: create nothing. Read `ios/Runner/Info.plist` and `ios/Runner/AppDelegate.swift` read-only and note how the app handles scene or background events there.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the log">
+An Activity is in the foreground. Another Activity shown as a dialog opens on top of it (the screen behind stays visible), then closes. Then the user presses home and, ten minutes later, taps the app icon. Write the callbacks you expect, in order, for each of the two interruptions, and say whether the instance can be the same.
+
+<Criteria>
+- The dialog-style Activity case is described as `onPause` then `onResume` on closing (the process-lifecycle page says an Activity visible but not in the foreground has had `onPause` called), not as stop or destroy.
+- Home is described as `onPause`, `onStop`, with the saved state written, then `onRestart`, `onStart`, `onResume` on return.
+- You said the instance is the same unless the system ended the process meanwhile, in which case `onCreate` runs with a Bundle.
+</Criteria>
+
+<Hint>Ask two questions about each interruption: is the Activity still visible, and is its process still alive?</Hint>
+
+<Solution>
+Dialog Activity on top: `onPause`, then `onResume` when it closes, same instance, no stop. Home: `onPause`, `onStop`, the saved state is written, then on return `onRestart`, `onStart`, `onResume`, same instance and process. If the system ended the process during the ten minutes, the return runs `onCreate` in a new process with the saved Bundle, and a new instance. I did not run the dialog case; it follows the process-lifecycle page's description of a visible but not foreground Activity. <Verify />
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the two counters">
+In your scratch project, build the two-counter Activity and reproduce three results on an emulator: the plain counter resets and the Bundle counter survives a dark-mode switch; both survive home and return; only the Bundle counter survives `am kill`. Then add `HandledActivity` and show that a dark-mode switch gives it `onConfigurationChanged` and neither counter changes.
+
+<Criteria>
+- You recorded the original dark-mode and font-scale values before changing them and restored and checked them afterwards.
+- Your log shows `isChangingConfigurations=true` before the recreation and a different instance in the next `onCreate`.
+- You uninstalled the lab package and confirmed it is gone.
+- You said which results are real on your device and which Android version it runs.
+</Criteria>
+
+<Hint>Tap the screen a few times first, so both counters are non-zero before each experiment.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: after dark mode, `memoryTaps=1 savedTaps=3` on the first tap of the new instance; after home and return, both unchanged; after `am kill`, `savedTaps` restored and `memoryTaps` back to 0; `HandledActivity` logs `onConfigurationChanged` and keeps the same instance hash. If your numbers differ on another Android version, say so and why; do not assume the lab holds there.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Where should lnastaqim's native state live?">
+For native lnastaqim, decide where each of these lives and why: the current Quran page the user is reading, the text typed in the memorial search field, the audio playback position, the list of loaded reciters, and the scroll position of the surah list. Choose between a plain field, a ViewModel, saved state and persistent storage, and say what the user sees after a rotation, after the app is backgrounded and killed, and after they swipe the app away.
+
+<Criteria>
+- Each of the five items has one chosen place and a sentence of reasoning that cites survival across configuration change, process death and finishing.
+- The reading position and the playback position are persistent (the user expects them after swiping away); the search text and scroll position are saved state or `rememberSaveable`.
+- You say the reciters list can be reloaded and may live in a ViewModel plus a cache.
+- You say what changes if the Activity declares `configChanges` for rotation, and what does not.
+</Criteria>
+
+<Hint>Use the table in step 6: for each item, which of the three events must it survive?</Hint>
+
+<Solution>
+Reading position: persistent storage (DataStore later in Part C), because swiping the app away should not lose it. Search text: saved state, a small string the user expects after a rotation or after the process was killed in the background, but not after finishing. Playback position: persistent storage, updated while playing, since the player may outlive the screen. Reciters list: ViewModel plus the cache from the persistence lessons, as it is big and cheap to reload. Surah scroll position: `rememberSaveable` or the list state's own saver. With `configChanges` for rotation the Activity is not recreated on rotation, so even plain fields survive that single case, but process death and finishing still apply and nothing else changes.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A default Activity is in the foreground and the user switches the phone to dark mode. What happens to the instance?"
+	options={['Nothing: only the colours change', 'It is destroyed and a new instance is created with the new configuration', 'It is paused and resumed', 'The process is restarted']}
+	answer={1}
+	explain="The runtime-changes page describes Activity recreation. In the lab, onDestroy ran with isChangingConfigurations=true and a new instance reached onCreate."
+/>
+<Question
+	id="q2"
+	prompt="After that recreation, which value is still there: a plain Kotlin field or a value written in onSaveInstanceState?"
+	options={['The plain field', 'The saved-state value', 'Both', 'Neither']}
+	answer={1}
+	explain="Fields live in the old object. The Bundle written in onSaveInstanceState reaches the new onCreate. The lab's counters showed 1 against 3 after a tap."
+/>
+<Question
+	id="q3"
+	prompt="What does android:configChanges=uiMode|fontScale on an activity change?"
+	options={['It stops those changes from happening', 'The activity is not recreated for them and gets onConfigurationChanged instead', 'It saves the state automatically', 'It only affects Compose']}
+	answer={1}
+	explain="The docs say the change itself continues to occur. The lab's HandledActivity logged only onConfigurationChanged for dark mode and font scale."
+/>
+<Question
+	id="q4"
+	prompt="The user presses back on the only Activity and later reopens the app. What did the lab show?"
+	options={['The saved-state Bundle was restored', 'isFinishing was true, no save ran, and the new instance started with a null Bundle', 'The same instance resumed', 'onRestart ran']}
+	answer={1}
+	explain="Finishing is a complete dismissal. On Android 17 the log showed onDestroy with isFinishing=true and the next onCreate with savedState=null."
+/>
+<Question
+	id="q5"
+	prompt="Which place survives the system ending the process while the app is in the background, but not the user finishing the screen?"
+	options={['A plain field', 'A ViewModel', 'Saved state (Bundle, SavedStateHandle, rememberSaveable)', 'A file']}
+	answer={2}
+	explain="The saving-states table: saved state survives configuration change and process death but not finish. A ViewModel does not survive process death, and a file survives everything."
+/>
+<Question
+	id="q6"
+	prompt="lnastaqim's MainActivity declares configChanges for rotation, dark mode, font and locale. Does that make saved state unnecessary?"
+	options={['Yes, nothing can recreate it now', 'No: process death and unlisted changes still destroy it', 'Yes, but only on Android 17', 'No, but only for the audio plugin']}
+	answer={1}
+	explain="The docs say it is impossible to disable recreation entirely, and process death never calls any callback. The app has no restoration setup, so a killed process means a fresh start (a reading, not a run)."
+/>
+</Quiz>
+
+## Further reading
+
+- [Understand the Activity lifecycle (Android)](https://developer.android.com/guide/components/activities/activity-lifecycle)
+- [Processes and app lifecycle (Android)](https://developer.android.com/guide/components/activities/process-lifecycle)
+- [Handle configuration changes (Android)](https://developer.android.com/guide/topics/resources/runtime-changes)
+- [Save UI states (Android)](https://developer.android.com/topic/libraries/architecture/saving-states)
+- [Tasks and the back stack (Android)](https://developer.android.com/guide/components/activities/tasks-and-back-stack)
+- [The activity element, including launchMode and configChanges (Android)](https://developer.android.com/guide/topics/manifest/activity-element)
+- [AppLifecycleState (Flutter)](https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html)
+- [Restore state on Android (Flutter)](https://docs.flutter.dev/platform-integration/android/restore-state-android)
+- [RestorationMixin (Flutter)](https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html)
+- [ScenePhase (Apple)](https://developer.apple.com/documentation/swiftui/scenephase)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+- [UISceneDelegate (Apple)](https://developer.apple.com/documentation/uikit/uiscenedelegate)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, your native `MainActivity` is the first thing that has to survive these rules. Decide on day one which state goes in `rememberSaveable` or a `SavedStateHandle`, which goes to storage, and whether to declare `configChanges` at all (if you do, list what you must then refresh by hand). Test with the lab's three experiments before you add a second screen.
+</FeedsInto>

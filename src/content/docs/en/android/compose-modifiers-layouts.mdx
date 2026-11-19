@@ -1,0 +1,466 @@
+---
+title: "Modifiers and layouts"
+description: "How Compose sizes and places things: the constraints a parent hands down, why the order of a Modifier chain changes the result, Row, Column and Box next to Flutter's Row, Column and Stack, weight next to Expanded and Flexible, custom layouts and the rule that a child is measured once, start and end in right-to-left, and the lnastaqim home tile rebuilt, with sizes measured in a real lab on an emulator next to a Flutter twin run in widget tests."
+kind: lesson
+goal: "Predict the size and position a Modifier chain produces from its order and from the constraints it receives, choose between Row, Column, Box and weight, explain why a child can be measured only once and what intrinsics are for, write layouts that mirror correctly with start and end, and rebuild a lnastaqim tile in Compose."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-state-recomposition]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator at 420 dpi (2.625 px per dp) only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [layout-constraints, styling-chain, linear-layout, overlay-layout, flex-weight, custom-layout, intrinsic-size, layout-direction]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import orderShot from '../../../../assets/lessons/compose-layout-order.png';
+import rtlShot from '../../../../assets/lessons/compose-layout-rtl.png';
+import tileShot from '../../../../assets/lessons/compose-layout-tile.png';
+
+## In one sentence
+
+A Compose layout works like a Flutter one (the parent hands bounds down, the child picks a size and reports it up, the parent places it), but instead of wrapping a widget in `Padding`, `SizedBox` and `DecoratedBox` you thread one ordered `Modifier` chain through it, and because each link in the chain can change the bounds the next link sees, the order you write is part of the layout.
+
+## Why it exists, and a short history
+
+Flutter's layout docs boil the whole system down to one line, "Constraints go down. Sizes go up. Parent sets position.", and then say that each widget still has a lot of freedom in how it applies it. Compose's docs describe the same three steps for every node: measure the children, decide your own size, place the children. Compose's docs add that a layout may not measure a child more than once; step 6 shows what happens if you try.
+
+What differs is the vocabulary you write it in. Flutter has a class per concern (`Padding`, `Align`, `SizedBox`, `ConstrainedBox`, `DecoratedBox`, `Expanded`), so a styled box is a nest of wrappers. Compose has a small set of containers (`Row`, `Column`, `Box`) and a long list of `Modifier` functions you chain on any composable, and the docs say a modifier is an ordered, immutable list of elements where "modifier elements that are added first will be applied first." The Android View system, with `ViewGroup`s and XML, is the subject of C43 and C44; this lesson only uses it as the thing Compose replaced.
+
+The part that surprises Flutter developers is the order. In Flutter you pick the nesting once and it reads inside-out; in Compose the same words in a different order are a different layout, and sometimes a different tap area.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **Constraints**: four bounds (minimum and maximum width and height) a parent gives a child. The child must pick a size inside them.
+- **Exact (tight) constraints**: minimum equals maximum on an axis, so the child has no choice there. Flutter says *tight*.
+- **Modifier**: one link of an ordered chain that changes how a composable is measured, placed, drawn or touched.
+- **Measure, place**: the two layout actions. Measuring asks a child for its size under constraints; placing gives it a position.
+- **Intrinsic size**: what a subtree would like to be, asked for before the real constraints are fixed.
+
+The lab for this lesson is a scratch Compose app on an Android 17 emulator. Every composable in it logs its size and position in dp through a small helper that wraps `onGloballyPositioned`; the numbers below are copied from that log. At 420 dpi one dp is 2.625 px, so a 60 dp box is 157.5 px, rounded to 158 px, and prints as 60.2.
+
+### 1. Constraints go down, sizes go up
+
+The Android constraints page lists three kinds: bounded (minimum and maximum), unbounded (maximum is infinity) and exact (minimum equals maximum). Flutter's `BoxConstraints` has the same four numbers and calls the last case tight. The consequence is the same on both sides: **a child's own size request loses to tight incoming constraints.**
+
+The Flutter twin (a widget test on a 411 px wide test surface) and the Compose lab, side by side:
+
+| Case | Flutter twin (logical px) | Compose lab (dp) |
+|---|---|---|
+| a 50 box whose incoming constraints are exactly 300 by 200 | `SizedBox(50)` in a `SizedBox(300, 200)` measured 300 by 200 | `fillMaxSize().size(50.dp)` measured 300 by 200 |
+| the same, with the constraints loosened first | `Center` gave 50 by 50, at (125, 75) from the parent's corner | `fillMaxSize().wrapContentSize().size(50.dp)` gave 50 by 50, at (125, 75) |
+| a child asked to be 400 wide in a 300 wide parent | `OverflowBox(minWidth: 400, maxWidth: 400)` measured 400, at x = -50 | `requiredWidth(400.dp)` measured 400, at x = -50 |
+| `size` chained twice | not run | `size(100.dp).size(50.dp)` stayed 100; `size(50.dp).size(100.dp)` stayed 50 |
+
+The first row is the famous Flutter surprise (a `SizedBox` that ignores its size) and Compose has it too, in its own spelling: there `fillMaxSize` is what makes the minimums equal the maximums. A plain `Box` parent does not do that to its children: a bare `size(100.dp)` child of the 300 by 200 `Box` measured 100, not 300, so a `Box` hands its children loose constraints. The second is the cure: something has to *loosen* the minimums, and in Compose that is `wrapContentSize`, which the docs describe as resetting the minimum constraints and centering its child. `requiredWidth` is the override: it replaces the incoming constraints instead of adapting them, so the child can be wider than the parent allows and then spills out evenly on both sides.
+
+One detail from the lab: the docs say `requiredWidth` reports a size that fits the parent's constraints back up and centres its content. A `Row` with a 20 dp sibling after a `requiredWidth(400.dp)` child in a 300 dp parent put the sibling at 300 dp from the parent's left edge, so the parent was told 300, while my size probe on the child itself printed 400 at x = -50. Why the probe shows the content and not the reported size I did not investigate. <Verify />
+
+### 2. A Modifier chain is nesting written flat
+
+The docs picture each modifier as a node wrapping the rest of the chain and finally the composable's own layout node. That is why order matters: `padding(16.dp)` before `background(red)` pads the outside and paints only what is left; `background(red)` before `padding(16.dp)` paints the padded area too.
+
+```kotlin title="OrderLab, built and run: same words, two orders (probe logs the size at that point of the chain)"
+Box(Modifier.probe("A.0").padding(16.dp).probe("A.1").background(Red).size(60.dp))
+Box(Modifier.probe("B.0").background(Red).probe("B.1").padding(16.dp).size(60.dp))
+```
+
+The log, in dp: `A.0` 92.2 by 92.2 and `A.1` 60.2 by 60.2 at (24, 112), so the background of A covers only the 60 square and the 16 dp of padding is empty. `B.0` and `B.1` are both 92.2, so the colour of B covers the padding as well. The layout size is 92.2 both times; only the painted area moved. The Flutter twin gives the same answer by nesting: `Padding` outside a `SizedBox` painted by a `DecoratedBox` gave a 60 by 60 background, and a `DecoratedBox` outside the `Padding` gave 92 by 92.
+
+Touch follows the same rule. The Android modifiers page says a `clickable` placed before `padding` makes the padding tappable, and after it, not.
+
+```kotlin title="ClickLab, built and run on the emulator"
+Box(Modifier.clickable { a++ }.padding(24.dp).background(Gray).size(80.dp))   // A: clickable first
+Box(Modifier.padding(24.dp).clickable { b++ }.background(Gray).size(80.dp))   // B: padding first
+```
+
+The log gave A's clickable area 128 by 128 dp and B's 80 by 80 dp (the accessibility tree reported 336 px and 210 px). I tapped three points: inside A's padding, which logged `click A -> 1`; inside B's padding, which logged nothing; and inside B itself, which logged `click B -> 1`. In Flutter the equivalent should be the order of `InkWell` and `Padding` in the widget tree; I did not run that version. <Verify />
+
+<figure>
+	<img src={orderShot.src} width={orderShot.width} height={orderShot.height} alt="Two red squares: the first, labelled padding, then background, then size 60, is a 60 dp square with empty space around it; the second, labelled background, then padding, then size 60, is a larger 92 dp square." loading="lazy" />
+	<figcaption>The order lab on the emulator (status bar cropped away). Same three modifiers, same layout size of 92 dp, different painted area.</figcaption>
+</figure>
+
+### 3. Row, Column and Box next to Flutter's
+
+`Row` and `Column` have the same names as in Flutter. Where Flutter has `mainAxisAlignment` and `crossAxisAlignment`, Compose has an `Arrangement` for the main axis (`horizontalArrangement` on a `Row`, `verticalArrangement` on a `Column`) and an `Alignment` for the cross axis (`verticalAlignment` on a `Row`, `horizontalAlignment` on a `Column`), as the basic layouts page shows. `Box` stacks children on top of each other and replaces `Stack` and `Positioned`: each child says `Modifier.align(Alignment.TopEnd)` instead of being wrapped. `Spacer(Modifier.height(6.dp))` is Flutter's `SizedBox(height: 6)`.
+
+Some modifiers exist only inside the right parent. The docs call this scope safety: `weight` works only in a `Row` or `Column` scope, and `matchParentSize` only in a `Box` scope, so a modifier that would do nothing in the wrong place does not compile. Flutter reports the same mistake at run time instead (a `Positioned` outside a `Stack`, an `Expanded` outside a flex), which is a different feeling when you refactor. <Verify />
+
+### 4. `weight` is `Expanded` and `Flexible`
+
+`weight` shares the leftover space of a `Row` or `Column` among the weighted children in proportion to their weights, after the unweighted children are measured. The same four cases ran in the lab and in the Flutter twin:
+
+| Case, in a 210 wide row | Flutter twin | Compose lab |
+|---|---|---|
+| weights 2 and 1 | `Expanded(flex: 2)`, `Expanded` gave 140 and 70 | `weight(2f)`, `weight(1f)` gave 139.8 and 70.1 |
+| a fixed 60, then weights 1 and 2 | 50 and 100 | 49.9 and 99.8 |
+| a loose 30 wide child and a weight-1 sibling | `Flexible(fit: FlexFit.loose)` gave 30 and `Expanded` took 105 | `weight(1f, fill = false)` gave 30.1 and `weight(1f)` took 105.1 |
+| no weights | 30 and 50, their own sizes | 30.1 and 49.9 |
+
+The third row is worth reading twice. A loose weighted child can be smaller than its share, but the unused part is not handed to its sibling: both frameworks kept 105 for the sibling and left 75 empty. If you want the leftover, make the sibling the one that stretches, not the one that is loose. The docs' own weight example gives two boxes `weight(2f)` and `weight(1f)` in a 210 dp row and says they measure 140 dp and 70 dp, which the lab reproduced.
+
+### 5. Size modifiers in one pass
+
+`size` adapts the incoming constraints to the size you ask for, and where the incoming minimum is bigger it cannot go smaller; that is the second line of the table in step 1. `requiredSize` and `requiredWidth` replace the incoming constraints. `sizeIn`, `widthIn` and `heightIn` set a minimum and a maximum inside the incoming range, so with the same numbers `widthIn(100.dp, 400.dp)` stayed inside the 300 dp parent (300 by 100 in the lab) where `requiredWidth(400.dp)` spilled out. Flutter's twin of `requiredWidth` is `OverflowBox` (step 1); the nearest Flutter widget for `widthIn` and `heightIn` is `ConstrainedBox`, which I did not run. <Verify />
+
+### 6. Custom layouts, and why a child is measured once
+
+When `Row`, `Column` and `Box` are not enough, the `layout` modifier changes how one composable is measured and placed, and the `Layout` composable measures and places several children; the docs say `Row` and `Column` are themselves built with `Layout`. The pattern is always: measure each child with constraints, call `layout(width, height)` to report your own size, and place each child inside its lambda.
+
+```kotlin title="MyBasicColumn and a first-baseline modifier, built and run (the pattern from the Android custom layouts page)"
+@Composable
+fun MyBasicColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(modifier = modifier, content = content) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }   // each child measured once
+        var y = 0
+        layout(constraints.maxWidth, placeables.sumOf { it.height }) {
+            placeables.forEach { p -> p.placeRelative(x = 0, y = y); y += p.height }
+        }
+    }
+}
+```
+
+Three children of 20, 30 and 10 dp tall logged at y = 96.0, 116.2 and 146.3, and the column itself was 60.2 dp tall. The `firstBaselineToTop(32.dp)` modifier from the same docs page and `padding(top = 32.dp)` were asked for the same 32 dp, and the two texts' tops landed 17.5 dp apart (y = 194.7 and 212.2): the first measures from the text's first baseline, the second from the top of the text.
+
+The rule the docs make a point of: "Compose UI does not permit multi-pass measurement", a layout may not measure a child more than once. I broke it on purpose, with two `measure` calls on one child, and the app died with this:
+
+```text title="Real crash from the lab (logcat, crash buffer; stack trimmed)"
+java.lang.IllegalStateException: measure() may not be called multiple times on the same Measurable.
+If you want to get the content size of the Measurable before calculating the final constraints,
+please use methods like minIntrinsicWidth()/maxIntrinsicWidth() and
+minIntrinsicHeight()/maxIntrinsicHeight()
+```
+
+The message names the way out. Intrinsics let a parent ask a child "how big would you like to be?" before measuring it for real, and the docs note that asking does not count as measuring twice. In the lab a `Row` with a one-dp divider and two texts, one short and one wrapping onto six lines, had `Modifier.height(IntrinsicSize.Min)`: the divider became 152.4 dp tall, as tall as the taller text plus its padding. Without it the divider took all 300 dp its parent allowed. The Flutter twin did the same with `IntrinsicHeight` (162 logical px, in the test font, where the same row without it stretched to the 300 given). Flutter's docs call `IntrinsicHeight` relatively expensive, because it adds a speculative layout pass, and say that in the worst case it can make layout O(N²) in the depth of the tree; the Compose page says intrinsics do not measure the children twice, and I did not measure the cost on either side. <Verify />
+
+### 7. Start and end, not left and right
+
+`Arrangement.Start`, `Alignment.TopStart` and `Modifier.padding(start = ...)` follow the layout direction; `absolutePadding(left = ...)` and `place(x, y)` do not. The layout direction is a composition local (`LocalLayoutDirection`), and the custom layouts page says to use `placeRelative` so your placement mirrors, and `place` only when you want it fixed.
+
+The same four layouts ran three times: left to right, forced to right to left with `CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl)`, and with a real Arabic app locale set through `adb shell cmd locale set-app-locales` (and cleared afterwards). Positions in dp from the left edge of the screen:
+
+| Element | Left to right | Right to left (forced, and the real Arabic locale: identical) |
+|---|---|---|
+| first child of a `Row` with `Arrangement.Start` (40 wide) | 8.0 | 363.4 |
+| `Box` child `Alignment.TopStart` / `TopEnd` (30 wide) | 8.0 / 373.3 | 373.3 / 8.0 |
+| `padding(start = 20.dp)` child | 28.2 | 353.1 |
+| `absolutePadding(left = 20.dp)` child | 78.5 | 323.0 |
+| custom `Layout`: `placeRelative(0, 0)` / `place(60.dp, 0)` | 8.0 / 68.2 | 373.3 / 68.2 |
+
+The `place` child did not move. The Flutter twin gave the same pattern: `PositionedDirectional(start: 0)` went from x = 0 to x = 381 in a 411 wide box and `Positioned(left: 0)` stayed at 0; a child with `EdgeInsetsDirectional.only(start: 20)` moved from x = 20 to x = 361, with its padding now on its right, and one with `EdgeInsets.only(left: 20)` from x = 70 to x = 331, its padding still on its left. The Compose `absolutePadding` child sits at 323.0 with its 20 dp still on the left (303 to 323).
+
+<figure>
+	<img src={rtlShot.src} width={rtlShot.width} height={rtlShot.height} alt="The right-to-left lab screen on the emulator: the first red box of each row sits at the right edge, the blue TopEnd box in the grey bar sits at the left edge, and in the last row the blue box placed with place() stays on the left while the red placeRelative box sits at the right." loading="lazy" />
+	<figcaption>The right-to-left lab with the app locale set to Arabic. Rows start at the right; the explicitly absolute `place` box stays where it was told.</figcaption>
+</figure>
+
+### 8. The lnastaqim home tile, rebuilt
+
+The repo's home grid tile `FeatureItem` is a `Container` with a card colour, a 16 radius, a border and a shadow around a centred `Column`: a circular `Container` with a padded icon, a 6 unit gap and a one-line `Text`. In Compose the container's `BoxDecoration` becomes three modifiers whose order you now have to choose. The grid is a `GridView.count` with three columns, `childAspectRatio: 5 / 3.2` and 16 units between columns.
+
+```kotlin title="FeatureTile, built and run in the lab (a Compose twin of FeatureItem; the icon is a plain square)"
+@Composable
+fun FeatureTile(label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))                               // clip first: the shape for everything after
+            .background(Color(0xFFFFFDF6))
+            .border(1.dp, Color(0xFFD4AF37), RoundedCornerShape(16.dp)),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.clip(CircleShape).background(Color(0xFFF6EDCF)).padding(7.dp)) {
+            Box(Modifier.size(20.dp).background(Color(0xFF82641A)))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    repeat(3) { FeatureTile("...", Modifier.weight(1f).aspectRatio(5f / 3.2f)) }
+}
+```
+
+On the 411 dp wide emulator with 8 dp of screen padding each side, the row was 395.4 dp wide and each tile 121.1 by 77.7 dp, at x = 8, 145.1 and 282.3. The Flutter twin, a real `GridView.count` with the repo's parameters in a 395.4 wide box, gave 121.1 by 77.5 with the second tile at 137.1, which is the lab's 145.1 less the 8 dp padding: the same grid, one pixel of rounding apart. The third tile's label was 121.1 dp wide and showed an ellipsis, as the repo's `maxLines: 1` intends. Not reproduced here: the shadow, the theme colours, the real icons and the screen-scaling suffixes (`.w`, `.h`, `.sp`) the repo puts on its sizes, which Compose does not need because `dp` already scales.
+
+<figure>
+	<img src={tileShot.src} width={tileShot.width} height={tileShot.height} alt="Three rounded cream tiles with a gold border in a row on the emulator; each shows a round beige badge with a brown square and a one-line label, the third label ending in an ellipsis." loading="lazy" />
+	<figcaption>FeatureTile three times in one Row on the emulator, each tile weight(1f) and aspectRatio(5 / 3.2).</figcaption>
+</figure>
+
+A note on `clip` first: the docs show the opposite order (`clip`, then `padding`, then `size`) producing a wrongly clipped circle, because `clip` acts on the canvas of everything before the padding. Here it is first on purpose, so it shapes everything after it; I did not try other orders for the tile, so check yours against the picture, not the code. The `Card` composable appears on the basic layouts page with an elevation, and I did not build one here, so Material surfaces are for C15. <Verify />
+
+## See it
+
+<Mermaid
+	caption="One layout step for one node: constraints arrive from the parent, each modifier may adapt them, the node measures its children with what is left, picks a size inside the bounds, and the parent places it. Exact constraints leave the child no choice."
+	chart={`flowchart LR
+    P[Parent gives constraints] --> M1[Modifier 1: may change them]
+    M1 --> M2[Modifier 2: may change them]
+    M2 --> N[Node measures its children]
+    N --> S[Node picks a size inside the bounds]
+    S --> R[Size reported up]
+    R --> PL[Parent places the node]`}
+/>
+
+<Mermaid
+	caption="Where Flutter and Compose put the same decisions. Flutter nests a wrapper widget per decision; Compose lists them in one chain whose order is the nesting. Tap area and painted area follow the order in both."
+	chart={`flowchart TB
+    subgraph Flutter
+      F1[InkWell] --> F2[Padding 24] --> F3[DecoratedBox] --> F4[SizedBox 80]
+    end
+    subgraph Compose
+      C1[Modifier] --> C2[clickable] --> C3[padding 24] --> C4[background] --> C5[size 80]
+    end`}
+/>
+
+The three screenshots above (order, right-to-left, tile) are real captures from the emulator.
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['layout-constraints', 'styling-chain', 'linear-layout', 'overlay-layout', 'flex-weight', 'custom-layout', 'intrinsic-size', 'layout-direction']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: only avoid_print infos; run in widget tests): the Dart twins"
+// constraints: tight parent beats the child's own size; Center loosens it
+SizedBox(width: 300, height: 200, child: SizedBox(width: 50, height: 50))                   // 300 x 200
+SizedBox(width: 300, height: 200, child: Center(child: SizedBox(width: 50, height: 50)))     // 50 x 50
+// flex: free space shared by flex factors
+Row(children: [Expanded(flex: 2, child: a), Expanded(child: b)])                              // 140 and 70 of 210
+Row(children: [Flexible(fit: FlexFit.loose, child: thirty), Expanded(child: c)])              // 30 and 105
+// direction-aware versus absolute
+PositionedDirectional(top: 0, start: 0, child: box)                                           // mirrors in RTL
+Padding(padding: const EdgeInsetsDirectional.only(start: 20), child: box)
+```
+
+Nesting is the order. Mirroring is opt-in per widget: the `Directional` variants mirror and the plain `left` and `right` ones do not, which is why this repo uses the directional ones far more often (see the snapshot below).
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the same ideas as one chain"
+Box(Modifier.fillMaxSize().wrapContentSize().size(50.dp))      // centred 50, not forced to the parent's size
+Row(Modifier.width(210.dp)) {
+    Box(Modifier.weight(2f)); Box(Modifier.weight(1f))         // 140 and 70
+}
+Box(Modifier.align(Alignment.TopStart).size(30.dp))            // mirrors in RTL
+Modifier.padding(start = 20.dp)                                // mirrors; absolutePadding(left = ...) does not
+```
+
+One chain, read left to right, each link adapting the constraints the next sees. Use `start` and `end` by default, `weight` for shared space, `widthIn` for "at most", `Layout` only when none of that fits, and keep `IntrinsicSize` for the cases where a sibling needs a measurement first.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+Color.clear.frame(width: 60, height: 60).padding(16).background(Color.red)    // paint covers the padding
+HStack(spacing: 0) {
+    Text("Shrinks first").layoutPriority(0)
+    Text("Shrinks later").layoutPriority(1)
+    Spacer()                                                                  // takes the leftover
+}
+ZStack(alignment: .topLeading) { /* ... */ }                                  // leading, not left
+struct BasicColumn: Layout { /* sizeThatFits and placeSubviews */ }           // iOS 16
+```
+
+Apple's padding page says the order modifiers are applied in matters (its example pads before adding a border so the border encloses the padding). `layoutPriority` says which sibling shrinks first and replaces flex factors; there is no `weight`. `Layout` is the counterpart of Compose's `Layout`. I did not run this file, so I did not check how SwiftUI sizes the pieces on screen, whether a `Layout` may measure a subview more than once under different proposals, or what an `aspectRatio(5 / 3.2)` tile measures. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="size() is a request, not a command">
+Inside tight constraints, `size(50.dp)` is ignored: the lab's `fillMaxSize().size(50.dp)` measured 300 by 200, exactly like Flutter's `SizedBox(50)` in a tight parent. Loosen first with `wrapContentSize()`, or ask for `requiredSize` knowing it can spill out of the parent.
+</Callout>
+
+<Callout type="pitfall" title="The order of the chain moves the tap area">
+`clickable` before `padding` made a 128 dp touch target in the lab; after it, 80 dp, and a tap in the padding did nothing. Put `clickable` first for a generous target, and check the 48 dp minimum from lesson A17 on small controls.
+</Callout>
+
+<Callout type="pitfall" title="Measuring a child twice crashes">
+A custom layout that calls `measure` twice on one child throws `IllegalStateException` at run time (quoted above). Ask with intrinsics instead, as the exception text itself suggests.
+</Callout>
+
+<Callout type="gotcha" title="Loose weight does not give its leftover away">
+`weight(1f, fill = false)` and Flutter's `Flexible` both leave unused space empty rather than passing it to a sibling: in both runs the sibling kept 105 of 210 and 75 stayed unused. Stretch the sibling you want to grow.
+</Callout>
+
+<Callout type="tip" title="Mirror by default: start and end">
+In this repo `EdgeInsetsDirectional` appears on 64 lines and `EdgeInsets.only(left:` or `right:` on 8. Keep that habit: `padding(start =)`, `Alignment.TopStart`, `placeRelative`. `absolutePadding` and `place` are for the rare thing that must not mirror, such as a progress bar that always fills left to right.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+Why my size probe reported the content (400) and not the reported size (300) for a `requiredWidth` child; the cost of intrinsics on either side; the Flutter counterpart for custom layouts (`RenderBox`, `CustomMultiChildLayout`) beyond their names; `Card`, `Surface` and Material elevation; SwiftUI sizing on screen and repeated measurement in `Layout`; behaviour on Compose, Flutter or Android versions other than those in `appliesTo`; and fonts other than the emulator's default and the Flutter test font. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['layout_widget_usage', 'widget_tree_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Count the habits yourself (`grep -rF 'SizedBox(' lib | wc -l`, then `Expanded(`, `EdgeInsetsDirectional`, `EdgeInsets.only(left`) and open `feature_item.dart` and `features_grid_view.dart`. For the twins, in a scratch folder outside the repo, run `flutter create --empty --platforms=android c11flutter`, write widget tests that pump the cases above on a 411 wide surface (`tester.view.physicalSize = const Size(411, 1400)` and `devicePixelRatio = 1`) and print `tester.getSize` and `tester.getTopLeft` for each keyed box.
+
+**Android**: use your scratch Compose project (never the lnastaqim repo) and an emulator.
+
+1. Add the probe: `Modifier.onGloballyPositioned { c -> Log.i("LayoutLab", "name size=${c.size} pos=${c.positionInRoot()}") }`, dividing pixels by `LocalDensity.current.density`.
+2. Add the lab composables above to a `MainActivity` that picks one from an intent extra (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp order`). Build with `gradle :app:assembleDebug`.
+3. Install with `adb -s emulator-5554 install -r`, run `adb -s emulator-5554 logcat -c`, start one experiment, wait for the first log line (a cold emulator can take ten seconds), and read `adb -s emulator-5554 logcat -d -s LayoutLab:I`. For the tap test, read the target's bounds from `uiautomator dump`, then `adb shell input tap x y` inside and outside them.
+4. For right to left, either add the `CompositionLocalProvider` above, or set the app locale (`adb shell cmd locale set-app-locales <pkg> --user 0 --locales ar`; the manifest needs `android:supportsRtl="true"`), run again, then clear it with `--locales ""` and read it back.
+5. For the crash, run the two-`measure` layout and read `adb logcat -d -b crash`.
+6. Uninstall the lab package, check `adb shell pm list packages <pkg>` is empty, shut the emulator down and check no `qemu` process remains. Use `-s emulator-5554` on every command so a real phone is never touched.
+
+**iOS**: create nothing. Read the SwiftUI twin and say which modifier decides whether the background covers the padding.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the sizes">
+A plain `Box` of exactly 300 dp by 200 dp holds one child. Without running anything, give the child's size for each of: (a) `Modifier.size(50.dp)`; (b) `Modifier.fillMaxSize().size(50.dp)`; (c) `Modifier.fillMaxSize().wrapContentSize().size(50.dp)`; (d) `Modifier.requiredWidth(400.dp).height(100.dp)`. Then name the Flutter widget that behaves like (b) and the one that loosens it to give (c).
+
+<Criteria>
+- (a) is 50 by 50: a `Box` gives its children loose constraints, so the size request is honoured.
+- (b) is 300 by 200, because `fillMaxSize` makes the minimums equal the maximums and `size` cannot go below them.
+- (c) is 50 by 50, centred (at 125, 75 from the box's corner), because `wrapContentSize` resets the minimums.
+- (d) is 400 by 100 and spills 50 dp past each side, because `requiredWidth` replaces the incoming width constraints.
+- You named `SizedBox` inside a tight parent for (b), `Center` or `Align` for (c), and said whether you ran anything or read the lesson's lab.
+</Criteria>
+
+<Hint>Ask first whether the minimum on each axis equals the maximum at that point of the chain.</Hint>
+
+<Solution>
+(a) 50 by 50; (b) 300 by 200; (c) 50 by 50 at (125, 75); (d) 400 by 100 starting at x = -50, as the lab logged (a is inferred from the lab's `size(100.dp)` child, which measured 100 in the same kind of `Box`). In Flutter, a `SizedBox` inside a tight `SizedBox(300, 200)` gives (b); a `Center` around it gives (c).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the order and the tap area">
+In your scratch project, reproduce two results on an emulator: (1) padding before background and background before padding give different painted areas but the same layout size, and (2) `clickable` before `padding` makes the padding tappable and after it, not. Record the Android version and density, and restore anything you changed.
+
+<Criteria>
+- Your probe log shows the same outer size for both orders (92 dp for a 60 dp box with 16 dp of padding) and a different size at the background.
+- You read the clickable bounds from `uiautomator dump` and taps inside and outside them, and logged which ones counted.
+- You stated the emulator's density, so your dp numbers can be checked.
+- You uninstalled the lab package, killed the emulator and checked no `qemu` process remains.
+</Criteria>
+
+<Hint>If a tap seems lost, the app was still starting: wait for the first probe line.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37 at 420 dpi: `A.0` 92.2 and `A.1` 60.2; `B.0` and `B.1` 92.2. Clickable areas 128 by 128 (padding after) and 80 by 80 (padding before); a tap in the first padding logs `click A -> 1`, a tap in the second padding logs nothing. A different density changes the decimals, not the pattern; say which one you used.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Rebuild a lnastaqim tile and measure it twice">
+Pick one small widget from the Flutter repo (read it only), such as another home tile or a list row. On paper, write its Compose version: which composables, which modifiers in which order, where `weight` or `aspectRatio` replaces a Flutter widget, and where you would use `start` and `end`. Then say how you would check the sizes against Flutter's: which numbers, at which width.
+
+<Criteria>
+- You listed the modifier chain in an order you can defend (clip or shape before background and border; clickable before padding if the padding should be tappable).
+- You replaced each Flutter wrapper (`Padding`, `SizedBox`, `Expanded`, `Align`) with a modifier or a parameter and named it.
+- You used `start` and `end` (or `placeRelative`) wherever the Flutter code used a directional widget, and said what you would do with a plain `left` or `right`.
+- You named the width and density you would compare at, and noted that Flutter's `.w` and `.h` suffixes have no Compose twin because `dp` scales.
+- You said what you did not verify.
+</Criteria>
+
+<Hint>Start from the order of the nesting in the Flutter widget and read it outside in; that is the chain left to right.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch for a tile like `FeatureItem`: `Column(Modifier.clip(shape).background(color).border(1.dp, outline, shape), Arrangement.Center, Alignment.CenterHorizontally)`, an inner `Box(Modifier.clip(CircleShape).background(c).padding(7.dp))`, `Spacer(Modifier.height(6.dp))`, a one-line `Text`; in the row `Modifier.weight(1f).aspectRatio(5f / 3.2f)`; compare 121.1 by 77.5 or 77.7 at a 395.4 dp wide row. Mark the shadow, the theme colours and text rendering as unchecked.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="A child with Modifier.fillMaxSize().size(50.dp) sits in a 300 by 200 dp Box. How big is it?"
+	options={['50 by 50', '300 by 200', '150 by 100', 'It crashes']}
+	answer={1}
+	explain="fillMaxSize makes the minimums equal the maximums, and size cannot go below an exact minimum; Flutter's SizedBox behaves the same inside a tight parent."
+/>
+<Question
+	id="q2"
+	prompt="In the lab, Modifier.padding(16.dp).background(Red).size(60.dp) and Modifier.background(Red).padding(16.dp).size(60.dp) differed in what?"
+	options={['The layout size: 60 against 92', 'The painted area: 60 against 92, with the same 92 layout size', 'Nothing', 'Only the draw speed']}
+	answer={1}
+	explain="Both measured 92.2 dp; the background covered the inner 60 in the first order and the padded 92 in the second."
+/>
+<Question
+	id="q3"
+	prompt="Which order makes the padding tappable?"
+	options={['padding then clickable', 'clickable then padding', 'Both', 'Neither']}
+	answer={1}
+	explain="The Android modifiers page and the lab agree: clickable before padding covers the padding; the lab logged a 128 dp area against 80 dp."
+/>
+<Question
+	id="q4"
+	prompt="In a 210 wide Row, weight(1f, fill = false) on a 30 wide child next to a weight(1f) sibling: how wide is the sibling?"
+	options={['180', '105', '30', '210']}
+	answer={1}
+	explain="Loose does not hand the unused 75 to the sibling: the lab gave 105.1 and the Flutter Flexible twin 105."
+/>
+<Question
+	id="q5"
+	prompt="What happened when a custom Layout called measure twice on the same child?"
+	options={['The second call returned a cached size', 'IllegalStateException at run time, naming intrinsics as the alternative', 'It silently used the second size', 'The build failed']}
+	answer={1}
+	explain="The lab's crash buffer showed IllegalStateException: measure() may not be called multiple times on the same Measurable."
+/>
+<Question
+	id="q6"
+	prompt="Under right-to-left, which of these did NOT move to the other side?"
+	options={['Arrangement.Start in a Row', 'Alignment.TopStart in a Box', 'A child positioned with place(60.dp, 0)', 'padding(start = 20.dp)']}
+	answer={2}
+	explain="place does not change with the layout direction, while placeRelative, Start and start do; the lab's place child stayed at 68.2 dp."
+/>
+<Question
+	id="q7"
+	prompt="Why did the Row with the divider need Modifier.height(IntrinsicSize.Min)?"
+	options={['To make it faster', 'So the divider takes the height of the tallest sibling instead of the whole height the parent allows', 'To make the text wrap', 'To allow a second measure pass']}
+	answer={1}
+	explain="With it the divider was 152.4 dp, as tall as the longer text; without it the divider took all 300 dp."
+/>
+</Quiz>
+
+## Further reading
+
+- [Constraints and modifier order (Android)](https://developer.android.com/develop/ui/compose/layouts/constraints-modifiers)
+- [Compose modifiers (Android)](https://developer.android.com/develop/ui/compose/modifiers)
+- [Basic layouts in Compose (Android)](https://developer.android.com/develop/ui/compose/layouts/basics)
+- [Custom layouts (Android)](https://developer.android.com/develop/ui/compose/layouts/custom)
+- [Intrinsic measurements in Compose layouts (Android)](https://developer.android.com/develop/ui/compose/layouts/intrinsic-measurements)
+- [Understanding constraints (Flutter)](https://docs.flutter.dev/ui/layout/constraints)
+- [BoxConstraints (Flutter)](https://api.flutter.dev/flutter/rendering/BoxConstraints-class.html)
+- [Expanded (Flutter)](https://api.flutter.dev/flutter/widgets/Expanded-class.html)
+- [Flexible (Flutter)](https://api.flutter.dev/flutter/widgets/Flexible-class.html)
+- [IntrinsicHeight (Flutter)](https://api.flutter.dev/flutter/widgets/IntrinsicHeight-class.html)
+- [EdgeInsetsDirectional (Flutter)](https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html)
+- [padding(_:_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/padding(_:_:))
+- [layoutPriority(_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/layoutpriority(_:))
+- [Layout (Apple)](https://developer.apple.com/documentation/swiftui/layout)
+- [layoutDirection (Apple)](https://developer.apple.com/documentation/swiftui/environmentvalues/layoutdirection)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, every screen is a tree of `Row`, `Column` and `Box` with modifier chains on them. Decide two habits on day one: write modifiers in the order you would read them outside in (shape, background, border, then padding, then size, with `clickable` first when the padding should be tappable), and write `start` and `end` everywhere so Arabic mirrors for free. Lesson C13 puts these layouts inside lazy lists, and C12's window size classes decide which layout to pick.
+</FeedsInto>

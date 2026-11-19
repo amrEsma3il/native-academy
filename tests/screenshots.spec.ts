@@ -34,7 +34,7 @@ for (const locale of ['ar', 'en']) {
 					await page.emulateMedia({ colorScheme: theme as 'light' | 'dark', reducedMotion: 'reduce' });
 					await page.goto(`/${locale}/${path}`);
 					await page.waitForLoadState('networkidle');
-					if (isLesson(name)) await page.waitForSelector('.na-mermaid[data-rendered="true"]');
+					if (isLesson(name)) await page.waitForFunction(() => document.querySelectorAll('.na-mermaid').length > 0 && document.querySelectorAll('.na-mermaid:not([data-rendered="true"])').length === 0);
 					await page.screenshot({ path: `test-results/screenshots/${locale}-${name}-${device}-${theme}.png`, fullPage: !isLesson(name) });
 					if (isLesson(name)) {
 						await page.screenshot({ path: `test-results/screenshots/${locale}-${name}-${device}-${theme}-full.png`, fullPage: true });

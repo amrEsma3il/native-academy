@@ -272,3 +272,203 @@
   sources:
     - https://firebase.google.com/docs/crashlytics/customize-crash-reports?platform=flutter
     - https://firebase.google.com/docs/crashlytics/flutter/get-started
+
+- id: gradle-build-model
+  area: build
+  flutter: "flutter build apk picks a Gradle task and runs android/gradlew; Dart dependencies stay in pubspec.yaml"
+  android: "Gradle: settings.gradle(.kts) chooses the projects, each build.gradle(.kts) configures one project, plugins add tasks, and a build runs initialization, configuration and execution"
+  ios: "the Xcode build system turns a project's targets and build settings into tasks; Swift packages are described by a Package.swift manifest"
+  notes_en: "The Android build is a second project inside a Flutter app. Gradle evaluates the settings file first, then the build files, then runs the chosen tasks. The Android Gradle plugin adds the android block; Flutter's plugin adds the flutter block and hooks the assemble tasks."
+  notes_ar: "بناء Android مشروع ثانٍ داخل تطبيق Flutter. يقيّم Gradle ملف الإعدادات أولًا ثم ملفات البناء، ثم ينفّذ المهام المطلوبة. يضيف Android Gradle plugin كتلة android، ويضيف plugin الخاص بـ Flutter كتلة flutter ويربط مهام assemble."
+  status: stable
+  lessonSlug: android/gradle-kotlin-dsl
+  repo: "android/settings.gradle.kts"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://docs.gradle.org/current/userguide/gradle_basics.html
+    - https://docs.gradle.org/8.14.6/userguide/build_lifecycle.html
+    - https://developer.android.com/build
+    - https://developer.apple.com/documentation/xcode/build-system
+
+- id: dependency-configuration
+  area: build
+  flutter: "dependencies and dev_dependencies in pubspec.yaml (Dart side only)"
+  android: "implementation, api, compileOnly, runtimeOnly, and ksp, kapt or annotationProcessor in a dependencies block"
+  ios: "a target's dependencies list in Package.swift; in an Xcode project, a target's linked frameworks and packages"
+  notes_en: "A configuration says who can see a library. implementation keeps it out of the compile classpath of modules that depend on yours; api exports it. Most modules should use implementation."
+  notes_ar: "الـ configuration يحدد من يرى المكتبة. implementation يُبقيها خارج compile classpath للوحدات التي تعتمد على وحدتك، وapi يصدّرها. معظم الوحدات يجب أن تستخدم implementation."
+  status: stable
+  lessonSlug: android/gradle-kotlin-dsl
+  repo: "android/app/build.gradle.kts"
+  verify: [flutter, ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://developer.android.com/build/dependencies
+    - https://docs.gradle.org/current/userguide/declaring_dependencies.html
+    - https://dart.dev/tools/pub/pubspec
+
+- id: version-catalog
+  area: build
+  flutter: "no catalog: each package is declared in pubspec.yaml under dependencies with a version constraint such as ^1.2.0, and pubspec.lock records what was chosen"
+  android: "gradle/libs.versions.toml with [versions], [libraries], [bundles] and [plugins], read in build files through the generated libs accessors"
+  ios: "Package.swift lists package dependencies with version requirements; Xcode records the choice in Package.resolved"
+  notes_en: "A catalog moves the group, name and version of every dependency out of the build files into one file with a short alias. Gradle generates type-safe accessors from the aliases. A catalog declares requested versions; it does not enforce them during conflict resolution."
+  notes_ar: "الـ catalog ينقل الـ group والاسم والإصدار لكل اعتمادية من ملفات البناء إلى ملف واحد بأسماء قصيرة (aliases). يولّد Gradle منها accessors آمنة الأنواع. الـ catalog يعلن الإصدارات المطلوبة ولا يفرضها أثناء حل التعارض."
+  status: stable
+  lessonSlug: android/version-catalogs
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://docs.gradle.org/8.14.6/userguide/version_catalogs.html
+    - https://developer.android.com/build/migrate-to-catalogs
+    - https://dart.dev/tools/pub/pubspec
+
+- id: bom-platform
+  area: build
+  flutter: "no direct equivalent: pub resolves one version per package across the whole graph, and dependency_overrides forces one"
+  android: "a BOM imported with platform(\"group:artifact:version\") supplies the versions, so the libraries listed beside it carry none (the Compose BOM and the Firebase BoM are examples)"
+  ios: "no direct equivalent in Swift Package Manager (not checked against a page)"
+  notes_en: "A Bill of Materials is a published list of versions that were tested together. You pin one number, the BOM's, and the libraries it covers follow. enforcedPlatform goes further and overrides versions elsewhere in the graph, so it needs care."
+  notes_ar: "الـ BOM قائمة منشورة بإصدارات جُرّبت معًا. تثبّت رقمًا واحدًا هو رقم الـ BOM وتتبعه المكتبات التي يغطيها. أما enforcedPlatform فيذهب أبعد ويفرض الإصدارات على بقية الرسم، فيحتاج حذرًا."
+  status: stable
+  lessonSlug: android/version-catalogs
+  repo: "android/app/build.gradle.kts"
+  verify: [flutter, ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://docs.gradle.org/8.14.6/userguide/platforms.html
+    - https://developer.android.com/develop/ui/compose/bom
+    - https://firebase.google.com/docs/android/learn-more
+
+- id: dependency-lockfile
+  area: build
+  flutter: "pubspec.lock, written by dart pub get; application packages check it in"
+  android: "gradle.lockfile, written only when dependency locking is switched on and Gradle runs with --write-locks"
+  ios: "Package.resolved, written by Swift Package Manager (not checked against a page)"
+  notes_en: "A lockfile pins the exact version of every direct and transitive dependency, so the same inputs give the same build. In pub it is automatic. In Gradle it is opt-in."
+  notes_ar: "الـ lockfile يثبّت الإصدار الدقيق لكل اعتمادية مباشرة وغير مباشرة، فتعطي المدخلات نفسها بناءً نفسه. في pub يحدث ذلك تلقائيًا، وفي Gradle هو اختياري."
+  status: stable
+  lessonSlug: android/version-catalogs
+  repo: "pubspec.lock"
+  verify: [ios]
+  verified_on: 2026-11-13
+  sources:
+    - https://docs.gradle.org/8.14.6/userguide/dependency_locking.html
+    - https://dart.dev/resources/glossary
+
+- id: gradle-module
+  area: build
+  flutter: "android/ is one Gradle build whose single app module is android/app; each Flutter plugin brings its own module through Flutter's settings plugin"
+  android: "a module: a folder with its own build.gradle(.kts) that settings.gradle(.kts) adds with include(\":app\"); app modules build an APK or AAB, library modules build an AAR"
+  ios: "a target inside an Xcode project (app, framework, extension, tests), each with its own build settings"
+  notes_en: "A Gradle project of a build is called a module in Android Studio. The root build only aggregates; the app module holds your code and resources. Dependencies between modules are written implementation(project(\":name\"))."
+  notes_ar: "كل مشروع فرعي في بناء Gradle يسمّيه Android Studio وحدة (module). البناء الجذري يجمع الوحدات فقط، ووحدة app تحمل كودك وموارده. الاعتماد بين الوحدات يُكتب implementation(project(\":name\"))."
+  status: stable
+  lessonSlug: android/project-anatomy
+  repo: "android/settings.gradle.kts"
+  verify: [flutter]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/studio/projects
+    - https://docs.gradle.org/8.14.6/userguide/organizing_gradle_projects.html
+    - https://developer.apple.com/documentation/xcode/configuring-a-new-target-in-your-project
+
+- id: source-set
+  area: build
+  flutter: "no direct equivalent: lib/ is the one Dart source tree; flavors are chosen by --flavor and a main_<flavor>.dart entry by convention"
+  android: "a folder under src/ (main, debug, release, a flavor name) holding java or kotlin, res, AndroidManifest.xml and assets; Gradle merges main with the build type's and the flavor's set for each variant"
+  ios: "an Xcode target's membership list and per-configuration build settings (xcconfig files) play a similar role; files are not merged by folder name"
+  notes_en: "main is shared by every variant. A same-named resource in a higher-priority set (for example src/debug) replaces the one from main. Manifests are merged, not replaced."
+  notes_ar: "المجلد main مشترك بين كل الـ variants. المورد بالاسم نفسه في مجموعة أعلى أولوية (مثل src/debug) يحل محل مورد main. أما ملفات الـ manifest فتُدمج ولا تُستبدل."
+  status: stable
+  lessonSlug: android/project-anatomy
+  repo: "android/app/src"
+  verify: [ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/build/build-variants
+    - https://developer.android.com/studio/projects
+
+- id: resource-qualifiers
+  area: build
+  flutter: "assets/ and pubspec.yaml declare files; 2.0x/ folders for image scale variants; strings come from ARB files and generated localizations code"
+  android: "res/<type>-<qualifier>/ folders (values-ar, drawable-night, mipmap-anydpi-v26); the build compiles them into resources.arsc and a generated R class of integer ids; the system picks the best match per device configuration"
+  ios: "asset catalogs with variants per appearance, scale and language, and Localizable.strings or string catalogs per language folder"
+  notes_en: "A resource is named by type and name, not by path: R.string.greeting is the same id whichever folder wins at run time. Qualifiers must be in the documented order or the build rejects the folder (observed with AGP 8.13.2). Always keep a default (unqualified) version."
+  notes_ar: "المورد يُعرَّف بنوعه واسمه لا بمساره: R.string.greeting هو المعرّف نفسه أيًّا كان المجلد الذي يفوز وقت التشغيل. يجب ترتيب الـ qualifiers كما في الجدول الموثّق وإلا ترفض أداة البناء المجلد (لوحظ مع AGP 8.13.2). أبقِ دائمًا نسخة افتراضية بلا qualifier."
+  status: stable
+  lessonSlug: android/project-anatomy
+  repo: "android/app/src/main/res"
+  verify: [flutter]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/topics/resources/providing-resources
+    - https://developer.apple.com/documentation/xcode/managing-assets-with-asset-catalogs
+    - https://developer.apple.com/documentation/xcode/localization
+
+- id: app-manifest
+  area: build
+  flutter: "android/app/src/main/AndroidManifest.xml in the generated android/ folder (Flutter keeps a normal Android manifest); pubspec.yaml does not describe components or permissions"
+  android: "AndroidManifest.xml: the app's declaration to the build tools, the OS and Google Play: components (activity, service, receiver, provider), permissions, hardware features, queries, application attributes"
+  ios: "Info.plist (keys such as usage descriptions and URL types) plus the entitlements file; there is no single file that lists every component"
+  notes_en: "A component that is not declared cannot be started by the system. The namespace and applicationId are written in build.gradle.kts, not in the source manifest; the merged manifest in the build output carries the application id as its package attribute."
+  notes_ar: "أي مكوّن لا يُعلَن عنه في الـ manifest لا يستطيع النظام تشغيله. الـ namespace والـ applicationId يُكتبان في build.gradle.kts لا في ملف الـ manifest المصدري، وملف الـ manifest المدموج في مخرجات البناء يحمل الـ applicationId في خاصية package."
+  status: stable
+  lessonSlug: android/manifest
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verify: [flutter, ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/guide/topics/manifest/manifest-intro
+    - https://developer.android.com/guide/topics/manifest/manifest-element
+    - https://developer.apple.com/documentation/bundleresources/information-property-list
+
+- id: manifest-merge
+  area: build
+  flutter: "Flutter plugins add their own manifests; the app's manifest is merged with them by Gradle and the merge rules apply as in any Android app"
+  android: "the manifest merger: combines the main manifest, build-type and flavor manifests and every library's manifest into one; tools:node, tools:replace and tools:remove markers in the higher-priority file settle conflicts"
+  ios: "no merge step for Info.plist; build settings and xcconfig files can substitute values into one plist, and each extension target has its own plist"
+  notes_en: "Priority, highest first: build variant, build type, flavor, main, then each library. The merged manifest and the merger report are in app/build. uses-feature android:required is merged with OR, so a library's required=true wins unless you replace it."
+  notes_ar: "ترتيب الأولوية من الأعلى: المتغيّر (variant) ثم الـ build type ثم الـ flavor ثم الـ main ثم كل مكتبة. الملف المدموج وتقرير الدمج داخل app/build. خاصية android:required في uses-feature تُدمج بمنطق OR، فيفوز required=true القادم من مكتبة ما لم تستبدله."
+  status: stable
+  lessonSlug: android/manifest
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verify: [flutter, ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/build/manage-manifests
+    - https://developer.android.com/build/build-variants
+
+- id: exported-component
+  area: platform
+  flutter: "no Dart-level switch; the Flutter activity and each plugin component carry their own android:exported value in a manifest"
+  android: "android:exported on an activity, service or receiver: true lets other apps start it, false limits it to the same app; required whenever the component has an intent filter and the app targets Android 12 or higher"
+  ios: "no per-component switch; what other apps can open is decided by URL schemes, universal links and app extensions you declare"
+  notes_en: "A component with an intent filter and no android:exported value makes the manifest merge fail for an app that targets Android 12 or higher. Exporting is about who may start the component; permissions can restrict it further."
+  notes_ar: "أي مكوّن فيه intent filter بدون قيمة android:exported يفشل دمج الـ manifest في تطبيق يستهدف Android 12 أو أعلى. التصدير يحدد من يحق له تشغيل المكوّن، والأذونات تقيّده أكثر."
+  status: stable
+  lessonSlug: android/manifest
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verify: [ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/about/versions/12/behavior-changes-12
+    - https://developer.android.com/guide/topics/manifest/activity-element
+
+- id: package-visibility
+  area: platform
+  flutter: "url_launcher and similar plugins need queries entries in the host app's manifest on Android 11 and higher"
+  android: "the queries element: lists the other apps, intents or providers your app may see; without it the system filters app queries on Android 11 (API 30) and higher"
+  ios: "UIApplication.canOpenURL answers false for a scheme you have not declared in Info.plist (the key is LSApplicationQueriesSchemes, read from the repo's Info.plist; Apple's page for the key was not opened)"
+  notes_en: "lnastaqim declares four intent queries (text processing, https viewing, dialing and mail). On iOS, the canOpenURL page says an undeclared scheme gives false; the key name was read from the repo's Info.plist and Apple's own key page was not opened, so it is marked to verify."
+  notes_ar: "lnastaqim يعلن أربعة استعلامات intent (معالجة النص وعرض https والاتصال والبريد). في iOS تقول صفحة canOpenURL إن أي scheme غير معلن يُرجع false، واسم المفتاح قُرئ من Info.plist في المشروع ولم تُفتح صفحة Apple الخاصة بالمفتاح، ولذلك عليه علامة تحقق."
+  status: stable
+  lessonSlug: android/manifest
+  repo: "android/app/src/main/AndroidManifest.xml"
+  verify: [ios]
+  verified_on: 2026-11-16
+  sources:
+    - https://developer.android.com/training/package-visibility
+    - https://developer.android.com/guide/topics/manifest/queries-element
+    - https://developer.apple.com/documentation/uikit/uiapplication/canopenurl(_:)

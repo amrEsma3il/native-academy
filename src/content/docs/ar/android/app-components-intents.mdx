@@ -1,0 +1,530 @@
+---
+title: "المكوّنات والـ Intents"
+description: "أنواع نقاط الدخول الأربعة في Android (activity وservice وbroadcast receiver وcontent provider)، ولماذا ينشئها النظام لا كودك، وكيف تربط الـ intents والـ intent filters بينها، مع تطبيق تجريبي حقيقي قُرئ manifest الـ APK المبني منه، ونموذج على JVM لاختبارات الـ filter (موسوم بأنه نموذج)، وMainActivity في lnastaqim وقناة المنصة فيه، ونظائرها في Flutter وiOS."
+kind: lesson
+goal: "تقول ما أنواع المكوّنات الأربعة ولماذا لا توجد main() في Android، وتكتب intent صريحًا وآخر ضمنيًا، وتقرأ intent filter وتتوقع هل يصله الـ intent (action وcategory وdata)، وتقرر أي المكوّنات تُصدَّر، وتشرح ما هو الـ PendingIntent."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/manifest]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the repo's Kotlin, manifest and Dart channel code were read only; no Flutter command was run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36; the lab compiled a scratch app with one component of each kind and read its APK manifest with aapt2. Nothing was installed or launched, so no intent was actually resolved by an Android device; the filter matching shown is a JVM model of the documented rules"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-16
+concepts: [app-component, intent, intent-filter, pending-intent, exported-component, package-visibility, platform-channel, deep-links]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+تطبيق Android فندق وليس برنامجًا له باب أمامي: النزلاء لا يدخلون الغرف بأنفسهم، بل يسلّمون ورقة (intent) لمكتب الاستقبال (النظام)، فيجد المكتب الغرفة المناسبة (المكوّن) ويوقظ العاملين ويفتحها.
+
+## لماذا وُجد، وتاريخ مختصر
+
+في Flutter تبدأ من `main()` وتستدعي `runApp` وكودك Dart يقرر ما يحدث بعدها. أما Android فلا توجد فيه دالة كهذه. تقول صفحة أساسيات Android Developers ذلك صراحة: "على عكس التطبيقات في معظم الأنظمة الأخرى، تطبيقات Android ليس لها نقطة دخول واحدة: لا توجد دالة main()". بدلًا من ذلك يكون التطبيق حزمة من نقاط الدخول تسمى المكوّنات (components)، ويشغّل النظام المكوّن المطلوب: المستخدم يضغط الأيقونة، أو يُفتح رابط، أو يصل إشعار، أو يُقلع الهاتف، أو يشارك تطبيق آخر نصًّا معك.
+
+كي يحدث هذا يجب أن يقدر النظام على تشغيل كودك وأنت غير حيّ. لذلك يسرد الـ manifest في الدرس السابق كل مكوّن، ولذلك لا تكتب `MainActivity()` بنفسك أبدًا. وتشرح الصفحة السبب: كل تطبيق يعمل في process مستقلة بأذونات ملفات تمنع التطبيقات الأخرى، فـ"تطبيقك لا يستطيع تشغيل مكوّن في تطبيق آخر مباشرة. لكن نظام Android يستطيع". تسلّم رسالة للنظام فيشغّل هو المكوّن. وهذه الرسالة اسمها **intent**.
+
+تطبيق Flutter هو الشيء نفسه بثوب مختلف. واجهة lnastaqim كلها activity واحدة (`MainActivity`) تستضيف محرك Flutter، إضافة إلى services وreceivers تعلنها الـ plugins (الصوت والإشعارات). أنت لم تنشئ أيًّا منها: النظام أنشأها من الـ manifest.
+
+<Callout type="verify" title="لا تواريخ في هذا الدرس">
+لا توجد صفحة فُتحت لهذا الدرس تذكر متى ظهرت المكوّنات أو الـ intents، لذلك لا يدّعي الدرس أي تاريخ. تغيّرات السلوك مذكورة كما يقولها التوثيق، مع رقم إصدار Android الذي تسمّيه الصفحة. <Verify />
+</Callout>
+
+## خطوة بخطوة
+
+### 1. المكوّنات الأربعة، ومن ينشئها
+
+تعدّد صفحة الأساسيات أربعة أنواع. كل منها class ترثه وتعلنه في الـ manifest ولا تنشئه بنفسك:
+
+- **Activity**: "نقطة الدخول للتفاعل مع المستخدم". نافذة بحجم شاشة واحدة. المقابل في Flutter: `FlutterActivity` هي الـ activity الواحدة التي تعرض واجهة Dart كلها.
+- **Service**: "نقطة دخول عامة لإبقاء التطبيق يعمل في الخلفية". بلا واجهة. المقابل في Flutter: service الصوت في الـ plugin التي تشغّل التلاوة والشاشة مطفأة.
+- **BroadcastReceiver**: يتفاعل مع إعلان من النظام أو من تطبيق، مثل اكتمال الإقلاع أو ضغط زر الوسائط. المقابل في Flutter: receiver الإقلاع في plugin الإشعارات الذي يعيد جدولة المنبهات.
+- **ContentProvider**: "نقطة دخول لنشر عناصر بيانات مسمّاة، معرَّفة بـ URI scheme". تقرأ التطبيقات الأخرى بياناتك أو تكتبها عبره إن سمحتَ. المقابل في Flutter: لا شيء تكتبه أنت؛ بعض الـ plugins والمكتبات تجلب واحدًا (الناتج المدموج عند المالك فيه ثلاثة).
+
+تطبيق المختبر (مشروع Android تجريبي، لا مستودعك أبدًا) فيه واحد من كل نوع. هذا هو المصدر الحقيقي كما بناه Gradle 8.14.6:
+
+```kotlin title="Scratch project: one component of each kind (trimmed; all five files compiled)"
+class MainActivity : Activity() { /* sets a TextView, see step 2 for the intents */ }
+
+class ReminderService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        stopSelf(startId)
+        return START_NOT_STICKY
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        Log.d("Lab", "received ${intent.action}")
+    }
+}
+
+class NotesProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+    override fun query(uri: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor =
+        MatrixCursor(arrayOf("_id", "title")).apply { addRow(arrayOf<Any>(1, "first note")) }
+    // getType, insert, delete, update omitted
+}
+```
+
+لا يوجد في التطبيق استدعاء constructor لأي منها. يقول التوثيق إن النظام حين يشغّل مكوّنًا "يبدأ الـ process الخاصة بذلك التطبيق إن لم تكن تعمل، وينشئ الـ classes اللازمة للمكوّن". أول بناء للمختبر فشل عند `arrayOf(1, "first note")` ("Type argument for reified type parameter 'T' was inferred to the intersection type")، وهذا لا علاقة له بـ Android: قاعدة استنتاج أنواع في Kotlin، أصلحتها بكتابة `arrayOf<Any>`. أذكره لأن المخرجات الحقيقية في القسم التالي من البناء الذي تلا الإصلاح.
+
+الـ activities والـ services والـ broadcast receivers يشغّلها intent. أما الـ content provider فلا: يقول التوثيق إنه يُوصل إليه عبر كائن `ContentResolver` الذي "يتواصل مع كائن الـ provider". إذن الـ intent ينشّط ثلاثة من الأنواع الأربعة.
+
+### 2. الـ intent الصريح: تسمية الـ class
+
+**الـ Intent** كائن رسالة صغير: action (نص مثل `android.intent.action.VIEW`) وبيانات اختيارية (URI) وextras اختيارية (أزواج مفتاح وقيمة)، واختياريًا المكوّن الذي يجب تشغيله بالضبط. الـ intent **الصريح** (explicit) يسمّي المكوّن "بتحديد ComponentName كاملًا" كما تقول صفحة الـ intents. تستخدمه لشاشاتك أنت:
+
+```kotlin title="Scratch project, MainActivity.kt: an explicit intent with an extra"
+val explicit = Intent(this, DetailActivity::class.java).putExtra("surah", 18)
+startActivity(explicit)
+```
+
+```kotlin title="Scratch project, DetailActivity.kt: reading the extra"
+val surah = intent.getIntExtra("surah", -1)
+```
+
+المقابل في Flutter: هذا هو `Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(surah: 18)))` إلا أنك تمرر البيانات extras غير مكتوبة الأنواع داخل رسالة بدل وسيط في constructor، والنظام لا كودك هو من يبني الوجهة. ولذلك تقرأ الوجهة مدخلاتها من `intent` بعد أن تُنشأ، ولذلك يكون للـ extra المفقود قيمة افتراضية (`-1` أعلاه).
+
+الجانب الخاص بالـ manifest لهذه الشاشة سطر واحد ولا filter فيه: `<activity android:name=".DetailActivity" android:exported="false" />`. ويصرّح التوثيق بالنتيجة: "إن لم تعلن أي intent filter للـ activity فلا يمكن تشغيلها إلا بـ intent صريح". والـ intent الصريح "يُسلَّم دائمًا إلى هدفه مهما كانت الـ filters التي يعلنها المكوّن". وإذا حذفت `DetailActivity` من الـ manifest كليًّا فالكود يبقى يُترجَم، لأن الـ manifest ليس جزءًا من Kotlin. جرّب المختبر ذلك عمدًا وشغّل Android lint، وهذا موصوف في الخطوة 8. تشغيل activity غير معلنة يفشل وقت التشغيل، لكني لم أشغّل ذلك على جهاز، فلا أقول إلا ما تُلمّح إليه صفحة الأساسيات: مكوّن غير معلن لا يستطيع النظام تشغيله. <Verify />
+
+### 3. الـ intent الضمني: تسمية المهمة
+
+الـ intent **الضمني** (implicit) بلا class. يقول "افعل هذا بذاك" (action وبيانات) ويترك للنظام الاختيار. مثال الصفحة: إظهار مكان على خريطة يتولاه أي تطبيق قادر.
+
+```kotlin title="Scratch project, MainActivity.kt: an implicit intent"
+val view = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/page"))
+if (view.resolveActivity(packageManager) != null) startActivity(view)
+```
+
+إذا كان أكثر من تطبيق قادرًا فإن النظام، كما تقول الصفحة، "يعرض مربع حوار ليختار المستخدم أي تطبيق يستخدم". وهناك plugin في تطبيقك تفعل ذلك بالضبط. الدالة `launchUrl` في `url_launcher` تبني intent من نوع `VIEW`، و`share_plus` تبني intent من نوع `SEND` (الخطوة 5). في مصدر lnastaqim يُستدعى `launchUrl` مرة واحدة وتظهر استدعاءات المشاركة ثماني مرات (الأعداد في بطاقة المستودع أدناه).
+
+وهناك مشكلة من درس الـ manifest: منذ Android 11 يُصفّى السؤال "هل يوجد تطبيق يفعل هذا؟". الدالة `resolveActivity` لا ترى إلا التطبيقات التي أعلن الـ manifest عنها بعنصر `<queries>`. التطبيق التجريبي يعلن واحدًا لـ `VIEW` مع scheme هو `https`، وهو موجود في الـ APK:
+
+```text title="Real output: aapt2 dump xmltree of the debug APK, queries section"
+E: queries (line=13)
+    E: intent (line=14)
+        E: action (line=15)
+            A: ...:name="android.intent.action.VIEW"
+        E: data (line=17)
+            A: ...:scheme="https"
+```
+
+هل ترجع `resolveActivity` بـ null دون هذا العنصر على جهاز Android 11 حقيقي؟ لم يُختبر هنا (لا مختبر أجهزة). صفحة package visibility تقول إن التصفية موجودة. <Verify />
+
+### 4. الـ intent filters: كيف تجد الورقة غرفتها
+
+المكوّن الذي يريد intents ضمنية يعلن `<intent-filter>`. لا يسلّم النظام intent ضمنيًّا إلا إذا "اجتاز الاختبارات الثلاثة" لـ filter واحد على الأقل من filters المكوّن:
+
+1. **اختبار الـ action.** يجب أن يكون action الـ intent أحد actions الـ filter. الـ filter بلا actions لا يطابق شيئًا. والـ intent بلا action يمرّ إذا كان في الـ filter action واحد على الأقل.
+2. **اختبار الـ category.** يجب أن تكون كل category في الـ intent موجودة في الـ filter، وللـ filter أن يحمل أكثر. لذلك فالـ intent بلا categories يمرّ دائمًا من هذا الاختبار.
+3. **اختبار الـ data.** تُقارن الـ URI (scheme وhost وport وpath) ونوع MIME. الـ intent الذي فيه URI أو نوع MIME يفشل إذا لم يكن في الـ filter عنصر `<data>` إطلاقًا. والـ filter الذي يذكر نوع MIME فقط يُفترض أنه يقبل URIs من نوع `content:` و`file:`.
+
+وهناك فخ تنصّ عليه الصفحة: "يضيف Android تلقائيًا الـ category التي اسمها CATEGORY_DEFAULT إلى كل intent ضمني يُمرَّر إلى startActivity()". فإذا أردت أن تستقبل activity intents ضمنية فيجب أن يتضمن الـ filter فيها `CATEGORY_DEFAULT` وإلا لن يصلها شيء.
+
+في التطبيق التجريبي أربعة filters. هذا ما يستلمه النظام، مقروءًا من الـ APK المبني لا من ملف المصدر (مختصَر إلى الـ filters):
+
+```text title="Real output: filters inside the built debug APK (aapt2 dump xmltree, trimmed)"
+activity dev.example.anatomy.MainActivity     exported=true
+  intent-filter: action MAIN; category LAUNCHER
+activity dev.example.anatomy.DetailActivity   exported=false      (no filter)
+activity dev.example.anatomy.ShareActivity    exported=true
+  intent-filter: action SEND; category DEFAULT; data mimeType="text/plain"
+activity dev.example.anatomy.LinkActivity     exported=true
+  intent-filter: action VIEW; categories DEFAULT, BROWSABLE; data scheme="qr" host="muslim.example"
+service  dev.example.anatomy.ReminderService  exported=false
+receiver dev.example.anatomy.BootReceiver     exported=true
+  intent-filter: action BOOT_COMPLETED
+provider dev.example.anatomy.NotesProvider    exported=false  authorities="dev.example.anatomy.notes"
+```
+
+وأمر `aapt2 dump badging` على الـ APK نفسه طبع `package: name='dev.example.anatomy.debug'` و`launchable-activity: name='dev.example.anatomy.MainActivity'`: الـ activity الوحيدة التي فيها filter من نوع `MAIN` + `LAUNCHER`، وهو الـ filter نفسه في manifest lnastaqim.
+
+لتجسيد الاختبارات الثلاثة دون جهاز كتبت القواعد الموثّقة في برنامج Kotlin صغير وشغّلته على JVM. **هو نموذج للتوثيق لا إطار Android نفسه**: لا يعرف إلا الـ actions والـ categories والـ scheme والـ host ونوع MIME، وينفّذ ما تقوله الصفحة حرفيًا. أما Android الحقيقي ففيه قواعد أكثر (المنافذ والمسارات والترتيب بالأولوية) يتجاهلها النموذج.
+
+```text title="Model output (kotlinc 2.3.20 on JRE 21): which activity receives which intent"
+SEND text/plain (share sheet)                        -> [ShareActivity]
+SEND image/png                                       -> (no match)
+VIEW qr://muslim.example (link tap)                  -> [LinkActivity]
+VIEW qr://other.example                              -> (no match)
+VIEW https://example.com                             -> (no match)
+VIEW qr://muslim.example + BROWSABLE (browser link)  -> [LinkActivity]
+no action, no data                                   -> (no match)
+explicit LinkActivity                                -> [LinkActivity]
+startActivity MAIN + LAUNCHER                        -> (no match)
+launcher query MAIN+LAUNCHER (no auto DEFAULT)       -> [MainActivity]
+same filters, VIEW qr://muslim.example               -> [LinkActivity]
+```
+
+قلب النموذج، كاملًا، هو هذه الدوال الثلاث. هي كلام الصفحة محوّلًا إلى كود، لا أكثر:
+
+```kotlin title="IntentModel.kt (core; a model of the documented rules, run with kotlinc 2.3.20)"
+fun actionTest(i: Intent, f: Filter): Boolean =
+    if (f.actions.isEmpty()) false          // no actions: nothing can match
+    else if (i.action == null) true         // no action in the intent: passes
+    else i.action in f.actions
+
+fun categoryTest(i: Intent, f: Filter): Boolean =
+    f.categories.containsAll(i.categories)   // every category in the intent must be in the filter
+
+fun dataTest(i: Intent, f: Filter): Boolean {
+    val hasUri = i.scheme != null; val hasMime = i.mime != null
+    if (!hasUri && !hasMime) return f.data.none { it.scheme != null || it.mime != null }
+    if (f.data.isEmpty()) return false       // URI or MIME in the intent, no <data> in the filter
+    return f.data.any { s ->
+        val uriOk = when {
+            !hasUri -> s.scheme == null
+            s.scheme == null -> i.scheme == "content" || i.scheme == "file" // MIME-only filter
+            else -> s.scheme == i.scheme && (s.host == null || s.host == i.host)
+        }
+        val mimeOk = if (!hasMime) s.mime == null else s.mime != null && mimeMatches(s.mime, i.mime)
+        uriOk && mimeOk
+    }
+}
+// resolve(): explicit intents skip the filters; startActivity adds the DEFAULT category first
+```
+
+اقرأ السطرين الأخيرين من المخرجات. في النموذج يضيف `startActivity` الـ category `DEFAULT`، وfilter الـ `MainActivity` لا يحتوي `DEFAULT`، فاستدعاء `startActivity` بـ intent من نوع `MAIN` + `LAUNCHER` لا يجد شيئًا، بينما استعلام مباشر من package manager (وهذا ما يفعله الـ launcher) يجد الـ activity. هذه قاعدة الصفحة مطبّقة حرفيًا؛ لم أختبر أيًّا من المسارين على جهاز. <Verify />
+
+### 5. المشاركة والـ chooser
+
+المشاركة أكثر الـ intents الضمنية شيوعًا. المرسِل يبني intent من نوع `SEND` ويلفّه بـ chooser كي تظهر للمستخدم قائمة دائمًا:
+
+```kotlin title="Scratch project, MainActivity.kt: sharing text"
+val send = Intent(Intent.ACTION_SEND).apply {
+    type = "text/plain"
+    putExtra(Intent.EXTRA_TEXT, "hello")
+}
+startActivity(Intent.createChooser(send, "Share with"))
+```
+
+المستقبِل هو `ShareActivity` أعلاه: filter فيه `SEND` و`DEFAULT` و`text/plain`، ولذلك يُظهر تشغيل النموذج وصول `text/plain` إليه وعدم وصول `image/png`. يقول التوثيق "استخدم دائمًا مربع حوار الـ chooser" لأن اختيار المستخدم قد يختلف كل مرة. وصفحة المشاركة في Compose التي فتحتها تصف الـ Android Sharesheet بأنه "مصمَّم أساسًا لإرسال المحتوى خارج تطبيقك". لم أجرِ مشاركة على جهاز.
+
+المقابل في Flutter: `SharePlus.instance.share(ShareParams(text: ...))` في `share_plus` (وفي `share_service.dart` في lnastaqim هذا السطر بعينه) ينتهي إلى intent من نوع `SEND` مع chooser؛ لم أقرأ كود Kotlin داخل الـ plugin لأتأكد من تفاصيله. <Verify /> المقابل في iOS: `ShareLink` في SwiftUI (فُحص نوعه أدناه)، وهو يعرض ورقة المشاركة في النظام.
+
+### 6. الـ services والـ receivers والـ providers
+
+**الـ Services.** تحذير التوثيق: "استخدم دائمًا intent صريحًا عند تشغيل Service ولا تعلن intent filters لخدماتك"، ومنذ Android 5.0 "يرمي النظام استثناءً إذا استدعيت bindService() بـ intent ضمني". التطبيق التجريبي يشغّل service بـ `startService(Intent(this, ReminderService::class.java))` ويعلنها بـ `exported="false"` وبلا filter. أما قيود الخلفية على الـ services فدرس C32.
+
+**الـ Broadcast receivers.** يمكن إعلان الـ receiver في الـ manifest (مثل `BootReceiver`) أو تسجيله في الكود بـ `registerReceiver`، وتقول صفحة الـ intents إن ذلك مسموح للـ receivers، وفيه يستمع التطبيق للبثّ "خلال فترة محددة فقط من تشغيل تطبيقك". وتضيف صفحة الـ broadcasts قيدًا: منذ Android 8.0 لا يستطيع التطبيق الذي يستهدفه "استخدام الـ manifest لإعلان receiver لمعظم البثّ الضمني". أيّ البثّ مستثنى، وهل `BOOT_COMPLETED` منه، لم يُفحص في هذا الدرس، مع أن المختبر وlnastaqim معًا يعلنان receiver للإقلاع في الـ manifest. <Verify />
+
+في المختبر، السطر `sendBroadcast(Intent("dev.example.anatomy.PING").setPackage(packageName))` يريك الأسلوب الآمن لأحداثك الداخلية: action لا يعرفه إلا تطبيقك، مع `setPackage` ليبقى داخل التطبيق. هذا السطر يُترجَم؛ أما التسليم فلم يُشغَّل.
+
+**الـ Content providers.** للـ provider **authority**، وهو نص يمثل جزء الـ host في روابط `content://` الخاصة به. وauthority في المختبر هو `dev.example.anatomy.notes`، يُكتب في الـ manifest وقُرئ من الـ APK. العملاء لا يستدعون class الـ provider أبدًا، بل يمرّون عبر `contentResolver.query(...)`. في تطبيق Flutter ستلتقي بالـ providers غالبًا كشيء تضيفه مكتبة (الـ manifest المدموج في lnastaqim فيه ثلاثة). ولن تكتب واحدًا في هذا المقرر إلا إذا احتاجت مهمة إلى مشاركة ملفات أو بيانات مع تطبيقات أخرى.
+
+### 7. الـ PendingIntent: ورقة تتركها لشخص آخر
+
+أحيانًا تريد أن تطلق عملية أخرى intent لاحقًا بهويتك: إشعار يضغطه المستخدم، منبّه، زر في ودجت. الـ `PendingIntent` هو "غلاف حول كائن Intent" غرضه أن يمنح ذلك الحق لتطبيق آخر. تنشئه بالدالة المناسبة لنوع المكوّن، `getActivity` أو `getService` أو `getBroadcast`، وتقول الصفحة إن السبب أن "تطبيقك لا ينفّذ الـ intent باستدعاء مثل startActivity()".
+
+```kotlin title="Scratch project, MainActivity.kt: a PendingIntent for the explicit intent above"
+val pi = PendingIntent.getActivity(
+    this, 0, explicit,
+    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+)
+```
+
+القاعدة التي تلسع: إذا كان التطبيق يستهدف Android 12 أو أعلى وليس في `PendingIntent` لا `FLAG_MUTABLE` ولا `FLAG_IMMUTABLE` فإن "النظام يرمي IllegalArgumentException" بحسب الصفحة. لم أشغّل هذا. استخدم `FLAG_IMMUTABLE` إلا إذا كان على التطبيق الآخر أن يملأ جزءًا من الـ intent. دروس الإشعارات (C29 وC30) والمنبّهات الدقيقة (C31) تستخدم الـ PendingIntents كثيرًا؛ و`flutter_local_notifications` تبنيها داخل الـ plugin عند الجدولة، فلا ترى واحدًا في Flutter.
+
+### 8. الـ exported، وما لا يحميه الـ filter
+
+جملتان من صفحة الـ intents هما نموذج الأمان كله. الأولى: "استخدام intent filter ليس طريقة آمنة لمنع التطبيقات الأخرى من تشغيل مكوّناتك"، لأن "تطبيقًا آخر قد يشغّل مكوّن تطبيقك بـ intent صريح إذا استطاع المطوّر تخمين أسماء المكوّنات". والثانية الدواء: "إن كان مهمًّا ألا يشغّل مكوّنًا من مكوّناتك إلا تطبيقك أنت، فلا تعلن intent filters في الـ manifest، واضبط خاصية exported على false".
+
+لهذا يضع المختبر `exported="false"` على `DetailActivity` و`ReminderService` و`NotesProvider` و`true` على البقية، كما يظهر في الـ APK. راجع كل `true` على أنه باب فتحته لكل تطبيقات الهاتف: `ShareActivity` مفتوحة عمدًا. أما `BootReceiver` فهو `true` هنا لأن له filter على action من النظام؛ وهل يمنع النظام تطبيقات أخرى من إرسال هذا الـ action إليه لم يُفحص. <Verify />
+
+هل تلتقط أداة ما نسيان الإعلان؟ جرّب المختبر ذلك. حذفت عنصر `DetailActivity` من الـ manifest (وبقي الـ class واستدعاء `startActivity`)، ثم شغّلت `assembleDebug` وAndroid lint:
+
+```text title="Real output: DetailActivity removed from the manifest, class and call still in the code"
+assembleDebug : BUILD SUCCESSFUL
+APK manifest  : 0 mentions of DetailActivity (aapt2 dump xmltree | grep -c)
+lintDebug     : 1 error, 3 warnings, none about DetailActivity:
+  strings.xml:2   Error:   "app_name" is not translated in "ar" (Arabic)        [MissingTranslation]
+  build.gradle.kts:13 Warning: Not targeting the latest versions of Android      [OldTargetApi]
+  DetailActivity.kt:11 Warning: Do not concatenate text displayed with setText   [SetTextI18n]
+  DetailActivity.kt:11 Warning: String literal in setText can not be translated  [SetTextI18n]
+```
+
+إذن في هذا الإعداد لم ينبّه شيء وقت البناء ولا فحوص lint الافتراضية إلى الإعلان المفقود؛ وأول علامة ستكون انهيارًا عند فتح الشاشة. لم أشغّل ذلك الانهيار، ولا أدّعي أي فحوص lint موجودة غير ما طبعه هذا التشغيل. أعاد المختبر الـ manifest بعد ذلك. (احتاج تشغيل lint إلى `abortOnError = false` في ملف البناء التجريبي لأن خطأ الترجمة المفقودة غير المتعلق كان سيوقف البناء.)
+
+### 9. ماذا تفعل lnastaqim
+
+`MainActivity` في lnastaqim هي المكان الذي يلتقي فيه عالم Flutter بكل ما سبق. اقرأها بمفردات هذا الدرس:
+
+- ترث `AudioServiceActivity`، وهي class من plugin اسمها audio_service؛ قرأت مصدر الـ plugin في ذاكرة pub المحلية (`audio_service` 0.18.18، أي نطاق الإصدار في `pubspec.yaml`) وهو `public class AudioServiceActivity extends FlutterActivity`. فـ activity التطبيق ابنة activity الـ plugin، وهذه ابنة activity في Flutter.
+- يعطيها الـ manifest `launchMode="singleTop"` وfilterين: `MAIN` + `LAUNCHER`، و`VIEW` + `DEFAULT` + `BROWSABLE` مع scheme وhost مخصصين لرابط `qr://`. والـ filter الثاني هو نمط ShareActivity/LinkActivity في المختبر.
+- تقرأ `onCreate` الـ `intent.data`، الرابط الذي شغّلها، ويجري `onNewIntent` فحص الرابط نفسه على intent لاحق. لم أفتح توثيق launch mode، فلا يشرح هذا الدرس متى يختار النظام `onNewIntent` بدل نسخة جديدة؛ الإعداد `singleTop` في الـ manifest هو ما يهمّ هناك. <Verify />
+- تنشئ `MethodChannel` اسمها `qr.nastaqim/channel` تجيب عن `initialLink`، و`EventChannel` اسمها `qr.nastaqim/events`. وعند وصول رابط تستدعي `invokeMethod("navigateTo", url)` إلى Dart.
+- بالقراءة الساكنة، الـ `BroadcastReceiver` الذي تبنيه `createChangeReceiver` يُخزَّن في حقل ولا يُمرَّر أبدًا إلى `registerReceiver` في هذا الملف، فلا شيء يستطيع تسليم intent إليه. المسار المهم للروابط يعمل عبر `onNewIntent` و`navigateTo`. هذه قراءتي للمصدر لا تشغيل. <Verify />
+
+هذا هو نمط الجسر الذي سيدرّسه درس platform channels في قسم الجسر بالتفصيل: السبب الوحيد الذي يجعل Dart يعرف شيئًا عن `Intent` هو أن بضعة أسطر Kotlin تنسخ `intent.data` في رسالة قناة.
+
+## شاهدها
+
+<Mermaid
+	caption="كيف يصل الضغط على رابط إلى كود Dart في lnastaqim. المتصفح يبني intent ضمنيًا من نوع VIEW؛ يطابقه النظام مع filters الـ manifests المثبّتة؛ ينشئ النظام الـ activity المطابقة، وتمرر Kotlin الرابط عبر قناة المنصة."
+	chart={`flowchart TD
+    B[Another app: startActivity with ACTION_VIEW and a qr link] --> SYS[Android system: package manager]
+    SYS --> T[Tests of each installed filter: action, category incl. DEFAULT, data]
+    T -->|one filter passes| NEW[System creates MainActivity, or calls onNewIntent if singleTop and on top]
+    T -->|none passes| ERR[No activity found for the intent]
+    NEW --> K[Kotlin reads intent.data]
+    K --> CH[invokeMethod navigateTo on qr.nastaqim/channel]
+    CH --> D[Dart: DeepLinkCubit emits the Uri]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['app-component', 'intent', 'intent-filter', 'pending-intent', 'exported-component', 'package-visibility']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="lib/core/utilits/controller/deep_link_cubit.dart of lnastaqim (excerpt, read at HEAD 6f70ea9)"
+static const MethodChannel platform = MethodChannel('qr.nastaqim/channel');
+static const EventChannel streaam = EventChannel('qr.nastaqim/events');
+
+platform.setMethodCallHandler((call) async {
+  if (call.method == "navigateTo") {
+    String? url = call.arguments;
+    _onRedirected(url);
+  }
+});
+// asks Kotlin for the link that started the app
+platform.invokeMethod<String>('initialLink');
+```
+
+لا يرى Dart كائن `Intent` أبدًا. يرى اسم دالة ونصًّا، لأن جهة Kotlin سطّحت الـ intent له. المقتطف من المستودع ولم يُشغَّل هنا.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Scratch project: the filters and the intents that the model run matched (source, compiled)"
+// ShareActivity.kt
+class ShareActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val text = if (intent.action == Intent.ACTION_SEND) intent.getStringExtra(Intent.EXTRA_TEXT) else null
+        setContentView(TextView(this).apply { this.text = text ?: "nothing" })
+    }
+}
+
+// sender side
+startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "hello")
+}, "Share with"))
+```
+
+```xml title="Its filter, as written and as found in the built APK"
+<activity android:name=".ShareActivity" android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.SEND" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:mimeType="text/plain" />
+    </intent-filter>
+</activity>
+```
+
+القطعتان كلتاهما ترجمتا في المختبر، وقُرئ جزء الـ manifest من الـ APK. لم يسلّم جهاز مشاركة إلى هذه الـ activity، فالتسليم توثيق ونموذج JVM فقط.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="LinkLab: open a URL, share text, receive a custom-scheme link (type-checked in Swift 5 and 6 modes, not run)"
+import SwiftUI
+
+@main
+struct LinkLabApp: App {
+    @State private var lastLink: String = "none"
+
+    var body: some Scene {
+        WindowGroup {
+            VStack(spacing: 16) {
+                Text("last link: \(lastLink)")
+                Link("Open the web page", destination: URL(string: "https://example.com/page")!)
+                ShareLink(item: "hello")
+            }
+            .onOpenURL { url in
+                lastLink = "\(url.scheme ?? "?")://\(url.host ?? "?")"
+            }
+        }
+    }
+}
+```
+
+تصف صفحات Apple القطع الثلاث هكذا: `onOpenURL(perform:)` "يسجّل معالجًا يُستدعى استجابةً لـ URL يستقبله تطبيقك"، و`ShareLink` "view تتحكم في عرض المشاركة"، والـ URL scheme المخصص هو "روابط بصيغة خاصة تشير إلى محتوى داخل تطبيقك". والـ scheme نفسه يُعلن في `Info.plist`، وهذا نظير filter الـ `VIEW` في iOS. لا توجد في iOS قائمة مكوّنات ولا مفتاح `exported`؛ ما يستطيع الآخرون فتحه هو ما تسجّله أنت. الكود ترجم ولم يُشغَّل على simulator.
+
+</TabItem>
+</Tabs>
+
+## أخطاء شائعة لمطوّر Flutter
+
+<Callout type="gotcha" title="لا يوجد `new MainActivity()`">
+إذا وجدت نفسك تريد بناء Activity أو Service فتوقف: اطلب من النظام بـ intent. البيانات تذهب في الـ extras (أو في ViewModel لاحقًا في الجزء C)، لا في constructor.
+</Callout>
+
+<Callout type="pitfall" title="الـ filter ليس قفلًا">
+المكوّن الذي له intent filter يمكن لأي تطبيق يعرف اسم الـ class أن يشغّله إذا كان exported. استخدم `exported="false"` لكل ما هو داخلي، ولا تعلن filters للـ services.
+</Callout>
+
+<Callout type="gotcha" title="الـ activities تحتاج CATEGORY_DEFAULT">
+احذف `DEFAULT` من filter فلن تصل إليه intents `startActivity` الضمنية. يُظهر نموذج JVM الـ `NoDefaultActivity`، وهو filter الـ `LinkActivity` نفسه بلا `DEFAULT`، وهو لا يُختار أبدًا. والـ category المسمّاة `BROWSABLE` هي القطعة الإضافية التي يحتاجها رابط قادم من صفحة ويب، بحسب قائمة الـ categories في التوثيق.
+</Callout>
+
+<Callout type="tip" title="سمِّ البثّ وأبقِه داخل التطبيق">
+للأحداث داخل تطبيقك استخدم نص action فريدًا مع `setPackage`، أو الأفضل ألا تستخدم الـ broadcasts أصلًا: الـ Flow في درس C19 يغني عن معظمها.
+</Callout>
+
+### كيف يبدو الجانب الأصلي في lnastaqim
+
+<RepoSnapshot keys={['components_intents_usage', 'manifest_setup']} />
+
+اقرأ هذا على ضوء الدرس، ومعنون بأنه قراءة:
+
+- كود Kotlin الأصلي ملف واحد. كل classes المكوّنات الأخرى تأتي من الـ plugins والمكتبات، ولذلك فالناتج المدموج عند المالك فيه مكوّنات أكثر بكثير من الـ manifest المصدري.
+- لا يُنشئ كود Dart في التطبيق `Intent` بنفسه: `url_launcher` و`share_plus` تفعلان ذلك داخل كود الـ plugin. في تطبيق أصلي ستكتب هذه الأسطر أنت، ولا بد أن يتطابق قسم `<queries>` من درس C6 معها.
+
+## جرّبها بنفسك
+
+**Flutter**: انظر ولا تبنِ. `sed -n 1,120p android/app/src/main/kotlin/com/islamic/nastaqim/MainActivity.kt`؛ `grep -rn "MethodChannel(\|EventChannel(" lib`؛ `grep -rn "SharePlus" lib`. لا تشغّل `flutter` ولا `gradlew`.
+
+**Android**: في مشروعك التجريبي من درسَي C5 وC6:
+
+1. أضف `DetailActivity` و`ShareActivity` و`LinkActivity` و`ReminderService` و`BootReceiver` و`NotesProvider` من هذا الدرس وأعلنها بالـ filters المعروضة.
+2. شغّل `gradle :app:assembleDebug` (دون اتصال، مع `GRADLE_USER_HOME` في مجلد تجريبي).
+3. شغّل `aapt2 dump xmltree --file AndroidManifest.xml app/build/outputs/apk/debug/app-debug.apk` من مجلد build-tools عندك وابحث عن كل filter وكل قيمة `exported`.
+4. احذف `DetailActivity` من الـ manifest وحده وأعد البناء: اقرأ ما يقوله البناء و`lintDebug`. ثم أعدها.
+5. اختياري، إن استخدمت محاكيًا لاحقًا: ثبّت الـ APK وشغّل `adb shell am start -a android.intent.action.VIEW -d "qr://muslim.example"` لترى `LinkActivity` تفتح. لم أشغّل هذا؛ يحتاج جهازًا أو محاكيًا وتثبيتًا، وهذا الدرس تجنّبه.
+
+**iOS**: لا تنشئ شيئًا. افتح `ios/Runner/Info.plist` للقراءة فقط وابحث عن المفاتيح المسمّاة في `CFBundleURLTypes` إن وُجدت؛ وقارنها بـ filter الـ `VIEW` في Android.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="صريح أم ضمني؟">
+لكل سطر قل هل الـ intent صريح أم ضمني وأي نوع مكوّن ينشّطه: (أ) `Intent(this, ReminderService::class.java)` مع `startService`؛ (ب) `Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))` مع `startActivity`؛ (ج) `sendBroadcast(Intent("dev.example.anatomy.PING").setPackage(packageName))`؛ (د) `contentResolver.query(uri, ...)`.
+
+<Criteria>
+- (أ) صريح ويشغّل service؛ (ب) ضمني ويشغّل activity.
+- (ج) موصوف بأنه بثّ يقتصر على حزمتك بفضل `setPackage`.
+- (د) موصوف بأنه ليس intent أصلًا: يصل إلى content provider عبر resolver.
+</Criteria>
+
+<Hint>اسأل سؤالين: هل يسمّي class؟ وفي أي نوع من المكوّنات الأربعة ينتهي؟</Hint>
+
+<Solution>
+(أ) صريح، service. (ب) ضمني، activity، ويمكن أن تسأل قبل الإرسال بـ `<queries>` في الـ manifest. (ج) بثّ بـ action خاص بالتطبيق؛ `setPackage` يقصر التسليم على تطبيقك، فلا يهمّ تصادم الأسماء مع تطبيق آخر. (د) ليس intent؛ الـ providers يُوصل إليها بـ `ContentResolver` وعنوان `content://`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="توقّع المطابقات ثم تحقق بالنموذج">
+اكتب قبل تشغيل أي شيء أيّ activity من ShareActivity وLinkActivity وMainActivity تستقبل كل واحد من: `SEND text/plain` و`SEND image/png` و`VIEW qr://muslim.example` و`VIEW https://example.com` و`VIEW qr://muslim.example` مع category `BROWSABLE`. ثم وسّع النموذج أعلاه بالـ data classes `Intent` و`Filter` ودالة `resolve` (الـ intents الصريحة تتجاوز الـ filters، و`startActivity` يضيف `DEFAULT`) في ملف `.kt` وشغّله.
+
+<Criteria>
+- كتبتَ توقعاتك أولًا.
+- برّرتَ كل إجابة بالاختبارات الثلاثة (action وcategory مع الـ DEFAULT التلقائي وdata).
+- قلتَ أي توقعاتك ناقضها النموذج، إن وُجد، ولماذا (النموذج ليس الإطار الحقيقي).
+</Criteria>
+
+<Hint>`startActivity` يضيف `DEFAULT`؛ وfilter الـ MainActivity بلا `DEFAULT`، فلا يصلها أي intent ضمني من `startActivity`.</Hint>
+
+<Solution>
+`SEND text/plain` إلى ShareActivity؛ `SEND image/png` إلى لا أحد (عدم تطابق MIME)؛ `VIEW qr://muslim.example` إلى LinkActivity، مع `BROWSABLE` أو بدونها (الـ filter يذكر `DEFAULT` و`BROWSABLE` معًا، وcategories الـ intent يكفي أن تكون مجموعة جزئية)؛ `VIEW https://example.com` إلى لا أحد (عدم تطابق scheme؛ وفي الواقع سيأخذه filter المتصفح نفسه لكن لا متصفح مثبّتًا في النموذج). مخرجات النموذج في الخطوة 4 تُظهر الشيء نفسه.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="صمّم مكوّنات lnastaqim الأصلية">
+دون كتابة كود، اذكر المكوّنات التي يحتاجها lnastaqim الأصلي على Android لـ: الشاشة الرئيسية، وتشغيل تلاوة القرآن والشاشة مطفأة، ومنبّه الأذان اليومي الذي يبقى بعد إعادة التشغيل، وروابط `qr://`، ومشاركة آية كنص. لكل منها اذكر نوع المكوّن، وكيف يبدأ (صريح أم ضمني، ومن يبدأه)، وقيمة `exported` فيه، وأي filter. وقل أيّها يأخذه تطبيق Flutter اليوم من الـ plugins.
+
+<Criteria>
+- لكل من الخمسة نوع مكوّن وآلية بدء.
+- المُصدَّر فقط هو activity الإطلاق وactivity الروابط، مع سبب؛ والبقية `false`.
+- منبّه الإقلاع يستخدم receiver ويقول ما الذي يعيد إنشاءه، وأي PendingIntent يستخدم FLAG_IMMUTABLE.
+- قلتَ إن المشاركة كود يرسل intent وليست مكوّنًا تعلنه.
+</Criteria>
+
+<Hint>قارن مع بطاقة الـ manifest: أي هذه الإدخالات من التطبيق نفسه، وأيها يخص plugins الصوت والإشعارات؟</Hint>
+
+<Solution>
+الشاشة الرئيسية: activity واحدة، exported، `MAIN`/`LAUNCHER`، يبدأها الـ launcher. الصوت والشاشة مطفأة: service لتشغيل الوسائط (درسا C32 وC33 يحسمان نوعها وقواعد الـ foreground service)، تبدأها activity بـ intent صريح، وليست exported إلا إذا أضفت تصفّح الوسائط لتطبيقات أخرى. منبّه الأذان بعد الإقلاع: receiver على `BOOT_COMPLETED` (قيمة exported كما يحدد التوثيق ودرس C31) يعيد جدولة المنبّه، مع منبّه يطلق `PendingIntent` بـ `FLAG_IMMUTABLE`. روابط `qr://`: filter من نوع `VIEW` مع `DEFAULT` و`BROWSABLE` على activity الرئيسية (كما تفعل lnastaqim) أو على activity مخصصة. مشاركة آية: لا مكوّن؛ `Intent.ACTION_SEND` مع `createChooser`. اليوم service الصوت وreceiver الوسائط وreceivers الإشعارات الثلاثة كلها تعلنها الـ plugins.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="لماذا لا توجد دالة main() في تطبيق Android؟"
+	options={['لأن Kotlin لا تسمح بها', 'لأن النظام يبدأ التطبيق بإنشاء المكوّن الذي يشير إليه الـ intent', 'لأن تطبيقات Java فقط فيها main()', 'لأن الـ manifest يستبدلها بسكربت']}
+	answer={1}
+	explain="تقول صفحة الأساسيات إن تطبيقات Android ليس لها نقطة دخول واحدة؛ والنظام ينشئ class المكوّن."
+/>
+<Question
+	id="q2"
+	prompt="تعلن activity intent filter فيه action هو VIEW وscheme هو qr لكن بلا CATEGORY_DEFAULT. هل يصلها intent ضمني من startActivity لرابط qr؟"
+	options={['نعم، فالـ action والـ data متطابقان', 'لا، لأن startActivity يضيف DEFAULT إلى الـ intents الضمنية ويجب أن يذكرها الـ filter', 'فقط إذا كانت exported تساوي false', 'فقط على Android 12 وما بعده']}
+	answer={1}
+	explain="تقول صفحة الـ intents إن Android يطبّق CATEGORY_DEFAULT على الـ intents الضمنية الممررة إلى startActivity، فيجب أن يتضمنها الـ filter."
+/>
+<Question
+	id="q3"
+	prompt="شاشتك الداخلية بلا filter وexported=false. تطبيق آخر يستخدم intent صريحًا باسم الـ class عندك. ماذا يحدث؟"
+	options={['تبدأ، لأن الـ intents الصريحة تتجاهل الـ filters', 'تُمنع، لأن المكوّن غير exported', 'يظهر chooser من النظام', 'تبدأ فقط على Android 11']}
+	answer={1}
+	explain="النصيحة الأمنية: exported=false لما لا يحق إلا لتطبيقك تشغيله؛ ولا يطرح سؤال الـ filter هنا، وهذا بالضبط حال DetailActivity في المختبر."
+/>
+<Question
+	id="q4"
+	prompt="أي نوع من المكوّنات الأربعة لا يُنشَّط بـ intent؟"
+	options={['Activity', 'Service', 'Broadcast receiver', 'Content provider']}
+	answer={3}
+	explain="الـ provider يُوصل إليه عبر ContentResolver وعنوان content."
+/>
+<Question
+	id="q5"
+	prompt="ماذا يتيح الـ PendingIntent لعملية أخرى؟"
+	options={['تشغيل intent الخاص بك لاحقًا بهوية تطبيقك', 'قراءة ذاكرة تطبيقك', 'تجاوز الـ manifest', 'استبدال intent صريح بآخر ضمني']}
+	answer={0}
+	explain="يلفّ Intent ليطلقه الإشعار أو المنبّه أو الودجت نيابةً عنك؛ ومن Android 12 يجب أن يعلن FLAG_IMMUTABLE أو FLAG_MUTABLE."
+/>
+<Question
+	id="q6"
+	prompt="في lnastaqim، كيف يعرف Dart أن التطبيق فُتح من رابط qr؟"
+	options={['يقرأ Dart كائن Intent الخاص بـ Android مباشرة', 'تقرأ Kotlin الحقل intent.data وترسله عبر قناة المنصة', 'يمرّره الـ manifest إلى pubspec.yaml', 'يستعلم Flutter عن سجل المتصفح']}
+	answer={1}
+	explain="تقرأ MainActivity الحقل intent.data في onCreate وonNewIntent وتمرر النص عبر الـ MethodChannel."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Fundamentals of Android development: app components (Android)](https://developer.android.com/guide/components/fundamentals)
+- [Intents and intent filters (Android)](https://developer.android.com/guide/components/intents-filters)
+- [Content provider basics (Android)](https://developer.android.com/guide/topics/providers/content-provider-basics)
+- [Broadcasts overview (Android)](https://developer.android.com/develop/background-work/background-tasks/broadcasts)
+- [Send data to other apps and the Sharesheet (Android)](https://developer.android.com/develop/ui/compose/sharing/send)
+- [Package visibility filtering on Android (Android)](https://developer.android.com/training/package-visibility)
+- [onOpenURL(perform:) (Apple)](https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:))
+- [ShareLink (Apple)](https://developer.apple.com/documentation/swiftui/sharelink)
+- [Defining a custom URL scheme for your app (Apple)](https://developer.apple.com/documentation/xcode/defining-a-custom-url-scheme-for-your-app)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، ستعلن المكوّنات الأصلية بيدك. استخدم هذا الدرس قائمة تحقق: activity إطلاق واحدة، وfilter من نوع `VIEW` مع `DEFAULT` و`BROWSABLE` لرابط `qr://`، وكل ما هو داخلي `exported="false"` بلا filter، وكل `PendingIntent` غير قابل للتغيير، وعنصر `<queries>` لكل intent ضمني تفحصه قبل إرساله.
+</FeedsInto>

@@ -1,0 +1,579 @@
+---
+title: "DI: manual, Hilt, Koin"
+description: "Who builds the repository and hands it to the ViewModel on Android: a manual container with a ViewModel factory, Hilt (compile-time graph, scopes tied to Android lifecycles, hiltViewModel) and Koin (a runtime registry, and what its compiler plugin changes), shown with logs from one lab app that ran all three on a real emulator, the build-time and run-time errors for a missing binding, the cost in generated code and build time, next to a get_it and RepositoryProvider twin and a SwiftUI initializer and environment twin."
+kind: lesson
+goal: "Say what dependency injection is and what a service locator is, build a manual container with a ViewModel factory, read a Hilt setup (@HiltAndroidApp, @AndroidEntryPoint, @Inject, @Binds, @Provides, @InstallIn, @HiltViewModel, hiltViewModel) and predict which scope keeps an instance across a configuration change, a navigation entry and process death, read a Koin module and say when its mistakes surface, test a ViewModel with a fake without any DI library, and map the RepositoryProvider chain and the get_it registry of lnastaqim onto each option."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/navigation-compose]
+status: stable
+appliesTo:
+  flutter: "Flutter 3.44.9 with Dart 3.12.2 (the Dart twin ran in a scratch project outside the repo with flutter_bloc and get_it; the repo was only read)"
+  android: "Hilt 2.60.1 with androidx.hilt 1.4.0 (hilt-navigation-compose), KSP plugin 2.3.13, Koin 4.2.2 and the Koin Compiler Plugin 1.2.2, on the C20 toolchain: Gradle 9.7.1, Android Gradle plugin 9.2.1 (with android.builtInKotlin and android.newDsl set to false), Kotlin plugin 2.3.20, JDK 21, compileSdk 37 and navigation-compose 2.10.2; the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one file type-checked against the iOS 17 simulator SDK in Swift 5 and Swift 6 modes, not run, and no SwiftUI view was shown on a device"
+verified_on: 2026-11-18
+concepts: [dependency-injection, app-container, service-locator, di-scope, hilt-bindings, hilt-view-model, compile-time-di-graph, ksp-annotation-processing, di-test-replacement]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+Dependency injection means that a class is handed the objects it needs instead of building or hunting for them; in Flutter you did this with a `RepositoryProvider` above your widgets, a `get_it` registry, or a plain constructor argument, and on Android the same job is done by a container you write by hand, by Hilt (a code generator that checks the whole graph at build time), or by Koin (a registry that is checked when the app runs, unless you add its compiler plugin).
+
+## Why it exists, and a short history
+
+A `CounterVm` that writes `val repo = Repo(RealApi())` inside itself is stuck with that repository: a test cannot swap in a fake, and two screens that need the same repository build two copies. The Android guide to dependency injection says this in its own words: with injection the dependencies become a verifiable part of the API surface, classes are easier to reuse because the caller decides the configuration, and tests can pass different implementations. It also names the opposite pattern, the service locator, where the class asks a global object for what it needs; the guide's complaint is that the dependencies then hide inside the implementation, tests share one global locator, and scoping to anything shorter than the whole app is harder.
+
+The guide splits the options in two: write the wiring yourself ("manual dependency injection", with a container class and ViewModel factories), or use a library. Libraries fall in two groups: reflection-based ones that wire at run time, and static ones that generate code at build time. Dagger is the second kind, maintained by Google; Hilt is built on top of Dagger, and the guide calls it Jetpack's recommended library for DI on Android. Hilt's own site gives its goals: to simplify Dagger setup for Android apps, to give a standard set of components and scopes, and to make it easy to provide different bindings for build types such as tests.
+
+Koin is a Kotlin DI framework that is not Dagger-based; its GitHub page describes it as a pragmatic, lightweight DI framework for Kotlin developers, developed by Kotzilla and open-source contributors. Its README now advertises a compile-safe mode through a separate Koin Compiler Plugin; section 7 tests that claim.
+
+I will not give dates for Dagger's, Hilt's or Koin's first releases: the pages I opened do not date them, and I do not invent dates. The Flutter side is `get_it` (the pub.dev page calls it a simple, type-safe service locator with no code generation) and `RepositoryProvider` from `flutter_bloc` (its README says it is a dependency injection widget that provides one repository instance to a subtree). On iOS, Apple's page for `Environment` describes a way to pass an observable object down a view tree, and plain initializer arguments do the rest.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **Dependency**: an object a class needs in order to work (a repository for a ViewModel, an API client for a repository).
+- **Container / graph**: the place that knows how to build each object and what it needs; "graph" is the picture of which type needs which.
+- **Binding**: one rule in the graph, "to get a `Repo`, call this".
+- **Scope**: how long one built instance is reused. An **unscoped** binding builds a new instance every time it is requested.
+- **Service locator**: a global registry the class asks (`sl<Repo>()`); injection is the opposite, the caller passes it in.
+- **Annotation processor / KSP**: a tool that reads your annotations at build time and writes extra source files.
+
+### 1. The lab
+
+One scratch Android app, never your repo, with three screens that use three techniques on the same small domain (`Api`, `Repo`, a ViewModel). Every object logs a line when it is built, `idOf(...)` is the identity hash, and every line starts with the milliseconds since the process started. The emulator is slow and the machine was busy with other work (load average between 14 and 25 during the runs), so read the order of the lines, not the times.
+
+The toolchain choice mattered, so here is how it was made. C20 found that `navigation-compose` 2.10.x needs `compileSdk` 37 and Android Gradle plugin 9.1 or newer, and the Hilt release page says the same for `androidx.hilt` 1.4.0 (its Compose `compileSdk` is 37, so AGP 9.2.0 or newer). So the lab reuses C20's toolchain. For the libraries I took the newest stable release that was at least 14 days old when I looked: Hilt 2.60.1 (2026-07-06), `androidx.hilt` 1.4.0 (2026-07-01), Koin 4.2.2 (2026-06-15) and KSP plugin 2.3.13 (2026-10-30); the `androidx.hilt` date is the release page's, the others are the upload dates of the files on Maven Central. I skipped KSP 2.3.14 (five days old) and Koin 4.3.0-Beta1 (a beta). The first build, on a cold Gradle cache, succeeded on the first try with no version adjustment.
+
+```kotlin title="Lab: the plugins and dependencies of the three techniques in one module (build.gradle.kts, trimmed)"
+plugins {
+    id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")               // runs the Hilt compiler
+    id("com.google.dagger.hilt.android")        // the Hilt Gradle plugin
+}
+dependencies {
+    implementation("com.google.dagger:hilt-android:2.60.1")
+    ksp("com.google.dagger:hilt-android-compiler:2.60.1")
+    implementation("androidx.hilt:hilt-navigation-compose:1.4.0")   // hiltViewModel() for navigation entries
+    implementation(platform("io.insert-koin:koin-bom:4.2.2"))
+    implementation("io.insert-koin:koin-android"); implementation("io.insert-koin:koin-androidx-compose")
+}
+```
+
+The Android Hilt page shows the same pair (the KSP plugin plus `ksp("com.google.dagger:hilt-android-compiler:...")`) and says Java 17 is required. The page's example uses Hilt 2.57.1, which is older than what I used.
+
+### 2. Manual injection: a container and a factory
+
+The Android guide's manual approach: a container class that builds the objects, owned by the `Application`, and a ViewModel factory that takes its arguments from the container. The lab's version:
+
+```kotlin title="Lab: manual DI (built and run on an Android 17 emulator)"
+class CounterVm(val repo: Repo, val label: String = "plain") : ViewModel()   // no annotation, no library
+
+class AppContainer {
+    val api: Api by lazy { FakeApi("manual") }
+    val repo: Repo by lazy { Repo(api) }
+    val counterVmFactory: ViewModelProvider.Factory = viewModelFactory {
+        initializer { CounterVm(repo, "manual") }      // the lifecycle-viewmodel DSL from the Android docs
+    }
+}
+class LabApp : Application() { lateinit var container: AppContainer /* created in onCreate */ }
+
+// in the Activity's setContent: viewModel(factory = (application as LabApp).container.counterVmFactory)
+```
+
+```text title="Log: the manual screen. A dark-mode switch recreated the Activity; then Home, am kill and a return from recents"
++0    LabApp onCreate pid=6804
++561  FakeApi 326eea3 created
++561  Repo 95b75a0 created, api=326eea3
++561  ManualActivity 1dac05d onCreate restored=false container=5ae6dd2 repo=95b75a0
++2385 CounterVm(manual) 2e0056d created, repo=95b75a0
++8292 ManualActivity 1dac05d onDestroy finishing=false
++8912 ManualActivity faf2618 onCreate restored=true container=5ae6dd2 repo=95b75a0
+(lines omitted: the same pattern repeats for the second recreation)
++0    LabApp onCreate pid=7064                                         (a new process)
++550  FakeApi 95b75a0 created
++550  Repo 3880559 created, api=95b75a0
++551  ManualActivity 5ae6dd2 onCreate restored=true container=326eea3 repo=3880559
++3140 CounterVm(manual) dfbe233 created, repo=3880559
+```
+
+The container and the repository are one instance each across the Activity's recreation (same `container=5ae6dd2`, same `repo=95b75a0`, the ViewModel was built once), because the container lives in the `Application`. After the process was killed, everything was built again: a new pid, a new container, a new repository and a new ViewModel. (The hash numbers repeat from one process to the next because identity hashes start from the same sequence in every process; trust the "created" lines and the pid, not equality of hashes between processes.) The lifetime of a manual container is the lifetime of whoever holds it, here the process. The Android guide also says what grows next: boilerplate (every object by hand, factories for ViewModels) and flows that need their own container so that a login flow does not keep a previous user's data.
+
+The result matters for tests too, as the next section shows.
+
+### 3. A test needs no framework
+
+```kotlin title="Lab: plain JVM unit tests (src/test), run with testDebugUnitTest"
+@Test fun counterVmWithFake() {
+    val vm = CounterVm(Repo(FakeApi("from-test")), "test")     // the fake is passed in by hand
+    assertEquals("from-test", vm.repo.load())
+}
+@Test fun hiltVmWithFakes() {                                    // a @HiltViewModel is an ordinary class too
+    val repo = Repo(FakeApi("hilt-test"))
+    val vm = HiltVm(repo, VmThing(), SingletonThing(), Unscoped())
+    assertSame(repo, vm.repo)
+}
+```
+
+Both passed, together with the two Koin tests of section 5 (four tests, no failures, run with `testDebugUnitTest`). Both ran without any DI runtime, because the injection is only a constructor: this is what "dependencies are part of the API surface" buys. The Hilt testing page covers the other level, tests that start the app: you put a fake module in the test source set, mark it `@TestInstallIn` with `replaces = [...]`, and every test in that folder gets the fake; `@UninstallModules` does the same for one test. I did not run an instrumented Hilt test, so that part is from the docs. <Verify />
+
+### 4. Hilt: annotations in, generated graph out
+
+```kotlin title="Lab: the Hilt version of the same domain (built and run)"
+@HiltAndroidApp class LabApp : Application()                 // creates the application-level container
+
+class RealApi @Inject constructor() : Api                    // constructor injection: "Hilt, you may build me"
+@Singleton class SingletonThing @Inject constructor()        // one per process
+@ActivityRetainedScoped class RetainedThing @Inject constructor()   // survives configuration changes
+@ActivityScoped class ActivityThing @Inject constructor()    // one per Activity instance
+@ViewModelScoped class VmThing @Inject constructor()         // one per ViewModel
+class Unscoped @Inject constructor()                         // no scope: new on every request
+
+@Module @InstallIn(SingletonComponent::class)
+abstract class ApiModule {
+    @Binds abstract fun bindApi(impl: RealApi): Api          // an interface needs a rule
+    companion object {
+        @Provides @Singleton fun provideRepo(api: Api): Repo = Repo(api)   // a class you did not annotate
+    }
+}
+
+@HiltViewModel
+class HiltVm @Inject constructor(val repo: Repo, val vmThing: VmThing, val singleton: SingletonThing, val unscoped: Unscoped) : ViewModel()
+
+@AndroidEntryPoint class HiltActivity : ComponentActivity() {
+    @Inject lateinit var unscoped: Unscoped    // field injection, filled in before onCreate's body continues
+    /* ... */
+}
+// in a composable: val vm: HiltVm = hiltViewModel()
+```
+
+The Android Hilt page lists the rules these lines follow. An `Application` annotated `@HiltAndroidApp` triggers code generation and becomes the container for the app. An Android class annotated `@AndroidEntryPoint` can receive fields. `@Inject` on a constructor tells Hilt how to build a class; for something you cannot constructor-inject (an interface, a class from a library) you write a `@Module` and say where it lives with `@InstallIn`. `@Binds` maps an interface to an implementation; `@Provides` runs your function. By default every binding is unscoped: a new instance per request. A scope annotation makes Hilt build it once per instance of the matching component, and the page warns that a scoped object stays in memory until that component is destroyed, so use scopes only for internal state, synchronisation or measured cost.
+
+**What the graph does at run time.** The lab opened `HiltActivity` and changed the system dark mode, which recreates the Activity. The `HiltActivity` has a `NavHost` with destinations `A` and `B`, each calling `hiltViewModel()`, and `B` also asks for `A`'s entry:
+
+```text title="Log: Hilt scopes (trimmed). The Activity was recreated at +16361; the process was killed afterwards"
++2903  Unscoped e2fd1ff created
++2907  SingletonThing 6924bcc created
++2907  RetainedThing b2a9e15 created
++2907  ActivityThing 68de52a created
++2909  RealApi eb98f1b created
++2911  Repo 87e58b8 created, api=eb98f1b
++2917  HiltActivity 3240691 onCreate restored=false unscoped=e2fd1ff singleton=6924bcc retained=b2a9e15 activityScoped=68de52a repo=87e58b8
++10358 VmThing b05759d created
++10358 Unscoped f971a12 created
++10359 HiltVm 933c5e3 created repo=87e58b8 vmThing=b05759d singleton=6924bcc unscoped=f971a12      (screen A)
++13909 VmThing f152e57 created
++13910 Unscoped e6d6d44 created
++13910 HiltVm 27a6e2d created repo=87e58b8 vmThing=f152e57 singleton=6924bcc unscoped=e6d6d44      (screen B: its own)
++13911 screen B: own=27a6e2d fromAEntry=933c5e3                                                     (A's entry gives A's instance)
++16361 HiltActivity 3240691 onDestroy finishing=false
++16586 Unscoped 40c3e96 created
++16586 ActivityThing 24c8a17 created
++16598 HiltActivity 173fe04 onCreate restored=true unscoped=40c3e96 singleton=6924bcc retained=b2a9e15 activityScoped=24c8a17 repo=87e58b8
++17191 screen B: own=27a6e2d fromAEntry=933c5e3
+```
+
+| Binding | Activity recreated by a dark-mode switch | A second ViewModel (navigation entry B) |
+|---|---|---|
+| unscoped (`Unscoped`) | new instance | new instance in every ViewModel |
+| `@ActivityScoped` | new instance | not requested |
+| `@ActivityRetainedScoped` | same instance | not requested |
+| `@Singleton` (`SingletonThing`, and `Repo` through `@Provides @Singleton`) | same instance | same instance in both ViewModels |
+| `@ViewModelScoped` (`VmThing`) | the ViewModel itself was the same instance, so its `VmThing` too | a different `VmThing` for each ViewModel |
+| `HiltVm` through `hiltViewModel()` | same instance | a different instance per navigation entry; `hiltViewModel(entry A)` returned A's |
+
+This matches the Hilt component tables (lifetimes: `SingletonComponent` from `Application#onCreate()` to the end of the process, `ActivityRetainedComponent` across configuration changes, `ActivityComponent` from `Activity#onCreate()` to `Activity#onDestroy()`, `ViewModelComponent` with the ViewModel). The ViewModel docs on Hilt say that `@ViewModelScoped` gives one instance across everything injected into one ViewModel and a different instance for other ViewModels; share across ViewModels with `@ActivityRetainedScoped` or `@Singleton`. The lab confirms it. After the process was killed, every line above came back: a new process built a new singleton, a new repository and two new ViewModels (the restored `B` entry and the `A` entry it asked for): a process-wide scope is a lifetime of one process, not of the user's data.
+
+`hiltViewModel()` is the Compose and Navigation part. Since `androidx.hilt` 1.3.0 the function lives in a separate artifact (`hilt-lifecycle-viewmodel-compose`, package `androidx.hilt.lifecycle.viewmodel.compose`), so that it can be used without Navigation; `hilt-navigation-compose` 1.4.0 pulled it in transitively in this lab, and the import in the lab compiled from that new package. The Hilt Jetpack page documents the same function and the same new artifact. For assisted injection (a runtime argument such as a user id mixed with injected dependencies) that page shows `@AssistedInject`, `@Assisted` and an `@AssistedFactory`; I did not build that. <Verify />
+
+**A missing binding is a build failure.** The lab has a second source set, enabled by a Gradle property, with a ViewModel that asks for an interface nobody provides. Gradle stopped at `hiltJavaCompileDebug`, after the KSP task, and printed what the Android page promises ("Dagger builds and validates dependency graphs, ensuring that there are no unsatisfied dependencies"):
+
+```text title="Gradle output when the graph has a hole (trimmed, paths shortened)"
+Execution failed for task ':app:hiltJavaCompileDebug'.
+> Compilation failed; see the compiler output below.
+  .../LabApp_HiltComponents.java:136: error: [Dagger/MissingBinding] dev.example.dilab.NotProvided cannot be provided without an @Provides-annotated method.
+        dev.example.dilab.NotProvided is injected at
+            [...ViewModelC] dev.example.dilab.BrokenVm(missing)
+        dev.example.dilab.BrokenVm is injected at
+            [...ViewModelC] dev.example.dilab.BrokenVm_HiltModules.BindsModule.binds(arg0)
+```
+
+The error names the missing type and the chain of who needs it. Two things to notice: the failing step was the Java compile of the generated component, not your Kotlin line, so the error points at generated code; and it needs a full build to show up (here 8 minutes 33 seconds on a loaded machine with the downloaded cache warm, so I would not call that a measurement of the check itself).
+
+**What Hilt costs.** The generated sources of this tiny app (six injectable classes, one module, one ViewModel, one Activity, one Application) were 27 files, among them `Hilt_LabApp`, `DaggerLabApp_HiltComponents_SingletonC`, one `_Factory` per injectable class, `HiltActivity_MembersInjector` and the `HiltVm_HiltModules` pair. In the first, cold build the Gradle profile showed `kspDebugKotlin` 2 min 4 s, `hiltJavaCompileDebug` 2 min 4 s and `compileDebugKotlin` 2 min 11 s, on a machine under load and with other downloads running, so only the order of magnitude is worth keeping: the two Hilt steps were each about as long as compiling the app's Kotlin. A second run, `clean assembleDebug` with a warm cache and a load average near 9, took 2 min 38 s in all: `kspDebugKotlin` 37.6 s, `compileDebugKotlin` 19.2 s and `hiltJavaCompileDebug` 5.0 s. So for six small classes the generation step took longer than compiling the Kotlin; I did not build the same app without Hilt, so I cannot say what Hilt added to the total. Google's kapt-to-KSP guide says KSP is up to 2 times faster than kapt, calls kapt maintenance-only, and notes that most of the gain arrives only when no kapt processor is left in the module; I did not measure kapt. <Verify />
+
+### 5. Koin: a registry you fill with a DSL
+
+```kotlin title="Lab: the Koin module (built and run)"
+val koinModule = module {
+    single<Api> { FakeApi("koin") }          // one instance for the process, built on first use
+    single { Repo(get()) }                   // get() looks the dependency up in the registry
+    factory { Unscoped() }                   // a new instance every time
+    viewModelOf(::KoinVm)                    // constructor shorthand: resolves the parameters by type
+}
+// Application.onCreate: startKoin { androidContext(this@LabApp); modules(koinModule) }
+// in a composable:     val vm: KoinVm = koinViewModel()
+```
+
+```text title="Log: Koin screen, with a dark-mode switch and a process kill"
++578  FakeApi 1dac05d created            <- nothing was built by startKoin; objects are built at the first request
++582  Repo 5ae6dd2 created, api=1dac05d
++585  Unscoped 95b75a0 created           <- two get<Unscoped>() calls: two instances
++585  Unscoped 3880559 created
++5623 KoinVm 848b69 created repo=5ae6dd2 unscoped=99d09f0
++17575 KoinActivity 326eea3 onDestroy finishing=false          (dark mode switched)
++17785 KoinActivity d53e69c onCreate restored=true repo=5ae6dd2      (same repository)
++18046 screen koin: KoinVm=848b69                                    (same ViewModel)
+... a new process after am kill: FakeApi, Repo and KoinVm created again, new ids
+```
+
+`single` gave one instance for the process, `factory` a new one per `get()`, and `koinViewModel()` the same ViewModel across the Activity's recreation (it uses the ViewModel store like any other). Koin's first request builds the objects; `startKoin` itself built none. <Verify />
+
+**A missing binding is a run-time failure.** The lab's second module has `viewModelOf(::BadVm)`, where `BadVm` needs an `Unregistered` interface that no module defines. The app built without a warning. Resolving the missing type directly threw:
+
+```text title="Log: the lookup (caught by the lab) and the screen (not caught)"
++616 get<Unregistered>() THREW org.koin.core.error.NoDefinitionFoundException: No definition found for type 'dev.example.dilab.Unregistered' on scope '['_root_']'.. Check or add definition for type ...
+-- opening the screen that calls koinViewModel<BadVm>():
+FATAL EXCEPTION: main   Process: dev.example.dilab
+Caused by: org.koin.core.error.InstanceCreationException: Could not create instance for '[Factory: 'dev.example.dilab.BadVm']'
+Caused by: org.koin.core.error.NoDefinitionFoundException: No definition found for type 'dev.example.dilab.Unregistered' on scope '['_root_']'...
+```
+
+The process died when the user opened that screen, which is the failure that a build-time graph prevents. Koin has two answers, and the lab ran both.
+
+**At test time, with `verify()`.** The `koin-test` artifact (4.2.2) has `Module.verify()`, which checks every definition's constructor parameters against the module. The compiler marks it `@KoinExperimentalAPI` and warns that it may change. In a plain JVM test it passed for a good module and threw for the module with `BadVm`:
+
+```text title="Log: the JVM test for the bad module"
+KOINVERIFY bad module THREW org.koin.test.verify.MissingKoinDefinitionException: Missing definition for '[field:'missing' - type:'dev.example.dilab.Unregistered']' in definition '[Factory: 'dev.example.dilab.BadVm']'.
+```
+
+The message also lists three fixes: add the definition, mark the parameter `@InjectedParam`, or mark it `@Provided`. This moves the failure from the user's screen to your test run, but only if somebody writes and runs that test: nothing in the build asks for it. <Verify />
+
+**At build time, with the Koin Compiler Plugin.** The Koin repository's README says the graph is now verified at compile time by a separate Koin Compiler Plugin, and the plugin's README lists Koin 4.2.0 or newer, the K2 compiler and Kotlin 2.3.20 among the verified versions. I tried it in a separate JVM scratch project (no Android): plugin 1.2.2 (published 2026-11-04, the newest release that was at least 14 days old; 1.2.3 was a day too new), the classic DSL (`singleOf(::Svc)` where `Svc` needs an `Unregistered` that nothing provides) and a plain `startKoin { modules(appModule) }`. Without the plugin the project compiled, started, and failed only when the line `get<Svc>()` ran, with `InstanceCreationException` caused by `NoDefinitionFoundException`. With the plugin the compile failed:
+
+```text title="Gradle output with the Koin Compiler Plugin (trimmed)"
+[Koin] Auto-enabling strictSafety on : (detected startKoin / @KoinApplication / koinApplication).
+e: .../Main.kt [Koin][KOIN-D001] Missing dependency: Unregistered
+  required by: dsl:Svc (parameter 'missing')
+  in module: appModule
+```
+
+So Koin can be a build-time check too, but that is a different setup from the classic one: you add a Gradle plugin, and the plugin's docs say validation happens at an entry point that assembles the whole graph (`startKoin`, `koinApplication`), so a library module with no entry point gets no check. I did not add the plugin to the Android lab, so the plugin together with Compose, `koinViewModel` and an Android module is not verified here, and I did not run the plugin's annotation mode. <Verify />
+
+### 6. Hilt, Dagger and Koin side by side
+
+| | Manual | Hilt | Koin |
+|---|---|---|---|
+| Graph written as | your Kotlin | annotations (`@Inject`, `@Module`, `@Binds`, `@Provides`) | a DSL (`module { single { } }`) |
+| Missing binding found | at compile time (a constructor argument is missing) | at build time, by Dagger | at run time; at test time with `verify()`; at build time with the compiler plugin |
+| Scopes | what you hold on to (the container's lifetime) | components tied to Android lifecycles (singleton, activity retained, activity, ViewModel, and more) | `single`, `factory`, and scope blocks |
+| Generated code | none | yes (27 files for the lab), plus a Gradle plugin and KSP | none for the DSL; the compiler plugin transforms calls |
+| ViewModel | `viewModelFactory { initializer { } }` | `@HiltViewModel` and `hiltViewModel()` | `viewModelOf` and `koinViewModel()` |
+| Test swap | pass the fake in the constructor | `@TestInstallIn` / `@UninstallModules`, or the constructor | `loadKoinModules` or a test module <Verify /> |
+
+Dagger is the engine under Hilt: the Hilt docs describe Hilt as a standard way to use Dagger in an Android app, and Hilt generates Dagger components for the Android classes. The Android Dagger page is the guide for using Dagger directly. For a new app, the Android DI guide recommends Hilt. I did not build a Dagger-only app. <Verify />
+
+### 7. Mapping lnastaqim's habits
+
+- The `RepositoryProvider` chain in `main.dart` (26 lines, 13 of them typed by a `...Port` interface) is a manual container in widget form. On Android the same graph is an `AppContainer` (manual), or modules (`@Binds` for each port: the 13 `RepositoryProvider<...Port>` lines are 13 `@Binds` lines).
+- The `get_it` registry (two lazy singletons, each guarded by `isRegistered`, read with a fallback constructor in `main.dart`) is a service locator. The Dart twin shows what that costs: a missing registration is a `StateError` when the line runs, and a second registration of a type is an `ArgumentError`. Hilt's `@Singleton` is the equivalent of `registerLazySingleton`, with the missing-type error moved to the build.
+- Five classes keep a hand-made singleton (a private constructor and a static instance). A Hilt `@Singleton` or a Koin `single` gives the same lifetime with an object that tests can replace.
+- Cubits are built inline at a few places with a repository constructor call (10 lines). With Hilt the Cubit's twin is a `@HiltViewModel`, with the `@Provides` for the repository written once.
+- The Android side of lnastaqim has no DI library and a single Kotlin file, so there is nothing to migrate until a Compose screen is added.
+
+## See it
+
+<Mermaid
+	caption="Who builds an object, and when a hole in the graph is found. Manual and Hilt find it before the app runs; Koin finds it when the missing type is first requested, unless a test or the compiler plugin looks first."
+	chart={`flowchart TB
+    subgraph M["Manual"]
+      M1["AppContainer builds Repo"] --> M2["viewModelFactory passes it to CounterVm"]
+      M2 --> M3["a missing argument does not compile"]
+    end
+    subgraph H["Hilt"]
+      H1["@Inject, @Binds, @Provides"] --> H2["KSP and Dagger generate the component"]
+      H2 --> H3["MissingBinding fails the build"]
+    end
+    subgraph K["Koin"]
+      K1["module with single, factory, viewModelOf"] --> K2["startKoin"]
+      K2 --> K3["first request resolves the type"]
+      K3 --> K4["NoDefinitionFoundException at run time"]
+    end`}
+/>
+
+<Mermaid
+	caption="The Hilt components of the lab and how long each one's scoped instances live. A child component can use bindings of its ancestors."
+	chart={`flowchart TB
+    S["SingletonComponent: Singleton, from Application onCreate to the end of the process"]
+    R["ActivityRetainedComponent: ActivityRetainedScoped, across configuration changes"]
+    A["ActivityComponent: ActivityScoped, one Activity instance"]
+    V["ViewModelComponent: ViewModelScoped, one ViewModel"]
+    S --> R
+    R --> A
+    R --> V`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['dependency-injection', 'app-container', 'service-locator', 'di-scope', 'hilt-bindings', 'hilt-view-model', 'compile-time-di-graph', 'ksp-annotation-processing', 'di-test-replacement']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (flutter test in a scratch project outside the repo, Flutter 3.44.9, flutter_bloc and get_it)"
+final sl = GetIt.asNewInstance();
+sl.registerLazySingleton<Api>(() => RealApi());          // one for the app
+sl.registerFactory<Repo>(() => Repo(sl<Api>()));         // a new one per call
+sl<CounterCubit>();                                      // never registered: fails here, when the line runs
+
+RepositoryProvider<Repo>(                                // widget-tree injection
+  create: (_) => Repo(FakeApi()),                        // a test puts a fake in the same place
+  child: BlocProvider<CounterCubit>(create: (c) => CounterCubit(c.read<Repo>()), child: const Screen()),
+);
+```
+
+```text title="Dart twin log"
+get_it factory: identical=false; api identical=true; log=[RealApi created, Repo created, Repo created]
+get_it missing registration THREW StateError: Bad state: GetIt: Object/factory with type CounterCubit is not registered inside GetIt.
+get_it after swap (unregister, register a fake): fake
+get_it double registration THREW ArgumentError
+RepositoryProvider with a fake in the tree: fake
+no RepositoryProvider above the widget: ProviderNotFoundException
+BlocProvider is lazy: nothing built when nobody reads it: []
+after a read: [Repo created, CounterCubit created]; after removing the tree: [..., CounterCubit closed]
+```
+
+Both Flutter mechanisms resolve at run time. `get_it` is a service locator (global, no `BuildContext`); `RepositoryProvider` is injection through the tree (it needs a context, and the lifetime follows the widget). `flutter analyze` on the twin reported no issues. `injectable` (a code generator for get_it, version 3.0.0 on pub.dev when I looked) is not used by lnastaqim; I did not run it. <Verify />
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the three options on one domain, condensed"
+// manual
+val container = (application as LabApp).container
+val vm: CounterVm = viewModel(factory = container.counterVmFactory)
+
+// Hilt
+@AndroidEntryPoint class HiltActivity : ComponentActivity() { /* setContent { val vm: HiltVm = hiltViewModel() } */ }
+
+// Koin
+startKoin { androidContext(this@LabApp); modules(koinModule) }
+val kvm: KoinVm = koinViewModel()
+```
+
+Each line ran in the lab as part of the longer code above. The block is a condensed summary of those pieces, not one built file. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc -typecheck against the iOS 17 simulator SDK, Swift 5 and Swift 6 modes; not run)"
+final class Repo { let api: Api; init(api: Api) { self.api = api } }             // initializer injection
+struct AppContainer { let repo: Repo; static func live() -> AppContainer { .init(repo: Repo(api: RealApi())) } }
+
+struct CounterScreen: View {
+    @State private var model: CounterModel
+    init(repo: Repo) { _model = State(initialValue: CounterModel(repo: repo)) }    // the screen is handed its repo
+}
+struct EnvScreen: View {
+    @Environment(Repo.self) private var repo                // read from the environment (Repo must be @Observable)
+    @Environment(Repo.self) private var maybeRepo: Repo?    // the optional form returns nil when nothing set it
+}
+// Root: .environment(container.repo)
+```
+
+The file compiled in both Swift modes; nothing ran, so none of the behaviour is observed. Apple's `Environment` page (read as DocC data) says that an observable object can be read from the environment by its type, that the non-optional form assumes some ancestor stored it, and that the optional form returns `nil` instead of throwing. Most SwiftUI apps do injection the way the first screen does: pass the dependency through the initializer, and keep a small container in the `App`. The SwiftUI column of the table above is the lesson's own mapping. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A hole in the graph shows up at three different times">
+Manual: the compiler refuses. Hilt: the build fails with `[Dagger/MissingBinding]` and the chain of who needs the type. Koin: the app builds and the process died when the screen opened (`NoDefinitionFoundException`, then `InstanceCreationException` for the ViewModel). `get_it` and `RepositoryProvider` in Flutter are on the Koin side of this line: `StateError` and `ProviderNotFoundException` when the line runs.
+</Callout>
+
+<Callout type="pitfall" title="A scope is a lifetime you chose, and the bigger the lifetime the more you hold">
+`@Singleton` lives as long as the process, `@ActivityRetainedScoped` across configuration changes, `@ActivityScoped` for one Activity instance, `@ViewModelScoped` for one ViewModel. In the lab `Unscoped` was a new object for every ViewModel, and `VmThing` was one per ViewModel and not shared with another. The Hilt page warns that scoped objects stay in memory until their component is destroyed; scope only what has state, needs one shared copy, or is measured to be costly.
+</Callout>
+
+<Callout type="gotcha" title="get_it is a locator, Hilt and Koin's constructor injection are not">
+`sl<Repo>()` inside a class hides what the class needs. In Hilt the class declares it in its constructor and cannot get it any other way (field injection into Activities is the exception, and Hilt fills it for you). Koin can do both: `get()` inside a definition is for building the graph, while calling `koin.get<T>()` from your own class is the locator again, which the Android guide advises against.
+</Callout>
+
+<Callout type="legacy" title="kapt, Dagger-only setups and old Hilt tutorials">
+Older Hilt tutorials use `kapt` and the `hilt-android-compiler` as a `kapt` dependency. The Android pages now show KSP (`ksp(...)`), and the Android guide calls kapt maintenance-only. A Hilt, KSP or `androidx.hilt` version that is a few months old may also pin an older AGP or Kotlin than the one you have: read the release page, and in the lab the `androidx.hilt` 1.4.0 notes were the ones that explained the AGP 9.2 requirement. <Verify />
+</Callout>
+
+<Callout type="tip" title="Constructor injection keeps the tests simple">
+The lab's two JVM tests built `CounterVm` and `HiltVm` by hand with a fake `Api`: no Hilt, no Robolectric, no emulator. Keep ViewModels as ordinary classes with constructor parameters, and save the Hilt test machinery (`@HiltAndroidTest`, `@TestInstallIn`) for tests that start the Application. <Verify />
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+Hilt instrumented tests (`@HiltAndroidTest`, `@TestInstallIn`, `@UninstallModules`), Robolectric with Hilt; assisted injection (`@AssistedInject`, `@AssistedFactory`) and `@HiltWorker`; custom components and entry points (`@EntryPoint`); Hilt in a multi-module app; Dagger used directly; the build time of kapt, or of this app without Hilt; Koin scopes, `@KoinViewModel` annotations, the Koin annotations library and Koin's own docs site (it did not answer when I tried, so only the GitHub pages and the Android pages were read); `loadKoinModules` in tests; Hilt and Koin with Navigation 3; behaviour on Android versions below 17; `injectable` and any other Flutter DI package; and SwiftUI behaviour of any kind (type-checked only).
+</Callout>
+
+<RepoSnapshot keys={['di_usage', 'agp']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Count the habits yourself: `git grep -n 'RepositoryProvider<' lib | wc -l`, then `sl<`, `context.read<`, `BlocProvider(`, and `static final .* _instance`; read `lib/core/di/service_locator.dart` and the `sl.isRegistered` lines in `lib/main.dart`. For the twin, in a scratch project outside the repo, run `flutter create`, add `get_it` and `flutter_bloc`, put the tests of the Dart tab in `test/` and run `flutter test`.
+
+**Android**: use a scratch project (never the lnastaqim repo) and an emulator.
+
+1. Create a Compose app on the C20 toolchain (AGP 9.2 or newer, `compileSdk` 37). Give it `Api`, `Repo` and a ViewModel, and log a line with the identity hash when each is built.
+2. Manual: write an `AppContainer` in your `Application` and a `viewModelFactory { initializer { ... } }`. Change the system dark mode (`adb -s emulator-5554 shell cmd uimode night yes`, then `no`) and read which objects were rebuilt. Use `-s emulator-5554` on every adb command so that a real phone is never touched.
+3. Hilt: add the KSP plugin, the Hilt plugin and the dependencies of section 1 (check that every version is at least 14 days old and that the release page agrees with your AGP). Add one object per scope and print the table of section 4 from your own log. Then add a ViewModel that needs an interface nobody binds, run `./gradlew :app:hiltJavaCompileDebug` and read the `MissingBinding` chain.
+4. Koin: add the BOM and the two artifacts, write the module, call `startKoin` in `Application.onCreate`, and open a screen whose ViewModel needs an unregistered type. Read `logcat -b crash`.
+5. Process death: press Home (`input keyevent KEYCODE_HOME`), wait ten seconds, run `am kill <pkg>`, relaunch with `am start -n <pkg>/.<Activity> --activity-reorder-to-front` and read which objects were rebuilt. On a slow emulator wait up to 30 seconds for the restart.
+6. Restore the dark mode (`cmd uimode night no`), uninstall the package, check that `pm list packages <pkg>` is empty, shut the emulator down and check that no `qemu` process remains.
+
+**iOS**: create nothing. Read the Swift twin and say which line is the equivalent of `@Provides` (the `static func live()`), which of the two screens is the one that cannot be built without its dependency, and what the optional `@Environment` form is for.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the scope table">
+Without running anything, predict for each binding whether it is the same instance, or a new one, after (a) a dark-mode switch that recreates the Activity, (b) opening a second ViewModel, (c) a process kill: `Unscoped`, `@ActivityScoped`, `@ActivityRetainedScoped`, `@Singleton`, `@ViewModelScoped`. Then compare with the table of section 4.
+
+<Criteria>
+- You have 15 predictions and compared each with the lab.
+- You said that every row is "new" after a process kill.
+- You said which row is surprising to you, if any, and why.
+- You said that the lab ran only these cases (no fragments, services or `@ViewScoped`).
+</Criteria>
+
+<Hint>Ask for each scope what the owner of its component is: the process, the retained Activity state, the Activity instance, the ViewModel.</Hint>
+
+<Solution>
+(a) recreate: new, new, same, same, same. (b) second ViewModel: new, not applicable, not applicable, same, different. (c) process kill: everything is new. The lab matched this: after the recreation `unscoped` and `activityScoped` changed and `singleton` and `retained` did not; the two ViewModels got two `VmThing`s and one shared `SingletonThing`; a new process rebuilt every line.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Make one hole in each graph">
+In your scratch app, give each of the three techniques (manual, Hilt, Koin) a ViewModel that needs a type nobody provides, and record when and how each fails: the exact command, the exact message, and the time to the failure. Then, for Koin, write one JVM test that makes the same mistake visible without starting the app.
+
+<Criteria>
+- Your manual version failed to compile, your Hilt version failed in the build with a `MissingBinding` chain and your Koin version failed when the screen opened.
+- You recorded the commands, the first line of each message and the Android version.
+- Your Koin test failed for the missing type and passed after you added the definition.
+- You uninstalled the lab package, restored the dark mode and shut the emulator down.
+</Criteria>
+
+<Hint>For the Koin test, look at what the `koin-test` artifact offers for checking a module before the app starts.</Hint>
+
+<Solution>
+From this lesson's lab: the manual constructor call did not compile; Hilt printed `[Dagger/MissingBinding] ... cannot be provided without an @Provides-annotated method` and the chain `BrokenVm(missing)`; Koin crashed the process with `NoDefinitionFoundException` inside an `InstanceCreationException`. Write down the numbers you measured, not these.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port the RepositoryProvider chain to modules on paper">
+Read `lib/main.dart` (the `RepositoryProvider` chain), `lib/core/di/service_locator.dart` and `lib/core/bootstrap/app_initializer.dart` (read only). Write, on paper: which of the 13 `...Port` providers become `@Binds` and which need `@Provides` (those whose `create` builds an adapter from several things); which scope each repository should have and why (a repository with in-memory state, a stateless adapter, a Cubit); what replaces `sl.isRegistered(...) ? sl<T>() : T()` in `main.dart`; which of the five hand-made singletons becomes `@Singleton` and which should not; and where the test fakes go. Do not write the whole graph, and mark everything you did not run.
+
+<Criteria>
+- You split the providers into `@Binds` and `@Provides`, with a reason for at least one of each.
+- You chose a scope for at least three types and justified each with what the lab showed (a second ViewModel, a recreated Activity, a killed process).
+- You said what happens to the fallback constructor call (the graph cannot be missing a binding, so it disappears) and what you lose (a build that fails where Flutter would run).
+- You named a fake for one port and said how a test installs it.
+- You said what you did not verify.
+</Criteria>
+
+<Hint>Draw the 13 ports as a column and write, for each, "interface already exists, one implementation" or "needs several things to build".</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: ports with one existing implementation become `@Binds`; the adapters that need a Cubit or several repositories become `@Provides` functions that take those as parameters; repositories with in-memory state are `@Singleton`; Cubits become `@HiltViewModel` classes that are not shared; `DioClient` and `NetworkService` become `@Singleton` through a module; the `isRegistered` ternary goes away; fakes live in a `@TestInstallIn` module in the test source set that replaces the production module. Mark anything you did not run.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, which of these was the same instance before and after a dark-mode switch recreated the HiltActivity?"
+	options={['The unscoped object and the ActivityScoped object', 'The ActivityRetainedScoped object, the Singleton object and the HiltVm', 'Nothing, everything was rebuilt', 'Only the ViewModel']}
+	answer={1}
+	explain="The log kept retained=b2a9e15, singleton=6924bcc and the same HiltVm, and printed new ids for the unscoped and activityScoped objects."
+/>
+<Question
+	id="q2"
+	prompt="What did the manual AppContainer live as long as in the lab?"
+	options={['The Activity', 'The ViewModel', 'The process, because the Application held it', 'The screen rotation']}
+	answer={2}
+	explain="The container and the repository kept the same identity across an Activity recreation and were all rebuilt after the process was killed."
+/>
+<Question
+	id="q3"
+	prompt="How did Hilt report a type that nobody provides?"
+	options={['A crash when the screen opened', 'A build failure from the Dagger step (a MissingBinding error naming the chain of who needs the type)', 'A warning in the log', 'Nothing until a test ran']}
+	answer={1}
+	explain="Gradle stopped at hiltJavaCompileDebug with [Dagger/MissingBinding] ... cannot be provided without an @Provides-annotated method."
+/>
+<Question
+	id="q4"
+	prompt="How did classic Koin (no compiler plugin, no test) report the same mistake?"
+	options={['A compile error', 'A NoDefinitionFoundException at run time; opening the screen killed the process', 'It silently used a default', 'A lint warning']}
+	answer={1}
+	explain="The lookup threw NoDefinitionFoundException and the screen's ViewModel creation threw InstanceCreationException with that cause, as a FATAL EXCEPTION."
+/>
+<Question
+	id="q5"
+	prompt="What is the difference between @Binds and @Provides?"
+	options={['@Binds is for scopes and @Provides for tests', '@Binds maps an interface to an implementation Hilt can already build; @Provides runs your function to build an object', 'They are the same', '@Provides only works in an Activity']}
+	answer={1}
+	explain="In the lab, @Binds mapped Api to RealApi (which has an @Inject constructor) and @Provides built Repo, a class that was not annotated."
+/>
+<Question
+	id="q6"
+	prompt="Why did the lab's JVM tests not need Hilt?"
+	options={['Hilt skips tests', 'The ViewModels are ordinary classes with constructor parameters, so the test passes a fake directly', 'The tests ran on the emulator', 'Hilt was replaced by Koin in tests']}
+	answer={1}
+	explain="CounterVm(Repo(FakeApi(...))) and HiltVm(repo, VmThing(), ...) were built by hand in a plain JVM test."
+/>
+<Question
+	id="q7"
+	prompt="In Flutter, get_it and RepositoryProvider both resolve at run time. What did the twin show for a missing registration and a missing provider?"
+	options={['Compile errors', 'A StateError from get_it and a ProviderNotFoundException from the missing RepositoryProvider', 'null in both cases', 'Both silently built a default']}
+	answer={1}
+	explain="The Dart twin printed StateError: Bad state: GetIt: Object/factory with type CounterCubit is not registered, and ProviderNotFoundException when no provider was above the widget."
+/>
+</Quiz>
+
+## Further reading
+
+- [Dependency injection in Android (Android)](https://developer.android.com/training/dependency-injection)
+- [Manual dependency injection (Android)](https://developer.android.com/training/dependency-injection/manual)
+- [Dependency injection with Hilt (Android)](https://developer.android.com/training/dependency-injection/hilt-android)
+- [Hilt and Jetpack integrations (Android)](https://developer.android.com/training/dependency-injection/hilt-jetpack)
+- [Hilt testing guide (Android)](https://developer.android.com/training/dependency-injection/hilt-testing)
+- [Using Dagger in Android apps (Android)](https://developer.android.com/training/dependency-injection/dagger-android)
+- [Create ViewModels with dependencies (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-factories)
+- [Migrate from kapt to KSP (Android)](https://developer.android.com/build/migrate-to-ksp)
+- [Hilt release notes (Android)](https://developer.android.com/jetpack/androidx/releases/hilt)
+- [Hilt (Dagger)](https://dagger.dev/hilt/)
+- [Hilt components (Dagger)](https://dagger.dev/hilt/components.html)
+- [Koin (GitHub)](https://github.com/InsertKoinIO/koin)
+- [Koin Compiler Plugin (GitHub)](https://github.com/InsertKoinIO/koin-compiler-plugin)
+- [get_it (pub.dev)](https://pub.dev/packages/get_it)
+- [injectable (pub.dev)](https://pub.dev/packages/injectable)
+- [flutter_bloc (pub.dev)](https://pub.dev/packages/flutter_bloc)
+- [Environment (Apple)](https://developer.apple.com/documentation/swiftui/environment)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, the app has one place that builds the graph (an `AppContainer`, or Hilt modules with one `@Binds` per port and `@Provides` for the adapters), every ViewModel takes its dependencies by constructor so that a JVM test can pass a fake, scopes are chosen on purpose (`@Singleton` only for what must live as long as the process), and a missing binding fails the build, not the user. Let lessons C22 and C23 show what the repository behind that graph does on the network.
+</FeedsInto>

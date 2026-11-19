@@ -1,0 +1,445 @@
+---
+title: "Dependencies and version catalogs"
+description: "How an Android build finds, versions and locks the libraries it uses: Maven coordinates, repositories, conflict resolution, libs.versions.toml and its generated accessors, BOMs such as the Compose and Firebase ones, and lockfiles, with a scratch build run for real and compared with pubspec.yaml and pubspec.lock."
+kind: lesson
+goal: "Read a Gradle dependency tree and say why a version was chosen, write a libs.versions.toml with versions, libraries, bundles and plugins, use a BOM so libraries carry no version, explain what a lockfile adds, and say what lnastaqim's Android side does today and what each of those tools would change."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/gradle-kotlin-dsl]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart lab ran with Dart 3.12.2 from Flutter 3.44.9)"
+  android: "Gradle 8.14.6 with the Kotlin Gradle plugin 2.3.20 and JDK 21; the lab was a scratch Kotlin JVM build run offline against local caches, not an Android project. Android Studio was not run"
+  ios: "Swift 6.2.4, one scratch package with a local git dependency; Xcode's package UI was not run"
+verified_on: 2026-11-13
+concepts: [version-catalog, bom-platform, dependency-lockfile, dependency-configuration]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A version catalog is the labelled shelf in a pantry: every ingredient (library) has one label (an alias) and one expiry date (a version) written in one place, and a BOM is a meal kit, where the supplier already checked that the quantities go together.
+
+## Why it exists, and a short history
+
+Every library your app uses has three things you must name: who made it, what it is called and which release you want. In Flutter you write the name and a range in `pubspec.yaml` (`adhan: ^2.0.0+1`), and `dart pub get` picks the exact release. In Android the same three things are written as one string, `group:artifact:version`, usually directly in a module's `dependencies { }` block, as lesson C3 showed.
+
+That works until the same library appears in several modules, until two libraries need different releases of a third, or until a group of libraries must move together. The Gradle manual lists what a catalog is for: "Type-Safe Accessors", "Centralized Version Management" ("Each catalog is visible to all projects in a build"), "Dependency Bundles", "Version Separation" and "Conflict Resolution". Android has a page for moving an existing project to one ("Migrate your build to version catalogs"), and says Gradle looks for the file `libs.versions.toml` in the root project's `gradle` folder by default.
+
+The Compose team gave a reason for the other tool in this lesson, the BOM. Their page says that "Compose libraries will be versioned independently, which means version numbers will start to be incremented at their own pace" and that "finding the latest stable versions of each library can be difficult, and the BOM helps you to automatically use these latest versions." (Use a Bill of Materials, opened 2026-11-13.)
+
+<Callout type="verify" title="The history here is the documentation's, not a timeline">
+This lesson does not date when catalogs or BOMs appeared: no page opened for it states those dates. What follows is what the pages say today and what the lab printed. <Verify />
+</Callout>
+
+## Step by step
+
+### 1. Coordinates and repositories
+
+A Maven coordinate has three parts. The Maven naming page says the `groupId` "uniquely identifies a project group" and starts with a reversed domain name (`org.apache.commons`), the `artifactId` is the artifact's name (lowercase letters, digits and hyphens: `commons-lang3`), and the version "should follow the rules of Semantic Versioning 1.0.0" (a recommendation). Written together: `org.apache.commons:commons-lang3:3.16.0`.
+
+Where does Gradle look for that? In the repositories you declare. lnastaqim's settings file declares `google()`, `mavenCentral()` and `gradlePluginPortal()` for plugins, and the root build file declares `google()` and `mavenCentral()` for libraries (read at the commit in the snapshot below). In plain terms: `google()` is Google's repository for AndroidX and the Android Gradle plugin, `mavenCentral()` is the large public one, and `gradlePluginPortal()` is where Gradle plugins live. That description is this lesson's reading of the names; the repositories page was opened but not quoted here. <Verify />
+
+The Flutter parallel: `pub.dev` plays the role of the repository, the package name is the artifact, and there is no group. The repository is implied by the pubspec unless you write `hosted:`, `git:` or `path:` (the repo uses two such entries).
+
+### 2. Resolution: many requests, one version
+
+The lab is a scratch Kotlin build (never your repo) with three hard-coded lines:
+
+```kotlin title="hard/build.gradle.kts (excerpt)"
+dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    implementation("org.apache.commons:commons-lang3:3.16.0")
+}
+```
+
+Each of those libraries has its own dependencies, and several of them ask for the Kotlin standard library. `gradle dependencies --configuration runtimeClasspath` printed the tree (trimmed):
+
+```text title="Real output, Gradle 8.14.6, run offline"
++--- org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+|    \--- org.jetbrains:annotations:13.0 -> 23.0.0
++--- org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1
+|    \--- org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1
+|         +--- org.jetbrains.kotlin:kotlin-stdlib:2.1.20 -> 2.3.20 (*)
+(other lines omitted)
++--- org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+|    \--- org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0
+|         \--- org.jetbrains.kotlin:kotlin-stdlib:2.0.0 -> 2.3.20 (*)
+\--- org.apache.commons:commons-lang3:3.16.0
+```
+
+Read `2.1.20 -> 2.3.20` as "someone asked for 2.1.20, the build uses 2.3.20". Nobody asked for 2.3.20 in this file: the Kotlin plugin added it. The task that explains it is `dependencyInsight`:
+
+```text title="gradle dependencyInsight --dependency kotlin-stdlib --configuration runtimeClasspath"
+org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+   Selection reasons:
+      - By conflict resolution: between versions 2.3.20, 2.1.20 and 2.0.0
+```
+
+The rule is in the manual: "Gradle resolves any dependency version conflicts by selecting the greatest version found in the dependency graph." The dependency tree and `dependencyInsight` are the two tools the manual names for "why was this version selected".
+
+Compare with pub. In a scratch Dart project, `dart pub get` picked one release per package too (`equatable 2.1.0`, `meta 1.19.0`), but when a constraint cannot be met pub stops: with `path: ^2.0.0` it printed `Because c4_pub_lab depends on path ^2.0.0 which doesn't match any versions, version solving failed.` Gradle's default is different: it takes the greatest requested version and carries on, unless somebody wrote a `strictly` rule. Two models, same goal of one version per library: pub negotiates a version that satisfies every constraint, Gradle picks the highest request.
+
+### 3. How to write a version
+
+The Gradle page on versions lists the forms. Exact: `5.3.8`. Prefix dynamic: `5.3.+`. Maven-style ranges such as `[1.1, 2.0]`. Rich versions with levels from strongest to weakest: `strictly`, `require`, `prefer` (and `reject`). `strictly` "can downgrade a version"; plain `require` "can be higher through conflict resolution".
+
+Dynamic versions (`3.+`) mean the build can change without a file changing. In the lab, with no network, the line `implementation("org.apache.commons:commons-lang3:3.+")` failed:
+
+```text title="Real output (offline)"
+Could not resolve org.apache.commons:commons-lang3:3.+.
+   - No cached version listing for org.apache.commons:commons-lang3:3.+ available for offline mode.
+```
+
+What this proves is narrow: a dynamic version needs a list of versions, so it needs the network or a cached list. It does not show which release `3.+` would pick, because that list was not available. Dart's caret is the nearest thing: `^1.4.0` "works with any version from 1.4.0 to 2.0.0 (but not 2.0.0 itself)" (pubspec page), but pub then writes the choice into `pubspec.lock`. Gradle does not write anything unless you ask (step 7).
+
+### 4. The version catalog
+
+Move every coordinate and version out of the build files into `gradle/libs.versions.toml`. The manual: "The TOML file has four sections": `[versions]` declares version identifiers, `[libraries]` maps aliases to coordinates, `[bundles]` defines groups, `[plugins]` declares plugins. The lab file:
+
+```toml title="catalog/gradle/libs.versions.toml"
+[versions]
+kotlin = "2.3.20"
+coroutines = "1.9.0"
+serialization = "1.8.1"
+lang3 = "3.16.0"
+
+[libraries]
+coroutines-bom = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-bom", version.ref = "coroutines" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core" }
+serialization-bom = { module = "org.jetbrains.kotlinx:kotlinx-serialization-bom", version.ref = "serialization" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json" }
+commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version.ref = "lang3" }
+
+[bundles]
+kotlinx = ["coroutines-core", "serialization-json"]
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+```
+
+And the build file reads it through the generated `libs` object:
+
+```kotlin title="catalog/build.gradle.kts (excerpt)"
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    application
+}
+
+dependencies {
+    implementation(platform(libs.coroutines.bom))
+    implementation(platform(libs.serialization.bom))
+    implementation(libs.bundles.kotlinx)
+    implementation(libs.commons.lang3)
+}
+```
+
+The accessor names come from the aliases. The manual: aliases are "identifiers separated by a dash, underscore, or dot", and "type-safe accessors are generated for each alias, normalized to dot notation" (`groovy-core` becomes `libs.groovy.core`). In the lab, `commons-lang3` became `libs.commons.lang3`, `kotlin-jvm` in `[plugins]` became `libs.plugins.kotlin.jvm`, and the bundle became `libs.bundles.kotlinx`. Run, the build printed the same `Gradle` as the hard-coded version.
+
+The type-safe part is what you feel when you make a mistake. Three real failures from the lab, each caught before any dependency was resolved:
+
+```text title="Real output: an alias that is not in the catalog"
+e: .../build.gradle.kts:10:33: Unresolved reference: lang
+  Line 10:     implementation(libs.commons.lang)
+```
+
+```text title="Real output: version.ref names a version that does not exist"
+Invalid catalog definition:
+  - Problem: In version catalog libs, version reference 'lang' doesn't exist.
+    Possible solutions:
+      1. Declare 'lang' in the catalog.
+      2. Use one of the following existing versions: 'coroutines', 'kotlin', 'lang3', or 'serialization'.
+```
+
+The first is a Kotlin compile error in the build script, so an IDE can underline it. In `pubspec.yaml` the matching mistake, a typo in a package name, is reported when you run `dart pub get`, not while you type (not run in this lab).
+
+<Callout type="gotcha" title="A catalog declares requests; it does not pin">
+The manual says catalogs "declare requested versions but do not enforce them during conflict resolution". The lab shows it: with `libs.commons.lang3` (3.16.0) and a second line asking for 3.17.0, `dependencyInsight` printed `Selection reasons: - By conflict resolution: between versions 3.17.0 and 3.16.0` and `3.16.0 -> 3.17.0`. The catalog is a tidy place to write requests. To fix a version you need `strictly` or a lockfile.
+</Callout>
+
+### 5. BOMs: one version, many libraries
+
+Look at the two `*-bom` lines in the catalog and the `platform(...)` calls. The Gradle manual: "Platforms are also commonly published as Maven BOMs (Bill of Materials), which Gradle natively supports. To use a platform, declare a dependency with the platform keyword", and then the libraries it covers need no version. That is why `coroutines-core` and `serialization-json` have no version in the catalog. The tree printed them as `kotlinx-coroutines-core -> 1.9.0`, and `dependencyInsight` gave the reason:
+
+```text title="gradle dependencyInsight --dependency kotlinx-coroutines-core (trimmed)"
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0 (by constraint)
+  (other lines omitted)
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+\--- org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0
+```
+
+"By constraint" is the BOM's doing: the BOM publishes constraints, one per library it covers, and your versionless line takes its version from them. The Compose BOM works the same way and its page says it "lets you manage all of your Compose library versions by specifying only the BOM's version", and that you are not forced to use it ("No. You can still choose to add each dependency version manually."). Firebase's page recommends its BoM and says to "remove the versions from each Firebase library dependency line".
+
+`enforcedPlatform` goes further. The manual says it "can be used to override any versions found in the dependency graph, but should be used with caution as it is effectively transitive and exports forced versions to all consumers of your project".
+
+A BOM ties versions together, and that tie reaches your toolchain. In lesson C12's lab, the newest Compose BOM at the time pulled Compose 1.12.1 libraries that required Android Gradle plugin 9.1 or higher, while the repo's AGP is older, so that lab pinned an older BOM (research/part-c-responsive-adaptive-android.md, section 4). Moving the BOM number moved a requirement on the plugin, not just on the libraries. The Compose BOM itself could not be run offline in this lesson's lab (it was not in any local cache); the runs above use the kotlinx BOMs.
+
+Flutter has nothing called a BOM. pub resolves one version of each package for the whole graph, and the nearest tool for "force this version" is `dependency_overrides`, which the docs describe as a way to "temporarily override all references to a dependency". In the Dart lab, `dependency_overrides: meta: 1.17.0` printed `! meta 1.17.0 (overridden) (1.19.0 available)` and the lock file marked it `dependency: "direct overridden"`. It forces; it does not say which versions were tested together. <Verify />
+
+### 6. Locking
+
+A catalog and a BOM make versions tidy, but a build can still change if a range or a repository changes. The manual's answer: "To ensure reproducible builds, it's necessary to lock versions of dependencies and their transitive dependencies." You switch it on in the build file and write the lock with `--write-locks`:
+
+```kotlin title="catalog/build.gradle.kts (added at the end)"
+dependencyLocking { lockAllConfigurations() }
+```
+
+`gradle dependencies --write-locks` created `gradle.lockfile`. Lines from the real file:
+
+```text title="gradle.lockfile (trimmed)"
+org.apache.commons:commons-lang3:3.16.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.3.20=compileClasspath,kotlinBuildToolsApiClasspath,...
+```
+
+Then the useful part: I changed `lang3` to 3.17.0 in the catalog without updating the lock, and the build refused. The tree showed `commons-lang3:3.17.0 FAILED` and `commons-lang3:{strictly 3.16.0} FAILED`, so the lock acts as a strict constraint. `--write-locks` rewrote it, and a bump became a visible change in the lock file.
+
+The Dart side does this by default: the glossary describes `pubspec.lock` as "the concrete versions ... for every immediate and transitive dependency", and says "Application packages should check their lockfiles into source control". Gradle's lock is opt-in.
+
+### 7. What lnastaqim does today
+
+<RepoSnapshot keys={['dependency_management_setup', 'agp', 'kgp']} />
+
+Reading it against this lesson, and labelled as a reading:
+
+- The Android side has no catalog and no lockfile. Its seven versioned dependency lines carry their versions as strings, and one line imports the Firebase BoM. The app module declares few libraries because Flutter's plugins bring their own: each plugin's Android code is its own Gradle project, included by Flutter's settings plugin (lesson C3), with its own `dependencies` block that you do not edit.
+- The `platform()` line for Firebase sits alone: no Firebase library line follows it in that file. Whether the FlutterFire plugins' Gradle modules also import the BoM, and so whether this line constrains them, was not checked. <Verify />
+- The Kotlin standard library line in the app file names an older release than the Kotlin plugin the repo uses. By the rule from step 2 the greater release would be selected, as in the lab. The repo's own build was not run to confirm it. <Verify />
+- The Dart side behaves like step 6 by default: a tracked `pubspec.lock` pins every package, and the repo has no `dependency_overrides`.
+
+A catalog would not change what the app does. It would move the seven strings into one file and give the three test lines the same shape as the rest. Whether that is worth it for seven lines is a judgement call, and this lesson does not make it for you.
+
+## See it
+
+<Mermaid
+	caption="From the catalog to the build. The toml file defines aliases; Gradle generates the libs accessors; the build file uses them; a BOM supplies versions for versionless lines; conflict resolution picks the greatest request; the lockfile, if enabled, pins the result."
+	chart={`flowchart LR
+    T[libs.versions.toml: versions, libraries, bundles, plugins] --> A[generated libs accessors]
+    A --> B[build.gradle.kts: implementation libs.xxx]
+    BOM[platform BOM: constraints] --> R
+    B --> R[Resolution: one version per library, greatest request wins]
+    R --> TREE[dependencies and dependencyInsight show why]
+    R --> L[gradle.lockfile, only if locking is on]
+    L -->|stale lock: strict constraint fails| R`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['version-catalog', 'bom-platform', 'dependency-lockfile', 'dependency-configuration']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```yaml title="pubspec.yaml, the scratch Dart project of this lesson"
+dependencies:
+  collection: ^1.19.0
+  equatable: ^2.0.7
+  path: ^1.9.0
+dependency_overrides:      # added for one run, then removed
+  meta: 1.17.0
+```
+
+`dart pub get --offline` (run against the local pub cache) printed `+ equatable 2.1.0` and `+ meta 1.19.0` and wrote `pubspec.lock`, which records `dependency: "direct main"` for your lines and `dependency: transitive` for `meta`, each with a version and a hash. The newest release the constraints allow was chosen from the two in the cache (observed in this lab; no page was read for that rule). <Verify /> `dart pub outdated` has no `--offline` flag in Dart 3.12.2, so it was not run and no output is shown.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lesson's catalog build, in one place"
+// gradle/libs.versions.toml defines aliases, the build file uses them
+dependencies {
+    implementation(platform(libs.coroutines.bom))   // a BOM: supplies versions
+    implementation(libs.bundles.kotlinx)            // two libraries, no version written
+    implementation(libs.commons.lang3)              // version from [versions]
+}
+dependencyLocking { lockAllConfigurations() }       // opt-in lockfile
+```
+
+Commands used: `gradle dependencies --configuration runtimeClasspath`, `gradle dependencyInsight --dependency <name> --configuration runtimeClasspath`, `gradle dependencies --write-locks`.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Package.swift of a scratch app (Swift 6.2.4)"
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "App",
+    dependencies: [.package(url: "file:///<scratch>/Lib", from: "1.2.0")],
+    targets: [.executableTarget(name: "App", dependencies: [.product(name: "Lib", package: "Lib")])]
+)
+```
+
+The library had two git tags, `1.2.0` and `1.3.0`. `swift package resolve` printed `Computed ... at 1.3.0`, wrote `Package.resolved` with `"version" : "1.3.0"` and a revision hash, `swift build` printed `Build complete!`, and the program printed `Hello 1.3.0`. So `from: "1.2.0"` behaves like pub's caret here, and `Package.resolved` plays the part of `pubspec.lock`. SwiftPM has nothing like a BOM that I found; the SwiftPM documentation was not read, so that comparison is this lesson's own reading. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="No lockfile means a range can move under you">
+In Flutter the lock is automatic, so you stop thinking about it. On Android, a range or a BOM that publishes a newer release can change your build with no file in your repo changing, unless you turn on locking. Fixed versions are the other defence, and that is what the repo's Android side relies on today.
+</Callout>
+
+<Callout type="pitfall" title="Most Android libraries your app uses are not in your dependencies block">
+`flutter pub add` changes `pubspec.yaml`, and the plugin's Android code arrives through Flutter's settings plugin as a separate Gradle project. So `app/build.gradle.kts` lists only a handful of libraries. When a version problem appears in a plugin's Android module, the fix is often in that plugin's release or in a Flutter-side override, not in your seven lines. How `dependency_overrides` interacts with a plugin's Android dependencies was not tested. <Verify />
+</Callout>
+
+<Callout type="tip" title="Ask the tool before reading the tree by eye">
+`dependencyInsight --dependency <name>` answers "who asked for it and why this version" in one screen. Run it before you change a version number.
+</Callout>
+
+<Callout type="verify" title="What this lab could and could not resolve">
+The lab ran offline against libraries already present in local caches. It therefore used the kotlinx BOMs, not the Compose BOM, and a Kotlin JVM build, not an Android module. The behaviour shown (conflict resolution, constraints, locks) is Gradle's and does not depend on that, but the Compose BOM and AGP interplay is quoted from C12 and from the BOM page, not run here. <Verify />
+</Callout>
+
+## Run it yourself
+
+**Flutter**: make a scratch Dart project outside lnastaqim (`dart create` or two files), put the three dependencies of the Flutter tab in `pubspec.yaml`, run `dart pub get`, read `pubspec.lock`, then try `path: ^2.0.0` and read the error. Never run `pub get` inside the repo for this.
+
+**Android**: use any Gradle 8.x with a Kotlin JVM scratch project. Create `settings.gradle.kts` with `mavenCentral()` repositories, `gradle/libs.versions.toml` and a `build.gradle.kts` like the lesson's, then:
+
+```bash
+gradle run
+gradle dependencies --configuration runtimeClasspath
+gradle dependencyInsight --dependency kotlin-stdlib --configuration runtimeClasspath
+gradle dependencies --write-locks      # after adding dependencyLocking
+gradle --stop                          # stop the daemons of your scratch GRADLE_USER_HOME
+```
+
+Keep `GRADLE_USER_HOME` in a scratch folder so your normal Gradle home is untouched. Without network, only libraries already in a cache resolve.
+
+**iOS**: `swift package init --type executable`, add a local git package with two tags, `swift package resolve`, and read `Package.resolved`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Read the arrow">
+In the real output of step 2, find `org.jetbrains:annotations:13.0 -> 23.0.0`. Say who asked for 13.0, who asked for 23.0.0 (use `dependencyInsight --dependency annotations` in your scratch project if you can), and which rule picked 23.0.0.
+
+<Criteria>
+- You said the left side is the requested version and the right side is the selected one.
+- You named the rule: greatest version in the graph (conflict resolution).
+- You did not claim a catalog or the BOM chose it.
+</Criteria>
+
+<Hint>Read the `Selection reasons` line of `dependencyInsight`. The word to look for is "conflict resolution".</Hint>
+
+<Solution>
+13.0 is what the Kotlin standard library requests, 23.0.0 is what the coroutines library requests (both read from the tree), and Gradle selects the greatest version found in the graph. The catalog and the BOM are not involved in that line: neither covers the annotations library.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Migrate a scratch build to a catalog">
+Take a scratch Gradle project with three hard-coded dependencies and migrate it. Create `gradle/libs.versions.toml` with all four sections, use `alias(libs.plugins...)`, a bundle and one BOM, and show that `dependencies` prints the same tree before and after.
+
+<Criteria>
+- The toml has `[versions]`, `[libraries]`, `[bundles]` and `[plugins]`.
+- The build file has no version strings left for the libraries.
+- You captured the tree before and after and said what, if anything, changed.
+- You caused and read one catalog error on purpose (a wrong alias or a missing version.ref).
+</Criteria>
+
+<Hint>Put a version-less library in the toml for each library the BOM covers, and `platform(libs.some.bom)` in the build file. Alias dashes become dots.</Hint>
+
+<Solution>
+The tree is identical except that BOM lines (constraints, shown with `(c)`) appear and the covered libraries print as `name -> version`. A wrong alias gives `Unresolved reference` from the Kotlin script compiler; `version.ref = "typo"` gives `Invalid catalog definition ... version reference 'typo' doesn't exist` and lists the versions that do.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Plan lnastaqim's catalog, without touching the repo">
+Without editing anything in lnastaqim, write on paper the `libs.versions.toml` you would create for its Android side. Use the snapshot to find which lines exist, and decide for each of the seven versioned lines whether it belongs in the catalog, should be removed, or should be left to Flutter's plugin. Then say what you would check before trusting the plan.
+
+<Criteria>
+- Your plan covers the Firebase BoM line and says what to check about it (do the plugin modules import it too).
+- You said what the catalog does not change (conflict resolution is the same).
+- You named one way to prove the plan is safe that does not need a release build (for example comparing `dependencies` output before and after).
+- You did not edit the repo.
+</Criteria>
+
+<Hint>Open `android/app/build.gradle.kts` read-only and list the lines by configuration: `implementation`, `coreLibraryDesugaring`, `testImplementation`, `androidTestImplementation`. The Kotlin stdlib line deserves a second look because of step 2.</Hint>
+
+<Solution>
+A reasonable plan: one `[versions]` entry per library family, `[libraries]` for the seven lines, and the Firebase BoM as `firebase-bom` used with `platform(libs.firebase.bom)`. Before trusting it, run `./gradlew :app:dependencies` for the runtime classpath of the variant you ship, before and after the change and diff the two outputs, which should be identical. Check whether the stdlib line is still needed at all, since the Kotlin plugin adds its own. Whether the plugin modules import the Firebase BoM is the open question to answer by reading their Gradle files. Do the run in your own checkout; the lesson does not do it for you.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In a Gradle tree, a line reads kotlin-stdlib:2.1.20 -> 2.3.20. What does it mean?"
+	options={['2.1.20 was selected and 2.3.20 was requested', 'Something requested 2.1.20 and the build selected 2.3.20', 'The catalog pinned 2.3.20', 'The lockfile rewrote the request']}
+	answer={1}
+	explain="The left side is a request, the right side is the selected version. In the lab the greater version won by conflict resolution."
+/>
+<Question
+	id="q2"
+	prompt="What does a version catalog do about conflicts?"
+	options={['It forces its versions over everything else', 'It declares requested versions but does not enforce them during conflict resolution', 'It prevents any conflict from happening', 'It only works with BOMs']}
+	answer={1}
+	explain="The manual says catalogs declare requested versions but do not enforce them during conflict resolution; the lab showed 3.16.0 raised to 3.17.0."
+/>
+<Question
+	id="q3"
+	prompt="The alias commons-lang3 in [libraries] is used in a build file as…"
+	options={['libs.commons-lang3', 'libs.commons.lang3', 'catalog.commonsLang3', 'libs.lang3.commons']}
+	answer={1}
+	explain="Accessors are normalized to dot notation, so dashes become dots."
+/>
+<Question
+	id="q4"
+	prompt="Why can a library line next to platform(libs.coroutines.bom) have no version?"
+	options={['Gradle guesses the newest one', 'The BOM publishes a constraint for it, and the line takes its version from that', 'The version is read from pubspec.lock', 'It cannot; that is a compile error']}
+	answer={1}
+	explain="dependencyInsight printed (by constraint) with the BOM as the source."
+/>
+<Question
+	id="q5"
+	prompt="What does gradle dependencies --write-locks do, once locking is enabled?"
+	options={['Downloads every library again', 'Writes the resolved versions to gradle.lockfile', 'Deletes the Gradle cache', 'Changes the versions in libs.versions.toml']}
+	answer={1}
+	explain="The manual says it creates or updates the lock state for each resolved configuration."
+/>
+<Question
+	id="q6"
+	prompt="Which Flutter file is closest to gradle.lockfile?"
+	options={['pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml', 'local.properties']}
+	answer={1}
+	explain="pubspec.lock records the concrete version of every direct and transitive package. The difference: pub writes it automatically, Gradle only when locking is enabled."
+/>
+</Quiz>
+
+## Further reading
+
+- [Version catalogs (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/version_catalogs.html)
+- [Platforms and BOMs (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/platforms.html)
+- [Declaring versions and ranges (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/dependency_versions.html)
+- [Viewing dependencies (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/viewing_debugging_dependencies.html)
+- [Dependency locking (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/dependency_locking.html)
+- [Migrate your build to version catalogs (Android)](https://developer.android.com/build/migrate-to-catalogs)
+- [Use a Bill of Materials (Compose)](https://developer.android.com/develop/ui/compose/bom)
+- [Firebase Android BoM, in the "learn more" page (Firebase)](https://firebase.google.com/docs/android/learn-more)
+- [Naming conventions of Maven coordinates (Apache Maven)](https://maven.apache.org/guides/mini/guide-naming-conventions.html)
+- [Package dependencies, pubspec (Dart)](https://dart.dev/tools/pub/pubspec)
+- [Glossary: lockfile (Dart)](https://dart.dev/resources/glossary)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, you create the native Android project. Start it with a `gradle/libs.versions.toml` from day one, use the Compose BOM instead of per-library versions, and keep the plugin versions in the `[plugins]` section. Decide at that point whether to switch dependency locking on; the repo's Flutter side already pins everything through `pubspec.lock`, so the habit to carry over is that a build should not change unless a file in git changes.
+</FeedsInto>

@@ -2,7 +2,7 @@
 
 Generated from `src/data/curriculum.yaml` by `npm run content-map`. Do not edit by hand.
 
-Lessons: 208 · done: 51 · planned: 157.
+Lessons: 208 · done: 73 · planned: 135.
 Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and prerequisites of planned lessons are a first pass (DECISIONS.md D-012).
 
 ## A. Fundamentals · الأساسيات المشتركة (`fundamentals/`, 26/26 done)
@@ -64,33 +64,33 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | B22 | `reading-java` | Just enough Java to read legacy Android | ما يكفي من Java لقراءة الكود القديم | beginner | 30 | `languages/swift-property-wrappers-macros` | done |
 | B23 | `reading-objective-c` | Just enough Objective-C to read legacy iOS | ما يكفي من Objective-C لقراءة الكود القديم | beginner | 30 | `languages/reading-java` | done |
 
-## C. Android native · Android الأصلي (`android/`, 1/46 done)
+## C. Android native · Android الأصلي (`android/`, 23/46 done)
 
 | # | slug | English | العربية | level | min | prerequisites | status |
 |---|---|---|---|---|---|---|---|
-| C1 | `history-of-android` | A history of Android development | تاريخ تطوير Android | beginner | 25 | – | planned |
-| C2 | `studio-sdk-emulator` | Android Studio, SDK, emulator | Android Studio والـ SDK والمحاكي | intermediate | 30 | `android/history-of-android` | planned |
-| C3 | `gradle-kotlin-dsl` | Gradle with the Kotlin DSL | Gradle بلغة Kotlin DSL | intermediate | 30 | `android/studio-sdk-emulator` | planned |
-| C4 | `version-catalogs` | Dependencies and version catalogs | الاعتماديات وكتالوج الإصدارات | intermediate | 30 | `android/gradle-kotlin-dsl` | planned |
-| C5 | `project-anatomy` | Anatomy of an Android project | تشريح مشروع Android | intermediate | 30 | `android/version-catalogs` | planned |
-| C6 | `manifest` | The Manifest | ملف الـ Manifest | intermediate | 30 | `android/project-anatomy` | planned |
-| C7 | `app-components-intents` | Components and intents | المكوّنات والـ Intents | intermediate | 30 | `android/manifest` | planned |
-| C8 | `activity-lifecycle` | Activity lifecycle and configuration changes | دورة حياة الـ Activity وتغيّر الإعدادات | intermediate | 30 | `android/app-components-intents` | planned |
-| C9 | `compose-mental-model` | Compose mental model (vs widgets) | طريقة تفكير Compose | intermediate | 30 | `android/activity-lifecycle` | planned |
-| C10 | `compose-state-recomposition` | State and recomposition | الحالة وإعادة التركيب | intermediate | 30 | `android/compose-mental-model` | planned |
-| C11 | `compose-modifiers-layouts` | Modifiers and layouts | الـ Modifiers والتخطيط | intermediate | 30 | `android/compose-state-recomposition` | planned |
+| C1 | `history-of-android` | A history of Android development | تاريخ تطوير Android | beginner | 25 | – | done |
+| C2 | `studio-sdk-emulator` | Android Studio, SDK, emulator | Android Studio والـ SDK والمحاكي | intermediate | 30 | `android/history-of-android` | done |
+| C3 | `gradle-kotlin-dsl` | Gradle with the Kotlin DSL | Gradle بلغة Kotlin DSL | intermediate | 30 | `android/studio-sdk-emulator` | done |
+| C4 | `version-catalogs` | Dependencies and version catalogs | الاعتماديات وكتالوج الإصدارات | intermediate | 30 | `android/gradle-kotlin-dsl` | done |
+| C5 | `project-anatomy` | Anatomy of an Android project | تشريح مشروع Android | intermediate | 30 | `android/version-catalogs` | done |
+| C6 | `manifest` | The Manifest | ملف الـ Manifest | intermediate | 30 | `android/project-anatomy` | done |
+| C7 | `app-components-intents` | Components and intents | المكوّنات والـ Intents | intermediate | 30 | `android/manifest` | done |
+| C8 | `activity-lifecycle` | Activity lifecycle and configuration changes | دورة حياة الـ Activity وتغيّر الإعدادات | intermediate | 30 | `android/app-components-intents` | done |
+| C9 | `compose-mental-model` | Compose mental model (vs widgets) | طريقة تفكير Compose | intermediate | 30 | `android/activity-lifecycle` | done |
+| C10 | `compose-state-recomposition` | State and recomposition | الحالة وإعادة التركيب | intermediate | 30 | `android/compose-mental-model` | done |
+| C11 | `compose-modifiers-layouts` | Modifiers and layouts | الـ Modifiers والتخطيط | intermediate | 30 | `android/compose-state-recomposition` | done |
 | C12 | `responsive-adaptive-android` | Responsive and adaptive layouts on Android: window size classes, ConstraintLayout, qualifiers vs Compose | التخطيطات المتجاوبة والتكيفية في Android: أصناف حجم النافذة وConstraintLayout والمؤهِّلات مقابل Compose | intermediate | 50 | `android/compose-modifiers-layouts`, `fundamentals/screen-density-and-scaling` | done |
-| C13 | `compose-lists-pagers` | Lazy lists and pagers | القوائم الكسولة والـ Pagers | intermediate | 30 | `android/compose-modifiers-layouts` | planned |
-| C14 | `compose-side-effects` | Side effects | التأثيرات الجانبية | intermediate | 30 | `android/compose-lists-pagers` | planned |
-| C15 | `compose-material3-theming` | Material 3 theming | تخصيص المظهر بـ Material 3 | intermediate | 30 | `android/compose-side-effects` | planned |
-| C16 | `compose-animation` | Animation | الحركة في Compose | intermediate | 30 | `android/compose-material3-theming` | planned |
-| C17 | `resources-locales-rtl` | Resources, locales, RTL, fonts, dark mode | الموارد واللغات والـ RTL والخطوط والوضع الداكن | intermediate | 30 | `android/compose-animation` | planned |
-| C18 | `viewmodel-stateflow` | ViewModel + StateFlow (vs Cubit) | ViewModel مع StateFlow | intermediate | 30 | `android/resources-locales-rtl` | planned |
-| C19 | `coroutines-on-android` | Coroutines and Flow on Android | الـ coroutines وFlow في Android | intermediate | 30 | `android/viewmodel-stateflow` | planned |
-| C20 | `navigation-compose` | Navigation in Compose | التنقل في Compose | intermediate | 30 | `android/coroutines-on-android` | planned |
-| C21 | `dependency-injection` | DI: manual, Hilt, Koin | حقن الاعتماديات | intermediate | 30 | `android/navigation-compose` | planned |
-| C22 | `networking-retrofit-okhttp` | Retrofit + OkHttp | الشبكات مع Retrofit وOkHttp | intermediate | 30 | `android/dependency-injection` | planned |
-| C23 | `networking-ktor-serialization` | Ktor client + kotlinx.serialization | Ktor وkotlinx.serialization | intermediate | 30 | `android/networking-retrofit-okhttp` | planned |
+| C13 | `compose-lists-pagers` | Lazy lists and pagers | القوائم الكسولة والـ Pagers | intermediate | 30 | `android/compose-modifiers-layouts` | done |
+| C14 | `compose-side-effects` | Side effects | التأثيرات الجانبية | intermediate | 30 | `android/compose-lists-pagers` | done |
+| C15 | `compose-material3-theming` | Material 3 theming | تخصيص المظهر بـ Material 3 | intermediate | 30 | `android/compose-side-effects` | done |
+| C16 | `compose-animation` | Animation | الحركة في Compose | intermediate | 30 | `android/compose-material3-theming` | done |
+| C17 | `resources-locales-rtl` | Resources, locales, RTL, fonts, dark mode | الموارد واللغات والـ RTL والخطوط والوضع الداكن | intermediate | 30 | `android/compose-animation` | done |
+| C18 | `viewmodel-stateflow` | ViewModel + StateFlow (vs Cubit) | ViewModel مع StateFlow | intermediate | 30 | `android/resources-locales-rtl` | done |
+| C19 | `coroutines-on-android` | Coroutines and Flow on Android | الـ coroutines وFlow في Android | intermediate | 30 | `android/viewmodel-stateflow` | done |
+| C20 | `navigation-compose` | Navigation in Compose | التنقل في Compose | intermediate | 30 | `android/coroutines-on-android` | done |
+| C21 | `dependency-injection` | DI: manual, Hilt, Koin | حقن الاعتماديات | intermediate | 30 | `android/navigation-compose` | done |
+| C22 | `networking-retrofit-okhttp` | Retrofit + OkHttp | الشبكات مع Retrofit وOkHttp | intermediate | 30 | `android/dependency-injection` | done |
+| C23 | `networking-ktor-serialization` | Ktor client + kotlinx.serialization | Ktor وkotlinx.serialization | intermediate | 30 | `android/networking-retrofit-okhttp` | done |
 | C24 | `debugging-tools` | Debugging tools: Logcat, debugger, Layout Inspector, network inspector | أدوات التصحيح: Logcat والـ debugger وLayout Inspector ومفتش الشبكة | intermediate | 30 | `android/networking-ktor-serialization` | planned |
 | C25 | `images-and-http-cache` | Images and the HTTP cache: Coil + OkHttp cache | الصور وذاكرة HTTP المؤقتة: Coil مع OkHttp | intermediate | 30 | `android/debugging-tools`, `fundamentals/caching-and-offline-first` | planned |
 | C26 | `room` | Room database | قاعدة بيانات Room | intermediate | 30 | `android/images-and-http-cache` | planned |

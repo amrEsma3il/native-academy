@@ -1,0 +1,466 @@
+---
+title: "الـ Modifiers والتخطيط"
+description: "كيف يحدّد Compose الأحجام والمواضع: القيود التي يمرّرها الأب إلى الابن، ولماذا يغيّر ترتيب سلسلة الـ Modifier النتيجة، وRow وColumn وBox بجانب Row وColumn وStack في Flutter، والـ weight بجانب Expanded وFlexible، والتخطيطات المخصصة وقاعدة أن الابن يُقاس مرة واحدة، وstart وend في الاتجاه من اليمين لليسار، وبلاط lnastaqim الرئيسي معادًا بناؤه، بأحجام مقيسة في مختبر حقيقي على محاكي بجانب توأم Flutter شُغّل في widget tests."
+kind: lesson
+goal: "تتوقع الحجم والموضع الذي تنتجه سلسلة Modifier من ترتيبها ومن القيود التي تستقبلها، وتختار بين Row وColumn وBox وweight، وتشرح لماذا يُقاس الابن مرة واحدة فقط وما فائدة الـ intrinsics، وتكتب تخطيطات تنعكس بشكل صحيح مع start وend، وتعيد بناء بلاطة من lnastaqim في Compose."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-state-recomposition]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator at 420 dpi (2.625 px per dp) only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [layout-constraints, styling-chain, linear-layout, overlay-layout, flex-weight, custom-layout, intrinsic-size, layout-direction]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import orderShot from '../../../../assets/lessons/compose-layout-order.png';
+import rtlShot from '../../../../assets/lessons/compose-layout-rtl.png';
+import tileShot from '../../../../assets/lessons/compose-layout-tile.png';
+
+## في جملة واحدة
+
+التخطيط في Compose يعمل كما في Flutter (الأب يمرّر حدودًا إلى الأسفل، والابن يختار حجمًا ويبلّغه إلى الأعلى، والأب يضع الابن في مكانه)، لكنك بدل أن تلفّ الـ widget داخل `Padding` و`SizedBox` و`DecoratedBox` تمرّر خلاله سلسلة `Modifier` واحدة مرتّبة، ولأن كل حلقة في السلسلة تستطيع تغيير الحدود التي تراها الحلقة التي بعدها، فإن الترتيب الذي تكتبه جزء من التخطيط نفسه.
+
+## لماذا وُجد، وتاريخ مختصر
+
+تلخّص وثائق التخطيط في Flutter النظام كله في سطر واحد: "Constraints go down. Sizes go up. Parent sets position."، ثم تقول إن لكل widget حرية واسعة في كيفية تطبيقها. وتصف وثائق Compose الخطوات الثلاث نفسها لكل عقدة (node): قِس الأبناء، ثم قرّر حجمك، ثم ضع الأبناء. وتضيف وثائق Compose أن التخطيط لا يجوز له قياس الابن أكثر من مرة، وستجرّب في الخطوة 6 ما يحدث إن حاولت.
+
+الاختلاف في المفردات التي تكتب بها. لدى Flutter صنف لكل اهتمام (`Padding` و`Align` و`SizedBox` و`ConstrainedBox` و`DecoratedBox` و`Expanded`)، فالصندوق المنسّق عبارة عن عش من الـ wrappers. ولدى Compose مجموعة صغيرة من الحاويات (`Row` و`Column` و`Box`) وقائمة طويلة من دوال `Modifier` تسلسلها على أي composable، وتقول الوثائق إن الـ modifier قائمة مرتّبة وثابتة (immutable) من العناصر، وإن العناصر المضافة أولًا تُطبَّق أولًا. أما نظام الـ Views القديم مع `ViewGroup` وXML فموضوع الدرسين C43 وC44؛ وهنا نذكره فقط بوصفه ما حلّ Compose محلّه.
+
+ما يفاجئ مطوّري Flutter هو الترتيب. في Flutter تختار العش مرة واحدة ويُقرأ من الداخل إلى الخارج؛ وفي Compose الكلمات نفسها بترتيب مختلف تخطيطٌ مختلف، وأحيانًا منطقة لمس مختلفة.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (النص العربي يشرح كلًّا منها عند أول استعمال):
+- **الـ constraints (القيود)**: أربعة حدود (أدنى وأقصى للعرض والارتفاع) يعطيها الأب لابنه. على الابن أن يختار حجمًا داخلها.
+- **القيود الدقيقة (exact أو tight)**: الأدنى يساوي الأقصى على محور ما، فلا خيار للابن عليه. تسمّيها Flutter *tight*.
+- **الـ Modifier**: حلقة واحدة من سلسلة مرتّبة تغيّر طريقة قياس الـ composable أو وضعه أو رسمه أو لمسه.
+- **القياس والوضع (measure, place)**: فعلا التخطيط. القياس يسأل الابن عن حجمه تحت قيود؛ والوضع يعطيه موضعًا.
+- **الحجم الذاتي (intrinsic size)**: ما تودّ الشجرة الفرعية أن تكونه، يُسأل عنه قبل تثبيت القيود الحقيقية.
+
+مختبر هذا الدرس تطبيق Compose تجريبي على محاكي Android 17. كل composable فيه يسجّل حجمه وموضعه بالـ dp عبر دالة مساعدة صغيرة تلفّ `onGloballyPositioned`؛ والأرقام أدناه منسوخة من ذلك السجلّ. عند 420 dpi يساوي الـ dp الواحد 2.625 بكسل، فالمربع 60 dp هو 157.5 بكسل يُقرَّب إلى 158 ويظهر في السجلّ 60.2.
+
+### 1. القيود تنزل والأحجام تصعد
+
+تذكر صفحة القيود في Android ثلاثة أنواع: bounded (أدنى وأقصى) وunbounded (الأقصى لا نهائي) وexact (الأدنى يساوي الأقصى). ولدى `BoxConstraints` في Flutter الأرقام الأربعة نفسها وتسمّي الحالة الأخيرة tight. والنتيجة واحدة في الجهتين: **طلب الابن لحجمه يخسر أمام القيود الواردة الدقيقة.**
+
+توأم Flutter (widget test على سطح عرضه 411) ومختبر Compose جنبًا إلى جنب:
+
+| الحالة | توأم Flutter (وحدات منطقية) | مختبر Compose (dp) |
+|---|---|---|
+| صندوق 50 قيوده الواردة 300 في 200 بالضبط | `SizedBox(50)` داخل `SizedBox(300, 200)` قاس 300 في 200 | `fillMaxSize().size(50.dp)` قاس 300 في 200 |
+| الشيء نفسه بعد تخفيف القيود أولًا | `Center` أعطى 50 في 50 عند (125, 75) من زاوية الأب | `fillMaxSize().wrapContentSize().size(50.dp)` أعطى 50 في 50 عند (125, 75) |
+| ابن يطلب عرض 400 داخل أب عرضه 300 | `OverflowBox(minWidth: 400, maxWidth: 400)` قاس 400 عند x = -50 | `requiredWidth(400.dp)` قاس 400 عند x = -50 |
+| `size` متسلسلة مرتين | لم يُشغَّل | `size(100.dp).size(50.dp)` بقي 100؛ و`size(50.dp).size(100.dp)` بقي 50 |
+
+الصف الأول هو المفاجأة الشهيرة في Flutter (`SizedBox` يتجاهل حجمه) وعند Compose مثلها بتهجئتها الخاصة: هناك `fillMaxSize` هو ما يجعل الأدنى يساوي الأقصى. أما الأب `Box` العادي فلا يفعل هذا بأبنائه: ابن `size(100.dp)` وحده داخل `Box` بقياس 300 في 200 قاس 100 لا 300، فالـ `Box` يسلّم أبناءه قيودًا مرنة (loose). والصف الثاني هو العلاج: لا بد من شيء *يخفّف* الأدنى، وفي Compose هو `wrapContentSize` الذي تصفه الوثائق بأنه يعيد ضبط القيود الدنيا ويضع ابنه في المنتصف. و`requiredWidth` هو الاستثناء المتعمّد: يستبدل القيود الواردة بدل أن يتكيّف معها، فيستطيع الابن أن يكون أعرض مما يسمح به الأب ثم يفيض بالتساوي من الجانبين.
+
+تفصيل من المختبر: تقول الوثائق إن `requiredWidth` يبلّغ للأعلى حجمًا يناسب قيود الأب ويضع محتواه في المنتصف. وضع `Row` أخًا بعرض 20 dp بعد ابن `requiredWidth(400.dp)` داخل أب عرضه 300 dp على بعد 300 dp من حافة الأب اليسرى، أي أن الأب أُبلغ 300، بينما طبعت أداة قياس الحجم على الابن نفسه 400 عند x = -50. لماذا تُظهر الأداة المحتوى لا الحجم المُبلَّغ لم أحقق فيه. <Verify />
+
+### 2. سلسلة الـ Modifier عشٌّ مكتوب بشكل مسطّح
+
+تصوّر الوثائق كل modifier عقدة تلفّ بقية السلسلة وأخيرًا عقدة التخطيط الخاصة بالـ composable. لهذا يهمّ الترتيب: `padding(16.dp)` قبل `background(red)` يحشو الخارج ويرسم ما تبقّى فقط؛ و`background(red)` قبل `padding(16.dp)` يرسم المنطقة المحشوّة أيضًا.
+
+```kotlin title="OrderLab, built and run: same words, two orders (probe logs the size at that point of the chain)"
+Box(Modifier.probe("A.0").padding(16.dp).probe("A.1").background(Red).size(60.dp))
+Box(Modifier.probe("B.0").background(Red).probe("B.1").padding(16.dp).size(60.dp))
+```
+
+السجلّ بالـ dp: `A.0` يساوي 92.2 في 92.2 و`A.1` يساوي 60.2 في 60.2 عند (24, 112)، فخلفية A تغطي المربع 60 فقط وتبقى الـ 16 dp من الحشو فارغة. أما `B.0` و`B.1` فكلاهما 92.2، فلون B يغطي الحشو أيضًا. حجم التخطيط 92.2 في الحالتين؛ والذي تحرّك هو المساحة المرسومة فقط. ويعطي توأم Flutter الجواب نفسه بالتعشيش: `Padding` خارج `SizedBox` مرسوم بـ `DecoratedBox` أعطى خلفية 60 في 60، و`DecoratedBox` خارج `Padding` أعطى 92 في 92.
+
+واللمس يتبع القاعدة نفسها. تقول صفحة الـ modifiers في Android إن `clickable` قبل `padding` يجعل الحشو قابلًا للنقر، وبعده لا.
+
+```kotlin title="ClickLab, built and run on the emulator"
+Box(Modifier.clickable { a++ }.padding(24.dp).background(Gray).size(80.dp))   // A: clickable first
+Box(Modifier.padding(24.dp).clickable { b++ }.background(Gray).size(80.dp))   // B: padding first
+```
+
+أعطى السجلّ منطقة النقر في A بقياس 128 في 128 dp وفي B بقياس 80 في 80 dp (وأبلغت شجرة إمكانية الوصول 336 و210 بكسل). نقرت ثلاث نقاط: داخل حشو A فسجّل `click A -> 1`؛ وداخل حشو B فلم يسجّل شيئًا؛ وداخل B نفسه فسجّل `click B -> 1`. ومكافئه في Flutter ينبغي أن يكون ترتيب `InkWell` و`Padding` في شجرة الـ widgets؛ ولم أشغّل نسخة Flutter هذه. <Verify />
+
+<figure>
+	<img src={orderShot.src} width={orderShot.width} height={orderShot.height} alt="مربعان أحمران: الأول بعنوان padding ثم background ثم size 60 مربع 60 dp تحيط به مساحة فارغة، والثاني بعنوان background ثم padding ثم size 60 مربع أكبر بقياس 92 dp." loading="lazy" />
+	<figcaption>مختبر الترتيب على المحاكي (شريط الحالة مقصوص). ثلاثة modifiers نفسها، وحجم تخطيط 92 dp نفسه، لكن المساحة المرسومة تختلف.</figcaption>
+</figure>
+
+### 3. Row وColumn وBox بجانب مثيلاتها في Flutter
+
+لـ `Row` و`Column` الاسمان نفسهما كما في Flutter. وحيث تملك Flutter `mainAxisAlignment` و`crossAxisAlignment` يملك Compose `Arrangement` للمحور الرئيسي (`horizontalArrangement` في `Row` و`verticalArrangement` في `Column`) و`Alignment` للمحور المتقاطع (`verticalAlignment` في `Row` و`horizontalAlignment` في `Column`)، كما تُظهر صفحة التخطيطات الأساسية. أما `Box` فيكدّس الأبناء فوق بعضهم ويحلّ محلّ `Stack` و`Positioned`: يقول كل ابن `Modifier.align(Alignment.TopEnd)` بدل أن يُلفّ بـ widget. و`Spacer(Modifier.height(6.dp))` هو `SizedBox(height: 6)` في Flutter.
+
+بعض الـ modifiers لا توجد إلا داخل الأب المناسب. تسمّي الوثائق هذا scope safety (أمان النطاق): `weight` لا يعمل إلا في نطاق `Row` أو `Column`، و`matchParentSize` لا يعمل إلا في نطاق `Box`، فالـ modifier الذي لا يفعل شيئًا في المكان الخطأ لا يُترجَم أصلًا. وتبلغ Flutter عن الخطأ نفسه أثناء التشغيل (`Positioned` خارج `Stack` أو `Expanded` خارج flex)، وهو إحساس مختلف عند إعادة الهيكلة. <Verify />
+
+### 4. الـ `weight` هو `Expanded` و`Flexible`
+
+يقسّم `weight` المساحة المتبقية في `Row` أو `Column` بين الأبناء ذوي الأوزان بنسبة أوزانهم، بعد قياس الأبناء بلا وزن. شُغّلت الحالات الأربع نفسها في المختبر وفي توأم Flutter:
+
+| الحالة، في صف عرضه 210 | توأم Flutter | مختبر Compose |
+|---|---|---|
+| وزنان 2 و1 | `Expanded(flex: 2)` و`Expanded` أعطيا 140 و70 | `weight(2f)` و`weight(1f)` أعطيا 139.8 و70.1 |
+| عنصر ثابت 60 ثم وزنان 1 و2 | 50 و100 | 49.9 و99.8 |
+| ابن مرن عرضه 30 وأخ بوزن 1 | `Flexible(fit: FlexFit.loose)` أعطى 30 وأخذ `Expanded` 105 | `weight(1f, fill = false)` أعطى 30.1 وأخذ `weight(1f)` 105.1 |
+| بلا أوزان | 30 و50، حجماهما الذاتيان | 30.1 و49.9 |
+
+الصف الثالث يستحق قراءتين. الابن المرن ذو الوزن يمكن أن يكون أصغر من حصته، لكن الجزء غير المستعمل لا يُمنح لأخيه: أبقى الإطاران 105 للأخ وتركا 75 فارغة. إن أردت المتبقي فاجعل الأخ هو الذي يتمدّد، لا المرن. ومثال الوثائق نفسه للـ weight يعطي صندوقين `weight(2f)` و`weight(1f)` في صف عرضه 210 dp وتقول إنهما يقيسان 140 dp و70 dp، وهو ما أعاده المختبر.
+
+### 5. الـ modifiers الخاصة بالحجم في تمريرة واحدة
+
+يكيّف `size` القيود الواردة مع الحجم الذي تطلبه، وحيث يكون الأدنى الوارد أكبر لا يستطيع النزول تحته؛ وهذا هو السطر الثاني من جدول الخطوة 1. أما `requiredSize` و`requiredWidth` فيستبدلان القيود الواردة. وتضبط `sizeIn` و`widthIn` و`heightIn` حدًّا أدنى وأقصى داخل المدى الوارد، فبالأرقام نفسها بقي `widthIn(100.dp, 400.dp)` داخل الأب 300 dp (300 في 100 في المختبر) بينما فاض `requiredWidth(400.dp)`. وتوأم `requiredWidth` في Flutter هو `OverflowBox` (الخطوة 1)؛ وأقرب widget في Flutter لـ `widthIn` و`heightIn` هو `ConstrainedBox`، ولم أشغّله. <Verify />
+
+### 6. التخطيطات المخصصة، ولماذا يُقاس الابن مرة واحدة
+
+حين لا تكفي `Row` و`Column` و`Box` يغيّر الـ modifier المسمّى `layout` طريقة قياس composable واحد ووضعه، ويقيس composable الـ `Layout` عدة أبناء ويضعهم؛ وتقول الوثائق إن `Row` و`Column` نفسيهما مبنيان بـ `Layout`. النمط واحد دائمًا: قِس كل ابن بقيود، واستدعِ `layout(width, height)` لتبلّغ حجمك، وضع كل ابن داخل الـ lambda الخاص بها.
+
+```kotlin title="MyBasicColumn and a first-baseline modifier, built and run (the pattern from the Android custom layouts page)"
+@Composable
+fun MyBasicColumn(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(modifier = modifier, content = content) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }   // each child measured once
+        var y = 0
+        layout(constraints.maxWidth, placeables.sumOf { it.height }) {
+            placeables.forEach { p -> p.placeRelative(x = 0, y = y); y += p.height }
+        }
+    }
+}
+```
+
+سجّل ثلاثة أبناء ارتفاعاتها 20 و30 و10 dp عند y = 96.0 و116.2 و146.3، وكان ارتفاع العمود نفسه 60.2 dp. وطُلب من الـ modifier المسمّى `firstBaselineToTop(32.dp)` من صفحة الوثائق نفسها ومن `padding(top = 32.dp)` المسافة نفسها 32 dp، فهبط رأسا النصّين على بعد 17.5 dp من بعضهما (y = 194.7 و212.2): الأول يقيس من خط الأساس الأول للنص، والثاني من أعلى النص.
+
+القاعدة التي تشدّد عليها الوثائق: "Compose UI does not permit multi-pass measurement"، أي لا يجوز للتخطيط قياس ابن أكثر من مرة. كسرتها عمدًا باستدعاءين لـ `measure` على ابن واحد، فمات التطبيق بهذا:
+
+```text title="Real crash from the lab (logcat, crash buffer; stack trimmed)"
+java.lang.IllegalStateException: measure() may not be called multiple times on the same Measurable.
+If you want to get the content size of the Measurable before calculating the final constraints,
+please use methods like minIntrinsicWidth()/maxIntrinsicWidth() and
+minIntrinsicHeight()/maxIntrinsicHeight()
+```
+
+الرسالة تسمّي المخرج. تتيح الـ intrinsics للأب أن يسأل ابنه "كم تودّ أن تكون؟" قبل قياسه فعلًا، وتلاحظ الوثائق أن السؤال لا يُحسب قياسًا مرتين. في المختبر كان لـ `Row` فيه فاصل بعرض 1 dp ونصان، قصير وآخر يلتفّ على ستة أسطر، الـ modifier `Modifier.height(IntrinsicSize.Min)`: فصار الفاصل بارتفاع 152.4 dp، أي بطول النص الأطول مع حشوه. وبدونه أخذ الفاصل الـ 300 dp كلها التي يسمح بها أبوه. وفعل توأم Flutter الشيء نفسه بـ `IntrinsicHeight` (162 وحدة منطقية بخط الاختبار، بينما تمدّد الصف نفسه بدونه إلى الـ 300 المعطاة). وتصف وثائق Flutter الـ `IntrinsicHeight` بأنه مكلف نسبيًا لأنه يضيف تمريرة تخطيط تخمينية، وتقول إنه في أسوأ الحالات قد يجعل التخطيط O(N²) في عمق الشجرة؛ وتقول صفحة Compose إن الـ intrinsics لا تقيس الأبناء مرتين، ولم أقِس الكلفة في أي من الجهتين. <Verify />
+
+### 7. start وend لا left وright
+
+`Arrangement.Start` و`Alignment.TopStart` و`Modifier.padding(start = ...)` تتبع اتجاه التخطيط؛ أما `absolutePadding(left = ...)` و`place(x, y)` فلا. اتجاه التخطيط composition local (هو `LocalLayoutDirection`)، وتقول صفحة التخطيطات المخصصة أن تستعمل `placeRelative` ليتبع وضعك الاتجاه، و`place` فقط حين تريده ثابتًا.
+
+شُغّلت التخطيطات الأربعة نفسها ثلاث مرات: من اليسار إلى اليمين، ومفروضًا عليها من اليمين إلى اليسار بـ `CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl)`، ومع لغة تطبيق عربية حقيقية ضُبطت بـ `adb shell cmd locale set-app-locales` (ثم مُسحت بعد ذلك). المواضع بالـ dp من الحافة اليسرى للشاشة:
+
+| العنصر | من اليسار إلى اليمين | من اليمين إلى اليسار (مفروض، ومع اللغة العربية الحقيقية: متطابقان) |
+|---|---|---|
+| أول ابن في `Row` بـ `Arrangement.Start` (عرضه 40) | 8.0 | 363.4 |
+| ابن `Box` بـ `Alignment.TopStart` / `TopEnd` (عرضه 30) | 8.0 / 373.3 | 373.3 / 8.0 |
+| ابن `padding(start = 20.dp)` | 28.2 | 353.1 |
+| ابن `absolutePadding(left = 20.dp)` | 78.5 | 323.0 |
+| `Layout` مخصص: `placeRelative(0, 0)` / `place(60.dp, 0)` | 8.0 / 68.2 | 373.3 / 68.2 |
+
+الابن المحجوز بـ `place` لم يتحرك. وأعطى توأم Flutter النمط نفسه: انتقل `PositionedDirectional(start: 0)` من x = 0 إلى x = 381 في صندوق عرضه 411 وبقي `Positioned(left: 0)` عند 0؛ وانتقل ابن بـ `EdgeInsetsDirectional.only(start: 20)` من x = 20 إلى x = 361 وحشوه الآن على يمينه، وآخر بـ `EdgeInsets.only(left: 20)` من x = 70 إلى x = 331 وحشوه ما زال على يساره. وابن `absolutePadding` في Compose عند 323.0 وعشرون dp منه ما زالت على اليسار (من 303 إلى 323).
+
+<figure>
+	<img src={rtlShot.src} width={rtlShot.width} height={rtlShot.height} alt="شاشة مختبر الاتجاه من اليمين إلى اليسار على المحاكي: أول مربع أحمر في كل صف عند الحافة اليمنى، والمربع الأزرق TopEnd في الشريط الرمادي عند الحافة اليسرى، وفي الصف الأخير يبقى المربع الأزرق المحجوز بـ place() على اليسار بينما يجلس المربع الأحمر placeRelative على اليمين." loading="lazy" />
+	<figcaption>مختبر اليمين لليسار مع ضبط لغة التطبيق على العربية. الصفوف تبدأ من اليمين، ويبقى الصندوق المطلق `place` حيث وُضع.</figcaption>
+</figure>
+
+### 8. بلاطة lnastaqim الرئيسية معادًا بناؤها
+
+بلاطة الشبكة الرئيسية في المستودع `FeatureItem` عبارة عن `Container` بلون بطاقة وزاوية 16 وحدّ وظل حول `Column` في المنتصف: `Container` دائري بأيقونة محشوّة، وفراغ 6 وحدات، و`Text` بسطر واحد. وفي Compose يتحوّل `BoxDecoration` الخاص بالحاوية إلى ثلاثة modifiers عليك الآن أن تختار ترتيبها. والشبكة `GridView.count` بثلاثة أعمدة و`childAspectRatio: 5 / 3.2` و16 وحدة بين الأعمدة.
+
+```kotlin title="FeatureTile, built and run in the lab (a Compose twin of FeatureItem; the icon is a plain square)"
+@Composable
+fun FeatureTile(label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))                               // clip first: the shape for everything after
+            .background(Color(0xFFFFFDF6))
+            .border(1.dp, Color(0xFFD4AF37), RoundedCornerShape(16.dp)),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.clip(CircleShape).background(Color(0xFFF6EDCF)).padding(7.dp)) {
+            Box(Modifier.size(20.dp).background(Color(0xFF82641A)))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    repeat(3) { FeatureTile("...", Modifier.weight(1f).aspectRatio(5f / 3.2f)) }
+}
+```
+
+على المحاكي بعرض 411 dp مع 8 dp حشو شاشة من كل جانب كان الصف بعرض 395.4 dp وكل بلاطة 121.1 في 77.7 dp عند x = 8 و145.1 و282.3. وأعطى توأم Flutter، وهو `GridView.count` حقيقي بمعاملات المستودع داخل صندوق عرضه 395.4، البلاطة 121.1 في 77.5 والبلاطة الثانية عند 137.1، أي ما في المختبر ناقص 8 dp حشو: الشبكة نفسها بفارق بكسل واحد من التقريب. وكان عرض عنوان البلاطة الثالثة 121.1 dp وظهرت فيه علامة الحذف، كما يقصد `maxLines: 1` في المستودع. ما لم أعِد إنتاجه هنا: الظل وألوان الثيم والأيقونات الحقيقية ولواحق تحجيم الشاشة (`.w` و`.h` و`.sp`) التي يضعها المستودع على أحجامه، ولا يحتاجها Compose لأن الـ `dp` يتدرّج أصلًا.
+
+<figure>
+	<img src={tileShot.src} width={tileShot.width} height={tileShot.height} alt="ثلاث بلاطات كريمية مستديرة الزوايا بحد ذهبي في صف واحد على المحاكي؛ في كل منها شارة دائرية بيج بمربع بني وعنوان بسطر واحد، وينتهي عنوان الثالثة بعلامة حذف." loading="lazy" />
+	<figcaption>FeatureTile ثلاث مرات في Row واحد على المحاكي، كل بلاطة weight(1f) وaspectRatio(5 / 3.2).</figcaption>
+</figure>
+
+ملاحظة عن `clip` أولًا: تعرض الوثائق الترتيب المعاكس (`clip` ثم `padding` ثم `size`) فينتج دائرة مقصوصة خطأ، لأن `clip` يعمل على لوحة رسم كل ما قبل الحشو. أما هنا فهو أول عمدًا فيشكّل كل ما بعده؛ ولم أجرّب ترتيبات أخرى للبلاطة، فقارن ترتيبك بالصورة لا بالكود. ويظهر الـ composable المسمّى `Card` في صفحة التخطيطات الأساسية مع elevation، ولم أبنِ واحدًا هنا، فأسطح Material للدرس C15. <Verify />
+
+## شاهده
+
+<Mermaid
+	caption="خطوة تخطيط واحدة لعقدة واحدة: تصل القيود من الأب، وكل modifier قد يغيّرها، وتقيس العقدة أبناءها بما تبقّى، وتختار حجمًا داخل الحدود، ويضعها الأب. القيود الدقيقة لا تترك للابن خيارًا."
+	chart={`flowchart LR
+    P[Parent gives constraints] --> M1[Modifier 1: may change them]
+    M1 --> M2[Modifier 2: may change them]
+    M2 --> N[Node measures its children]
+    N --> S[Node picks a size inside the bounds]
+    S --> R[Size reported up]
+    R --> PL[Parent places the node]`}
+/>
+
+<Mermaid
+	caption="أين تضع Flutter وCompose القرارات نفسها. تعشّش Flutter widget لفّ لكل قرار؛ ويسردها Compose في سلسلة واحدة ترتيبها هو العشّ. منطقة اللمس والمساحة المرسومة تتبعان الترتيب في الاثنين."
+	chart={`flowchart TB
+    subgraph Flutter
+      F1[InkWell] --> F2[Padding 24] --> F3[DecoratedBox] --> F4[SizedBox 80]
+    end
+    subgraph Compose
+      C1[Modifier] --> C2[clickable] --> C3[padding 24] --> C4[background] --> C5[size 80]
+    end`}
+/>
+
+لقطات الشاشة الثلاث أعلاه (الترتيب واليمين لليسار والبلاطة) التقاطات حقيقية من المحاكي.
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['layout-constraints', 'styling-chain', 'linear-layout', 'overlay-layout', 'flex-weight', 'custom-layout', 'intrinsic-size', 'layout-direction']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: only avoid_print infos; run in widget tests): the Dart twins"
+// constraints: tight parent beats the child's own size; Center loosens it
+SizedBox(width: 300, height: 200, child: SizedBox(width: 50, height: 50))                   // 300 x 200
+SizedBox(width: 300, height: 200, child: Center(child: SizedBox(width: 50, height: 50)))     // 50 x 50
+// flex: free space shared by flex factors
+Row(children: [Expanded(flex: 2, child: a), Expanded(child: b)])                              // 140 and 70 of 210
+Row(children: [Flexible(fit: FlexFit.loose, child: thirty), Expanded(child: c)])              // 30 and 105
+// direction-aware versus absolute
+PositionedDirectional(top: 0, start: 0, child: box)                                           // mirrors in RTL
+Padding(padding: const EdgeInsetsDirectional.only(start: 20), child: box)
+```
+
+التعشيش هو الترتيب. والانعكاس اختياري لكل widget: النسخ `Directional` تنعكس والنسخ العادية `left` و`right` لا تنعكس، ولهذا يستعمل هذا المستودع النسخ الاتجاهية أكثر بكثير (انظر اللقطة أدناه).
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the same ideas as one chain"
+Box(Modifier.fillMaxSize().wrapContentSize().size(50.dp))      // centred 50, not forced to the parent's size
+Row(Modifier.width(210.dp)) {
+    Box(Modifier.weight(2f)); Box(Modifier.weight(1f))         // 140 and 70
+}
+Box(Modifier.align(Alignment.TopStart).size(30.dp))            // mirrors in RTL
+Modifier.padding(start = 20.dp)                                // mirrors; absolutePadding(left = ...) does not
+```
+
+سلسلة واحدة تُقرأ من اليسار إلى اليمين، وكل حلقة تكيّف القيود التي تراها التالية. استعمل `start` و`end` افتراضيًا، و`weight` للمساحة المشتركة، و`widthIn` لـ "على الأكثر"، و`Layout` فقط حين لا يناسب شيء من ذلك، واحتفظ بـ `IntrinsicSize` للحالات التي يحتاج فيها أخ إلى قياس أولًا.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+Color.clear.frame(width: 60, height: 60).padding(16).background(Color.red)    // paint covers the padding
+HStack(spacing: 0) {
+    Text("Shrinks first").layoutPriority(0)
+    Text("Shrinks later").layoutPriority(1)
+    Spacer()                                                                  // takes the leftover
+}
+ZStack(alignment: .topLeading) { /* ... */ }                                  // leading, not left
+struct BasicColumn: Layout { /* sizeThatFits and placeSubviews */ }           // iOS 16
+```
+
+تقول صفحة padding عند Apple إن ترتيب تطبيق الـ modifiers يهمّ (مثالها يحشو قبل إضافة الحدّ ليحيط الحدّ بالحشو). و`layoutPriority` يحدد أي أخ ينكمش أولًا ويحلّ محلّ معاملات flex؛ ولا يوجد `weight`. و`Layout` هو مقابل `Layout` في Compose. لم أشغّل هذا الملف، فلم أتحقق كيف يحدّد SwiftUI أحجام القطع على الشاشة، ولا هل يجوز لـ `Layout` قياس subview أكثر من مرة بمقترحات مختلفة، ولا ما تقيسه بلاطة `aspectRatio(5 / 3.2)`. <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="الـ size() طلب لا أمر">
+داخل قيود دقيقة يُتجاهل `size(50.dp)`: قاس `fillMaxSize().size(50.dp)` في المختبر 300 في 200، تمامًا كـ `SizedBox(50)` في Flutter داخل أب tight. خفّف القيود أولًا بـ `wrapContentSize()`، أو اطلب `requiredSize` وأنت تعلم أنه قد يفيض خارج الأب.
+</Callout>
+
+<Callout type="pitfall" title="ترتيب السلسلة يحرّك منطقة اللمس">
+جعل `clickable` قبل `padding` هدف لمس 128 dp في المختبر؛ وبعده 80 dp، ولم يفعل النقر في الحشو شيئًا. ضع `clickable` أولًا لهدف سخيّ، وراجع الحد الأدنى 48 dp من الدرس A17 على الأزرار الصغيرة.
+</Callout>
+
+<Callout type="pitfall" title="قياس الابن مرتين يُسقط التطبيق">
+تخطيط مخصص يستدعي `measure` مرتين على ابن واحد يرمي `IllegalStateException` أثناء التشغيل (مقتبس أعلاه). اسأل بالـ intrinsics بدلًا من ذلك، كما يقترح نص الاستثناء نفسه.
+</Callout>
+
+<Callout type="gotcha" title="الـ weight المرن لا يتنازل عن متبقّيه">
+`weight(1f, fill = false)` و`Flexible` في Flutter كلاهما يترك المساحة غير المستعملة فارغة بدل تمريرها إلى أخ: في التشغيلين احتفظ الأخ بـ 105 من 210 وبقيت 75 دون استعمال. مدّد الأخ الذي تريده أن ينمو.
+</Callout>
+
+<Callout type="tip" title="اعكس افتراضيًا: start وend">
+في هذا المستودع يظهر `EdgeInsetsDirectional` في 64 سطرًا و`EdgeInsets.only(left:` أو `right:` في 8. حافظ على العادة: `padding(start =)` و`Alignment.TopStart` و`placeRelative`. واستعمل `absolutePadding` و`place` للشيء النادر الذي يجب ألا ينعكس، مثل شريط تقدّم يمتلئ دائمًا من اليسار إلى اليمين.
+</Callout>
+
+<Callout type="verify" title="غير متحقَّق منه في هذا الدرس">
+لماذا أبلغت أداة قياس الحجم عندي المحتوى (400) لا الحجم المُبلَّغ (300) لابن `requiredWidth`؛ وكلفة الـ intrinsics في الجهتين؛ ومقابل التخطيطات المخصصة في Flutter (`RenderBox` و`CustomMultiChildLayout`) أبعد من اسميهما؛ و`Card` و`Surface` وارتفاع Material؛ وتحديد SwiftUI للأحجام على الشاشة والقياس المتكرر داخل `Layout`؛ والسلوك على إصدارات Compose أو Flutter أو Android غير المذكورة في `appliesTo`؛ وخطوط غير الخط الافتراضي للمحاكي وخط اختبار Flutter. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['layout_widget_usage', 'widget_tree_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. عدّ العادات بنفسك (`grep -rF 'SizedBox(' lib | wc -l` ثم `Expanded(` و`EdgeInsetsDirectional` و`EdgeInsets.only(left`) وافتح `feature_item.dart` و`features_grid_view.dart`. وللتوائم، في مجلد تجريبي خارج المستودع شغّل `flutter create --empty --platforms=android c11flutter`، واكتب widget tests تعرض الحالات أعلاه على سطح عرضه 411 (`tester.view.physicalSize = const Size(411, 1400)` و`devicePixelRatio = 1`) واطبع `tester.getSize` و`tester.getTopLeft` لكل صندوق له key.
+
+**Android**: استعمل مشروع Compose التجريبي (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف أداة القياس: `Modifier.onGloballyPositioned { c -> Log.i("LayoutLab", "name size=${c.size} pos=${c.positionInRoot()}") }` مع قسمة البكسلات على `LocalDensity.current.density`.
+2. أضف الـ composables أعلاه إلى `MainActivity` تختار واحدًا بـ intent extra (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp order`). ابنِ بـ `gradle :app:assembleDebug`.
+3. ثبّت بـ `adb -s emulator-5554 install -r`، ونفّذ `adb -s emulator-5554 logcat -c`، وابدأ تجربة واحدة، وانتظر أول سطر في السجلّ (قد يحتاج محاكٍ بارد إلى عشر ثوانٍ)، واقرأ `adb -s emulator-5554 logcat -d -s LayoutLab:I`. ولاختبار النقر اقرأ حدود الهدف من `uiautomator dump` ثم `adb shell input tap x y` داخلها وخارجها.
+4. لليمين إلى اليسار أضف `CompositionLocalProvider` أعلاه، أو اضبط لغة التطبيق (`adb shell cmd locale set-app-locales <pkg> --user 0 --locales ar`؛ ويحتاج الـ manifest إلى `android:supportsRtl="true"`)، وشغّل ثانية، ثم امسحها بـ `--locales ""` واقرأها للتأكد.
+5. وللانهيار شغّل التخطيط ذا الاستدعاءين لـ `measure` واقرأ `adb logcat -d -b crash`.
+6. أزل حزمة المختبر، وتأكد أن `adb shell pm list packages <pkg>` فارغ، وأطفئ المحاكي وتأكد أنه لا توجد عملية `qemu`. واستعمل `-s emulator-5554` في كل أمر كي لا يُلمس هاتف حقيقي أبدًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم SwiftUI وقل أي modifier يحدد هل تغطي الخلفية الحشو.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="توقّع الأحجام">
+`Box` عادي بقياس 300 dp في 200 dp بالضبط يحمل ابنًا واحدًا. دون تشغيل أي شيء، أعطِ حجم الابن في كل حالة: (a) `Modifier.size(50.dp)`؛ (b) `Modifier.fillMaxSize().size(50.dp)`؛ (c) `Modifier.fillMaxSize().wrapContentSize().size(50.dp)`؛ (d) `Modifier.requiredWidth(400.dp).height(100.dp)`. ثم سمِّ widget في Flutter يتصرف كالحالة (b) والذي يخفّفها فيعطي (c).
+
+<Criteria>
+- (a) هو 50 في 50: الـ `Box` يعطي أبناءه قيودًا مرنة، فيُحترم طلب الحجم.
+- (b) هو 300 في 200، لأن `fillMaxSize` يجعل الأدنى يساوي الأقصى و`size` لا يستطيع النزول تحته.
+- (c) هو 50 في 50 في المنتصف (عند 125, 75 من زاوية الصندوق)، لأن `wrapContentSize` يعيد ضبط الأدنى.
+- (d) هو 400 في 100 ويفيض 50 dp من كل جانب، لأن `requiredWidth` يستبدل قيود العرض الواردة.
+- سمّيت `SizedBox` داخل أب tight للحالة (b)، و`Center` أو `Align` للحالة (c)، وقلت هل شغّلت شيئًا أم قرأت مختبر الدرس.
+</Criteria>
+
+<Hint>اسأل أولًا هل الأدنى يساوي الأقصى على كل محور عند هذه النقطة من السلسلة.</Hint>
+
+<Solution>
+(a) 50 في 50؛ (b) 300 في 200؛ (c) 50 في 50 عند (125, 75)؛ (d) 400 في 100 تبدأ من x = -50، كما سجّل المختبر (والحالة a مستنتجة من ابن `size(100.dp)` في المختبر الذي قاس 100 في `Box` من النوع نفسه). في Flutter يعطي `SizedBox` داخل `SizedBox(300, 200)` الحالة (b)؛ ويعطي `Center` حوله الحالة (c).
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج الترتيب ومنطقة النقر">
+في مشروعك التجريبي أعد إنتاج نتيجتين على محاكٍ: (1) padding قبل background وbackground قبل padding يعطيان مساحتين مرسومتين مختلفتين وحجم تخطيط واحدًا، و(2) `clickable` قبل `padding` يجعل الحشو قابلًا للنقر وبعده لا. سجّل إصدار Android والكثافة، وأعد كل ما غيّرته إلى حاله.
+
+<Criteria>
+- يُظهر سجلّ أداة القياس عندك الحجم الخارجي نفسه للترتيبين (92 dp لصندوق 60 dp بحشو 16 dp) وحجمًا مختلفًا عند الخلفية.
+- قرأت حدود العنصر القابل للنقر من `uiautomator dump` ونقرت داخلها وخارجها وسجّلت أيها حُسب.
+- ذكرت كثافة المحاكي، فيمكن التحقق من أرقام الـ dp عندك.
+- أزلت حزمة المختبر، وأطفأت المحاكي، وتأكدت أنه لا توجد عملية `qemu`.
+</Criteria>
+
+<Hint>إن بدا أن نقرة ضاعت، فالتطبيق كان ما زال يبدأ: انتظر أول سطر من أداة القياس.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37 عند 420 dpi: `A.0` يساوي 92.2 و`A.1` يساوي 60.2؛ و`B.0` و`B.1` يساويان 92.2. مناطق النقر 128 في 128 (الحشو بعد) و80 في 80 (الحشو قبل)؛ والنقر في الحشو الأول يسجّل `click A -> 1` والنقر في الحشو الثاني لا يسجّل شيئًا. كثافة مختلفة تغيّر الكسور العشرية لا النمط؛ قل أيها استعملت.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="أعد بناء بلاطة من lnastaqim وقِسها مرتين">
+اختر widget صغيرًا من مستودع Flutter (اقرأه فقط)، مثل بلاطة رئيسية أخرى أو صف في قائمة. اكتب على الورق نسخته في Compose: أي composables، وأي modifiers بأي ترتيب، وأين يحلّ `weight` أو `aspectRatio` محل widget في Flutter، وأين ستستعمل `start` و`end`. ثم قل كيف ستتحقق من الأحجام مقابل Flutter: أي أرقام، وعند أي عرض.
+
+<Criteria>
+- سردت سلسلة الـ modifiers بترتيب تستطيع الدفاع عنه (الشكل clip قبل background وborder؛ وclickable قبل padding إن كان الحشو يجب أن يكون قابلًا للنقر).
+- استبدلت كل wrapper في Flutter (`Padding` و`SizedBox` و`Expanded` و`Align`) بـ modifier أو معامل وسمّيته.
+- استعملت `start` و`end` (أو `placeRelative`) حيث استعمل كود Flutter widget اتجاهيًا، وقلت ماذا ستفعل بأي `left` أو `right` عادي.
+- سمّيت العرض والكثافة اللذين ستقارن عندهما، ولاحظت أن لاحقتَي `.w` و`.h` في Flutter ليس لهما توأم في Compose لأن `dp` يتدرّج.
+- قلت ما لم تتحقق منه.
+</Criteria>
+
+<Hint>ابدأ من ترتيب التعشيش في widget الخاص بـ Flutter واقرأه من الخارج إلى الداخل؛ هذه هي السلسلة من اليسار إلى اليمين.</Hint>
+
+<Solution>
+لا يوجد جواب واحد. رسم سليم لبلاطة مثل `FeatureItem`: `Column(Modifier.clip(shape).background(color).border(1.dp, outline, shape), Arrangement.Center, Alignment.CenterHorizontally)` و`Box(Modifier.clip(CircleShape).background(c).padding(7.dp))` داخلي و`Spacer(Modifier.height(6.dp))` و`Text` بسطر واحد؛ وفي الصف `Modifier.weight(1f).aspectRatio(5f / 3.2f)`؛ وقارن 121.1 في 77.5 أو 77.7 عند صف عرضه 395.4 dp. وسجّل الظل وألوان الثيم وعرض النص بوصفها غير متحقق منها.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="ابن بـ Modifier.fillMaxSize().size(50.dp) داخل Box بقياس 300 في 200 dp. ما حجمه؟"
+	options={['50 في 50', '300 في 200', '150 في 100', 'ينهار']}
+	answer={1}
+	explain="يجعل fillMaxSize الأدنى يساوي الأقصى، ولا يستطيع size النزول تحت أدنى دقيق؛ ويتصرف SizedBox في Flutter بالطريقة نفسها داخل أب tight."
+/>
+<Question
+	id="q2"
+	prompt="في المختبر، بِمَ اختلف Modifier.padding(16.dp).background(Red).size(60.dp) عن Modifier.background(Red).padding(16.dp).size(60.dp)؟"
+	options={['في حجم التخطيط: 60 مقابل 92', 'في المساحة المرسومة: 60 مقابل 92، مع حجم تخطيط 92 نفسه', 'في لا شيء', 'في سرعة الرسم فقط']}
+	answer={1}
+	explain="قاس الاثنان 92.2 dp؛ وغطّت الخلفية الـ 60 الداخلية في الترتيب الأول والـ 92 المحشوّة في الثاني."
+/>
+<Question
+	id="q3"
+	prompt="أي ترتيب يجعل الحشو قابلًا للنقر؟"
+	options={['padding ثم clickable', 'clickable ثم padding', 'كلاهما', 'لا أحد منهما']}
+	answer={1}
+	explain="تتفق صفحة modifiers في Android والمختبر: clickable قبل padding يغطي الحشو؛ وسجّل المختبر منطقة 128 dp مقابل 80 dp."
+/>
+<Question
+	id="q4"
+	prompt="في Row عرضه 210، ابن عرضه 30 بـ weight(1f, fill = false) بجانب أخ بـ weight(1f): كم عرض الأخ؟"
+	options={['180', '105', '30', '210']}
+	answer={1}
+	explain="المرن لا يمنح الأخ الـ 75 غير المستعملة: أعطى المختبر 105.1 وأعطى توأم Flexible في Flutter 105."
+/>
+<Question
+	id="q5"
+	prompt="ماذا حدث حين استدعى Layout مخصص measure مرتين على الابن نفسه؟"
+	options={['أعاد الاستدعاء الثاني حجمًا مخزّنًا', 'IllegalStateException أثناء التشغيل يسمّي الـ intrinsics بديلًا', 'استعمل الحجم الثاني بصمت', 'فشل البناء']}
+	answer={1}
+	explain="أظهر crash buffer في المختبر IllegalStateException: measure() may not be called multiple times on the same Measurable."
+/>
+<Question
+	id="q6"
+	prompt="في الاتجاه من اليمين لليسار، أيّ مما يلي لم ينتقل إلى الجهة الأخرى؟"
+	options={['Arrangement.Start في Row', 'Alignment.TopStart في Box', 'ابن موضوع بـ place(60.dp, 0)', 'padding(start = 20.dp)']}
+	answer={2}
+	explain="place لا يتغير باتجاه التخطيط، بينما يتغير placeRelative وStart وstart؛ وبقي الابن المحجوز بـ place عند 68.2 dp في المختبر."
+/>
+<Question
+	id="q7"
+	prompt="لماذا احتاج الـ Row ذو الفاصل إلى Modifier.height(IntrinsicSize.Min)؟"
+	options={['ليصبح أسرع', 'ليأخذ الفاصل ارتفاع أطول أخ بدل كل الارتفاع الذي يسمح به الأب', 'ليلتفّ النص', 'ليسمح بتمريرة قياس ثانية']}
+	answer={1}
+	explain="معه كان الفاصل 152.4 dp أي بطول النص الأطول؛ وبدونه أخذ الـ 300 dp كلها."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Constraints and modifier order (Android)](https://developer.android.com/develop/ui/compose/layouts/constraints-modifiers)
+- [Compose modifiers (Android)](https://developer.android.com/develop/ui/compose/modifiers)
+- [Basic layouts in Compose (Android)](https://developer.android.com/develop/ui/compose/layouts/basics)
+- [Custom layouts (Android)](https://developer.android.com/develop/ui/compose/layouts/custom)
+- [Intrinsic measurements in Compose layouts (Android)](https://developer.android.com/develop/ui/compose/layouts/intrinsic-measurements)
+- [Understanding constraints (Flutter)](https://docs.flutter.dev/ui/layout/constraints)
+- [BoxConstraints (Flutter)](https://api.flutter.dev/flutter/rendering/BoxConstraints-class.html)
+- [Expanded (Flutter)](https://api.flutter.dev/flutter/widgets/Expanded-class.html)
+- [Flexible (Flutter)](https://api.flutter.dev/flutter/widgets/Flexible-class.html)
+- [IntrinsicHeight (Flutter)](https://api.flutter.dev/flutter/widgets/IntrinsicHeight-class.html)
+- [EdgeInsetsDirectional (Flutter)](https://api.flutter.dev/flutter/painting/EdgeInsetsDirectional-class.html)
+- [padding(_:_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/padding(_:_:))
+- [layoutPriority(_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/layoutpriority(_:))
+- [Layout (Apple)](https://developer.apple.com/documentation/swiftui/layout)
+- [layoutDirection (Apple)](https://developer.apple.com/documentation/swiftui/environmentvalues/layoutdirection)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، أي مرحلة الهيكل، كل شاشة شجرة من `Row` و`Column` و`Box` عليها سلاسل modifiers. قرّر عادتين من اليوم الأول: اكتب الـ modifiers بالترتيب الذي تقرؤه من الخارج إلى الداخل (الشكل، ثم background، ثم border، ثم padding، ثم size، مع `clickable` أولًا حين يجب أن يكون الحشو قابلًا للنقر)، واكتب `start` و`end` في كل مكان ليتبع العربي الاتجاه تلقائيًا. وسيضع الدرس C13 هذه التخطيطات داخل القوائم الكسولة، وتقرّر أصناف حجم النافذة في C12 أي تخطيط تختار.
+</FeedsInto>

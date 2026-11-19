@@ -1,0 +1,542 @@
+---
+title: "Compose mental model (vs widgets)"
+description: "What a @Composable function is and is not, how Compose remembers what your functions emitted (the Composition, call sites and keys), how it gets onto an Android screen, and why it is a library with its own compiler plugin and versions, shown with a real lab (logs, javap, the compiler report and the view hierarchy on an emulator) next to a Flutter twin and a SwiftUI twin of lnastaqim's FeatureItem."
+kind: lesson
+goal: "Say what a composable function does instead of returning widgets, predict from a log which composables run again after a state change and why, explain how Compose identifies a call across runs (call site, order, key) compared with Flutter's Element and Key, and describe how Compose is hosted on an Android screen and versioned."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/activity-lifecycle]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twin was analyzed and run in a widget test with Flutter 3.44.9 in a scratch project; the repo's feature_item.dart was read only)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only. A newer BOM exists and needs a newer Android Gradle plugin (see step 6); Android Studio previews were not run"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [declarative-ui-unit, composition, compose-compiler-plugin, compose-view-interop, bom-platform, ui-toolkit]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+A composable function is a stage direction ("a title here, a button below it") that the framework reads out again whenever the facts change, while the stage hands keep the set standing and move only what differs; it does not build the set and hand it back, which is what a Flutter `build` does.
+
+## Why it exists, and a short history
+
+Android's older UI toolkit, Views, is imperative. You create view objects (usually by inflating XML), then keep them correct by hand: the Compose documentation describes walking the tree with `findViewById()` and calling `button.setText(String)` or `container.addChild(View)`. Its own verdict is that this raises the chance of errors: if one value is shown in several places you may forget to update one, and two updates can conflict.
+
+Compose is Android's answer, and the documentation says the industry "started shifting to a declarative UI model" where you conceptually regenerate the whole screen and apply only the necessary changes. Flutter made the same bet earlier for the same reason (Flutter's architecture page: widgets are "immutable classes" that configure a tree of objects, and the framework does the updating). The first stable Compose release was **1.0.0 on July 28, 2021**, according to the Compose UI release notes. Everything older on Android (Views, Fragments, `RecyclerView`) still works and is covered later as "legacy" lessons, because you will meet it in libraries and old code.
+
+Two facts make Compose different from the Android classes you met in lessons C6 to C8:
+
+- **It is a library, not part of the OS.** An `Activity` is in the platform. Compose is a set of androidx libraries you add to your app, so its version is yours to choose and you ship it inside your APK.
+- **It needs a compiler plugin.** A `@Composable` function is not ordinary Kotlin. Since Kotlin 2.0 the Compose compiler is "managed alongside the Kotlin compiler and uses the same version", applied by a Gradle plugin.
+
+<Callout type="verify" title="One date, nothing else">
+The 2021 date comes from the Compose UI release page, opened for this lesson. No page I opened dates "Kotlin 2.0 moved the compiler into the Kotlin repository" beyond the quoted sentence, so no other date is claimed. <Verify />
+</Callout>
+
+## Step by step
+
+Terms first (Arabic lesson text glosses each on first use):
+- **Composable**: a Kotlin function marked `@Composable` that describes a piece of UI by calling other composables.
+- **Emit**: what a composable does with the UI it describes. It adds it to the Composition; it does not `return` it.
+- **Composition**: the record Compose keeps of which composables you called, with what inputs, at which place.
+- **Call site**: the source location where a composable is called. The docs say the compiler treats each call site as distinct.
+- **Recomposition**: running composables again when inputs change. This lesson only teases it; lesson C10 covers state and recomposition in full.
+
+### 1. A composable emits UI; it does not return it
+
+The Android page "Thinking in Compose" lists the properties of a composable: it carries `@Composable`, it takes data as parameters, it displays UI by calling other composables, and it has "no return value", "because they describe the target screen state instead of constructing UI widgets". It also says the function should be "fast, idempotent, and free of side-effects".
+
+The lab (a scratch project built like the ones in lessons C5 to C8, never your repo) has a `Title` composable. The Kotlin you write is `fun Title(text: String)`. The compiler plugin changes it. This is real `javap` output on the compiled class:
+
+```text title="Real output: javap -p on the compiled lab class (Kotlin 2.3.20 with the Compose plugin)"
+public static final void Screen(androidx.compose.runtime.Composer, int);
+public static final void Title(java.lang.String, androidx.compose.runtime.Composer, int);
+public static final void FeatureItem(dev.example.composelab.FeatureModel, androidx.compose.ui.Modifier, androidx.compose.runtime.Composer, int, int);
+```
+
+Each composable now takes two hidden extras, a `Composer` and an `int`, and returns `void`. Inside, `javap -c` shows calls to `Composer.startRestartGroup`, `skipToGroupEnd`, `endRestartGroup` and `ScopeUpdateScope.updateScope`. Those are the hooks that let the runtime record the call and, later, skip it or run it again. I read the names only; what each does is my reading of the API, not something I traced. <Verify />
+
+Compare with Flutter. `Widget build(BuildContext)` returns a `Widget`, a small immutable object, and the framework diffs it against the old one. A composable returns nothing: the "return" is the side channel to the `Composer`. That is why you never see `child:` or `children:` lists in Compose: nesting is just a lambda that calls more composables.
+
+### 2. The Composition remembers; call sites and keys give identity
+
+Where does the old UI live between runs? In Flutter it lives in the **Element** tree: the architecture page says one element exists "for every widget" and each is "a specific instance of a widget in a given location". Flutter's `Key` page adds the matching rule: with no key, Flutter matches widgets "based on their `Widget.runtimeType` and position in the tree".
+
+In Compose the lifecycle page says a **Composition** is "a tree-structure of the composables that describe your UI", produced by running composables for the first time and updated only by recomposition. The identity rule is the call site: "the instance of a composable in Composition is identified by its call site". If the same call site runs several times (a loop), "the execution order is used in addition". And to follow data instead of position you wrap the call in `key(...)`, the Compose counterpart of a `ValueKey`:
+
+```kotlin title="Compiled in the lab (compileDebugKotlin, exit 0; not run): identity by position versus by key"
+data class Reciter(val id: Int, val name: String)
+
+@Composable
+fun ReciterListByPosition(reciters: List<Reciter>) {
+    Column { for (r in reciters) { ReciterRow(r) } }            // identity: call site + loop position
+}
+
+@Composable
+fun ReciterListByKey(reciters: List<Reciter>) {
+    Column { for (r in reciters) { key(r.id) { ReciterRow(r) } } }  // identity follows the reciter
+}
+```
+
+The docs warn what happens without keys: adding an item at the top or middle makes every row whose input changed position recompose, and effects inside restart. That is the same trap as an unkeyed `StatefulWidget` list in Flutter.
+
+Where is the Composition stored? The runtime library has a class `androidx.compose.runtime.SlotTable`. I opened the runtime `.aar` from the lab's Gradle cache and ran `javap -p` on it: it has private fields `int[] groups` and `Object[] slots` (and the `Composer` interface has `startRestartGroup`). So a **slot table** is a real thing in the runtime. Beyond the field names, how it is laid out and read is my reading: none of the documentation pages I opened describes the slot table. <Verify />
+
+Compose also builds a second tree for layout and drawing, made of `LayoutNode`s (the class exists in `androidx.compose.ui.node`, which I confirmed in the `ui` library). So the mapping is: Flutter has Widget, Element and RenderObject trees; Compose has the function calls (transient), the Composition in the slot table, and the `LayoutNode` tree. I did not trace how the second is built from the first. <Verify />
+
+### 3. A real log: what ran, and what did not
+
+The lab's `Screen` calls `Title("Compose lab")`, then a `Button` whose label reads a counter, then a Compose twin of `FeatureItem`. Every composable logs under one tag (the `Title` and button label use `SideEffect`; `Screen` logs in its body only so we can watch it; see step 4 for why that is for observation only). Cold start on the Android 17 emulator:
+
+```text title="Real output: adb logcat, cold start"
+onCreate: calling setContent
+Screen composed
+Title composed with "Compose lab"
+Button label composed, taps=0
+```
+
+Then I tapped the button three times:
+
+```text title="Real output: three taps"
+Button label composed, taps=1
+Button label composed, taps=2
+Button label composed, taps=3
+```
+
+Only the button's label ran again. `Screen` and `Title` did not. The counter is read inside the label's lambda, so that lambda is the smallest piece that depends on it. Compare the Flutter twin, a `StatefulWidget` that calls `setState`, run in a widget test with Flutter 3.44.9:
+
+```text title="Real output: flutter test (Dart twin; one tap)"
+Screen built
+Title built with "Compose lab"
+Screen built
+```
+
+After the tap, the whole `build` of `Screen` ran again. The `Title` did not: it is a `const Title(...)`, and Flutter skips a child whose widget instance is identical. So both frameworks skip work, by different rules: Flutter by the identity of an immutable widget object, Compose by tracking which state each function read and by comparing parameters. The compiler report confirms the second part: every composable in the lab is listed as `restartable skippable`, with `stable` parameters:
+
+```text title="Real output: the Compose compiler report (composeCompiler reportsDestination)"
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun dev.example.composelab.Title(
+  stable text: String
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun dev.example.composelab.FeatureItem(
+  stable model: FeatureModel
+  stable modifier: Modifier? = @static <expression>
+)
+```
+
+This is only a taste. When a composable is skippable, when a parameter is "stable", and how to keep a list parameter from defeating skipping all belong to lesson C10. <Verify />
+
+### 4. Why composables must be idempotent and side-effect free
+
+The docs list the dangerous side effects: writing to a property of a shared object, updating an observable in a `ViewModel`, updating shared preferences. The reasons given are that a composable "might be re-executed as often as every frame", that recomposition is "optimistic" and "may be canceled" (a cancelled run's UI is discarded, but its side effects already happened), that composables may run in any order, and that they "could" run in parallel (the page says they cannot today but you should write as if they will). The rule: do such work in a callback like `onClick`, or in a coroutine outside composition, and pass the result in as a parameter.
+
+An honest note on my own lab: the `Log.i` call in `Screen`'s body is itself a side effect. I used it so you could watch composition happen; in real code, put logging in a `SideEffect` (as the lab does for `Title`) or leave it out. This matches a habit you already have: in Flutter you also keep `build` free of work like opening files or starting timers, because the framework may call it at any frame.
+
+### 5. Getting Compose onto an Android screen
+
+Compose still has to live inside something the system knows: an `Activity` from lesson C8. In the lab, `MainActivity` extends `ComponentActivity` and calls `setContent { ... }` in `onCreate`. The docs show the same shape. `setContent` comes from the `androidx.activity:activity-compose` library.
+
+What does the screen hold afterwards? I ran `dumpsys activity <package>` on the emulator and read the View hierarchy:
+
+```text title="Real output: the lab's View hierarchy with setContent (class names only)"
+DecorView[MainActivity]
+  LinearLayout
+    ViewStub
+    FrameLayout
+      androidx.compose.ui.platform.ComposeView
+        androidx.compose.ui.platform.AndroidComposeView
+          View
+```
+
+One `ComposeView`, one `AndroidComposeView` and nothing else: the `Column`, `Button` and `Text` are not Views. (uiautomator, which reads accessibility information, did list `TextView` and `Button` classes for them; that is the semantics tree, not real Views. Why it chooses those class names is my reading.) <Verify /> So the composables have no View of their own; the one `AndroidComposeView` is the thing the system sees.
+
+The other way in is a `ComposeView` you add yourself to an existing View screen. The second activity of the lab did that: a `LinearLayout` with a `TextView` and a `ComposeView`:
+
+```text title="Real output: classic Views hosting one ComposeView (class names only, package names of android.widget shortened)"
+DecorView[ComposeViewActivity]
+  LinearLayout
+    ViewStub
+    FrameLayout
+      androidx.appcompat.widget.FitWindowsLinearLayout
+        androidx.appcompat.widget.ViewStubCompat
+        androidx.appcompat.widget.ContentFrameLayout
+          LinearLayout
+            TextView
+            androidx.compose.ui.platform.ComposeView
+              androidx.compose.ui.platform.AndroidComposeView
+                View
+```
+
+That is how an old app adopts Compose one screen or one widget at a time. The docs page also says the default `ViewCompositionStrategy` disposes the composition when the `ComposeView` detaches from the window, unless it sits in a pooling container such as a `RecyclerView`.
+
+Lesson C8 still applies. I switched the emulator to dark mode with the lab running and logged again:
+
+```text title="Real output: dark mode on the default MainActivity"
+onCreate: calling setContent
+Screen composed
+Title composed with "Compose lab"
+Button label composed, taps=0
+```
+
+The Activity was recreated (C8), so `setContent` ran in a new instance and everything composed again from zero: the counter is back to `0`. `remember` keeps a value across recompositions, not across the Activity being thrown away. Surviving that is `rememberSaveable`, the saved-state tool from C8, covered with state in C10. I restored dark mode to `no` straight afterwards.
+
+### 6. Compose is a library: BOM and the compiler plugin
+
+Because it ships with your app, Compose needs dependency management, which is lesson C4's topic. The docs recommend a **Bill of Materials (BOM)**: you "specify only the BOM's version" and the Compose libraries listed in it come at versions that "work well together". The lab does that:
+
+```kotlin title="The lab's app/build.gradle.kts (built; Compose plugin and BOM pins as resolved)"
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")   // the Compose compiler, same version as Kotlin
+}
+android { buildFeatures { compose = true } }
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2025.12.01"))
+    implementation("androidx.compose.material3:material3")        // no version here
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.activity:activity-compose:1.12.0")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+}
+```
+
+`gradle :app:dependencies --configuration debugRuntimeClasspath` resolved that BOM to Compose UI 1.10.0, runtime 1.10.0 and Material 3 1.4.0. The compiler plugin is not in the BOM; the docs say it is "linked to versions of the Kotlin compiler plugin" and uses Kotlin's version since Kotlin 2.0, which is why the lab uses `2.3.20` for both.
+
+A real constraint: the docs' current examples use BOM `2026.09.00`, but an earlier lab with a BOM of that generation (lesson C12) failed. Gradle reported that Compose runtime-saveable 1.12.1 needs Android Gradle plugin 9.1.0 or higher, while the lab uses 8.13.2 (taken from the C12 research file; I did not repeat that build here). So the BOM, the Android Gradle plugin and Kotlin must be chosen as a set. Check the "BOM to library version mapping" page before bumping any one of them.
+
+### 7. Previews and the Flutter screens you will rewrite
+
+`@Preview` on a composable lets Android Studio show it in a design view without running the app. The docs say to define screens "in terms of the state it receives as input and the events that it outputs", which is exactly what makes a composable previewable. In the lab, `ScreenPreview` compiled as an ordinary composable (it is in the compiler report) with `ui-tooling-preview` on the classpath. I did not open Android Studio, so what the preview pane shows is from the docs only. <Verify />
+
+Now the screens of lnastaqim. The home grid tile `FeatureItem` is a good first translation. Here is the Flutter source, trimmed to its shape (read-only excerpt of `feature_item.dart`):
+
+```dart title="lnastaqim (excerpt, read only): Flutter FeatureItem"
+class FeatureItem extends StatelessWidget {
+  const FeatureItem({super.key, required this.featureModel});
+  final FeatureModel featureModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    return Container(
+      decoration: BoxDecoration(color: colors.card, borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: colors.outline, width: 1)),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          /* icon in a circle */
+          SizedBox(height: 6.h),
+          Text(featureModel.text, textAlign: TextAlign.center, maxLines: 1,
+              overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.sp, color: colors.textPrimary)),
+        ],
+      ),
+    );
+  }
+}
+```
+
+And the Compose twin I compiled and ran in the lab (simplified: a star character instead of the icon logic; Material colours instead of the app's `appColors`):
+
+```kotlin title="Lab (compiled, ran on the emulator): the Compose twin of FeatureItem"
+data class FeatureModel(val text: String, val icon: String? = null)
+
+@Composable
+fun FeatureItem(model: FeatureModel, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.size(width = 120.dp, height = 96.dp),
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    ) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.Center,
+               horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("★", color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(6.dp))
+            Text(text = model.text, textAlign = TextAlign.Center, maxLines = 1,
+                 overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                 color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+```
+
+Read the pairs: `StatelessWidget` + `final` field becomes a function with a parameter; `Container(decoration)` becomes `Card` or `Modifier`; `Column(mainAxisAlignment)` becomes `Column(verticalArrangement)`; `SizedBox(height: 6.h)` becomes `Spacer(Modifier.height(6.dp))`; `context.appColors` becomes `MaterialTheme.colorScheme` (lesson C15). `.w`, `.h`, `.sp` from `flutter_screenutil` disappear: `dp` and `sp` already scale with the screen density (see the screen density lesson in Part A and C12). The `modifier` parameter with a default is a Compose convention you will meet in every component (lesson C11 covers Modifiers). The Arabic label's text appeared in the uiautomator dump of the lab on the emulator; I did not take a screenshot, so I cannot say how it looked.
+
+The rest of the screens map the same way: `BlocBuilder` becomes collecting a `StateFlow` in a composable (C18), `ListView.builder` becomes `LazyColumn` (C13), `Navigator` becomes Navigation Compose (C20), `Theme` becomes `MaterialTheme` (C15).
+
+## See it
+
+<Mermaid
+	caption="The Compose loop, with where each piece lives. State changes, the runtime runs the composables that read it (only those), records the result in the Composition (slot table) and updates the LayoutNode tree, which one AndroidComposeView draws. Events go back to your code, which changes state."
+	chart={`flowchart LR
+    S[State: counter, ViewModel value] -->|read by| F[Composable functions run]
+    F -->|emit, not return| C[Composition in the slot table]
+    C --> L[LayoutNode tree]
+    L --> V[One AndroidComposeView inside a ComposeView]
+    V -->|onClick| E[Event handler]
+    E -->|changes| S`}
+/>
+
+<Mermaid
+	caption="The same idea in the two frameworks. Flutter's three trees (the widgets are rebuilt, the Elements and RenderObjects are kept) next to Compose's pieces (the function calls are rerun, the Composition and LayoutNodes are kept). The trace of Compose's second tree was not run here."
+	chart={`flowchart TB
+    subgraph Flutter
+      W[Widgets: rebuilt, immutable] --> EL[Elements: kept, matched by type + position + Key]
+      EL --> RO[RenderObjects: kept, layout and paint]
+    end
+    subgraph Compose
+      FN[Composable calls: rerun] --> CO[Composition: kept, matched by call site + order + key]
+      CO --> LN[LayoutNodes: kept, layout and draw]
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['declarative-ui-unit', 'composition', 'compose-compiler-plugin', 'compose-view-interop', 'bom-platform', 'ui-toolkit']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in a widget test): the lab's screen"
+class _ScreenState extends State<Screen> {
+  int taps = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    debugPrint('Screen built');
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Title('Compose lab'),   // const: same instance, so Flutter skips it
+          ElevatedButton(onPressed: () => setState(() => taps++), child: Text('Taps: $taps')),
+        ],
+      ),
+    );
+  }
+}
+```
+
+`build` returns a tree of immutable widgets every time; the framework diffs it against the Elements. Skipping happens because a `const` widget is the same object. Remove the `const` and `Title` rebuilds on every tap (I did not run that variant). Keys decide which Element a new widget updates, the role `key(...)` plays in Compose.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): Screen"
+@Composable
+fun Screen() {
+    Log.i(TAG, "Screen composed")
+    Column(Modifier.padding(24.dp)) {
+        Title("Compose lab")
+        var taps by remember { mutableIntStateOf(0) }
+        Button(onClick = { taps++ }) {
+            SideEffect { Log.i(TAG, "Button label composed, taps=$taps") }
+            Text("Taps: $taps")
+        }
+        Spacer(Modifier.height(16.dp))
+        FeatureItem(FeatureModel(text = "الختمات الذكية"))
+    }
+}
+```
+
+No widget objects are created or returned. `Title` runs once; only the button label lambda reads `taps`, so only it runs again. Lesson C10 explains `remember`, `mutableIntStateOf` and the delegate `by`.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct ScreenView: View {
+    @State private var taps = 0
+    var body: some View {
+        VStack(alignment: .leading) {
+            TitleView(text: "Compose lab")
+            Button("Taps: \(taps)") { taps += 1 }
+            FeatureItem(model: FeatureModel(text: "الختمات الذكية", icon: nil))
+        }
+        .padding(24)
+    }
+}
+```
+
+A SwiftUI `View` is a value type whose `body` returns a description, closer to a Flutter widget than to a composable. `@ViewBuilder` (a Swift result builder) turns the lines inside `VStack` into one value. I did not run it, so how SwiftUI decides what to re-evaluate after a tap is not shown here. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="A composable has no return value to inspect">
+In Flutter you can hold a `Widget` in a variable, put it in a list, return it from a helper. A composable emits when it is called; there is nothing to store. To pass UI around you pass a function (`content: @Composable () -> Unit`), the way Flutter passes `WidgetBuilder`. If you catch yourself writing a helper that "returns a composable", stop: write a composable that calls the others.
+</Callout>
+
+<Callout type="pitfall" title="Do not rely on a composable running a set number of times">
+In the lab, three taps made the label run three times and the screen once, but the docs say composables may be skipped, cancelled, rerun every frame, or run in any order. A counter, a network call or a preference write inside a composable body will behave differently from one run to the next. Do that work in event callbacks or effects (lesson C14).
+</Callout>
+
+<Callout type="gotcha" title="`build` running is not the same as a composable running">
+Flutter `setState` reruns the whole `build` of that `State`, then relies on `const` or `==` to stop deeper work. Compose reruns the smallest function that read the changed state. Do not carry Flutter habits like "split the widget so the rebuild is smaller" over blindly: in Compose the smallest scope is already picked from what each lambda reads. Whether a composable can be skipped depends on its parameter types (compiler report). <Verify />
+</Callout>
+
+<Callout type="legacy" title="You will still see Views">
+`ComposeView` is how the two worlds meet, and plugins and old libraries still ship Views.  Learn Compose first for new screens (Part C), then read the legacy lessons for the rest.
+</Callout>
+
+<Callout type="tip" title="Read the compiler report once">
+Add `composeCompiler { reportsDestination = layout.buildDirectory.dir("compose_compiler") }` to a scratch project and open `*-composables.txt`. Seeing `restartable skippable` and `stable` next to your own functions makes recomposition much less of a mystery than any diagram.
+</Callout>
+
+<RepoSnapshot keys={['widget_tree_usage', 'activity_lifecycle_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. `sed -n 1,76p lib/features/home/presentation/widgets/feature_item.dart` and `sed -n 80,99p lib/features/home/presentation/widgets/features_grid_view.dart`. For the twin, in a scratch folder outside the repo, run `flutter create --empty --platforms=android compose_twin`, put the counter screen in `lib/main.dart`, and run a widget test that taps the button; watch which `debugPrint` lines come out.
+
+**Android**: use your scratch project from lessons C5 to C8 (never the lnastaqim repo) and an emulator.
+
+1. Add the Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`, the same version as Kotlin), `buildFeatures { compose = true }`, the BOM and `activity-compose` as in step 6. Build with `gradle :app:assembleDebug`. Expect a long first build while Gradle downloads the libraries.
+2. Write `MainActivity` with `setContent { MaterialTheme { Screen() } }` and the `Screen`, `Title` and `FeatureItem` above. Add `composeCompiler { reportsDestination = ... }` and read `app_debug-composables.txt` after a build.
+3. Note the original dark-mode value first (`adb shell cmd uimode night`). Install the APK, run `adb logcat -c`, start the activity, then tap the button three times and read `adb logcat -d -s ComposeLab:I`.
+4. Run `adb shell dumpsys activity <your.package>` and find `ComposeView` and `AndroidComposeView` in the hierarchy. Switch dark mode on and off, and read the log again.
+5. Restore dark mode to the noted value, `adb uninstall <your.package>`, and check `adb shell pm list packages <your.package>` is empty. If the launcher shows an "isn't responding" dialog on a slow emulator, dismiss it; do not leave `hide_error_dialogs` changed.
+
+**iOS**: create nothing. Read the SwiftUI twin above and note which parts are values (the `View` structs) and which are state (`@State`).
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict what runs again">
+A composable `Screen` calls `Title("Hello")` and `Counter()`. `Counter` holds `var n by remember { mutableIntStateOf(0) }` and shows `Text("n = $n")` directly in its own body. The user taps a button inside `Counter` that does `n++`. Write which of `Screen`, `Title` and `Counter` you expect to run again, and what the Flutter twin (a `StatefulWidget` `Counter` inside a `StatelessWidget` `Screen` that uses `const Title`) rebuilds.
+
+<Criteria>
+- You said `Counter` runs again, because it read `n`, and `Screen` and `Title` do not.
+- For Flutter you said the `Counter` `State.build` runs again and the `const Title` is not rebuilt (the lab's test showed this for a `State` that owned the counter).
+- You said this prediction is a reading of the docs and the lab, not a guarantee, since composables may be skipped or rerun.
+</Criteria>
+
+<Hint>Ask which function actually read the changed state.</Hint>
+
+<Solution>
+`Counter` runs again, because the state read happens in its body. `Screen` and `Title` do not: nothing in them read `n`. In Flutter, `Counter`'s `State.build` runs again; a `const Title` is the same instance, so Flutter skips it. In the lab the same shape was shown with the label lambda instead of a whole `Counter`: only the label ran. Treat it as what the lab observed, not a promise: the docs say composables may be skipped, cancelled, rerun or run in any order.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the three observations">
+In your scratch project, build the Compose lab and reproduce three results on an emulator: the cold-start log order, the three-tap log in which only the label runs, and the view hierarchy with one `ComposeView` and one `AndroidComposeView` and no `Button` View. Add `composeCompiler` reports and find your three composables.
+
+<Criteria>
+- You recorded the original dark-mode value and restored and checked it afterwards.
+- Your log shows `Screen` and `Title` only at start and the label on every tap.
+- Your `dumpsys` output has `ComposeView` and `AndroidComposeView`, and no `Button` or `Column` class.
+- Your compiler report lists each of your composables as `restartable`, with `skippable` or not, and you said what `stable` means in your own words.
+- You uninstalled the lab package and confirmed it is gone.
+- You said which Android version your emulator runs.
+</Criteria>
+
+<Hint>If the first build downloads for minutes, that is normal: it is fetching Compose and Material.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: cold start `Screen composed`, `Title composed`, `Button label composed, taps=0`; each tap one `Button label composed` line; hierarchy `DecorView > LinearLayout > ViewStub, FrameLayout > ComposeView > AndroidComposeView > View`. A different Compose or Android version may log differently; say so in your notes.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Sketch lnastaqim's home grid in Compose on paper">
+Read `features_grid_view.dart` read-only. Write the Compose signatures (no bodies) for the grid and the tile: what the state input is, which events go out, which parameter you would give a `key(...)`, and where the Flutter `BlocBuilder` and `ScreenUtil` calls go. Do not write a whole app.
+
+<Criteria>
+- The tile is a composable taking a `FeatureModel` (or its fields) and a `Modifier` with a default, and an `onClick` lambda passed in, not the navigation call inside it.
+- The grid takes the list as a parameter, and you chose a stable id as the `key`, with a sentence on why position is not enough if the order can change.
+- You said `BlocBuilder` moves to where state is collected (a screen-level composable, lesson C18) so the grid and tile stay free of it.
+- You said `.w`, `.h` and `.sp` become `dp` and `sp`, so `ScreenUtil` is not carried over.
+- You marked what you did not verify (for example that the grid really reorders).
+</Criteria>
+
+<Hint>Use the lesson's rule: state down, events up; the tile should not know about navigation.</Hint>
+
+<Solution>
+Example: `@Composable fun FeatureTile(model: FeatureModel, onClick: () -> Unit, modifier: Modifier = Modifier)` and `@Composable fun FeaturesGrid(items: List<FeatureModel>, onOpen: (FeatureModel) -> Unit, modifier: Modifier = Modifier)`. Inside the grid, wrap each tile call in `key(item.id)` if the model has a stable id (check; the Flutter model may not have one, which is a finding). The `BlocBuilder` becomes collecting state one level up and passing `items` down. `ScreenUtil` is gone: use `dp` and `sp` directly. I did not read how often the order of tiles changes; if it never does, the key is cheap insurance, not a bug fix.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="What does a @Composable function return to the framework?"
+	options={['A widget object describing the UI', 'Nothing: it emits UI into the Composition as it runs', 'A View', 'A string of XML']}
+	answer={1}
+	explain="The docs say compose functions that emit UI do not need to return anything. javap showed Title(String, Composer, int) returning void."
+/>
+<Question
+	id="q2"
+	prompt="After one tap, the lab's log shows only the button label composing again. What is the reason?"
+	options={['Compose always reruns only the last function', 'The counter is read inside the label lambda, so only that lambda depends on it', 'Screen is marked const', 'The Activity was recreated']}
+	answer={1}
+	explain="Compose reruns the functions or lambdas that read the changed state and may skip the rest. Const is a Flutter mechanism."
+/>
+<Question
+	id="q3"
+	prompt="How does Compose identify one call of a composable across runs?"
+	options={['By the widget runtimeType only', 'By the call site, plus execution order in a loop, plus any key()', 'By a random id', 'By the function name only']}
+	answer={1}
+	explain="The lifecycle page: identified by call site; execution order is used in addition; key() makes identity follow your data."
+/>
+<Question
+	id="q4"
+	prompt="What did the View hierarchy of a Compose-only Activity contain for the screen itself?"
+	options={['One View per composable', 'A ComposeView holding one AndroidComposeView', 'A Fragment per composable', 'Only a SurfaceView']}
+	answer={1}
+	explain="dumpsys on the emulator showed DecorView, FrameLayout, ComposeView and AndroidComposeView, with no Button or Column view."
+/>
+<Question
+	id="q5"
+	prompt="The user switches to dark mode on a default Activity with Compose and a remember counter. What happens to the counter?"
+	options={['It keeps its value', 'It resets, because the Activity is recreated and remember does not survive that', 'It doubles', 'Compose cancels the switch']}
+	answer={1}
+	explain="In the lab the log started again with taps=0. Surviving recreation needs rememberSaveable or a ViewModel (C10, C18)."
+/>
+<Question
+	id="q6"
+	prompt="Why can't you pick the Compose compiler plugin version on its own?"
+	options={['It is part of the BOM', 'Since Kotlin 2.0 it uses the same version as the Kotlin compiler', 'It is fixed by the Android version', 'Compose has no compiler plugin']}
+	answer={1}
+	explain="The BOM page says the Compose compiler is not in the BOM and, as of Kotlin 2.0, is managed alongside the Kotlin compiler with the same version."
+/>
+</Quiz>
+
+## Further reading
+
+- [Thinking in Compose (Android)](https://developer.android.com/develop/ui/compose/mental-model)
+- [Lifecycle of composables (Android)](https://developer.android.com/develop/ui/compose/lifecycle)
+- [Use a Bill of Materials (Android)](https://developer.android.com/develop/ui/compose/bom)
+- [Set up the Compose compiler Gradle plugin (Android)](https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler)
+- [Compose in Views: ComposeView and setContent (Android)](https://developer.android.com/develop/ui/compose/migrate/interoperability-apis/compose-in-views)
+- [Preview your UI with composable previews (Android)](https://developer.android.com/develop/ui/compose/tooling/previews)
+- [Compose UI release notes (Android)](https://developer.android.com/jetpack/androidx/releases/compose-ui)
+- [Flutter architectural overview](https://docs.flutter.dev/resources/architectural-overview)
+- [Key (Flutter)](https://api.flutter.dev/flutter/foundation/Key-class.html)
+- [View (Apple)](https://developer.apple.com/documentation/swiftui/view)
+- [ViewBuilder (Apple)](https://developer.apple.com/documentation/swiftui/viewbuilder)
+- [UIHostingController (Apple)](https://developer.apple.com/documentation/swiftui/uihostingcontroller)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, your first native screen is a composable. Write it the way the lab's `Screen` is written: state in as parameters, events out as lambdas, no work in the body, `setContent` once in `MainActivity`. Pick one BOM, Android Gradle plugin and Kotlin set on day one and record it; lesson C10 then adds state and recomposition on top of this model.
+</FeedsInto>

@@ -1,0 +1,516 @@
+---
+title: "تشريح مشروع Android"
+description: "ما وظيفة كل ملف ومجلد في مشروع Android يبنيه Gradle: ملفات الإعدادات والبناء والوحدات (modules) والـ Gradle wrapper والـ source sets وكيف تُدمج، ومجلدات res بالـ qualifiers والصنف R المولّد، وما يوجد داخل الـ APK، مع بناء مشروع تجريبي فعليًا ومقارنته بمجلد android في Flutter ومشروع Xcode."
+kind: lesson
+goal: "تفتح أي مشروع Android وتقول ما وظيفة كل ملف في المستوى الأعلى، وأين يعيش الكود والموارد والـ manifest، وكيف يتحد src/main مع src/debug، وكيف يختار اسم مجلد res المورد المناسب وقت التشغيل، وماذا يكتب البناء في build/ وفي الـ APK، وأي ملفات android في lnastaqim يتتبعها git وأيها لا."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/version-catalogs]
+status: stable
+appliesTo:
+  flutter: "3.29+ (only the repo's android folder was read; no Flutter command was run)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36, build-tools 36.0.0; the lab was a scratch app built offline with assembleDebug. Android Studio was not run and nothing was installed on a device"
+  ios: "Xcode project layout read from the repo's ios folder; one SwiftUI file type-checked with Swift 6.2.4. Xcode was not run"
+verified_on: 2026-11-16
+concepts: [gradle-module, source-set, resource-qualifiers, tracked-project-files]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+مشروع Android يشبه مبنى مكاتب: ملف `settings.gradle.kts` هو لوحة الدليل في اللوبي (أي المكاتب موجودة)، وكل module مكتب له لافتة على بابه (`build.gradle.kts`)، ومجلد `src/main` هو الأثاث الذي تشترك فيه المكاتب كلها، أما مجلد `res` فجدار أدراج معنونة يختار الهاتف منها الدرج المطابق للغة المستخدم وثيمه وشاشته.
+
+## لماذا وُجد، وتاريخ مختصر
+
+في Flutter نادرًا ما تنظر إلى بنية المشروع: `pubspec.yaml` مع `lib/` هما تقريبًا كل شيء، ومجلد `android/` مجرد مضيف ولّده Flutter لك. حين تبني تطبيقًا أصليًا يصير هذا المضيف هو المشروع كله، فلا بد أن تعرفه. وكل جزء فيه موجود ليجيب عن سؤال تحتاجه أداة البناء دون أن تسألك.
+
+- ما القطع التي يتكوّن منها البناء؟ يجيب ملف الإعدادات.
+- كيف تُبنى كل قطعة؟ لكل module ملف بناء.
+- أي الملفات تدخل أي نسخة من التطبيق (debug أو release أو flavor)؟ تجيب الـ source sets.
+- أي نص أو صورة أو لون يحتاجه هذا الهاتف؟ تجيب مجلدات الموارد بالـ qualifiers، فلا تكتب `if (language == "ar")` لأي نص.
+
+تقول صفحة Android Studio عن المشاريع إن الـ module "مجموعة من ملفات الكود وإعدادات البناء"، وإنك تبني كل واحد وتختبره وتصحّح أخطاءه باستقلال، وإن توثيق Gradle يسمّي الـ modules "projects" أو "subprojects".
+
+<Callout type="verify" title="لا تواريخ في هذا الدرس">
+لا توجد صفحة فُتحت لهذا الدرس تذكر متى حلّت بنية Gradle محل ما قبلها، لذلك لا يدّعي الدرس أي تاريخ. ما يلي هو البنية كما يصفها التوثيق اليوم وكما طبعها البناء التجريبي. <Verify />
+</Callout>
+
+## خطوة بخطوة
+
+### 1. الشجرة، مبنية فعليًا
+
+المختبر تطبيق تجريبي (لا يوجد في مستودعك أبدًا): نشاط واحد (activity) وثلاثة أنواع من الموارد، بُني بـ Gradle 8.14.6 وAndroid Gradle plugin 8.13.2 على الـ SDK المثبّت دون إنترنت. ولّد الأمر `gradle wrapper` ملفات الـ wrapper، وبنى `assembleDebug` الـ APK. هذه الملفات التي كانت موجودة قبل البناء وبعده، مع تمييز المجلدات المولّدة:
+
+```text title="Real output: the scratch project's source files"
+settings.gradle.kts
+build.gradle.kts
+gradle.properties
+local.properties
+gradlew
+gradlew.bat
+gradle/wrapper/gradle-wrapper.jar
+gradle/wrapper/gradle-wrapper.properties
+app/build.gradle.kts
+app/src/main/AndroidManifest.xml
+app/src/main/kotlin/dev/example/anatomy/MainActivity.kt
+app/src/main/res/drawable/ic_foreground.xml
+app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+app/src/main/res/values/strings.xml
+app/src/main/res/values/colors.xml
+app/src/main/res/values-ar/strings.xml
+app/src/main/res/values-night/colors.xml
+```
+
+```text title="Real output: folders the build created (not written by hand)"
+.gradle/          Gradle's own state for this project
+.kotlin/          Kotlin plugin session files
+build/            root build folder (only reports here)
+app/build/        everything the app module produced
+```
+
+بمصطلحات Flutter: الكتلة الأولى هي مجلد `android/`، والثانية بمثابة `.dart_tool/` و`build/`. الخطوات التالية تقرأ كل جزء.
+
+### 2. الإعدادات والبناء الجذري: أي modules موجودة
+
+`settings.gradle.kts` أول ملف يقرؤه Gradle (المراحل الثلاث في درس C3). في المختبر قام بثلاث مهام:
+
+```kotlin title="settings.gradle.kts (scratch project)"
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+
+plugins {
+    id("com.android.application") version "8.13.2" apply false
+    id("org.jetbrains.kotlin.android") version "2.3.20" apply false
+}
+
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+
+rootProject.name = "anatomy"
+include(":app")
+```
+
+يقول من أين تأتي الـ plugins، وأي إصدارات منها متاحة (`apply false` تعني "اجعل هذا الإصدار متاحًا ولا تطبّقه على الجذر")، ومن أين تأتي المكتبات، وأي modules موجودة: `include(":app")`. دليل Gradle يصف الأدوار نفسها: المشروع الجذري "يحتوي ملف settings.gradle(.kts) وعادة يجمع كل المشاريع الفرعية"، وملف الإعدادات يحدد "أي المشاريع الفرعية جزء منه". وطبع `gradle projects` النتيجة:
+
+```text title="Real output: gradle projects"
+Root project 'anatomy'
+\--- Project ':app'
+```
+
+ملف `build.gradle.kts` الجذري في المختبر فيه تعليق واحد بلا كود: ما دامت الـ plugins معلنة في الإعدادات فلا شيء يُضبط في الجذر. كثير من المشاريع تضع هنا إعدادات مشتركة. البناء الجذري لا ينفّذ كود تطبيقك.
+
+المقابل في Flutter: `pubspec.yaml` يجيب عن "أي packages" في جهة Dart؛ وفي مجلد `android/` الذي ولّده Flutter يجيب ملف الإعدادات عن "أي modules في Gradle". وملف إعدادات Flutter يفعل شيئًا إضافيًا: يضيف أدوات Flutter نفسها إلى البناء، وسيظهر ذلك في قسم المستودع أدناه.
+
+### 3. الـ module: ملف البناء والـ manifest والكود والموارد
+
+الـ module مجلد له ملف بناء خاص. ملف `app/build.gradle.kts` في المختبر قصير:
+
+```kotlin title="app/build.gradle.kts (scratch project)"
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "dev.example.anatomy"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "dev.example.anatomy"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+```
+
+سطر الـ plugin يحدد نوع الـ module: `com.android.application` يصنع module تطبيق يبني APK، بينما module المكتبة يستخدم `com.android.library` ويبني AAR (صفحة Android تعدّد modules التطبيق والـ feature والمكتبة والاختبار). الـ `namespace` يسمّي حزمة Kotlin للصنف `R` المولّد (الخطوة 6)، والـ `applicationId` هو معرّف التطبيق المثبّت. تقول صفحة Android إنهما منفصلان وتنصح بإبقائهما متطابقين ما لم يكن لديك سبب؛ ولـ lnastaqim `namespace` واحد و`applicationId` مختلف في أحد الـ flavors، فيمكن أن يختلفا.
+
+<Callout type="gotcha" title="أول بناء فشل بسبب عدم تطابق هدف JVM بين Java وKotlin">
+توقف أول `assembleDebug` عند `compileDebugKotlin` مع الرسالة `Inconsistent JVM-target compatibility detected for tasks 'compileDebugJavaWithJavac' (17) and 'compileDebugKotlin' (21)`. جهة Java قيل لها 17 وجهة Kotlin أخذت افتراضيًا إصدار الـ JDK الذي يشغّل Gradle (21). سطر `kotlin { compilerOptions { jvmTarget ... } }` أعلاه هو الحل. في ملف تطبيق المستودع جهة Java مضبوطة على 17 (`sourceCompatibility`)؛ أما كيف تُضبط جهة Kotlin فلم أفحصها، فلا أستطيع القول لماذا قد لا تكون قابلتَ هذا الخطأ في Flutter. <Verify />
+</Callout>
+
+مجلد `src` في الـ module يحوي مجلدًا لكل source set. المجلد الذي تستخدمه كل الـ variants هو `main`:
+
+- `src/main/AndroidManifest.xml`: إعلان التطبيق عن نفسه (درس C6).
+- `src/main/kotlin/...` (أو `java/`): الكود. تقول صفحة Android: "kotlin/ يحوي كود Kotlin فقط" و"java/ يحوي كود Kotlin أو Java أو كليهما". المسار تحته يتبع اسم الحزمة؛ المترجم لا يشترط ذلك لكن الأدوات تتوقعه.
+- `src/main/res/`: الموارد (الخطوتان 5 و6).
+- `src/main/assets/` (غير موجود في المختبر): ملفات تُنسخ إلى الـ APK كما هي وتُقرأ عبر `AssetManager` دون معرّف مولّد.
+
+### 4. الـ source sets: كيف يتحد `main` مع `debug`
+
+الـ source set مجلد تحت `src/` بالتخطيط الداخلي نفسه لـ `main`. تقول صفحة build variants في Android إن Studio ينشئ `main` لـ "كل ما تريد مشاركته بين كل الـ build variants"، وإنك تنشئ غيره لأنواع البناء والـ flavors والـ variants (مثل `src/debug/kotlin`). ويسردها Android Gradle plugin. طبع `gradle :app:sourceSets` هذا لـ `main` (مختصرًا):
+
+```text title="Real output: gradle :app:sourceSets (main, trimmed)"
+main
+Kotlin sources: [app/src/main/kotlin, app/src/main/java]
+Manifest file: app/src/main/AndroidManifest.xml
+Android resources: [app/src/main/res]
+Assets: [app/src/main/assets]
+```
+
+وسرد الأمر نفسه 12 source set لهذا المشروع البسيط: `androidTest` و`androidTestDebug` و`androidTestRelease` و`debug` و`main` و`release` و`test` و`testDebug` و`testFixtures` و`testFixturesDebug` و`testFixturesRelease` و`testRelease`. لا يلزم وجود مجلد لأي منها.
+
+ماذا يحدث إذا عرّفت مجموعتان الشيء نفسه؟ هذا فحص المختبر: أنشأت `app/src/debug/res/values/strings.xml` بقيمة مختلفة لـ `greeting`، وأعدت البناء، وسألت `aapt2` عن موارد الـ APK:
+
+```text title="Real output: aapt2 dump resources, after adding src/debug"
+resource 0x7f040001 string/greeting
+  () "Hello from src/debug"
+  (ar) "مرحبًا من res/values-ar"
+```
+
+القيمة الافتراضية جاءت من مجموعة `debug` الأعلى أولوية؛ أما النسخة العربية التي لم تعرّفها `debug` فبقيت من `main`. هذا دمج بحسب اسم المورد والـ qualifier، وليس استبدالًا للمجلد كله. وتعطي صفحة Android الترتيب نفسه للـ flavors: ملفات الـ manifest "تُدمج في manifest واحد" بحسب الأولوية، وملفات `values/` تُدمج. أما الترتيب الدقيق حين يتعارض flavor مع build type فلم يُختبر هنا. <Verify />
+
+لا مقابل لهذا في Flutter: `lib/` شجرة Dart واحدة، و`--flavor` يختار إعدادات البناء الأصلية ويختار بالاصطلاح ملف الدخول. أما في Android فالـ flavor يملك مجلدًا تتجاوز ملفاته ما في `main` أو تضيف إليه، وبهذا يعطي المستودع flavorيه ملفَي `google-services.json` وأسماء تطبيق مختلفة.
+
+### 5. `res/`: الموارد والـ qualifiers
+
+كل ملف تحت `res/` ينتمي إلى نوع يحدده مجلده: `drawable/` و`mipmap/` (أيقونات الإطلاق) و`values/` (نصوص وألوان وأبعاد بصيغة XML) و`raw/` و`xml/` و`font/`. وتضيف صفحة Android قاعدتين تستحقان الحفظ: لا تضع ملفًا مباشرة في `res/` ("يسبب خطأ ترجمة")، وملف `values/` يستطيع أن يحوي عدة موارد لأن "كل عنصر ابن لـ `<resources>` يعرّف موردًا واحدًا"، فاسم الملف لا يهم، أما اسم ملف الـ drawable فهو اسم موردها.
+
+الـ qualifier لاحقة تقول متى تنطبق هذه النسخة: `values-ar` (العربية) و`values-night` (الثيم الداكن) و`drawable-hdpi` (كثافة شاشة) و`mipmap-anydpi-v26` (أي كثافة، من API level 26). يمكنك ربط عدة qualifiers لكن الصفحة تحذّر: "يجب وضعها بالترتيب نفسه المذكور في الجدول 2". استخدم المختبر `values-ar` و`values-night` و`mipmap-anydpi-v26`. ومثال الصفحة نفسها: "خطأ: drawable-hdpi-night/ والصحيح: drawable-night-hdpi/" أي أن night mode قبل الكثافة. ولدى lnastaqim مجلد `values-night-v31` (night ثم API level) ويقبله بناؤه؛ لكني لم أقرأ موضع صف API level في الجدول 2. <Verify />
+
+وتقول الصفحة أيضًا أن توفّر دائمًا النسخة الافتراضية (بلا qualifier) وإلا قد ينهار التطبيق عند تغيّر الإعداد. وقت التشغيل يقارن النظام إعداد الجهاز بأسماء المجلدات ويختار الأنسب، وأنت تشير إلى المورد باسمه فقط. وفي تطبيقات Compose تقول صفحة Android إن qualifiers التخطيط والأبعاد لم تعد لازمة، بينما تبقى اللغة وnight mode والكثافة مهمة.
+
+اختبرت معنى "تُتجاهل". تقول الصفحة إن الترتيب الخاطئ يجعل الموارد "تُتجاهل". أضفت `values-night-ar` (ترتيب خاطئ: الجدول 2 يضع اللغة قبل night mode) وشغّلت `assembleDebug` مع AGP 8.13.2:
+
+```text title="Real output: a qualifier in the wrong order"
+Execution failed for task ':app:mergeDebugResources'.
+> .../app/src/main/res/values-night-ar: Error: Invalid resource directory name
+BUILD FAILED
+```
+
+أي أن البناء مع هذا الإصدار من الـ plugin يتوقف بدل أن يتجاهل المجلد بصمت. هذا سلوك مرصود لإصدار واحد من الـ plugin؛ وجملة التوثيق تصف القاعدة، ولا يدّعي الدرس أن الصفحة خاطئة. <Verify />
+
+المقابل في Flutter: الـ assets ملفات تسرد مجلداتها في `pubspec.yaml` (المستودع يسرد مجلدات تحت `assets/`) وتحمّلها بالمسار؛ ونصوص اللغات تأتي من ملفات ARB وكود مولّد؛ ونسخ الكثافة تستخدم مجلدات `2.0x/`. أما موارد Android فيبحث عنها النظام بالاسم والإعداد، لذا فمجلد `res/` أقرب إلى `Localizable` وكتالوجات الأصول في iOS منه إلى ملفات Flutter العادية.
+
+### 6. الصنف `R`: الأسماء تصير أرقامًا
+
+يترجم البناء `res/` ويولّد `R`: صنف ثوابت عددية، ثابت لكل مورد. وهذا ما في `R.txt` الذي أنتجه المختبر:
+
+```text title="Real output: app/build/intermediates/.../R.txt"
+int color surface 0x7f010000
+int drawable ic_foreground 0x7f020000
+int mipmap ic_launcher 0x7f030000
+int string app_name 0x7f040000
+int string greeting 0x7f040001
+```
+
+وطبع `javap` على `dev.example.anatomy.R$string` السطر `public static int greeting = 2130968577`، وهو `0x7f040001`. الأصناف المولّدة تعيش في الـ namespace الذي ضبطته في `build.gradle.kts`: فـ `R.string.greeting` في Kotlin هو هذا الرقم. والأرقام نفسها تظهر في الـ manifest المترجم: أظهر `aapt2 dump xmltree` القيمة `android:label ... =@0x7f040000` أي معرّف `app_name`. يُعرَّف المورد بنوعه واسمه، ولهذا يعرّف `values` و`values-ar` كلاهما `string/greeting` ولا يتغير الكود.
+
+<Callout type="tip" title="المعرّفات أسماء Kotlin، فيجب أن تصلح أسماء ملفات الـ drawable كذلك">
+اسم ملف الـ drawable يصير اسم حقل. استخدم أحرفًا صغيرة وأرقامًا وشرطة سفلية (`ic_foreground.xml`). في المختبر كان الحقل المولّد `R.drawable.ic_foreground`. الاسم الذي فيه شرطة عادية لن يكون معرّف Kotlin أو Java صالحًا؛ لم أختبر ذلك ولم أقرأ قاعدة تسمية ملفات الموارد في الصفحة. <Verify />
+</Callout>
+
+### 7. ما كتبه البناء: `build/` والـ APK
+
+كتب `assembleDebug` في `app/build/`، وملف الـ APK في `app/build/outputs/apk/debug/app-debug.apk` (875624 بايت في المختبر). مجلد `intermediates` حوى 51 مجلدًا فرعيًا، واحدًا لكل خطوة بناء، وهو المكان الذي تنظر فيه حين تفشل خطوة. وطبع `unzip -l` على الـ APK المحتوى كله:
+
+```text title="Real output: unzip -l app-debug.apk (sizes in bytes)"
+    57  META-INF/com/android/build/gradle/app-metadata.properties
+2492872  classes.dex
+   1840  classes2.dex
+   1428  classes3.dex
+   1984  AndroidManifest.xml
+    564  res/drawable/ic_foreground.xml
+    448  res/mipmap-anydpi-v26/ic_launcher.xml
+   1448  resources.arsc
+   ... (kotlin/*.kotlin_builtins files omitted)
+16 files
+```
+
+اقرأه مقابل شجرة المصدر:
+
+- لا توجد ملفات `res/values/` ولا `res/values-ar/` ولا `res/values-night/` في الـ APK. النصوص والألوان ترجمت إلى `resources.arsc`؛ وطبع `aapt2 dump resources` المورد `string/greeting` بالقيمة `() "Hello from res/values"` و`(ar) "..."`، والمورد `color/surface` بالقيمة `() #ffffffff` و`(night) #ff121212`.
+- الأنواع التي ملف لكل مورد تبقى ملفات: `res/drawable/ic_foreground.xml` و`res/mipmap-anydpi-v26/ic_launcher.xml` موجودان في الـ APK بصيغة ثنائية مترجمة (يطبع `aapt2` الـ manifest المترجم كشجرة، وملف `AndroidManifest.xml` يبدأ برأس ثنائي لا بـ `<?xml`).
+- مجلدات الـ qualifiers مثل `-night` و`-ar` اختفت كمجلدات: صار الـ qualifier بيانات داخل `resources.arsc`.
+- كود Kotlin صار `classes.dex`: bytecode لـ Dalvik لا ملفات `.class`. وملفات dex الثلاثة وملفات Kotlin built-ins موجودة في هذا البناء لأن شيئًا لا يزيل الكود غير المستخدم بعد (بناء release في المستودع وR8 في درس C42).
+- ملف `AndroidManifest.xml` المصدر لم يكن فيه خاصية `package`؛ أما النسخة المدمجة تحت `app/build/intermediates/merged_manifest/...` ففيها `package="dev.example.anatomy"` و`android:debuggable="true"` أضافهما البناء (يعود درس C6 إلى الدمج).
+
+ولخّص `aapt2 dump badging` الملف نفسه بسطور حقائق: اسم الحزمة و`versionCode='1'` و`minSdkVersion:'24'` و`targetSdkVersion:'36'` و`application-debuggable` والـ activity القابلة للإطلاق `dev.example.anatomy.MainActivity`.
+
+المقابل في Flutter: يصنع `flutter build apk` نوع الـ APK نفسه، وفيه مكتبة محرك Flutter ومجلد `assets/flutter_assets`؛ لم أفحص هذا الجزء من محتوى APK الخاص بـ Flutter هنا. <Verify />
+
+### 8. الـ Gradle wrapper وما يدخل git
+
+ولّد `gradle wrapper` الملفات `gradlew` و`gradlew.bat` و`gradle/wrapper/gradle-wrapper.jar` و`gradle-wrapper.properties`. وذكر ملف الخصائص التوزيعة:
+
+```text title="Real output: gradle/wrapper/gradle-wrapper.properties"
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.6-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+```
+
+دليل Gradle: الـ wrapper "سكربت (اسمه gradlew أو gradlew.bat) يستدعي إصدارًا محددًا من Gradle ويحمّله قبل ذلك عند الحاجة"، و"لإتاحة ملفات الـ Wrapper لمطورين وبيئات تنفيذ آخرين، عليك إضافتها إلى نظام التحكم بالإصدارات"، و"إضافة ملف JAR إلى نظام التحكم بالإصدارات أمر متوقع". أنشأت الـ wrapper لكني لم أشغّل `./gradlew` لأنه سينزّل نسخة Gradle أخرى؛ والبناء جرى بـ Gradle مثبّت أصلًا، وهذا لا يثبت أن الـ wrapper يعمل. <Verify />
+
+أي الملفات تدخل git موضوع درس A21. لهذه البنية: أودِع الإعدادات وملفات البناء و`gradle.properties` والـ wrapper والكود؛ ولا تودع `local.properties` (فيه مسار الـ SDK عندك) ولا `.gradle/` ولا `build/` ولا مفاتيح التوقيع.
+
+## شاهدها
+
+<Mermaid
+	caption="كيف ترتبط ملفات مشروع المختبر. الإعدادات تسرد الـ modules؛ لكل module ملف بناء وsource sets؛ يدمج Gradle مجموعة main مع مجموعة الـ variant؛ يترجم aapt2 مجلد res إلى resources.arsc وR؛ يحوّل المترجم كود Kotlin إلى dex؛ ثم يُجمع كل شيء في الـ APK."
+	chart={`flowchart TD
+    S[settings.gradle.kts: include :app, plugin versions, repositories] --> M[app module: build.gradle.kts]
+    M --> SS[source sets: main + debug or release + flavor]
+    SS --> RES[res/ with qualifiers]
+    SS --> SRC[kotlin/ or java/]
+    SS --> MAN[AndroidManifest.xml, merged]
+    RES --> ARSC[resources.arsc + res/ files + generated R]
+    SRC --> DEX[classes.dex]
+    ARSC --> APK[app-debug.apk]
+    DEX --> APK
+    MAN --> APK
+    W[gradle wrapper + local.properties] -.-> S`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['gradle-module', 'source-set', 'resource-qualifiers', 'tracked-project-files']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```yaml title="pubspec.yaml of lnastaqim (excerpt)"
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/images/reciters/
+    - assets/images/quran_opening/
+```
+
+الملفات تُسرد بمجلداتها وتُحمَّل في Dart بالمسار. ومجلد `android/` بجوارها مشروع مضيف مولّد يحوي بناء Gradle الموصوف أعلاه؛ لا تعدّله إلا لحاجة أصلية. هذا المقتطف من المستودع ولم يُشغَّل.
+
+</TabItem>
+<TabItem label="Android">
+
+```text title="The scratch project, reduced to what you edit by hand"
+app/
+  build.gradle.kts          module: plugins, namespace, applicationId, SDK levels
+  src/
+    main/                   shared by every variant
+      AndroidManifest.xml
+      kotlin/dev/example/anatomy/MainActivity.kt
+      res/values/ values-ar/ values-night/ drawable/ mipmap-anydpi-v26/
+    debug/res/values/       overrides greeting for debug builds only
+```
+
+```kotlin title="Using a resource by name (the lab's MainActivity)"
+val view = TextView(this)
+view.setText(R.string.greeting)   // the system picks values or values-ar
+setContentView(view)
+```
+
+بنى المختبر هذا الصنف وموارده داخل الـ APK. سطر `setText(R.string...)` تُرجم؛ لكن التطبيق لم يُثبَّت ولم يُشغَّل، فالنص الظاهر على الشاشة لم يُرصد.
+
+</TabItem>
+<TabItem label="iOS">
+
+```text title="ios/ of lnastaqim, tracked file names only (read at HEAD 6f70ea9)"
+Runner.xcodeproj/project.pbxproj     targets, build settings, file membership
+Runner.xcworkspace/                  workspace that also holds CocoaPods
+Podfile  Podfile.lock
+Flutter/Debug.xcconfig ... Release-nastaqim_prod.xcconfig
+Runner/Info.plist  Runner.entitlements  GoogleService-Info.plist
+Runner/AppDelegate.swift
+Runner/Base.lproj/   Runner/Assets.xcassets
+RunnerTests/RunnerTests.swift
+```
+
+```swift title="Anatomy.swift: looking resources up by name (type-checked with Swift 5 and 6 modes)"
+import SwiftUI
+
+struct Greeting: View {
+    var body: some View {
+        VStack {
+            Image("logo")                          // asset catalog, by name
+            Text("greeting")                       // string table key
+            Text(String(localized: "greeting"))    // the same lookup from code
+        }
+    }
+}
+```
+
+مشروع Xcode ملف واحد هو `project.pbxproj` يسرد الـ targets (التطبيق والاختبارات) بإعداداتها وأي الملفات تنتمي لأي target؛ وتقول صفحة Apple إن "الـ target يحدد منتجًا يُبنى" وإن تغيير إعدادات target يؤثر فيه وحده. والموارد في asset catalogs، حيث تحمل كل asset set نسخًا "لخصائص جهاز مختلفة، مثل المنصة وحجم الشاشة والدقة والمظهر واللغة". هذه أقرب فكرة في iOS إلى مجلدات الـ qualifiers في Android. المقتطف دُقّق نوعيًا فقط: لا يثبت أن الأصل أو النص موجود.
+
+</TabItem>
+</Tabs>
+
+## أخطاء شائعة لمطوّر Flutter
+
+<Callout type="gotcha" title="الـ wrapper في مجلد android بمشروع lnastaqim متتبَّع جزئيًا">
+المودَع فقط هو `gradle/wrapper/gradle-wrapper.properties`. أما `gradlew` و`gradlew.bat` و`gradle-wrapper.jar` فموجودة على القرص لكن `android/.gitignore` يتجاهلها. هذا يخالف نصيحة دليل Gradle أعلاه التي يجب أن يتبعها مشروع أصلي: أودِع ملفات الـ wrapper الأربعة. نسخة جديدة من lnastaqim (clone) لا تحوي `gradlew` على القرص. قواعد التجاهل تبدو كإعدادات قالب Flutter الافتراضية، لكني لم أفحص قوالب Flutter ولا توثيقه، فسبب تجاهل Flutter لها غير مؤكَّد. <Verify />
+</Callout>
+
+<Callout type="pitfall" title="تعديل الملفات المولّدة فخ">
+`app/build/` والصنف `R` والـ manifest المدمج مخرجات. عدّل ملف المصدر لا المخرج. في Flutter تعرف القاعدة مع `GeneratedPluginRegistrant`؛ و`R.java` و`build/` من النوع نفسه.
+</Callout>
+
+<Callout type="tip" title="اعثر على الملف الذي فاز">
+حين يظهر مورد بقيمة خاطئة، يسرد `aapt2 dump resources your.apk` كل قيمة مع qualifier الخاص بها، ومجلد `app/build/intermediates` يعرض مخرجات كل خطوة. ومحلل الـ APK (APK Analyzer) في Android Studio يفعل الشيء نفسه بصريًا (لم يُشغَّل هنا).
+</Callout>
+
+### كيف يبدو مجلد android في lnastaqim
+
+<RepoSnapshot keys={['android_project_layout', 'android_sdk_setup', 'dependency_management_setup']} />
+
+بالقراءة مقابل هذا الدرس، وبوصفها قراءة:
+
+- فيه module واحد هو `:app` ولا modules مكتبات. كود الـ plugins الأصلي يصل عبر أدوات Flutter، لا عبر أسطر `include` ظاهرة.
+- يحمل `main` الكود المشترك و26 مجلد `res`. وللـ flavorين `nastaqim_dev` و`nastaqim_prod` source sets فيها فقط ملف `google-services.json` وملفا `strings.xml`، وهذه فكرة "الـ flavor يملك مجلدًا" من الخطوة 4. أي ملف `strings.xml` يفوز لكل flavor لم يُختبر هنا. <Verify />
+- معظم الكود الأصلي الخاص بالمشروع ملف Kotlin واحد (`MainActivity.kt`) ومجلده `kotlin/` لا `java/`.
+- التطبيق الأصلي سيحوي القطع نفسها، مع واجهة مكتوبة بـ Kotlin بدل Dart.
+
+## جرّبها بنفسك
+
+**Flutter**: انظر ولا تبنِ. الأمر `ls android android/app/src android/app/src/main/res` في المستودع يعرض البنية؛ و`git ls-files android | wc -l` يعدّ الملفات المتتبَّعة؛ و`git check-ignore -v android/gradlew` يبيّن لماذا `gradlew` غير متتبَّع. لا تشغّل أوامر بناء `flutter` أو `gradlew` في المستودع لهذا الغرض أبدًا.
+
+**Android**: في مجلد تجريبي خارج lnastaqim:
+
+1. أنشئ ملفات الخطوة 1 (تحتاج مسار الـ SDK في `local.properties` هكذا: `sdk.dir=/path/to/Android/sdk`).
+2. شغّل `gradle wrapper --gradle-version 8.14.6` ثم `gradle projects` و`gradle :app:sourceSets` و`gradle :app:assembleDebug`.
+3. شغّل `unzip -l app/build/outputs/apk/debug/app-debug.apk` ثم `aapt2 dump resources` و`aapt2 dump badging` على الـ APK (يوجد `aapt2` في `build-tools/<version>/` داخل الـ SDK).
+4. أضف `app/src/debug/res/values/strings.xml` وأعد البناء وكرّر الـ dump.
+5. أضف `values-night-ar` واقرأ الخطأ. ثم احذفه.
+
+أبقِ `GRADLE_USER_HOME` في مجلد تجريبي وشغّل `gradle --stop` حين تنتهي. تثبيت الـ APK على هاتفك اختياري وغير لازم لهذا الدرس.
+
+**iOS**: في المستودع: `ls ios ios/Runner` و`git ls-files ios | head -40`. افتح `project.pbxproj` كنص وابحث عن عناصر `PBXNativeTarget`. لا تعدّله.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أين ذهبت العربية؟">
+من واقع قائمة `unzip -l` الحقيقية في الخطوة 7: في المختبر ملف `res/values-ar/strings.xml` في شجرة المصدر، ولا يوجد مثله في الـ APK. اشرح أين النص العربي وأي أداة تعرضه.
+
+<Criteria>
+- قلت إن النصوص تُترجم إلى `resources.arsc`.
+- سمّيت الأداة التي تطبعها مع الـ qualifier (`aapt2 dump resources`).
+- قلت إن الـ qualifier يبقى بيانات لا مجلدًا.
+</Criteria>
+
+<Hint>ابحث في القائمة عن الملف الذي حجمه 1448 بايت، وعن سطر `(ar)` في ناتج dump الموارد.</Hint>
+
+<Solution>
+النص العربي داخل `resources.arsc` بجوار النص الافتراضي، موسومًا بالـ qualifier `ar`. يطبع `aapt2 dump resources app-debug.apk` المورد `string/greeting` مع `()` للافتراضي و`(ar)` للعربية. أما ملفات مثل `res/drawable/ic_foreground.xml` فتبقى ملفات لأن كل واحد منها مورد واحد، بينما ملفات XML تحت `values-*` تُترجم إلى الجدول.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد بناء المشروع والتجاوز">
+ابنِ المشروع التجريبي من الخطوة 1 في مجلدك التجريبي، ثم أضف `src/debug/res/values/strings.xml` وأثبت بـ `aapt2` أن بناء debug يغيّر النص الافتراضي لـ greeting ويُبقي العربي. افعل ذلك أيضًا لبناء release إن استطعت بناءه دون مشاكل توقيع، وقل ما رأيت.
+
+<Criteria>
+- يُبنى المشروع بـ `assembleDebug` ولديك قائمة `unzip -l`.
+- عرضت ناتج `aapt2 dump resources` قبل إضافة مجموعة debug وبعدها.
+- قلت من أي source set ما زالت القيمة العربية تأتي.
+- لم تلمس مستودع lnastaqim.
+</Criteria>
+
+<Hint>إن تعذّر تنزيل مكتبة فابنِ بلا مكتبات أولًا كما فعل المختبر؛ أضف مكتبة بعد أن ينجح البناء البسيط.</Hint>
+
+<Solution>
+قبل: `() "Hello from res/values"` و`(ar) "..."`. بعد: `() "Hello from src/debug"` وسطر `(ar)` نفسه، لأن `debug` لم تعرّف نسخة عربية و`main` ما زالت توفّرها. بناء release يستخدم `main` مع `release` فيبقي الافتراضي الأصلي؛ أما هل يُبنى بلا توقيع فيتوقف على إعداد التوقيع عندك، وهذا لم يختبره الدرس.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="ارسم المشروع الأصلي لـ lnastaqim قبل أن تنشئه">
+دون كتابة أي ملف مشروع، ارسم شجرة المجلدات التي ستنشئها لنسخة Android الأصلية من lnastaqim: الـ modules، وsource sets للـ flavorين، وأي مجلدات `res` الـ26 في المستودع ستبقيها كما هي، وأي الملفات ستودعها. استخدم الـ snapshot، وقل ماذا ستفحص قبل أن تثق برسمك.
+
+<Criteria>
+- وضعت `settings.gradle.kts` وملفي البناء الجذري والتطبيقي و`gradle/libs.versions.toml` (درس C4) وملفات الـ wrapper، وقلت إن ملفات الـ wrapper كلها متتبَّعة.
+- استخدمت source setين للـ flavorين وقلت ما في كل منهما (على الأقل إعداد Firebase واسم التطبيق).
+- أبقيت qualifiers من نوع `values` و`values-ar` و`values-night` بالترتيب الموثّق.
+- ذكرت ما لا يُودَع: `local.properties` و`build/` و`.gradle/` وملفات التوقيع.
+- سمّيت فحصًا واحدًا لا يحتاج بناء release (مثل `gradle :app:sourceSets` أو `aapt2 dump resources` على APK من نوع debug).
+</Criteria>
+
+<Hint>افتح `git ls-files android/app/src` للقراءة فقط وصنّف الملفات بحسب الـ source set. الـ wrapper هو الموضع الذي يختلف فيه المستودع مع دليل Gradle.</Hint>
+
+<Solution>
+رسم معقول: `settings.gradle.kts` و`build.gradle.kts` و`gradle.properties` و`gradle/libs.versions.toml` و`gradle/wrapper/*` (الملفات الأربعة متتبَّعة) و`app/build.gradle.kts` بـ flavorين و`app/src/main` (manifest و`kotlin/` و`res/` بالمجلدات الافتراضية نفسها) و`app/src/nastaqim_dev` و`app/src/nastaqim_prod` (في كل منهما `google-services.json` وملف `strings.xml` لاسم التطبيق) و`app/src/debug` لمدخل manifest الخاص بـ debug. تجاهل `local.properties` و`.gradle/` و`build/` و`key.properties` وملفات keystore. وقبل أن تثق به ابنِ نسختي debug وقارن `aapt2 dump resources` لـ APK الـ debug القديم من Flutter والجديد في النصوص، وهذا لا يحتاج بناء release.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أي ملف يخبر Gradle أي modules موجودة؟"
+	options={['app/build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'local.properties']}
+	answer={1}
+	explain="ملف الإعدادات يسرد الـ modules بـ include(':app') ويعلن إصدارات الـ plugins والمستودعات."
+/>
+<Question
+	id="q2"
+	prompt="أضفت src/debug/res/values/strings.xml يعيد تعريف greeting. ماذا يحوي بناء debug؟"
+	options={['نصوص debug فقط وتختفي كل اللغات الأخرى', 'القيمة الافتراضية من debug لـ greeting، مع بقاء النسخة العربية من main', 'القيمتان الافتراضيتان وتُختار إحداهما عشوائيًا', 'يفشل البناء لأن greeting معرّفة مرتين']}
+	answer={1}
+	explain="تُدمج الموارد بحسب الاسم والـ qualifier؛ والمجموعة الأعلى أولوية تفوز فقط بما عرّفته. طبع المختبر القيمة الافتراضية من debug وقيمة (ar) من main."
+/>
+<Question
+	id="q3"
+	prompt="أين تعيش قيم res/values-ar/strings.xml داخل الـ APK؟"
+	options={['في res/values-ar/strings.xml', 'في classes.dex', 'في resources.arsc موسومة بالـ qualifier ar', 'في AndroidManifest.xml']}
+	answer={2}
+	explain="قائمة unzip لا تحوي مجلدات values؛ ويعرض aapt2 dump resources قيمة (ar) من الجدول المترجم."
+/>
+<Question
+	id="q4"
+	prompt="أي اسم مجلد يتبع ترتيب الـ qualifiers الموثّق؟"
+	options={['values-night-ar', 'values-ar-night', 'values-night-v31-ar', 'night-values']}
+	answer={1}
+	explain="الجدول 2 يضع اللغة قبل night mode، فالترتيب الصحيح values-ar-night. أما values-night-ar فرفضه البناء بخطأ Invalid resource directory name."
+/>
+<Question
+	id="q5"
+	prompt="ما هو R.string.greeting وقت التشغيل؟"
+	options={['String', 'معرّف مورد عددي يربطه النظام بأنسب قيمة', 'مسار ملف', 'دالة Compose']}
+	answer={1}
+	explain="أظهر R.txt وjavap ثوابت int مثل 0x7f040001."
+/>
+<Question
+	id="q6"
+	prompt="في مجلد android بمشروع lnastaqim، أي ملف wrapper متتبَّع في git؟"
+	options={['gradlew', 'gradle-wrapper.jar', 'gradle-wrapper.properties', 'كلها']}
+	answer={2}
+	explain="المتتبَّع فقط gradle-wrapper.properties؛ أما gradlew وgradlew.bat والـ jar فيتجاهلها android/.gitignore."
+/>
+</Quiz>
+
+## للاستزادة
+
+- [Meet Android Studio projects: modules, the Project view, src folders (Android)](https://developer.android.com/studio/projects)
+- [Configure build variants and source sets (Android)](https://developer.android.com/build/build-variants)
+- [App resources overview and configuration qualifiers (Android)](https://developer.android.com/guide/topics/resources/providing-resources)
+- [Configure the app module: applicationId and namespace (Android)](https://developer.android.com/build/configure-app-module)
+- [aapt2 command-line tool (Android)](https://developer.android.com/tools/aapt2)
+- [Organizing Gradle projects (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/organizing_gradle_projects.html)
+- [Gradle Wrapper basics (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/gradle_wrapper.html)
+- [Configuring a new target in your project (Apple)](https://developer.apple.com/documentation/xcode/configuring-a-new-target-in-your-project)
+- [Managing assets with asset catalogs (Apple)](https://developer.apple.com/documentation/xcode/managing-assets-with-asset-catalogs)
+- [Localization (Apple)](https://developer.apple.com/documentation/xcode/localization)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، معلَم الهيكل الأول، تنشئ مشروع Android الأصلي بيدك. اتخذ هذا الدرس قائمة تحقق: ملف `settings.gradle.kts` واحد فيه `include(":app")`، وmodule تطبيق بـ `namespace` و`applicationId`، ومجلد `src/main` مع `src/debug` ومجموعتي الـ flavorين، ومجلدات `res` الافتراضية مع نسخها العربية والليلية بالترتيب الصحيح، وملفات Gradle wrapper الأربعة كلها في git.
+</FeedsInto>

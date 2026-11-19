@@ -1,0 +1,683 @@
+---
+title: "State and recomposition"
+description: "How Compose learns that something changed (State you read), what runs again afterwards and what is skipped, why it matters where you read state, what stable and unstable parameters do, why a list mutated in place never shows up, and what survives an Activity being recreated, all shown with logs from a real lab on an emulator next to a Flutter twin run in widget tests and a SwiftUI twin."
+kind: lesson
+goal: "Predict from the code which composables run again after a state change and which are skipped, explain why reading state late and replacing lists instead of mutating them matters, choose between remember, rememberSaveable, derivedStateOf and key(), and map lnastaqim's setState, BlocBuilder and buildWhen habits onto them."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-mental-model]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only. Compose runtime 1.13 and newer, mentioned in the docs, was not available in the lab"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-17
+concepts: [local-ui-state, state-hoisting, recomposition, compose-stability, derived-state, saved-instance-state]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+State in Compose is a value with a tripwire on it: every composable that reads it while running is noted, and when the value changes only those readers are sent back out on stage, while Flutter's `setState` calls the whole `State` object's `build` back and then leans on `const` to keep the rest of the cast seated.
+
+## Why it exists, and a short history
+
+Lesson C9 showed that a composable emits UI and does not return it. That raises the next question: when the data changes, how does Compose know which functions to run again? The Android docs answer in two parts. First, you keep changing values in objects Compose can observe: "Any changes to value schedule recomposition of any composable functions that read value." Second, the compiler and runtime record what each function read, so the work can be limited to those readers.
+
+Flutter solved the same problem with a coarser tool. A `StatefulWidget` owns a `State`; `setState` marks that element dirty and the framework calls its `build` again; widgets that are the identical instance (a `const` widget) are not rebuilt. Both frameworks avoid redoing everything, but by different rules, and a Flutter habit like "split the widget so the rebuild is smaller" does not carry over unchanged. Compose 1.0 shipped in July 2021 with this model (see C9), and the docs now describe strong skipping, which changes what is skipped (step 5), as on by default since Kotlin 2.0.20.
+
+Two things in this lesson are about being honest with yourself: you will see which functions ran from real logs (not from a diagram), and you will see the cases where the screen did **not** update, which is the part that surprises Flutter developers most.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **State**: a value held in an observable object (`State<T>`), so that reading it inside a composable registers the reader.
+- **Recomposition scope**: the smallest piece Compose can run again on its own; roughly a composable function, or a non-inline lambda such as the content of a `Button`.
+- **Skipping**: leaving a composable out of a recomposition because its parameters are considered unchanged.
+- **Stable / unstable**: how the compiler classifies a parameter type for that comparison (step 5).
+- **State hoisting**: moving a value out of a composable so the caller owns it.
+
+### 1. `State`, `mutableStateOf` and `remember`
+
+The Android state page defines the pieces. `mutableStateOf` "creates an observable `MutableState<T>`"; `remember` stores an object "in the Composition during initial composition" and returns the stored value "during recomposition", and it forgets it when the composable that called it leaves the Composition. The three equivalent ways to declare state, all from that page:
+
+```kotlin title="From the Android state page: three equivalent declarations"
+val mutableState = remember { mutableStateOf(default) }
+var value by remember { mutableStateOf(default) }
+val (value, setValue) = remember { mutableStateOf(default) }
+```
+
+The `by` form needs the `getValue` and `setValue` imports and is what the lab uses. For an `Int`, `mutableIntStateOf` avoids boxing; it is the same idea. The Flutter mapping is not one-to-one: `setState` bundles "change the field" and "tell the framework", while in Compose the state object itself announces the change, and `remember` is what keeps the object alive (where Flutter keeps it in a `State` field). So `remember { mutableIntStateOf(0) }` is the nearest thing to `int taps = 0;` inside a `State` class.
+
+### 2. What runs again: a real log
+
+The lab (a scratch project built like the one in C9, never your repo) has `SkipLab`: two counters, two buttons, and a `Reader` composable for each. Every composable logs under one tag from its body (observation only; C9 explained why logging in a body is a side effect).
+
+```kotlin title="Lab (built and run on an Android 17 emulator): SkipLab"
+@Composable
+fun SkipLab() {
+    rec("SkipLab body")
+    var a by remember { mutableIntStateOf(0) }
+    var b by remember { mutableIntStateOf(0) }
+    Button(onClick = { a++ }) { Text("A+") }
+    Button(onClick = { b++ }) { Text("B+") }
+    Reader("A", a)   // reads a here, in SkipLab's own body
+    Reader("B", b)
+}
+
+@Composable
+fun Reader(name: String, value: Int) {
+    rec("Reader $name value=$value")
+    Text("$name=$value")
+}
+```
+
+```text title="Real output: adb logcat, cold start, then A+, A+, B+"
+SkipLab body
+Reader A value=0
+Reader B value=0
+TAP A+
+SkipLab body
+Reader A value=1
+TAP A+
+SkipLab body
+Reader A value=2
+TAP B+
+SkipLab body
+Reader B value=1
+```
+
+Read it line by line. `SkipLab` runs again on every tap because its own body reads `a` and `b` (passing them as arguments is a read). `Reader("A", ...)` runs again only when `a` changed; the untouched `Reader B` was **skipped**, because its parameters were equal to last time. The two button lambdas never appear, because they read the counters only when clicked, not while composing.
+
+Now the Flutter twin, the same screen as a `StatefulWidget`, run in a widget test with Flutter 3.44.9:
+
+```text title="Real output: flutter test (Dart twin of SkipLab; one tap on A+, then one on B+)"
+SkipLab build
+Reader A value=0
+Reader B value=0
+ConstReader
+TAP A+
+SkipLab build
+Reader A value=1
+Reader B value=0
+TAP B+
+SkipLab build
+Reader A value=1
+Reader B value=1
+```
+
+After `A+`, Flutter rebuilt `Reader B` as well (`Reader B value=0`): `SkipLab.build` created a new `Reader` widget object, and a new object is not identical to the old one. Only the `const ConstReader()`, the same instance every time, was left alone. So Flutter skips by object identity and you opt in with `const`; Compose skips by comparing parameters and you opt out by writing code that defeats it (steps 4 and 5).
+
+### 3. Where you read matters
+
+The docs' performance page has a section titled "Defer reads as long as possible": if state is hoisted high and read in a child, wrapping the read in a lambda makes it happen only when needed, so Compose reruns "the minimum possible code". The lab's `ReadLab` has one counter read in the parent's body and one read inside the child:
+
+```kotlin title="Lab: the same state, read high and read low"
+@Composable
+fun ReadLab() {
+    rec("ReadLab body")
+    var high by remember { mutableIntStateOf(0) }
+    var low by remember { mutableIntStateOf(0) }
+    Button(onClick = { high++ }) { Text("HIGH+") }
+    Button(onClick = { low++ }) { Text("LOW+") }
+    HighReader(high)       // the read happens here, in ReadLab's body
+    LowReader { low }      // the read happens inside LowReader
+    Static()
+}
+
+@Composable
+fun LowReader(v: () -> Int) { rec("LowReader"); Text("low=${v()}") }
+```
+
+```text title="Real output: adb logcat, cold start, then HIGH+, LOW+, LOW+"
+ReadLab body
+HighReader v=0
+LowReader
+Static
+TAP HIGH+
+ReadLab body
+HighReader v=1
+TAP LOW+
+LowReader
+TAP LOW+
+LowReader
+```
+
+`HIGH+` sent the whole parent and the reader back out; `LOW+` ran `LowReader` alone, the parent never ran. `Static`, which reads nothing, only ran at start. The Flutter equivalent of the low read is `ValueNotifier` plus `ValueListenableBuilder` (or `BlocSelector`, `context.select`), and the twin's log shows the same effect:
+
+```text title="Real output: flutter test (Dart twin of ReadLab)"
+ReadLab build
+LowBuilder v=0
+TAP HIGH+
+ReadLab build
+LowBuilder v=0
+TAP LOW+
+LowBuilder v=1
+```
+
+Two honest differences. In Flutter you wrote a `ValueListenableBuilder` to get the narrow scope; in Compose you got it by where the read sits, with no extra widget. And in Flutter `HIGH+` ran the builder again too (`LowBuilder v=0`; my reading is that the parent's `build` hands it a new builder closure, which I did not test); in Compose `LowReader` was skipped on `HIGH+`.
+
+### 4. Lists: a change Compose never sees
+
+The state page has a caution: using "mutable objects such as `ArrayList<T>` or `mutableListOf()` as state in Compose causes your users to see incorrect or stale data", because non-observable mutable objects "don't trigger a recomposition when they change". The lab proves it. `bad` is a `mutableStateOf(ArrayList<String>())`, `snap` is a `mutableStateListOf`:
+
+```kotlin title="Lab: mutated in place, replaced, and an observable list"
+var bad by remember { mutableStateOf(ArrayList<String>()) }
+val snap = remember { mutableStateListOf<String>() }
+Button(onClick = { bad.add("x") }) { Text("MUTATE") }                                  // changes the list, not the state
+Button(onClick = { bad = ArrayList(bad).apply { add("y") } }) { Text("REPLACE") }     // writes new state
+Button(onClick = { snap.add("s") }) { Text("SNAP+") }
+ShowList("bad", bad)
+ShowList("snap", snap)
+```
+
+```text title="Real output: logcat after MUTATE, MUTATE, REPLACE, SNAP+ (and what the screen showed, read with uiautomator)"
+ShowList bad size=0
+ShowList snap size=0
+TAP MUTATE
+TAP MUTATE
+screen: "bad size=0" "snap size=0"
+TAP REPLACE
+ListLab body
+ShowList bad size=3
+TAP SNAP+
+ShowList snap size=1
+```
+
+Two `MUTATE` taps changed the list's contents and produced no log line and no new text. `REPLACE` wrote a new list instance into the state, and the screen jumped to `size=3` (the two hidden `x` plus the `y`). The `SnapshotStateList` needed no replacement: its own `add` is observable and only `ShowList` ran. The Dart twin has the same trap with a different cure: `bad.add('x')` without `setState` leaves the screen at `size=0`, and `setState(() => bad.add('y'))` shows `size=2`. In Flutter the fix is calling `setState`; in Compose it is writing a **new value** to a `State`, or using an observable collection. Prefer immutable `List` values plus `copy()` or `+`, which also fits `Equatable` and `copyWith` habits you already have.
+
+### 5. Stability and skipping
+
+Skipping needs Compose to decide "has this parameter changed?". The docs' stability page says a type is stable if Compose can know whether its value changed between recompositions, and that, with **strong skipping** (default from Kotlin 2.0.20), composables with unstable parameters are skippable too. The comparison depends on the type: "Unstable parameters are compared using instance equality (`===`). Stable parameters are compared using object equality (`Object.equals()`)."
+
+The lab's `StabLab` reads a `tick` counter in its own body (so it runs on every tap) and passes five different arguments to child composables:
+
+```kotlin title="Lab: five parameters, one tap"
+class MutableBox(var n: Int)             // a var property: unstable
+data class StableBox(val n: Int)         // only a val of a stable type: stable
+
+@Composable
+fun StabLab() {
+    var tick by remember { mutableIntStateOf(0) }
+    Button(onClick = { tick++ }) { Text("TICK") }
+    Text("tick=$tick")
+    TakesInt(1)
+    TakesStable(StableBox(1))              // a new, equal instance on every run
+    TakesUnstable(MutableBox(1))           // a new instance on every run
+    TakesListNew(listOf("a"))              // listOf("a") evaluated on every run
+    TakesListCopy(ArrayList(listOf("a")))  // a new ArrayList copy on every run
+    val kept = remember { listOf("a") }
+    TakesListKept(kept)                    // the same List instance
+}
+```
+
+The compiler report (`composeCompiler { reportsDestination = ... }`) classified the types as described: `StableBox` and a `data class Item(val id: Int, val name: String)` are `stable class`, `MutableBox` is `unstable class`, and every `List<String>` parameter is `unstable`. The log after one tap:
+
+```text title="Real output: strong skipping on (Kotlin 2.3.20 default). Start, then one TICK"
+StabLab body
+TakesInt
+TakesStable
+TakesUnstable
+TakesListNew
+TakesListCopy
+TakesListKept
+TAP TICK
+StabLab body
+TakesUnstable
+TakesListCopy
+```
+
+On the tap, `TakesInt` and `TakesStable` were skipped (equal by `equals()`), `TakesListKept` was skipped (same instance), `TakesUnstable` and `TakesListCopy` ran (new instances, not `===`). That matches the docs. One result I cannot explain: `TakesListNew(listOf("a"))` was **also skipped**, although `javap -c` shows `CollectionsKt.listOf` is called on every run of `StabLab`. I did not find the reason (a guess is that the compiler treats such a call with constant arguments as unchanged, not verified). <Verify /> So do not rely on "new list means rerun" for `listOf` calls; rely on the reasons the docs give and read the report.
+
+I then built the same code with strong skipping disabled (a Gradle feature flag on the Compose compiler plugin, `ComposeFeatureFlag.StrongSkipping.disabled()`) and ran it again:
+
+```text title="Real output: strong skipping disabled. Start, then one TICK"
+StabLab body
+TakesInt
+TakesStable
+TakesUnstable
+TakesListNew
+TakesListCopy
+TakesListKept
+TAP TICK
+StabLab body
+TakesUnstable
+TakesListNew
+TakesListCopy
+TakesListKept
+```
+
+Now every composable with an unstable parameter ran again, including `TakesListKept`, whose list was the very same instance. The report agreed: `TakesUnstable`, `TakesListNew`, `TakesListCopy`, `TakesListKept` and `ShowList` lost the word `skippable` in that build. This is the trap the docs describe: without strong skipping, "lambdas with unstable captures cause Compose not to skip composables". Flutter has no counterpart to learn here, which is the point: the rule "new widget object means build runs" is simple and costs you `const`; Compose's rule is smarter and costs you a type-level concept.
+
+<Callout type="verify" title="Where the opened docs stop">
+The docs say standard collection interfaces (`List`, `Set`, `Map`) are unstable because they may be mutable, and that with strong skipping they are compared with `===`. The lab agrees for `ArrayList` copies and for a kept instance. The `listOf` case above is the exception I could not explain. <Verify />
+</Callout>
+
+### 6. State hoisting and one-way data flow
+
+The state page names the pattern: "the state goes down, and events go up" is called a unidirectional data flow. In practice a composable that shows a value does not own it: it takes the value and an `onChange`-style lambda, the way a Flutter widget takes a value and a `ValueChanged<T>`.
+
+```kotlin title="Lab (compiled with compileDebugKotlin, not run): stateless child, stateful host"
+@Composable
+fun CounterHost() {
+    var count by rememberSaveable { mutableIntStateOf(0) }
+    Counter(count = count, onIncrement = { count++ })      // state down, events up
+}
+
+@Composable
+fun Counter(count: Int, onIncrement: () -> Unit) {
+    Button(onClick = onIncrement) { Text("Taps: $count") }
+}
+```
+
+The hoisting page says to hoist UI state "to the lowest common ancestor between all the composables that read and write it", and adds that this ancestor can be outside the Composition, for example a `ViewModel` when business logic is involved. That second half is lesson C18: this is where a Flutter `Cubit` and its `BlocBuilder` land. A stateless `Counter` is easy to preview, test and reuse, which is the same reason you pass values and callbacks to a Flutter widget instead of reaching for `context.read` inside it.
+
+### 7. `derivedStateOf` and `snapshotFlow`
+
+When an input changes often but you only care about an answer, `derivedStateOf` limits recompositions. The performance page's example: show a "scroll to top" button only when `listState.firstVisibleItemIndex > 0`; the docs say it lets you tell Compose "which changes of state actually should trigger recomposition". The lab uses a counter and the threshold `n >= 3`:
+
+```kotlin title="Lab: a direct reader and a derived reader of the same counter"
+var n by remember { mutableIntStateOf(0) }
+val big = remember { derivedStateOf { n >= 3 } }
+LaunchedEffect(Unit) { snapshotFlow { n }.collect { rec("snapshotFlow n=$it") } }
+Button(onClick = { n++ }) { Text("N+") }
+BadgeDirect { n }          // reads n itself
+BadgeDerived(big)          // reads big.value only
+```
+
+```text title="Real output: logcat, four taps on N+"
+DerivedLab body
+BadgeDirect n=0 big=false
+BadgeDerived big=false
+snapshotFlow n=0
+TAP N+
+snapshotFlow n=1
+BadgeDirect n=1 big=false
+TAP N+
+snapshotFlow n=2
+BadgeDirect n=2 big=false
+TAP N+
+snapshotFlow n=3
+BadgeDirect n=3 big=true
+BadgeDerived big=true
+TAP N+
+snapshotFlow n=4
+BadgeDirect n=4 big=true
+```
+
+`BadgeDirect` ran on every tap; `BadgeDerived` ran at start and exactly once more, at the third tap when the answer flipped. The `snapshotFlow` line is the brief look the lesson promised: it turns state reads into a `Flow` that emits when the values read change, and the docs' side-effects page describes it that way. Running it needed a `LaunchedEffect`, whose rules belong to lesson C14, so treat that line as a preview. The docs also mention `computedStateOf` from Compose runtime 1.13 for cheap derivations; the lab's runtime is 1.10.0, so I could not try it. <Verify />
+
+Flutter has no built-in twin of `derivedStateOf`. `BlocSelector` and `buildWhen` narrow a rebuild to a value derived from a bloc state, and `ValueListenable` helpers need a package. I did not run a derived twin in Dart.
+
+### 8. `key()`: keeping state with the item
+
+Lesson C9 showed that identity is the call site plus order, and that `key(...)` makes it follow your data. The lab's `KeyLab` shows what that changes for `remember`. Each row remembers the id it was first created for; one list has no key, one uses `key(item.id)`; then the first item is dropped.
+
+```kotlin title="Lab: the same list twice, by position and by key"
+items.forEach { RowItem("pos", it) }
+items.forEach { key(it.id) { RowItem("key", it) } }
+
+@Composable
+fun RowItem(label: String, item: Item) {
+    val bornFor = remember { item.id }   // captured once, when this row is first composed
+    rec("Row $label item=${item.id} rememberedFor=$bornFor")
+    Text("$label ${item.name} (remembered for $bornFor)")
+}
+```
+
+```text title="Real output: logcat at start, then DROP (and the screen text afterwards)"
+Row pos item=1 rememberedFor=1
+Row pos item=2 rememberedFor=2
+Row pos item=3 rememberedFor=3
+Row key item=1 rememberedFor=1
+Row key item=2 rememberedFor=2
+Row key item=3 rememberedFor=3
+TAP DROP
+Row pos item=2 rememberedFor=1
+Row pos item=3 rememberedFor=2
+screen: "pos two (remembered for 1)" "pos three (remembered for 2)" "key two (remembered for 2)" "key three (remembered for 3)"
+```
+
+Without a key the rows kept their positions, so the row now showing item 2 still remembers `1`: **stale state attached to the wrong item**. With the key, the remembered value followed the item and the keyed rows did not even run again. The Flutter twin shows the same trap and fix, with one difference: Flutter reran `build` for the keyed rows too (their widget objects are new), but kept each `State` with its item:
+
+```text title="Real output: flutter test (Dart twin of KeyLab), after DROP"
+Row pos item=2 rememberedFor=1
+Row pos item=3 rememberedFor=2
+Row key item=2 rememberedFor=2
+Row key item=3 rememberedFor=3
+```
+
+### 9. `remember` versus `rememberSaveable`
+
+Lesson C8 showed that dark mode, font scale and similar changes recreate the Activity, and that saved instance state survives it. The state page says the same for Compose: `remember` does not retain state across configuration changes, and `rememberSaveable` "automatically saves any value that can be saved in a `Bundle`" (other values need a custom saver). The lab's `SavedLab`:
+
+```kotlin title="Lab: one value in each"
+var plain by remember { mutableIntStateOf(0) }
+var saved by rememberSaveable { mutableIntStateOf(0) }
+Button(onClick = { plain++; saved++ }) { Text("BOTH+") }
+```
+
+```text title="Real output: logcat. Three taps, then cmd uimode night yes, then night no"
+onCreate exp=saved saved=false
+SavedLab plain=0 saved=0
+SavedLab plain=1 saved=1
+SavedLab plain=2 saved=2
+SavedLab plain=3 saved=3
+DARK MODE ON
+onCreate exp=saved saved=true
+SavedLab plain=0 saved=3
+DARK MODE OFF
+onCreate exp=saved saved=true
+SavedLab plain=0 saved=3
+```
+
+Both switches recreated the Activity (`onCreate ... saved=true` means a saved-state `Bundle` arrived); `plain` went back to 0 and `saved` stayed 3. I did not run process death for this lab: C8 did it for a Bundle value, and the Compose docs say `rememberSaveable` restores across activity and process recreation, which I read but did not test with Compose here. <Verify /> The Flutter twin, run with `tester.restartAndRestore()`, behaves the same way for a `RestorableInt` registered in a `RestorationMixin`, and loses the plain field:
+
+```text title="Real output: flutter test (Dart twin of SavedLab)"
+SavedLab plain=0 saved=0
+TAP BOTH+
+SavedLab plain=1 saved=1
+TAP BOTH+
+SavedLab plain=2 saved=2
+RESTART AND RESTORE
+SavedLab plain=0 saved=2
+```
+
+For a Flutter developer the surprise is the default: in Flutter, state restoration is opt-in per screen (`restorationScopeId`, `RestorationMixin`), and lnastaqim uses it nowhere (see the repo snapshot). In Compose, the equivalent is a one-word change at the declaration, so use `rememberSaveable` for small UI state the user would be annoyed to lose (a typed text, a selected tab, an expanded section) and keep `remember` for caches and objects.
+
+### 10. Mapping lnastaqim's habits
+
+The repo snapshot below counts how the Flutter app handles state today. Rough mapping for the rewrite:
+
+- `setState` in a `State` field becomes `remember { mutableStateOf(...) }` in the composable that owns it.
+- `BlocBuilder` becomes a composable that collects a `StateFlow` (C18), with the same hoisting rule above.
+- `buildWhen` and `BlocSelector` become reading late, `derivedStateOf`, or simply the skipping that equal parameters give you.
+- `Equatable` and `copyWith` become `data class` and `copy()`, and make stable parameter types.
+- `const` widgets have no one-line twin; the equivalent is parameters that compare equal.
+- Restoration after process death is new work (`rememberSaveable` now, `SavedStateHandle` with a `ViewModel` later).
+
+## See it
+
+<Mermaid
+	caption="What happens after a state write in the lab. Compose finds the scopes that read the value, runs only those, and compares each child's parameters with the last run: stable ones with equals, unstable ones with identity. Unchanged children are skipped."
+	chart={`flowchart LR
+    W[State value written] --> R[Scopes that read it are invalidated]
+    R --> RUN[Those composables run again]
+    RUN --> CHK{Child parameters changed?}
+    CHK -->|stable: equals| SK1[skip when equal]
+    CHK -->|unstable: ===| SK2[skip when the same instance]
+    CHK -->|changed| RUN2[child runs again]`}
+/>
+
+<Mermaid
+	caption="Two shapes of the same screen after one tap. Flutter reruns the whole build of the State and skips only identical const widgets; Compose reruns the reading scope and skips children with unchanged parameters. Taken from the logs in steps 2 and 3."
+	chart={`flowchart TB
+    subgraph Flutter
+      F1[setState] --> F2[State.build runs]
+      F2 --> F3[new child widgets built]
+      F2 --> F4[const child: same instance, skipped]
+    end
+    subgraph Compose
+      C1[State written] --> C2[reading scope runs]
+      C2 --> C3[child with changed parameter runs]
+      C2 --> C4[child with equal parameters: skipped]
+    end`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['local-ui-state', 'state-hoisting', 'recomposition', 'compose-stability', 'derived-state', 'saved-instance-state']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): the lab's SkipLab and ReadLab"
+class _SkipLabState extends State<SkipLab> {
+  int a = 0, b = 0;
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      TextButton(onPressed: () => setState(() => a++), child: const Text('A+')),
+      Reader('A', a),        // new widget object every build, so its build runs
+      Reader('B', b),
+      const ConstReader(),   // same instance, skipped
+    ]);
+  }
+}
+
+class _ReadLabState extends State<ReadLab> {
+  final low = ValueNotifier<int>(0);
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: low,                 // rebuilds only this builder when low changes
+        builder: (context, v, _) => Text('low=$v'),
+      );
+}
+```
+
+`setState` reruns `build`; narrowing the scope is something you build with a `ValueNotifier` and `ValueListenableBuilder`, and skipping is `const` (or an identical instance). State survives restoration only if you register it (`RestorableInt` in a `RestorationMixin`).
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): the three tools side by side"
+var plain by remember { mutableIntStateOf(0) }             // gone when the Activity is recreated
+var saved by rememberSaveable { mutableIntStateOf(0) }     // survives it, via the saved-state Bundle
+val big = remember { derivedStateOf { plain >= 3 } }       // readers rerun only when the answer flips
+val rows = remember { mutableStateListOf<String>() }       // observable list: rows.add(...) is seen
+```
+
+The state itself announces changes, so there is no `setState`; the reader decides the scope. Hoist values and events for anything a caller should own, and use a keyed `key(id)` for rows whose state must follow the data.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct Hoist: View {
+    @State private var count = 0                      // state owned here
+    var body: some View { Stepper2(count: $count) }   // Binding down, writes come back up
+}
+struct Stepper2: View {
+    @Binding var count: Int
+    var body: some View { Button("count \(count)") { count += 1 } }
+}
+struct Saved: View {
+    @State private var plain = 0
+    @SceneStorage("saved") private var saved = 0      // persisted per scene, like rememberSaveable
+    var body: some View { Button("plain \(plain) saved \(saved)") { plain += 1; saved += 1 } }
+}
+```
+
+`@State` is local state (iOS 13), `@Binding` is the hoisted two-way link, `@SceneStorage` the saved kind (iOS 14), each checked against Apple's pages. I did not run the file, so which views SwiftUI re-evaluates after a tap is not shown here. <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="pitfall" title="Mutating a list or an object Compose does not observe">
+`items.add(x)` on an `ArrayList` inside `mutableStateOf` changes nothing on screen (two taps in the lab, still `size=0`). Write a new value (`items = items + x`) or use `mutableStateListOf`. This is `setState` forgetting, with no error and no log.
+</Callout>
+
+<Callout type="gotcha" title="Reading state too high reruns too much">
+Passing `count` as an argument is a read in the caller. If a child needs a value that changes often (a scroll offset, an animation value), pass `{ count }` and read it inside the child, as the docs' "defer reads" section does. The lab's `LOW+` ran one function; `HIGH+` ran two.
+</Callout>
+
+<Callout type="pitfall" title="A var property makes a type unstable">
+A class with a `var` (like `MutableBox`) is `unstable` in the compiler report and is compared with `===`. With strong skipping off, any composable with such a parameter reran on every parent recomposition, even with the same instance. Prefer `data class` with `val` properties, which the report called `stable`, and read the report before guessing.
+</Callout>
+
+<Callout type="gotcha" title="remember is not rememberSaveable">
+`remember` is lost when the Activity is recreated: dark mode, font scale and rotation did it in the lab. Use `rememberSaveable` for small values the user would miss; use the hoisting rule and a `ViewModel` (C18) for anything bigger. A plain Flutter `State` field has the same weakness, but Flutter's restoration is opt-in per screen and unused in this app.
+</Callout>
+
+<Callout type="tip" title="Log with the compiler report open">
+Add `composeCompiler { reportsDestination = layout.buildDirectory.dir("compose_compiler") }`, rebuild, and read `*-composables.txt` next to your logcat. A composable missing the word `skippable`, or a parameter marked `unstable`, tells you where to look. Stability was read from this lab's own build output, not assumed.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+Why `listOf("a")` was skipped; `computedStateOf` (Compose runtime 1.13 and newer, docs only); what the snapshot system does internally (I only used its public API); custom `Saver` objects; `rememberSaveable` across process death with Compose; the SwiftUI re-evaluation order; and Flutter or Compose behaviour on versions other than the ones named in `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['state_management_usage', 'widget_tree_usage']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Read the counts yourself (`grep -rE 'setState\(' lib --include='*.dart' | wc -l`, then `BlocBuilder`, `buildWhen:`). For the twins, in a scratch folder outside the repo, run `flutter create --empty --platforms=android c10flutter`, put the `SkipLab`, `ReadLab`, `ListLab`, `KeyLab` and `SavedLab` widgets in `lib/main.dart` with a global `log` list, and a widget test that taps each button and prints the log; for the last one call `await tester.restartAndRestore()` (the `MaterialApp` needs a `restorationScopeId`).
+
+**Android**: use your scratch project from C9 (never the lnastaqim repo) and an emulator.
+
+1. Add the lab composables above to a `MainActivity` that picks one by an intent extra (`adb shell am start -n <pkg>/.MainActivity --es exp skip`). Build with `gradle :app:assembleDebug`.
+2. Note the original dark-mode value first (`adb shell cmd uimode night`). Install with `adb install -r`, run `adb logcat -c`, start one experiment, tap its buttons (`adb shell input tap x y`, or find the coordinates from `adb shell uiautomator dump`) and read `adb logcat -d -s StateLab:I`.
+3. For stability, add `composeCompiler { reportsDestination = ... }` and run once more with strong skipping disabled (Gradle property that adds `ComposeFeatureFlag.StrongSkipping.disabled()`), as in step 5.
+4. For `SavedLab` run `adb shell cmd uimode night yes`, read the log, then restore the value you noted.
+5. Uninstall the lab package, check `adb shell pm list packages <pkg>` is empty, shut the emulator down and check no `qemu` process remains. Use `adb -s emulator-5554` on every command so a real phone is never touched.
+
+**iOS**: create nothing. Read the SwiftUI twin and note which wrapper owns the value (`@State`), which borrows it (`@Binding`) and which one persists (`@SceneStorage`).
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Predict the log">
+A composable `Parent` holds `var n by remember { mutableIntStateOf(0) }` and calls `Label(n)` and `Static()`. `Label(value: Int)` shows `Text("$value")`. `Static` reads nothing. The user taps a button in `Parent` that does `n++`. Write which of `Parent`, `Label` and `Static` run again, then rewrite `Parent` so that only `Label` runs, and say what that rewrite is called in the docs.
+
+<Criteria>
+- You said `Parent` and `Label` run again (the read of `n` is in `Parent`'s body) and `Static` is skipped.
+- Your rewrite passes `{ n }` and reads it inside `Label`, so only `Label` runs.
+- You named the technique (deferring the read; the lab's `LOW+` case).
+- You said what you did not run (this is a reading of the lab, not a run of your code).
+</Criteria>
+
+<Hint>Ask who evaluates `n`, not who displays it.</Hint>
+
+<Solution>
+`Parent` and `Label` run: `Label(n)` reads `n` in `Parent`'s body, so `Parent`'s scope is invalidated, and `Label`'s parameter changed. `Static` is skipped (no parameters changed). The rewrite is `Label { n }` with `fun Label(value: () -> Int)` and `Text("${value()}")` inside `Label`: now only `Label` reads `n`, so only it runs. That is "deferring state reads", as in the lab's `LowReader`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the mutated list and the key trap">
+In your scratch project, reproduce two results from this lesson on an emulator: (1) a list mutated in place does not update the screen but a replaced list does, and (2) after dropping the first item, the unkeyed row keeps the wrong remembered value while the keyed row follows its item. Record the Android version and restore anything you changed.
+
+<Criteria>
+- You recorded dark mode and font scale before the lab and verified them afterwards.
+- Your log shows no new line after the in-place `add`, and the screen text (from `uiautomator dump`) unchanged.
+- After replacing the list the screen shows the added items, including the earlier hidden ones.
+- Your unkeyed row remembered the old id and your keyed row did not.
+- You uninstalled the lab package, killed the emulator and checked no `qemu` process remains.
+</Criteria>
+
+<Hint>If a tap seems lost, the emulator was still starting: wait for the first composition log line before tapping.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: after two `MUTATE` taps the screen still shows `bad size=0`; after `REPLACE` it shows `bad size=3`. After `DROP`, `pos two (remembered for 1)` and `key two (remembered for 2)`. A different Compose or Android version may log differently; say which one you used.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Place the state of one lnastaqim screen">
+Pick one screen in the Flutter repo that uses `setState` or `BlocBuilder` with `buildWhen` (read it only). Write, on paper: which values are UI state and which belong to a `ViewModel`; which composable owns each; which values you would give `rememberSaveable`; where you would defer a read; and whether any list in it needs a stable key. Do not write the whole screen.
+
+<Criteria>
+- You split values into local UI state (`remember` or `rememberSaveable`) and state a `ViewModel` would hold (lesson C18), with a reason for each.
+- You hoisted at least one value to a caller and named the event lambda that goes up.
+- You chose which values must survive recreation and said how (`rememberSaveable` or `SavedStateHandle`), and what you did not verify.
+- For any list, you named a stable id for `key(...)` or said why position is enough.
+- You said what `buildWhen` or `BlocSelector` became in your sketch.
+</Criteria>
+
+<Hint>Start from the user: which value would annoy them if it vanished after turning dark mode on?</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: the selected tab and a text field are `rememberSaveable` in the screen composable; the loaded data and loading flag are in a `ViewModel` exposed as a `StateFlow`; the row composable takes an item and `onClick`; rows are wrapped in `key(item.id)`; and a `buildWhen: (a, b) => a.visible != b.visible` becomes either reading `visible` only in the child that needs it or a `derivedStateOf`. Mark anything you did not run.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, three taps on a button whose label read a counter ran which composables again?"
+	options={['Every composable on the screen', 'Only the scope that read the counter', 'None, because remember blocks it', 'Only the Activity']}
+	answer={1}
+	explain="The log showed only the reading scope running, while the parent and the unrelated sibling were skipped."
+/>
+<Question
+	id="q2"
+	prompt="Why did the list that was changed with add() on an ArrayList stay at size 0 on screen?"
+	options={['The emulator was slow', 'Compose cannot observe a change inside a plain mutable object, and no State was written', 'add() is not allowed in Kotlin', 'remember cleared the list']}
+	answer={1}
+	explain="The state page warns that non-observable mutable objects do not trigger recomposition. Writing a new list to the State, or using mutableStateListOf, does."
+/>
+<Question
+	id="q3"
+	prompt="With strong skipping on, how does Compose compare an unstable parameter between runs?"
+	options={['With equals()', 'With instance equality (===)', 'It never compares it', 'By hash code only']}
+	answer={1}
+	explain="The strong skipping page: unstable parameters use instance equality, stable parameters use object equality."
+/>
+<Question
+	id="q4"
+	prompt="After dropping the first row, an unkeyed row still showed remembered for 1 next to item 2. What went wrong?"
+	options={['The data was corrupted', 'Without key(), identity followed position, so remember kept the first item value', 'Compose cannot remember integers', 'The emulator rotated']}
+	answer={1}
+	explain="Position identity let the old remembered value stay with the row that moved up; key(item.id) made it follow the item."
+/>
+<Question
+	id="q5"
+	prompt="The user turns on dark mode. Which survives: remember or rememberSaveable?"
+	options={['remember only', 'rememberSaveable only', 'Both', 'Neither']}
+	answer={1}
+	explain="In the lab the plain value went back to 0 and the rememberSaveable value stayed 3; the Activity was recreated with a saved-state Bundle."
+/>
+<Question
+	id="q6"
+	prompt="What is the closest Flutter habit to deferring a state read into a lambda?"
+	options={['Using const everywhere', 'A ValueNotifier with a ValueListenableBuilder around the part that needs it', 'Calling setState twice', 'Using GlobalKey']}
+	answer={1}
+	explain="Both narrow the part that reacts: Flutter by an extra builder widget, Compose by where the read happens."
+/>
+<Question
+	id="q7"
+	prompt="What did a badge reading derivedStateOf { n >= 3 } do in the lab compared with a reader of n?"
+	options={['It ran on every tap', 'It ran at start and once when the answer flipped', 'It never ran', 'It ran twice per tap']}
+	answer={1}
+	explain="BadgeDerived logged at start and at the third tap; BadgeDirect logged on every tap."
+/>
+</Quiz>
+
+## Further reading
+
+- [State and Jetpack Compose (Android)](https://developer.android.com/develop/ui/compose/state)
+- [Where to hoist state (Android)](https://developer.android.com/develop/ui/compose/state-hoisting)
+- [Save UI state in Compose (Android)](https://developer.android.com/develop/ui/compose/state-saving)
+- [Lifecycle of composables (Android)](https://developer.android.com/develop/ui/compose/lifecycle)
+- [Stability in Compose (Android)](https://developer.android.com/develop/ui/compose/performance/stability)
+- [Strong skipping mode (Android)](https://developer.android.com/develop/ui/compose/performance/stability/strongskipping)
+- [Diagnose stability issues (Android)](https://developer.android.com/develop/ui/compose/performance/stability/diagnose)
+- [Follow best practices: derived state and deferring reads (Android)](https://developer.android.com/develop/ui/compose/performance/bestpractices)
+- [Side-effects in Compose: snapshotFlow (Android)](https://developer.android.com/develop/ui/compose/side-effects)
+- [setState (Flutter)](https://api.flutter.dev/flutter/widgets/State/setState.html)
+- [ValueListenableBuilder (Flutter)](https://api.flutter.dev/flutter/widgets/ValueListenableBuilder-class.html)
+- [RestorationMixin (Flutter)](https://api.flutter.dev/flutter/widgets/RestorationMixin-mixin.html)
+- [State (Apple)](https://developer.apple.com/documentation/swiftui/state)
+- [Binding (Apple)](https://developer.apple.com/documentation/swiftui/binding)
+- [SceneStorage (Apple)](https://developer.apple.com/documentation/swiftui/scenestorage)
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, your first screen's state is where the lessons of this chapter pay off. Keep UI state small and local (`remember`, `rememberSaveable`), hoist anything a caller or a test should control, replace lists instead of mutating them, and decide on day one that models are `data class` with `val` properties. Lesson C18 moves the larger state into a `ViewModel` on top of these rules.
+</FeedsInto>

@@ -1,0 +1,445 @@
+---
+title: "الاعتماديات وكتالوج الإصدارات"
+description: "كيف يجد بناء Android المكتبات التي يستخدمها ويحدد إصداراتها ويثبّتها: إحداثيات Maven والمستودعات وحل تعارض الإصدارات وملف libs.versions.toml والـ accessors المولّدة منه والـ BOM مثل BOM الخاص بـ Compose وFirebase وملفات القفل، مع بناء تجريبي شُغّل فعلًا ومقارنته بـ pubspec.yaml وpubspec.lock."
+kind: lesson
+goal: "تقرأ شجرة اعتماديات Gradle وتقول لماذا اختير إصدار معيّن، وتكتب libs.versions.toml بأقسامه الأربعة (versions وlibraries وbundles وplugins)، وتستخدم BOM لتصير المكتبات بلا أرقام إصدارات، وتشرح ما يضيفه ملف القفل، وتقول ما يفعله الجانب الأصلي من lnastaqim اليوم وما الذي سيغيّره كل أداة من هذه."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/gradle-kotlin-dsl]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart lab ran with Dart 3.12.2 from Flutter 3.44.9)"
+  android: "Gradle 8.14.6 with the Kotlin Gradle plugin 2.3.20 and JDK 21; the lab was a scratch Kotlin JVM build run offline against local caches, not an Android project. Android Studio was not run"
+  ios: "Swift 6.2.4, one scratch package with a local git dependency; Xcode's package UI was not run"
+verified_on: 2026-11-13
+concepts: [version-catalog, bom-platform, dependency-lockfile, dependency-configuration]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+كتالوج الإصدارات (version catalog) أشبه برف المخزن المعنون: لكل مكوّن (مكتبة) اسم واحد قصير (alias) وتاريخ صلاحية واحد (إصدار) مكتوبان في مكان واحد، أما الـ BOM فهو صندوق وجبة جاهزة، المورّد فيه جرّب الكميات وتأكد أنها تتناسب معًا.
+
+## لماذا وُجد، وتاريخ مختصر
+
+كل مكتبة يستخدمها تطبيقك تحتاج منك ثلاثة أشياء: من صنعها، وما اسمها، وأي إصدار منها تريد. في Flutter تكتب الاسم ونطاق الإصدار في `pubspec.yaml` (مثل `adhan: ^2.0.0+1`) ثم يختار `dart pub get` الإصدار الدقيق. في Android تُكتب الأشياء الثلاثة نفسها في نص واحد هو `group:artifact:version`، وغالبًا مباشرة داخل كتلة `dependencies { }` في الوحدة، كما رأينا في درس C3.
+
+هذا يكفي حتى تظهر المكتبة نفسها في عدة وحدات، أو تحتاج مكتبتان إصدارين مختلفين من مكتبة ثالثة، أو تلزم مجموعة مكتبات أن تتحرك معًا. دليل Gradle يعدّد فوائد الكتالوج: "Type-Safe Accessors" و"Centralized Version Management" (أي أن "كل كتالوج مرئي لكل المشاريع في البناء") و"Dependency Bundles" و"Version Separation" و"Conflict Resolution". ولدى Android صفحة لنقل مشروع قائم إلى الكتالوج ("Migrate your build to version catalogs")، وتقول إن Gradle يبحث افتراضيًا عن ملف `libs.versions.toml` داخل مجلد `gradle` في جذر المشروع.
+
+أما الأداة الثانية في هذا الدرس، الـ BOM، فلفريق Compose سبب معلن لها. صفحتهم تقول إن مكتبات Compose "ستُصدَر بإصدارات مستقلة، أي أن أرقامها ستزيد بسرعتها الخاصة"، وإن "إيجاد أحدث الإصدارات المستقرة لكل مكتبة قد يكون صعبًا، والـ BOM يساعدك على استخدام هذه الإصدارات تلقائيًا" (Use a Bill of Materials، فُتحت الصفحة في 2026-11-13، والترجمة لي).
+
+<Callout type="verify" title="التاريخ هنا هو ما تقوله التوثيقات، وليس خطًا زمنيًا">
+لا يذكر هذا الدرس متى ظهرت الكتالوجات أو الـ BOM، لأن أيًّا من الصفحات التي فُتحت لا يذكر تلك التواريخ. ما يلي هو ما تقوله الصفحات اليوم وما طبعه المختبر. <Verify />
+</Callout>
+
+## خطوة بخطوة
+
+### 1. الإحداثيات والمستودعات
+
+إحداثي Maven له ثلاثة أجزاء. صفحة التسمية في Maven تقول إن `groupId` "يعرّف مجموعة المشاريع تعريفًا فريدًا" ويبدأ باسم نطاق معكوس (`org.apache.commons`)، وإن `artifactId` اسم الـ artifact (أحرف صغيرة وأرقام وشرطات: `commons-lang3`)، وإن الإصدار "ينبغي أن يتبع قواعد Semantic Versioning 1.0.0" (توصية). مجتمعة: `org.apache.commons:commons-lang3:3.16.0`.
+
+أين يبحث Gradle عنها؟ في المستودعات (repositories) التي تعلنها. ملف الإعدادات في lnastaqim يعلن `google()` و`mavenCentral()` و`gradlePluginPortal()` للـ plugins، وملف البناء الجذري يعلن `google()` و`mavenCentral()` للمكتبات (قُرئت عند الـ commit المذكور في اللقطة أدناه). بعبارة مبسطة: `google()` مستودع Google لمكتبات AndroidX وAndroid Gradle plugin، و`mavenCentral()` المستودع العام الكبير، و`gradlePluginPortal()` مكان plugins الخاصة بـ Gradle. هذا الوصف قراءة هذا الدرس لأسماء الدوال؛ صفحة المستودعات فُتحت ولم تُقتبس هنا. <Verify />
+
+المقابل في Flutter: موقع `pub.dev` هو المستودع، واسم الحزمة هو الـ artifact، ولا توجد مجموعة (group). المستودع مفهوم ضمنًا من الـ pubspec ما لم تكتب `hosted:` أو `git:` أو `path:` (والمشروع يستخدم مدخلين من هذا النوع).
+
+### 2. حل الإصدارات: طلبات كثيرة وإصدار واحد
+
+المختبر مشروع Kotlin تجريبي (وليس مشروعك أبدًا) فيه ثلاثة أسطر بإصدارات مكتوبة بيدك:
+
+```kotlin title="hard/build.gradle.kts (excerpt)"
+dependencies {
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    implementation("org.apache.commons:commons-lang3:3.16.0")
+}
+```
+
+لكل مكتبة منها اعتماديات خاصة بها، وعدة منها تطلب المكتبة القياسية لـ Kotlin. أمر `gradle dependencies --configuration runtimeClasspath` طبع الشجرة (مقتطعة):
+
+```text title="Real output, Gradle 8.14.6, run offline"
++--- org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+|    \--- org.jetbrains:annotations:13.0 -> 23.0.0
++--- org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1
+|    \--- org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1
+|         +--- org.jetbrains.kotlin:kotlin-stdlib:2.1.20 -> 2.3.20 (*)
+(other lines omitted)
++--- org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+|    \--- org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0
+|         \--- org.jetbrains.kotlin:kotlin-stdlib:2.0.0 -> 2.3.20 (*)
+\--- org.apache.commons:commons-lang3:3.16.0
+```
+
+اقرأ `2.1.20 -> 2.3.20` هكذا: "طلب أحدٌ 2.1.20 والبناء يستخدم 2.3.20". لم يطلب أحد 2.3.20 في هذا الملف: الذي أضافه هو Kotlin plugin. والأداة التي تشرح السبب هي `dependencyInsight`:
+
+```text title="gradle dependencyInsight --dependency kotlin-stdlib --configuration runtimeClasspath"
+org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+   Selection reasons:
+      - By conflict resolution: between versions 2.3.20, 2.1.20 and 2.0.0
+```
+
+القاعدة مكتوبة في الدليل: "يحل Gradle أي تعارض بين إصدارات اعتمادية باختيار أكبر إصدار في رسم الاعتماديات" (ترجمتي للجملة). وشجرة الاعتماديات و`dependencyInsight` هما الأداتان اللتان يسميهما الدليل لسؤال "لماذا اختير هذا الإصدار".
+
+قارن مع pub. في مشروع Dart تجريبي اختار `dart pub get` إصدارًا واحدًا لكل حزمة أيضًا (`equatable 2.1.0` و`meta 1.19.0`)، لكنه يتوقف حين يستحيل تحقيق قيد: مع `path: ^2.0.0` طبع `Because c4_pub_lab depends on path ^2.0.0 which doesn't match any versions, version solving failed.` أما Gradle افتراضيًا فيأخذ أكبر إصدار مطلوب ويكمل، إلا إذا كتب أحدهم قاعدة `strictly`. نموذجان لهدف واحد هو إصدار واحد لكل مكتبة: pub يفاوض على إصدار يحقق كل القيود، وGradle يختار أعلى طلب.
+
+### 3. كيف تكتب إصدارًا
+
+صفحة الإصدارات في Gradle تعدّد الصيغ. إصدار دقيق: `5.3.8`. إصدار ديناميكي ببادئة: `5.3.+`. نطاقات بأسلوب Maven مثل `[1.1, 2.0]`. وإصدارات "غنية" بمستويات من الأقوى إلى الأضعف: `strictly` و`require` و`prefer` (و`reject`). الـ `strictly` "يستطيع خفض إصدار"، أما `require` العادي فـ"قد يصير أعلى عبر حل التعارض".
+
+الإصدار الديناميكي (`3.+`) يعني أن البناء قد يتغير دون أن يتغير أي ملف. في المختبر، وبلا شبكة، فشل السطر `implementation("org.apache.commons:commons-lang3:3.+")`:
+
+```text title="Real output (offline)"
+Could not resolve org.apache.commons:commons-lang3:3.+.
+   - No cached version listing for org.apache.commons:commons-lang3:3.+ available for offline mode.
+```
+
+ما يثبته هذا ضيق: الإصدار الديناميكي يحتاج قائمة بالإصدارات، أي شبكة أو قائمة مخزّنة. لا يُظهر أي إصدار كانت `3.+` ستختار، لأن القائمة لم تكن متاحة. أقرب شيء في Dart هو الـ caret: `^1.4.0` "يعمل مع أي إصدار من 1.4.0 إلى 2.0.0 (دون 2.0.0 نفسه)" (صفحة pubspec)، لكن pub يكتب بعدها اختياره في `pubspec.lock`. أما Gradle فلا يكتب شيئًا ما لم تطلب (الخطوة 6).
+
+### 4. كتالوج الإصدارات
+
+انقل كل إحداثي وإصدار من ملفات البناء إلى `gradle/libs.versions.toml`. يقول الدليل: "للملف TOML أربعة أقسام": `[versions]` تعلن معرّفات الإصدارات، و`[libraries]` تربط الأسماء المستعارة (aliases) بالإحداثيات، و`[bundles]` تعرّف مجموعات، و`[plugins]` تعلن الـ plugins. ملف المختبر:
+
+```toml title="catalog/gradle/libs.versions.toml"
+[versions]
+kotlin = "2.3.20"
+coroutines = "1.9.0"
+serialization = "1.8.1"
+lang3 = "3.16.0"
+
+[libraries]
+coroutines-bom = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-bom", version.ref = "coroutines" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core" }
+serialization-bom = { module = "org.jetbrains.kotlinx:kotlinx-serialization-bom", version.ref = "serialization" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json" }
+commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version.ref = "lang3" }
+
+[bundles]
+kotlinx = ["coroutines-core", "serialization-json"]
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+```
+
+وملف البناء يقرؤه عبر الكائن المولَّد `libs`:
+
+```kotlin title="catalog/build.gradle.kts (excerpt)"
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    application
+}
+
+dependencies {
+    implementation(platform(libs.coroutines.bom))
+    implementation(platform(libs.serialization.bom))
+    implementation(libs.bundles.kotlinx)
+    implementation(libs.commons.lang3)
+}
+```
+
+أسماء الـ accessors تأتي من الـ aliases. يقول الدليل إن الـ alias "معرّفات تفصل بينها شرطة أو شرطة سفلية أو نقطة"، وإن "الـ accessors الآمنة الأنواع تُولَّد لكل alias بعد توحيدها إلى صيغة النقاط" (فـ`groovy-core` تصير `libs.groovy.core`). في المختبر صار `commons-lang3` هو `libs.commons.lang3`، وصار `kotlin-jvm` في `[plugins]` هو `libs.plugins.kotlin.jvm`، وصار الـ bundle هو `libs.bundles.kotlinx`. وعند التشغيل طبع البناء `Gradle` نفسها كما في النسخة ذات الإصدارات المكتوبة.
+
+وتشعر بميزة "الآمنة الأنواع" حين تخطئ. ثلاثة أخطاء حقيقية من المختبر، كلها اكتُشفت قبل حل أي اعتمادية:
+
+```text title="Real output: an alias that is not in the catalog"
+e: .../build.gradle.kts:10:33: Unresolved reference: lang
+  Line 10:     implementation(libs.commons.lang)
+```
+
+```text title="Real output: version.ref names a version that does not exist"
+Invalid catalog definition:
+  - Problem: In version catalog libs, version reference 'lang' doesn't exist.
+    Possible solutions:
+      1. Declare 'lang' in the catalog.
+      2. Use one of the following existing versions: 'coroutines', 'kotlin', 'lang3', or 'serialization'.
+```
+
+الأول خطأ ترجمة Kotlin في سكربت البناء، فيستطيع الـ IDE رسم خط تحته. أما في `pubspec.yaml` فالخطأ المقابل، أي اسم حزمة مكتوب خطأ، يظهر عند تشغيل `dart pub get` وليس أثناء الكتابة (لم يُجرَّب في هذا المختبر).
+
+<Callout type="gotcha" title="الكتالوج يعلن طلبات ولا يثبّت شيئًا">
+يقول الدليل إن الكتالوجات "تعلن الإصدارات المطلوبة لكنها لا تفرضها أثناء حل التعارض". والمختبر أثبت ذلك: مع `libs.commons.lang3` (الإصدار 3.16.0) وسطر ثانٍ يطلب 3.17.0، طبع `dependencyInsight` الجملة `Selection reasons: - By conflict resolution: between versions 3.17.0 and 3.16.0` والسطر `3.16.0 -> 3.17.0`. الكتالوج مكان مرتب لكتابة الطلبات. لتثبيت إصدار تحتاج `strictly` أو ملف قفل.
+</Callout>
+
+### 5. الـ BOM: إصدار واحد لمكتبات كثيرة
+
+انظر إلى سطرَي `*-bom` في الكتالوج واستدعاءات `platform(...)`. يقول دليل Gradle: "المنصات (platforms) تُنشر عادة أيضًا بصيغة Maven BOM (Bill of Materials) ويدعمها Gradle أصلًا. لاستخدام منصة، أعلن اعتمادية بالكلمة platform"، وعندها لا تحتاج المكتبات التي تغطيها إلى إصدار. لذلك لا إصدار لـ `coroutines-core` ولا لـ `serialization-json` في الكتالوج. وطبعت الشجرة `kotlinx-coroutines-core -> 1.9.0`، وأعطى `dependencyInsight` السبب:
+
+```text title="gradle dependencyInsight --dependency kotlinx-coroutines-core (trimmed)"
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0 (by constraint)
+  (other lines omitted)
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+\--- org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0
+```
+
+عبارة "by constraint" من عمل الـ BOM: ينشر الـ BOM قيدًا لكل مكتبة يغطيها، فيأخذ سطرك الخالي من الإصدار إصداره من تلك القيود. الـ BOM الخاص بـ Compose يعمل بالطريقة نفسها، وصفحته تقول إنه "يتيح لك إدارة إصدارات كل مكتبات Compose بتحديد إصدار الـ BOM وحده"، وإنك غير مُجبَر على استخدامه ("لا. تستطيع إضافة إصدار كل اعتمادية يدويًا."). وصفحة Firebase توصي بالـ BoM الخاص بها وتقول "أزل الإصدارات من كل سطر مكتبة Firebase".
+
+الكلمة `enforcedPlatform` تذهب أبعد. يقول الدليل إنها "تستطيع تجاوز أي إصدارات في الرسم، لكن ينبغي استخدامها بحذر لأنها تنتقل فعليًا إلى كل من يستهلك مشروعك وتصدّر إليهم إصدارات مفروضة".
+
+والـ BOM يربط الإصدارات ببعضها، وهذا الربط يصل إلى أدواتك. في مختبر درس C12، كان أحدث Compose BOM وقتها يجلب مكتبات Compose بإصدار 1.12.1 تتطلب Android Gradle plugin بإصدار 9.1 أو أعلى، بينما AGP في المشروع أقدم، فثبّت ذلك المختبر BOM أقدم (research/part-c-responsive-adaptive-android.md، القسم 4). تحريك رقم الـ BOM حرّك شرطًا على الـ plugin وليس على المكتبات فقط. ولم يمكن تشغيل Compose BOM نفسه دون شبكة في مختبر هذا الدرس (لم يكن في أي cache محلي)، فالتشغيلات أعلاه تستخدم BOM الخاصة بـ kotlinx.
+
+ليس في Flutter شيء اسمه BOM. يختار pub إصدارًا واحدًا لكل حزمة في الرسم كله، وأقرب أداة لعبارة "افرض هذا الإصدار" هي `dependency_overrides` التي تصفها الوثائق بأنها طريقة "لتجاوز كل الإشارات إلى اعتمادية مؤقتًا". في مختبر Dart طبع `dependency_overrides: meta: 1.17.0` السطر `! meta 1.17.0 (overridden) (1.19.0 available)` ووسم ملف القفل الحزمة بـ `dependency: "direct overridden"`. إنها تفرض؛ لكنها لا تقول أي إصدارات جُرّبت معًا. <Verify />
+
+### 6. القفل (locking)
+
+الكتالوج والـ BOM يرتبان الإصدارات، لكن البناء قد يتغير إن تغيّر نطاق أو مستودع. جواب الدليل: "لضمان بناءات قابلة للتكرار، من الضروري قفل إصدارات الاعتماديات واعتمادياتها غير المباشرة." تفعّله في ملف البناء وتكتب القفل بـ `--write-locks`:
+
+```kotlin title="catalog/build.gradle.kts (added at the end)"
+dependencyLocking { lockAllConfigurations() }
+```
+
+أنشأ `gradle dependencies --write-locks` الملف `gradle.lockfile`. أسطر من الملف الحقيقي:
+
+```text title="gradle.lockfile (trimmed)"
+org.apache.commons:commons-lang3:3.16.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.3.20=compileClasspath,kotlinBuildToolsApiClasspath,...
+```
+
+ثم الجزء المفيد: غيّرت `lang3` إلى 3.17.0 في الكتالوج دون تحديث القفل، فرفض البناء. أظهرت الشجرة `commons-lang3:3.17.0 FAILED` و`commons-lang3:{strictly 3.16.0} FAILED`، أي أن القفل يعمل كقيد صارم. أعاد `--write-locks` كتابته، فصارت الترقية تغييرًا مرئيًا في ملف القفل.
+
+جانب Dart يفعل هذا افتراضيًا: مسرد Dart يصف `pubspec.lock` بأنه "الإصدارات الملموسة ... لكل اعتمادية مباشرة وغير مباشرة"، ويقول: "ينبغي لحزم التطبيقات أن تضع ملفات القفل في التحكم بالإصدارات". أما قفل Gradle فاختياري.
+
+### 7. ماذا تفعل lnastaqim اليوم
+
+<RepoSnapshot keys={['dependency_management_setup', 'agp', 'kgp']} />
+
+بقراءتها على ضوء هذا الدرس، وهي قراءة أصرّح بأنها قراءتي:
+
+- الجانب الأصلي في Android لا كتالوج فيه ولا ملف قفل. أسطر الاعتماديات السبعة ذات الإصدار تحمل إصداراتها نصوصًا، وسطر واحد يستورد Firebase BoM. وحدة التطبيق تعلن مكتبات قليلة لأن plugins الخاصة بـ Flutter تجلب مكتباتها: الكود الأصلي لكل plugin مشروع Gradle مستقل، يضمّه plugin الإعدادات الخاص بـ Flutter (درس C3)، وله كتلة `dependencies` خاصة لا تعدّلها أنت.
+- سطر `platform()` الخاص بـ Firebase يقف وحده: لا يتبعه سطر مكتبة Firebase في ذلك الملف. هل تستورد وحدات Gradle في plugins الـ FlutterFire الـ BoM بدورها، وبالتالي هل يقيّدها هذا السطر؟ لم يُفحص ذلك. <Verify />
+- سطر المكتبة القياسية لـ Kotlin في ملف التطبيق يذكر إصدارًا أقدم من Kotlin plugin الذي يستخدمه المشروع. بقاعدة الخطوة 2 يُختار الإصدار الأكبر كما في المختبر. لم يُشغَّل بناء المشروع نفسه للتأكد. <Verify />
+- جانب Dart يتصرف كما في الخطوة 6 افتراضيًا: `pubspec.lock` مُتتبَّع في git ويثبّت كل حزمة، ولا يوجد `dependency_overrides`.
+
+الكتالوج لن يغيّر ما يفعله التطبيق. سينقل النصوص السبعة إلى ملف واحد ويعطي أسطر الاختبار الثلاثة الشكل نفسه كبقية الأسطر. وهل يستحق ذلك لسبعة أسطر؟ حكم شخصي، ولا يتخذه هذا الدرس نيابة عنك.
+
+## شاهده
+
+<Mermaid
+	caption="من الكتالوج إلى البناء. ملف toml يعرّف الـ aliases؛ يولّد Gradle منها accessors باسم libs؛ يستخدمها ملف البناء؛ يقدّم الـ BOM الإصدارات للأسطر الخالية منها؛ يختار حل التعارض أكبر طلب؛ ويثبّت ملف القفل، إن فُعّل، النتيجة."
+	chart={`flowchart LR
+    T[libs.versions.toml: versions, libraries, bundles, plugins] --> A[generated libs accessors]
+    A --> B[build.gradle.kts: implementation libs.xxx]
+    BOM[platform BOM: constraints] --> R
+    B --> R[Resolution: one version per library, greatest request wins]
+    R --> TREE[dependencies and dependencyInsight show why]
+    R --> L[gradle.lockfile, only if locking is on]
+    L -->|stale lock: strict constraint fails| R`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['version-catalog', 'bom-platform', 'dependency-lockfile', 'dependency-configuration']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```yaml title="pubspec.yaml, the scratch Dart project of this lesson"
+dependencies:
+  collection: ^1.19.0
+  equatable: ^2.0.7
+  path: ^1.9.0
+dependency_overrides:      # added for one run, then removed
+  meta: 1.17.0
+```
+
+أمر `dart pub get --offline` (شُغّل على الـ cache المحلي) طبع `+ equatable 2.1.0` و`+ meta 1.19.0` وكتب `pubspec.lock` الذي يسجّل `dependency: "direct main"` لأسطرك و`dependency: transitive` لحزمة `meta`، لكلٍّ إصدار وبصمة. اختير أحدث إصدار تسمح به القيود من بين إصدارين في الـ cache (ملاحظة من هذا المختبر؛ لم تُقرأ صفحة بهذه القاعدة). <Verify /> أما `dart pub outdated` فلا يملك خيار `--offline` في Dart 3.12.2، فلم يُشغَّل ولا ناتج له هنا.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lesson's catalog build, in one place"
+// gradle/libs.versions.toml defines aliases, the build file uses them
+dependencies {
+    implementation(platform(libs.coroutines.bom))   // a BOM: supplies versions
+    implementation(libs.bundles.kotlinx)            // two libraries, no version written
+    implementation(libs.commons.lang3)              // version from [versions]
+}
+dependencyLocking { lockAllConfigurations() }       // opt-in lockfile
+```
+
+الأوامر المستخدمة: `gradle dependencies --configuration runtimeClasspath` و`gradle dependencyInsight --dependency <name> --configuration runtimeClasspath` و`gradle dependencies --write-locks`.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Package.swift of a scratch app (Swift 6.2.4)"
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "App",
+    dependencies: [.package(url: "file:///<scratch>/Lib", from: "1.2.0")],
+    targets: [.executableTarget(name: "App", dependencies: [.product(name: "Lib", package: "Lib")])]
+)
+```
+
+كان للمكتبة وسما git هما `1.2.0` و`1.3.0`. أمر `swift package resolve` طبع `Computed ... at 1.3.0` وكتب `Package.resolved` فيه `"version" : "1.3.0"` وبصمة revision، وطبع `swift build` الجملة `Build complete!`، وطبع البرنامج `Hello 1.3.0`. فالصيغة `from: "1.2.0"` تتصرف هنا كالـ caret في pub، و`Package.resolved` يؤدي دور `pubspec.lock`. لم أجد في SwiftPM شيئًا كالـ BOM؛ ووثائق SwiftPM لم تُقرأ، فهذه المقارنة قراءة هذا الدرس نفسه. <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="بلا ملف قفل قد يتحرك النطاق من تحتك">
+في Flutter القفل تلقائي فتنساه. في Android قد يغيّر نطاق أو BOM ينشر إصدارًا أحدث بناءك دون أن يتغير أي ملف في مستودعك، ما لم تفعّل القفل. الإصدارات الثابتة هي الدفاع الآخر، وعليها يعتمد الجانب الأصلي من المشروع اليوم.
+</Callout>
+
+<Callout type="pitfall" title="أغلب مكتبات Android التي يستخدمها تطبيقك ليست في كتلة dependencies عندك">
+الأمر `flutter pub add` يغيّر `pubspec.yaml`، والكود الأصلي للـ plugin يصل عبر plugin الإعدادات الخاص بـ Flutter كمشروع Gradle مستقل. لذلك لا يعدّد `app/build.gradle.kts` إلا حفنة مكتبات. وحين تظهر مشكلة إصدار في وحدة plugin، فالحل غالبًا في إصدار ذلك الـ plugin أو في تجاوز من جانب Flutter، لا في أسطرك السبعة. وكيف يتفاعل `dependency_overrides` مع اعتماديات Android الخاصة بالـ plugin لم يُختبر. <Verify />
+</Callout>
+
+<Callout type="tip" title="اسأل الأداة قبل أن تقرأ الشجرة بعينك">
+الأمر `dependencyInsight --dependency <name>` يجيب في شاشة واحدة عن "من طلبه ولماذا هذا الإصدار". شغّله قبل أن تغيّر رقم إصدار.
+</Callout>
+
+<Callout type="verify" title="ما الذي استطاع هذا المختبر حله وما الذي لم يستطع">
+شُغّل المختبر دون شبكة على مكتبات موجودة أصلًا في caches محلية. لذلك استخدم BOM الخاصة بـ kotlinx وليس Compose BOM، وبناء Kotlin JVM وليس وحدة Android. السلوك المعروض (حل التعارض والقيود والأقفال) سلوك Gradle ولا يتوقف على ذلك، لكن تفاعل Compose BOM مع AGP مقتبس من C12 ومن صفحة الـ BOM ولم يُشغَّل هنا. <Verify />
+</Callout>
+
+## شغّله بنفسك
+
+**Flutter**: أنشئ مشروع Dart تجريبيًا خارج lnastaqim (`dart create` أو ملفان)، وضع الاعتماديات الثلاث الظاهرة في تبويب Flutter داخل `pubspec.yaml`، ثم شغّل `dart pub get` واقرأ `pubspec.lock`، ثم جرّب `path: ^2.0.0` واقرأ الخطأ. لا تشغّل `pub get` داخل المستودع لهذا الغرض أبدًا.
+
+**Android**: استخدم أي Gradle 8.x مع مشروع Kotlin JVM تجريبي. أنشئ `settings.gradle.kts` بمستودعات `mavenCentral()` وملف `gradle/libs.versions.toml` وملف `build.gradle.kts` يشبه ما في الدرس، ثم:
+
+```bash
+gradle run
+gradle dependencies --configuration runtimeClasspath
+gradle dependencyInsight --dependency kotlin-stdlib --configuration runtimeClasspath
+gradle dependencies --write-locks      # after adding dependencyLocking
+gradle --stop                          # stop the daemons of your scratch GRADLE_USER_HOME
+```
+
+اجعل `GRADLE_USER_HOME` في مجلد تجريبي كي لا يُمسّ مجلد Gradle المعتاد عندك. وبلا شبكة لا تُحَل إلا المكتبات الموجودة أصلًا في cache.
+
+**iOS**: نفّذ `swift package init --type executable`، وأضف حزمة git محلية بوسمين، ثم `swift package resolve` واقرأ `Package.resolved`.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اقرأ السهم">
+في الناتج الحقيقي للخطوة 2 ابحث عن `org.jetbrains:annotations:13.0 -> 23.0.0`. قل من طلب 13.0 ومن طلب 23.0.0 (استخدم `dependencyInsight --dependency annotations` في مشروعك التجريبي إن استطعت)، وأي قاعدة اختارت 23.0.0.
+
+<Criteria>
+- قلت إن الجهة اليسرى هي الإصدار المطلوب والجهة اليمنى هي الإصدار المختار.
+- سمّيت القاعدة: أكبر إصدار في الرسم (conflict resolution).
+- لم تزعم أن الكتالوج أو الـ BOM هو الذي اختار.
+</Criteria>
+
+<Hint>اقرأ سطر `Selection reasons` في ناتج `dependencyInsight`. الكلمة التي تبحث عنها هي "conflict resolution".</Hint>
+
+<Solution>
+الإصدار 13.0 تطلبه المكتبة القياسية لـ Kotlin، والإصدار 23.0.0 تطلبه مكتبة coroutines (كلاهما مقروء من الشجرة)، فيختار Gradle أكبر إصدار في الرسم. الكتالوج والـ BOM لا علاقة لهما بهذا السطر: لا يغطي أي منهما مكتبة annotations.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="انقل بناءً تجريبيًا إلى كتالوج">
+خذ مشروع Gradle تجريبيًا فيه ثلاث اعتماديات بإصدارات مكتوبة وانقله. أنشئ `gradle/libs.versions.toml` بأقسامه الأربعة، واستخدم `alias(libs.plugins...)` وbundle وBOM واحدًا، وبيّن أن `dependencies` يطبع الشجرة نفسها قبل النقل وبعده.
+
+<Criteria>
+- في ملف toml الأقسام `[versions]` و`[libraries]` و`[bundles]` و`[plugins]`.
+- لم يبقَ في ملف البناء نص إصدار لأي مكتبة.
+- التقطت الشجرة قبل النقل وبعده وقلت ما الذي تغيّر إن تغيّر شيء.
+- تسببت عمدًا بخطأ كتالوج واحد وقرأته (alias خاطئ أو version.ref ناقص).
+</Criteria>
+
+<Hint>ضع في الـ toml مكتبة بلا إصدار لكل مكتبة يغطيها الـ BOM، وضع `platform(libs.some.bom)` في ملف البناء. الشرطات في الـ alias تصير نقاطًا.</Hint>
+
+<Solution>
+الشجرة نفسها إلا أن أسطر الـ BOM (قيود، تظهر بعلامة `(c)`) تظهر، والمكتبات المغطاة تُطبع بصيغة `name -> version`. الـ alias الخاطئ يعطي `Unresolved reference` من مترجم سكربت Kotlin؛ و`version.ref = "typo"` يعطي `Invalid catalog definition ... version reference 'typo' doesn't exist` ويعدّد الإصدارات الموجودة.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="خطّط كتالوج lnastaqim دون لمس المستودع">
+دون تعديل أي شيء في lnastaqim، اكتب على ورقة ملف `libs.versions.toml` الذي كنت ستنشئه للجانب الأصلي في Android. استخدم اللقطة لمعرفة الأسطر الموجودة، وقرّر لكل سطر من الأسطر السبعة ذات الإصدار: أيدخل الكتالوج أم يُحذف أم يُترك لـ plugin الخاص بـ Flutter. ثم قل ما الذي ستفحصه قبل أن تثق بالخطة.
+
+<Criteria>
+- خطتك تغطي سطر Firebase BoM وتقول ما الذي يجب فحصه بشأنه (هل تستورده وحدات الـ plugins أيضًا).
+- قلت ما الذي لا يغيّره الكتالوج (حل التعارض نفسه).
+- سمّيت طريقة واحدة لإثبات أمان الخطة لا تحتاج إلى بناء release (مثل مقارنة ناتج `dependencies` قبل التغيير وبعده).
+- لم تعدّل المستودع.
+</Criteria>
+
+<Hint>افتح `android/app/build.gradle.kts` للقراءة فقط وصنّف الأسطر حسب الـ configuration: `implementation` و`coreLibraryDesugaring` و`testImplementation` و`androidTestImplementation`. سطر Kotlin stdlib يستحق نظرة ثانية بسبب الخطوة 2.</Hint>
+
+<Solution>
+خطة معقولة: مدخل `[versions]` لكل عائلة مكتبات، و`[libraries]` للأسطر السبعة، وFirebase BoM بالاسم `firebase-bom` يُستخدم بـ `platform(libs.firebase.bom)`. وقبل الوثوق بها شغّل `./gradlew :app:dependencies` لمسار التشغيل (runtime classpath) للـ variant الذي تنشره، قبل التغيير وبعده، وقارن الناتجين، فينبغي أن يتطابقا. تحقق هل ما زال سطر stdlib لازمًا أصلًا، لأن Kotlin plugin يضيف مكتبته بنفسه. وهل تستورد وحدات الـ plugins الـ Firebase BoM؟ هو السؤال المفتوح، وجوابه بقراءة ملفات Gradle عندها. نفّذ ذلك في نسختك أنت؛ الدرس لا ينفّذه عنك.
+</Solution>
+</Task>
+
+## اختبر نفسك
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في شجرة Gradle سطر نصه kotlin-stdlib:2.1.20 -> 2.3.20. ماذا يعني؟"
+	options={['اختير 2.1.20 وكان المطلوب 2.3.20', 'طلب أحدهم 2.1.20 واختار البناء 2.3.20', 'الكتالوج ثبّت 2.3.20', 'ملف القفل أعاد كتابة الطلب']}
+	answer={1}
+	explain="الجهة اليسرى طلب والجهة اليمنى الإصدار المختار. في المختبر فاز الإصدار الأكبر بحل التعارض."
+/>
+<Question
+	id="q2"
+	prompt="ماذا يفعل كتالوج الإصدارات تجاه التعارض؟"
+	options={['يفرض إصداراته على كل شيء', 'يعلن الإصدارات المطلوبة ولا يفرضها أثناء حل التعارض', 'يمنع حدوث أي تعارض', 'لا يعمل إلا مع الـ BOM']}
+	answer={1}
+	explain="الدليل يقول إن الكتالوجات تعلن الإصدارات المطلوبة ولا تفرضها أثناء حل التعارض؛ والمختبر رفع 3.16.0 إلى 3.17.0."
+/>
+<Question
+	id="q3"
+	prompt="الـ alias المسمى commons-lang3 في [libraries] يُستخدم في ملف البناء بالشكل…"
+	options={['libs.commons-lang3', 'libs.commons.lang3', 'catalog.commonsLang3', 'libs.lang3.commons']}
+	answer={1}
+	explain="تُوحَّد الأسماء إلى صيغة النقاط، فتصير الشرطات نقاطًا."
+/>
+<Question
+	id="q4"
+	prompt="لماذا يجوز أن يخلو سطر مكتبة بجوار platform(libs.coroutines.bom) من الإصدار؟"
+	options={['يخمّن Gradle أحدث إصدار', 'الـ BOM ينشر قيدًا لها ويأخذ السطر إصداره منه', 'يُقرأ الإصدار من pubspec.lock', 'لا يجوز، هذا خطأ ترجمة']}
+	answer={1}
+	explain="طبع dependencyInsight عبارة (by constraint) والـ BOM مصدرها."
+/>
+<Question
+	id="q5"
+	prompt="ماذا يفعل gradle dependencies --write-locks بعد تفعيل القفل؟"
+	options={['ينزّل كل المكتبات من جديد', 'يكتب الإصدارات المحلولة في gradle.lockfile', 'يحذف cache الخاص بـ Gradle', 'يغيّر الإصدارات في libs.versions.toml']}
+	answer={1}
+	explain="يقول الدليل إنه ينشئ حالة القفل أو يحدّثها لكل configuration حُلّ."
+/>
+<Question
+	id="q6"
+	prompt="أي ملف في Flutter هو الأقرب إلى gradle.lockfile؟"
+	options={['pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml', 'local.properties']}
+	answer={1}
+	explain="يسجّل pubspec.lock الإصدار الملموس لكل حزمة مباشرة وغير مباشرة. الفرق: pub يكتبه تلقائيًا، وGradle لا يكتبه إلا عند تفعيل القفل."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Version catalogs (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/version_catalogs.html)
+- [Platforms and BOMs (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/platforms.html)
+- [Declaring versions and ranges (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/dependency_versions.html)
+- [Viewing dependencies (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/viewing_debugging_dependencies.html)
+- [Dependency locking (Gradle 8.14.6)](https://docs.gradle.org/8.14.6/userguide/dependency_locking.html)
+- [Migrate your build to version catalogs (Android)](https://developer.android.com/build/migrate-to-catalogs)
+- [Use a Bill of Materials (Compose)](https://developer.android.com/develop/ui/compose/bom)
+- [Firebase Android BoM, in the "learn more" page (Firebase)](https://firebase.google.com/docs/android/learn-more)
+- [Naming conventions of Maven coordinates (Apache Maven)](https://maven.apache.org/guides/mini/guide-naming-conventions.html)
+- [Package dependencies, pubspec (Dart)](https://dart.dev/tools/pub/pubspec)
+- [Glossary: lockfile (Dart)](https://dart.dev/resources/glossary)
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، تنشئ مشروع Android الأصلي. ابدأه بملف `gradle/libs.versions.toml` منذ اليوم الأول، واستخدم Compose BOM بدل إصدار لكل مكتبة، وضع إصدارات الـ plugins في قسم `[plugins]`. وقرّر حينها هل تفعّل قفل الاعتماديات؛ الجانب Flutter من المشروع يثبّت كل شيء أصلًا عبر `pubspec.lock`، فالعادة التي تنقلها معك هي أن البناء لا ينبغي أن يتغير ما لم يتغير ملف في git.
+</FeedsInto>

@@ -1,0 +1,594 @@
+---
+title: "الشبكات مع Retrofit وOkHttp"
+description: "كيف يرسل تطبيق Android طلب HTTP: مكتبة OkHttp (الاتصالات والـ interceptors والمهل والـ cache وقاعدة النص الصريح) ومكتبة Retrofit (واجهة بـ annotations ودوال suspend)، مع سجلات من تطبيق مختبر على emulator حقيقي يكلّم خادمًا تجريبيًا محليًا: سلسلة استدعاء بنوعين من الـ interceptors، وثلاث مهل تعمل في لحظات مختلفة، وخطأ 404 يصل استثناءً أو قيمة، وإلغاء استدعاء، وتجديد token يجري مرة واحدة أو ثلاث مرات، وإعادة محاولة، وسجل يسرّب ترويسة، وcache يجيب بلا شبكة، وdispatcher يحدّ الاستدعاءات المتوازية، وستة اختبارات MockWebServer، إلى جانب توأم Dio وتوأم URLSession."
+kind: lesson
+goal: "Describe what OkHttp does between a Request and a Response, tell an application interceptor from a network interceptor, set connect, read, write and call timeouts and say which one fires for which failure, write a Retrofit interface with suspend functions and read a failed status as an exception or as a value, explain why a suspend call is safe on the main thread, cancel a call, write an Authenticator that refreshes a token once, retry a 503 on purpose, redact a header from a log, test a client with MockWebServer, and map the lnastaqim Dio client onto each piece."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/dependency-injection]
+status: stable
+appliesTo:
+  flutter: "Flutter 3.44.9 with Dart 3.12.2 and Dio 5.x (the Dart twin ran with dart run in a scratch project outside the repo against the same local mock server; the repo was only read)"
+  android: "Retrofit 3.0.0 with converter-gson 3.0.0, OkHttp 5.5.1 (logging-interceptor and mockwebserver3 5.5.1), kotlinx.coroutines 1.10.2, on the C20 toolchain: Gradle 9.7.1, Android Gradle plugin 9.2.1 (with android.builtInKotlin and android.newDsl set to false), Kotlin plugin 2.3.20, JDK 21 and compileSdk 37; the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one file built and run as a command-line tool on the macOS host against the same local server (not on an iPhone, and not as an app, so App Transport Security was not exercised)"
+verified_on: 2026-11-19
+concepts: [http-client, retrofit-service-interface, interceptor-chain, http-timeouts, http-error-model, request-cancellation, token-refresh, retry-backoff, http-cache, connection-pool-dispatcher, transport-security-policy, log-redaction, mock-server-test]
+feedsInto: [M6, M8]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+OkHttp هي المحرّك الذي يفتح الاتصال ويرسل الطلب ويتبع إعادات التوجيه ويقرأ الرد؛ وRetrofit تحوّل واجهة من دوال Kotlin عليها annotations إلى استدعاءات على هذا المحرّك؛ والثنائي يؤدي لتطبيق Android ما تؤديه نسخة `Dio` مُعدّة في Flutter، لكن لكل قطعة مكان مختلف: الـ interceptors والمهل (timeouts) والإلغاء ونموذج الخطأ.
+
+## لماذا وُجد، وتاريخ مختصر
+
+كل تطبيق Android يكلّم خادمًا يحتاج العمل الممل نفسه: إعادة استخدام الاتصالات، وتتبّع إعادات التوجيه، وإعادة محاولة اتصال ميت عبر مسار آخر، والضغط، والتخزين المؤقت، وإبقاء الاستدعاءات البطيئة بعيدًا عن الـ main thread (الخيط الرئيسي). مكتبة OkHttp تتكفل بالمجموعة الأولى. وثائقها تشرح ما تفعله بطلب وصفته أنت بمستوى عالٍ: تضيف ترويسات (`Host` و`User-Agent` و`Accept-Encoding` و`Content-Length` وغيرها)، وتسأل الـ cache عن conditional GET، وتتبع إعادة التوجيه، وتجيب عن تحدّي التفويض عبر `Authenticator`، وتعيد المحاولة على مسار آخر إن فشل الاتصال. وتسمّي المهمة كلها `Call` (استدعاء)، لأن طلبًا واحدًا كتبته قد يصير عدة طلبات على السلك.
+
+وتقف Retrofit فوقها. صفحة مقدمتها تلخّصها بسطر: تحوّل واجهة HTTP API إلى interface بـ Java أو Kotlin، وتصف الطلب بـ annotations على كل دالة. ودوال Kotlin من نوع `suspend` دخلت في Retrofit 2.6.0 بحسب سجل التغييرات، وتتصرف في الداخل كأن الدالة تعيد `Call` وكأن المكتبة استدعت `enqueue`. بدأت Square المشروعين؛ وموقعاهما الآن على `lysine.dev` ومستودعاهما على GitHub انتقلا إلى منظمة `lysine-dev`، فالروابط القديمة إلى `square.github.io` تعطي 404 (جرّبت الرابطين الرئيسيين). وتاريخ Retrofit 3.0.0 في سجلها هو 2025-05-15 وتغييرها الوحيد المسرود هو الترقية إلى OkHttp 4.12؛ أما OkHttp 5.5.0 (2026-08-16) فأضافت دعمًا اختياريًا لـ Encrypted Client Hello، ويقول سجلها إنه يحتاج TLS stack يدعمه، وهو اليوم Android 17 فقط.
+
+في جانب Flutter، حزمة `retrofit` في Dart (تقول pub.dev إنها مولّد عميل Dio يستخدم `source_gen` ومستوحى من Chopper وRetrofit) شيء مختلف بالفكرة نفسها. وlnastaqim لا يستخدمها: التطبيق فيه `Dio` واحد واستدعاءات مكتوبة بيد. وفي iOS يؤدي العمل نفسه `URLSession`.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (يشرح النص العربي كلًا منها عند أول استعمال):
+- **الـ Call (الاستدعاء)**: وحدة عمل قد تصير عدة طلبات HTTP (إعادة توجيه أو إعادة محاولة أو مصادقة). تُشغَّل بـ `execute()` (خيطك ينتظر) أو بـ `enqueue()` (callback على خيط آخر).
+- **الـ interceptor (المُعترِض)**: كود في السلسلة بين استدعائك والشبكة، يستطيع أن ينظر إلى الطلب أو يغيّره أو يقطعه أو يكرره.
+- **الـ timeout (المهلة)**: ساعة تُفشل الاستدعاء إذا طال شيء أكثر من اللازم. عند OkHttp أربع، وكل واحدة تبدأ في لحظة مختلفة.
+- **الـ connection pool والـ dispatcher**: الـ pool يعيد استخدام الـ sockets، والـ dispatcher يحدّ كم استدعاء غير متزامن يعمل معًا.
+- **النص الصريح (cleartext)**: `http://` العادي غير المشفّر.
+- **الـ converter (المحوِّل)**: القطعة التي تحوّل جسم الرد إلى أصنافك في Kotlin (Gson في هذا المختبر؛ والدرس التالي يستخدم kotlinx.serialization).
+
+### 1. التجربة
+
+تطبيق Android مؤقت، ليس مشروعك أبدًا، فيه `Activity` واحدة بلا layout واسم سيناريو يمرَّر كـ extra (`am start --es scn retry`). كل سيناريو يطبع أسطرًا في Logcat مع الميلي ثانية منذ بدء التطبيق. والخادم برنامج Python صغير على الجهاز المضيف (أقل من 150 سطرًا) يجيب عن `/items` و`/missing` و`/slow` و`/drip` و`/flaky` و`/secure` و`/refresh` وغيرها، ويكتب سطرًا لكل طلب فيه منفذ TCP الخاص بالعميل، لأرى ما رآه الخادم. يصل الـ emulator إلى المضيف عبر `10.0.2.2`، وهو اسم الـ emulator البديل للجهاز الذي يعمل عليه. الـ tokens الوحيدة مختلقة (`fake-token-1`)، ولا شيء يغادر الجهاز، ولم تُستعمل أي خدمة حقيقية. كان الـ emulator بطيئًا والجهاز مشغولًا، فاقرأ ترتيب الأحداث لا الأزمنة الدقيقة.
+
+سلسلة الأدوات، وأول اكتشاف. بدأت على سلسلة المختبرات الأقدم (AGP 8.13.2 و`compileSdk` 36) فتعطّل البناء في `checkStrictDebugAarMetadata`: المكتبة `okhttp-android:5.5.1` "تتطلب أن تُترجم المكتبات والتطبيقات المعتمدة عليها مقابل الإصدار 37 أو أحدث من واجهات Android". وبيانات AAR داخل كل إصدار تقول أين بدأ ذلك، فقرأتها من Maven Central:
+
+| `okhttp-android` | `minCompileSdk` في الـ AAR |
+|---|---|
+| 5.3.2 | 1 |
+| 5.4.0 | 36 |
+| 5.5.0 و5.5.1 | 37 |
+
+إذن أحدث OkHttp تحتاج `compileSdk` 37 وبالتالي AGP 9.1 أو أحدث، وهو الجدار نفسه الذي اصطدم به C20 وC21. أعدت البناء على تلك السلسلة (Gradle 9.7.1 وAGP 9.2.1 و`compileSdk` 37). وRetrofit 3.0.0 ما زالت تعلن OkHttp 4.12.0؛ وحلّها Gradle إلى 5.5.1 (`okhttp:4.12.0 -> 5.5.1` في تقرير الاعتماديات)، فكل استدعاء Retrofit أدناه عمل على OkHttp 5.5.1. والإصدارات التي استعملتها هي الأحدث التي مرّ عليها 14 يومًا على الأقل حين نظرت: Retrofit 3.0.0 (2025-05-15) وOkHttp 5.5.1 (2026-10-22).
+
+```kotlin title="Lab: dependencies and the two product flavors (build.gradle.kts, trimmed)"
+android {
+    flavorDimensions += "net"
+    productFlavors {
+        create("strict") { dimension = "net"; applicationIdSuffix = ".strict" }   // no network security config
+        create("open") { dimension = "net"; applicationIdSuffix = ".open" }       // allows cleartext to 10.0.2.2 only
+    }
+}
+dependencies {
+    implementation("com.squareup.retrofit2:retrofit:3.0.0")
+    implementation("com.squareup.retrofit2:converter-gson:3.0.0")
+    implementation(platform("com.squareup.okhttp3:okhttp-bom:5.5.1"))
+    implementation("com.squareup.okhttp3:okhttp")
+    implementation("com.squareup.okhttp3:logging-interceptor")
+    testImplementation("com.squareup.okhttp3:mockwebserver3")
+}
+```
+
+### 2. الطلب الأول يفشل، عمدًا
+
+يحتاج الطلب إلى إذن `INTERNET` (صفحة الشبكات في Android تعدّه إذنًا عاديًا: يُمنح عند التثبيت بلا طلب وقت التشغيل). ومعه فشل أول استدعاء لـ `http://10.0.2.2:8099/items` في النسخة التي بلا network security config:
+
+```text title="Log: the same call in the two flavors"
+strict:  clear: THREW java.net.UnknownServiceException: CLEARTEXT communication to 10.0.2.2 not permitted by network security policy in 321 ms
+open:    clear: code=200 proto=http/1.1 body=[{"id": 1, "name": "alpha"}, {"id": 2, "name": "beta"}] in 616 ms
+```
+
+الفشل سريع (321 ms) لأن المنصة ترفض قبل فتح أي socket، ولا يصل أبدًا إلى الخادم. صفحة security configuration في Android تقول إن النص الصريح مغلق افتراضيًا من Android 9 (API 28)، وتعرض طريقة الاستثناء: `domain-config` بـ `cleartextTrafficPermitted="true"` للمضيف المطلوب (وتحذّر من الاستثناء العام وتنصح بتجنبه). نسخة `open` تضيف ذلك بالضبط لـ `10.0.2.2`، وهذا يبيّن أيضًا أن عنوان IP يعمل داخل عنصر `domain`. وlnastaqim يفعل هذا فعلًا في `network_security_config.xml`: النص الصريح مغلق في الأساس وستة نطاقات للبث مسموحة. <Verify />
+
+### 3. OkHttp، المحرّك
+
+```kotlin title="Lab: what a bare OkHttpClient() starts with (log from the open flavor)"
+defaults connect=10000 read=10000 write=10000 call=0 retryOnConnectionFailure=true followRedirects=true maxRequests=64 maxPerHost=5 pool=0
+```
+
+عشر ثوانٍ لكل من الاتصال والقراءة والكتابة؛ ولا حدّ على الاستدعاء كله (`call=0`؛ وصفحة الـ API تقول "By default there is no timeout for complete calls")؛ وإعادات التوجيه تُتبع؛ والاتصال القديم تُعاد محاولته؛ و64 استدعاءً غير متزامن معًا و5 لكل مضيف. أما قيم `Dio` الافتراضية فمختلفة: طبع التوأم `connect=null receive=null sendTimeout=null`، فاستدعاء Dio بلا خيارات ينتظر ما ينتظره الخادم؛ وlnastaqim يضبط 10 ثوانٍ و60 ثانية على نسخته الوحيدة.
+
+**الـ interceptors.** صفحة OkHttp تذكر النوعين. الـ application interceptor (يُضاف بـ `addInterceptor`) لا يهتم بإعادات التوجيه والمحاولات، ويُستدعى مرة واحدة حتى لو أجاب الـ cache، ويرى الطلب كما كتبته، ويجوز أن يتخطى `proceed`. والـ network interceptor (`addNetworkInterceptor`) يرى كل قفزة، ولا يُستدعى لرد من الـ cache، ويرى الطلب كما سيخرج، وعنده الـ `Connection`. وضع المختبر interceptor للتسجيل من كل نوع على client فيه cache:
+
+```text title="Log: /redirect (the server answers 302 to /items), then /items again, then /headers"
+APP -> GET /redirect headers=[]
+NET -> GET /redirect headers=[Accept-Encoding, Connection, Host, User-Agent]
+NET <- 302 /redirect
+NET -> GET /items    headers=[Accept-Encoding, Connection, Host, User-Agent]
+NET <- 200 /items
+APP <- 200 /redirect                       (one call for the app, two requests on the wire)
+APP -> GET /items headers=[]               (second /items: answered by the cache, code=200 cache=true network=false)
+APP <- 200 /items                          (no NET line, no server line)
+APP -> GET /headers headers=[]   NET -> GET /headers headers=[Accept-Encoding, Connection, Host, User-Agent]
+```
+
+الـ application interceptor لم ير أي ترويسة (الطلب كما كُتب) بينما رأى الـ network interceptor الأربع التي أضافتها OkHttp؛ وإعادة التوجيه كانت سطر APP واحدًا وسطري NET؛ وتكرار الطلب من الـ cache لم يترك سطر NET ولا سطرًا ثانيًا في سجل الخادم. هذا جواب "أيهما أكتب؟": ضع ترويسة التوثيق أو معرّف التتبع أو إعادة المحاولة في application interceptor (يعمل مرة واحدة مهما فعل الـ cache أو إعادات التوجيه)؛ واستعمل network interceptor حين تحتاج أن ترى ما خرج فعلًا، أو حين تعدّل ردًا قبل أن يصل إلى الـ cache.
+
+**المهل (timeouts).** أربع ساعات، جُرّبت في المختبر على client ضُبط على اتصال 1 ثانية وقراءة 1 ثانية:
+
+```text title="Log: four failures, four exceptions"
+read timeout, server sleeps 3 s before any byte:     THREW java.net.SocketTimeoutException: timeout in 1266 ms
+5 chunks, 700 ms apart, read timeout 1 s:            code=200 body=chunk0 .. chunk4 in 3740 ms      (no exception)
+same drip with callTimeout 2 s:                      THREW java.io.InterruptedIOException: timeout in 2089 ms
+connect to a port where nobody listens:              THREW java.net.ConnectException: Failed to connect to /10.0.2.2:8098 in 44 ms
+```
+
+مهلة القراءة هي الفجوة بين البايتات: رد يصل ببطء لكن بانتظام (3.7 ثانية إجمالًا) لا يوقعه حدّ قراءة مدته ثانية. وحدها `callTimeout` تحدّ التبادل كله، وقد فشل بـ `InterruptedIOException` لا بـ `SocketTimeoutException`. والاتصال المرفوض ليس مهلة أصلًا ويفشل فورًا. ولدى Dio الفكرة نفسها بأسماء مختلفة: `receiveTimeout` بمدة ثانية في التوأم انطلقت كـ `DioExceptionType.receiveTimeout` بعد ثانية من الصمت، وصار الاتصال المرفوض `connectionError`. وفي `URLSession` توجد `timeoutIntervalForRequest` (صفحة Apple: كم تنتظر بيانات إضافية، ويُعاد ضبط المؤقت كلما وصلت بيانات؛ وقيمتها الافتراضية 60 ثانية كما طبع التوأم) و`timeoutIntervalForResource` (النقل كله، 7 أيام افتراضيًا)، فعند `URLSession` الساعتان نفسهما اللتان عند OkHttp في القراءة والاستدعاء. وطبع التوأم `URLError code=-1001` (`timedOut`) لمهلة طلب مدتها ثانية أمام النقطة البطيئة.
+
+**الـ cache.** مغلق افتراضيًا (صفحة caching: "optional, off by default")؛ وتفتحه بـ `Cache(directory, maxSize)`. والخادم في المختبر يرسل `ETag` و`Cache-Control: max-age=60`:
+
+```text title="Log: five calls on a client with a cache (server counters in the right column)"
+1 first                                   code=200 cache=false network=true     server items_hits=1
+2 second                                  code=200 cache=true  network=false    server items_hits=1   (the cache answered)
+3 request header Cache-Control: no-cache  code=200 cache=false network=true     server items_hits=2   (full 200, no 304)
+4 /items?cc=no-cache, first               code=200 cache=false network=true
+5 /items?cc=no-cache, again               code=200 cache=true  network=true     server items_304=1    (conditional GET, 304, merged)
+```
+
+الاستدعاء 2 لم يصل إلى الخادم. والاستدعاء 5 وصل: الرد قال `no-cache` فأرسلت OkHttp `If-None-Match` وتلقت 304 وبنت الجواب من نسختها المخزّنة مع ترويسات الـ 304 (`cacheResponse` و`networkResponse` كلاهما موجود). والاستدعاء 3 هو المفاجأة التي تستحق التذكّر: `Cache-Control: no-cache` على جانب الطلب جعلت OkHttp تتخطى الـ cache دون طلب شرطي، فأرسل الخادم الجسم كاملًا من جديد. والقواعد وراء ذلك كله هي تخزين HTTP المؤقت (RFC 9111) الذي يغطيه درس `caching-and-offline-first`. وDio لا يخزّن شيئًا من تلقاء نفسه، بينما `URLSession` يخزّن افتراضيًا: في التوأم أُجيب طلبا GET لمورد `max-age=60` كلاهما من cache الـ `URLSession.shared` ولم يعدّ الخادم أيًّا منهما.
+
+**الاتصالات والاستدعاءات المتوازية.** صفحة connections: الـ `ConnectionPool` يعيد استخدام اتصالات HTTP/1.x، وتحوّل OkHttp الـ URL إلى address ثم route. في المختبر استخدمت ثلاثة استدعاءات متتابعة إلى الخادم نفسه، وكان منفذ العميل واحدًا (سجل الخادم يُظهر `client_port=55698` ثلاث مرات، ثم `55712` للرابع)؛ وبعد `connectionPool.evictAll()` استخدم الاستدعاء الرابع منفذًا جديدًا. وحدّ الـ dispatcher ينطبق على `enqueue()` فقط:
+
+```text title="Log: eight 800 ms calls at once, and the peak number of requests the server saw at the same moment"
+8 x execute() on 8 threads, maxRequestsPerHost=5:   peak=8   (took 1516 ms)
+8 x enqueue(),               maxRequestsPerHost=5:   peak=5   (took 1698 ms)
+8 x execute() on 8 threads, maxRequestsPerHost=2:   peak=8   (took 895 ms)
+8 x enqueue(),               maxRequestsPerHost=2:   peak=2   (took 3273 ms)
+```
+
+وصفحة calls في OkHttp تقول الشيء نفسه بالكلمات: في الاستدعاءات المتزامنة تأتي بخيوطك وتتحمل أنت الحدّ؛ وفي غير المتزامنة يطبّق الـ `Dispatcher` السياسة. ودوال Retrofit من نوع `suspend` تستعمل `enqueue` (انظر القسم التالي)، فهي تحترمه.
+
+### 4. Retrofit، الواجهة
+
+```kotlin title="Lab: the service interface and the client (built and run)"
+interface Api {
+    @GET("items")   suspend fun items(): List<Item>                                // body, or an exception
+    @GET("items")   suspend fun itemsResponse(): Response<List<Item>>               // never throws for a status
+    @GET("missing") suspend fun missing(): Item
+    @GET("missing") suspend fun missingResponse(): Response<Item>
+    @GET("items")   fun itemsCall(): Call<List<Item>>                               // the classic form
+    @GET("slow")    suspend fun slow(@Query("ms") ms: Int): Map<String, Int>
+}
+val api = Retrofit.Builder().baseUrl("http://10.0.2.2:8099/").client(okHttp)
+    .addConverterFactory(GsonConverterFactory.create()).build().create(Api::class.java)
+```
+
+صفحة declarations تسرد الـ annotations الثمانية المضمّنة (`HTTP` و`GET` و`POST` و`PUT` و`PATCH` و`DELETE` و`OPTIONS` و`HEAD`) وقسم Kotlin: يجوز أن تعيد دالة `suspend` كائن `Response`، أو الجسم نفسه، و"If a non-2XX status is returned an `HttpException` will be thrown containing the response". وشغّل المختبر كل صيغة:
+
+```text title="Log: the coroutine runs on main, the HTTP work on an OkHttp thread"
+coroutine thread before: main
+NET -> GET /items thread=OkHttp http://10.0.2.2:8099/...
+suspend items: [Item(id=1, name=alpha), Item(id=2, name=beta)]
+coroutine thread after: main
+suspend missing(): HttpException code=404 message=Not Found errorBody={"error": "not_found", "message": "no such item"} parsed=ApiError(error=not_found, message=no such item)
+suspend missingResponse(): isSuccessful=false code=404 body=null errorBody={"error": "not_found", "message": "no such item"}
+itemsResponse: code=200 body=[Item(id=1, name=alpha), ...] headers.ETag="v1"
+enqueue callback thread=main code=200
+execute() on main thread THREW android.os.NetworkOnMainThreadException: null
+```
+
+أربعة أشياء تؤخذ من هذا. الأول: استدعاء `suspend` آمن على الـ main thread: بدأت الـ coroutine وانتهت على الخيط الرئيسي وعمل الـ network interceptor على خيط اسمه `OkHttp`، لأن Retrofit تضع الاستدعاء في الطابور؛ ولا شيء في كودك يحتاج `withContext(Dispatchers.IO)` حوله (أما `execute()` المحجِب فمسألة أخرى: على الخيط الرئيسي رمى `NetworkOnMainThreadException` كما تقول صفحة الشبكات في Android). الثاني: الـ 404 نفسه استثناء حين تعيد الدالة الجسم وقيمة حين تعيد `Response`؛ وفي الحالتين يبقى `errorBody()` حاملًا JSON الخادم، ويُقرأ مرة واحدة. الثالث: صيغة الـ callback تُسلَّم على الخيط الرئيسي في Android (صفحة declarations تقول ذلك والسجل يوافقها). الرابع: الـ converter لا يعمل إلا لجسم 2xx؛ أما JSON الخطأ فعليك تحليله (هنا بـ `Gson().fromJson(body, ApiError::class.java)`). اتفق على شكل JSON الخطأ مرة واحدة لكل الـ API؛ ودرس `api-design-auth-pagination` يغطي ذلك.
+
+الفرق في Flutter هو أين يذهب الاستثناء. توأم Dio: الـ 404 رمى `DioException` من نوع `badResponse` والجسم في `response.data` مفكوك إلى Map، وجعل `Options(validateStatus: (_) => true)` الاستدعاء نفسه يعود طبيعيًا، وهو أسلوب `Response` في Retrofit. ودالة `NetworkExceptions.getDioException` في lnastaqim تحوّل هذه الأنواع (ورموز الحالة) إلى sealed class واحد؛ والمحوِّل نفسه في Android سيلتقط `HttpException` و`IOException`. وفي iOS لم يرمِ `URLSession.data(from:)` شيئًا للـ 404؛ طبع التوأم `status=404` وترك الفحص لمن يستدعي.
+
+### 5. إلغاء استدعاء
+
+```text title="Log: cancel a coroutine 500 ms into a 3 s call, then a streaming call"
+APP -> GET /slow thread=OkHttp ...
+cancelling job
+coroutine got JobCancellationException
+APP threw SocketException: Socket closed isCanceled=true
+job.isCancelled=true
+--- server: after cancelling /drip at ~1.3 s (chunks every 500 ms):
+drip sent chunk3
+drip client went away: BrokenPipeError
+```
+
+إلغاء الـ coroutine ألغى الـ `Call` في OkHttp (رأى الـ application interceptor الـ `IOException` وكانت `isCanceled` صحيحة)، وأُغلق الـ socket، وعرف الخادم عند كتابته التالية. ولم يرَ الخادم الإلغاء لحظة حدوثه: معالج `/slow` ظل نائمًا كما يفعل أي خادم. وهذه هي الخاصية التي ينقصها الـ `Future` في Dart: توقف التوأم عن الانتظار بعد 300 ms وبقي الطلب يعمل على الخادم، بينما ألغى `CancelToken` في Dio فعلًا (`DioExceptionType.cancel` و`isCancel` صحيحة). وفي iOS أنهى إلغاء الـ `Task` المحيط الطلب بـ `URLError.cancelled` (-999). مرِّر `CancellationException` ولا تلتقطها (انظر C19): فقد أدّت Retrofit وOkHttp نصيبهماا.
+
+### 6. التوثيق: token وAuthenticator
+
+صفحة `Authenticator`: تنفّذ المصادقة التفاعلية بعد تحدٍّ؛ وتعيد طلبًا لاحقًا فيه بيانات الاعتماد، أو `null` لترفض التحدي؛ ويجب أن تفحص هل حمل الطلب محاولة مصادقة سابقة، "if so it is likely that further attempts will not be useful". وشرح درس الأساسيات لماذا يجب أن يُشارَك التجديد. وهذه ثلاث نسخ من Authenticator جُرّبت على خادم يحتفظ بأحدث token فقط (فالتجديد الثاني يُبطل الأول):
+
+```kotlin title="Lab: the Authenticator (the three variants differ in two flags)"
+class RefreshAuth(val s: TokenStore, val singleFlight: Boolean, val guard: Boolean) : Authenticator {
+    override fun authenticate(route: Route?, response: Response): Request? {
+        val tries = generateSequence(response) { it.priorResponse }.count()
+        if (guard && tries >= 2) return null                               // give up
+        val used = response.request.header("Authorization")?.removePrefix("Bearer ")
+        fun again() = response.request.newBuilder().header("Authorization", "Bearer ${s.token}").build()
+        if (!singleFlight) { s.token = refresh(); return again() }
+        synchronized(s) {
+            if (s.token != used) return again()                             // someone else already refreshed
+            s.token = refresh(); return again()
+        }
+    }
+}
+```
+
+```text title="Log: token expired, three calls in parallel (server counters at the end)"
+[single] parallel #0 200, #1 200, #2 200      server: refreshes=1 secure_200=4 secure_401=3
+[naive]  parallel #0 200, #1 401, #2 200      server: refreshes=3 secure_200=3 secure_401=4     ("giving up after 2 responses" on #1)
+[deny, guard=true]  code=401  after 2 responses      server: refreshes=1 secure_401=2
+[deny, guard=false] THREW java.net.ProtocolException: Too many follow-up requests: 21    server: refreshes=22 secure_401=23   (7.4 s)
+```
+
+مع القفل (`single`) تسبّبت ثلاثة استدعاءات منتهية الصلاحية بتجديد واحد ونجحت كلها. وبدونه (`naive`) سبّبت ثلاثة تجديدات، وأبطلت التجديدات اللاحقة الـ tokens السابقة، فانتهى استدعاء واحد بـ 401 يراه المستخدم. وأمام نقطة تجيب 401 دائمًا أوقف الـ guard المحاولة بعد تجديد واحد؛ وبدونه جدّدت OkHttp 21 مرة ثم استسلمت عند حدّها الخاص للطلبات اللاحقة ("Too many follow-up requests: 21"). وأصاب توأم Dio السباق نفسه بـ interceptor مكتوب بيد: ثلاثة 401 متوازية سبّبت ثلاثة تجديدات في تشغيل، وفي تشغيل آخر فشل طلب بـ 401 غير معالَج بعدما استبدل غيره الـ token الخاص به (تختلف السباقات من تشغيل إلى آخر). ولم أجد في صفحات Dio التي قرأتها ما يقابل `Authenticator`، فمنطق "أعد مرة واحدة ثم استسلم" عليك كتابته هناك، وهذا ما يقوله مفهوم `token-refresh` عن lnastaqim (لا يوجد فيه أي كود تجديد اليوم).
+
+### 7. إعادة المحاولة
+
+الخيار `retryOnConnectionFailure` (صحيح افتراضيًا) لا يعيد إلا اتصالًا فشل أو قدم. أما الـ 503 فرد صالح، وتعيده OkHttp كما هو:
+
+```text title="Log: /flaky answers 503 with Retry-After: 1 the first time"
+no retry:                      code=503 body={"error": "busy"}                    server saw 1 request for id=a
+retry interceptor (3 tries):   retry: attempt 1 got 503, waiting 1000 ms
+                               code=200 body={"attempt": 2} in 1566 ms            server saw 2 requests for id=b
+```
+
+الـ interceptor في المختبر يحترم `Retry-After` (بالثواني) ويضع سقفًا للمحاولات ويغلق الرد الأول قبل المحاولة التالية (صفحة interceptors تقول إن أجسام الردود السابقة يجب أن تُغلق إذا استُدعيت `proceed` أكثر من مرة). وهو ينام على خيط تابع لـ OkHttp، وهذا مقبول لخيط عامل وخطأ على الخيط الرئيسي. وإعادة المحاولة تحتاج أيضًا أن يكون الاستدعاء آمنًا للتكرار: هذا المختبر أعاد GET. أما POST الذي ينشئ شيئًا فيحتاج مفتاح idempotency أولًا؛ ودرس `api-design-auth-pagination` يغطي الأمرين، مع قواعد 429 والـ jitter.
+
+### 8. سجل يسرّب وسجل لا يسرّب
+
+```text title="Log: HttpLoggingInterceptor at level HEADERS with the lab's fake token"
+redact=false   --> GET http://10.0.2.2:8099/secure
+               Authorization: Bearer fake-token-1
+redact=true    --> GET http://10.0.2.2:8099/secure
+               Authorization: ██
+```
+
+لـ `HttpLoggingInterceptor` أربعة مستويات (`NONE` و`BASIC` و`HEADERS` و`BODY`)، ومن `HEADERS` فصاعدًا يطبع الترويسات، ومنها `Authorization`، إلا إن استدعيت `redactHeader("Authorization")`. وتقول صفحته أيضًا إن صيغة السجل غير مستقرة وقد تتغير بين الإصدارات. والسجل الذي يبقى مفعّلًا في بناء الإصدار تسريب بيانات: قيّده بـ `BuildConfig.DEBUG` أو احذفه. وinterceptor Dio الخاص بـ lnastaqim يسجّل الطريقة والـ URI والحالة أو نوع الخطأ ولا شيء غيرها، فلا يستطيع أن يسرّب ترويسة؛ وإن صار فيه token يومًا فأبقِ الأمر كذلك. <Verify />
+
+### 9. الاختبار بلا شبكة
+
+```kotlin title="Lab: plain JVM tests with mockwebserver3 (six passed)"
+server.enqueue(json(404, """{"error":"not_found","message":"no such item"}"""))
+try { api().missing(); fail() } catch (e: HttpException) { assertEquals(404, e.code()) }
+
+server.enqueue(MockResponse.Builder().code(401).build()); server.enqueue(json(200, """{"secret":"ok"}"""))
+// ... an Authenticator that sends "Bearer t2" once
+assertEquals("Bearer t1", server.takeRequest().headers["Authorization"])
+assertEquals("Bearer t2", server.takeRequest().headers["Authorization"])
+```
+
+تغطي الاختبارات النجاح وجسم خطأ 404 و`Response` الذي لا يرمي وإعادة المحاولة بعد 503 وعدم إعادة المحاولة افتراضيًا و`Authenticator` أرسل الـ token الجديد مرة واحدة بالضبط، ولا يحتاج أي منها إلى emulator ولا إلى خادم Python الخاص بالمختبر: `MockWebServer` خادم HTTP حقيقي داخل عملية الاختبار يعيد الردود التي وضعتها في الطابور ويتيح لك قراءة الطلبات التي تلقاها. والـ artifact `mockwebserver3` هو الذي في وثائق 5.x (صفحة الـ API لـ `MockWebServer` في قسم 5.x). وHilt أو Koin من C21 سيسلّمان نسخة Retrofit نفسها إلى repository؛ وهذه الاختبارات لا تحتاج أيًّا منهما. <Verify />
+
+### 10. TLS والشهادات
+
+كل حركة المختبر كانت نصًا صريحًا إلى خادم محلي، فلم يُختبر TLS. وصفحة HTTPS في OkHttp تغطي إصدارات TLS و`ConnectionSpec` وتثبيت الشهادات (certificate pinning) والثقة المخصصة؛ قرأتها مرجعًا ولم أشغّل منها شيئًا. <Verify />
+
+### 11. نقل عادات lnastaqim
+
+- الـ `Dio` الواحد بـ `connectTimeout` 10 ثوانٍ و`receiveTimeout` 60 ثانية يقابله `OkHttpClient` بـ `connectTimeout(10 s)` و`readTimeout(60 s)`؛ ولا يوجد `sendTimeout` في التطبيق، ومهلة الكتابة الافتراضية في OkHttp 10 ثوانٍ، فقرّر عن قصد للرفع (التطبيق ينزّل ملفات وصوتًا فالأمر أقل أهمية).
+- وسيط `timeout:` لكل استدعاء (23 سطرًا في 16 ملفًا) يصير `client.newBuilder().readTimeout(...)` لاستدعاء واحد أو دالة Retrofit بـ client مختلف؛ و`newBuilder()` يشارك الـ pool والـ dispatcher.
+- الـ `InterceptorsWrapper` الواحد للتسجيل يصير application interceptor واحدًا، أو `HttpLoggingInterceptor` بمستوى `BASIC` في الـ debug فقط.
+- دوال `NetworkService.get / getBytes / download` (25 سطرًا في 17 ملفًا) تصير دوال في interface واحد من Retrofit (وللـ `download` دالة `@Streaming` تعيد `ResponseBody`؛ لم أشغّل تنزيلًا، فلا تثق بحجم أو سرعة هذا الجزء).
+- تحويل `NetworkExceptions.getDioException` (بـ `DioExceptionType` ورمز الحالة) يصير دالة واحدة تأخذ `Throwable`: `HttpException` بحسب الرمز، و`SocketTimeoutException` و`InterruptedIOException` للمهل، و`UnknownServiceException` لقاعدة النص الصريح، و`IOException` لباقي الحالات، و`CancellationException` تُعاد رميها. ولاحظ أن `receiveTimeout` اليوم يُحوَّل إلى حالة `sendTimeout` في ملف Dart ذاك، وهو خلط لا يقع فيه `when` مكتوب على استثناءات Kotlin.
+- ملف `network_security_config.xml` (النص الصريح مغلق في الأساس وستة نطاقات صوت مسموحة) يعمل مع OkHttp دون تغيير: هو قاعدة منصة تُطبَّق تحت الـ client. وجانب Android في المستودع ليس فيه OkHttp ولا Retrofit ولا Ktor، لأن `Dio` في Flutter يعمل داخل Dart.
+
+## شاهده
+
+<Mermaid
+	caption="استدعاء suspend واحد من Retrofit، من الـ coroutine إلى الخادم والعودة. الأماكن الثلاثة التي قد يظهر فيها الفشل: IOException من المحرّك، أو HttpException من Retrofit، أو قيمة تفحصها بنفسك."
+	chart={`sequenceDiagram
+    participant C as Coroutine (main)
+    participant R as Retrofit
+    participant O as OkHttp (worker thread)
+    participant S as Server
+    C->>R: api.items()
+    R->>O: enqueue Call
+    O->>S: GET /items (application interceptors, then network interceptors)
+    S-->>O: 404 and a JSON error body
+    O-->>R: Response
+    R-->>C: HttpException (or Response with isSuccessful false)
+    Note over C,O: cancelling the coroutine cancels the Call and closes the socket`}
+/>
+
+<Mermaid
+	caption="الترتيب الذي يسلكه الطلب في OkHttp. الـ application interceptors خارج المحاولات وإعادات التوجيه والـ cache؛ والـ network interceptors داخلها، قرب الـ socket."
+	chart={`flowchart LR
+    A["your code: client.newCall"] --> B["application interceptors"]
+    B --> C["OkHttp core: retry, redirect, cache, headers"]
+    C --> D["network interceptors"]
+    D --> E["socket: connection pool"]
+    E --> F["server"]`}
+/>
+
+<Mermaid
+	caption="ثلاث مهل وأين تبدأ كل منها. مهلة القراءة تُعاد مع كل بايت؛ ومهلة الاستدعاء وحدها تغطي التبادل كله."
+	chart={`flowchart LR
+    A["call starts"] --> B["connect timeout: until the socket is open"]
+    B --> C["write timeout: while sending the request"]
+    C --> D["read timeout: between bytes of the response, restarts on each byte"]
+    A -.-> E["call timeout: from the start to the last byte of the body"]
+    D --> F["response complete"]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['http-client', 'retrofit-service-interface', 'interceptor-chain', 'http-timeouts', 'http-error-model', 'request-cancellation', 'token-refresh', 'retry-backoff', 'http-cache', 'connection-pool-dispatcher', 'transport-security-policy', 'log-redaction', 'mock-server-test']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (dart run in a scratch project outside the repo, Dio 5.x, against the same local server)"
+final dio = Dio(BaseOptions(baseUrl: base, connectTimeout: const Duration(seconds: 1), receiveTimeout: const Duration(seconds: 1)));
+dio.interceptors.add(InterceptorsWrapper(
+  onRequest: (o, h) { say('onRequest ${o.method} ${o.uri.path}'); h.next(o); },
+  onError: (e, h) { say('onError ${e.type} status=${e.response?.statusCode}'); h.next(e); },
+));
+try { await dio.get('missing'); } on DioException catch (e) { /* e.type == badResponse, e.response?.data is the decoded map */ }
+await dio.get('missing', options: Options(validateStatus: (_) => true));      // returns a Response, like Retrofit's Response
+final token = CancelToken(); Timer(const Duration(milliseconds: 500), () => token.cancel('user left'));
+await dio.get('slow', queryParameters: {'ms': 3000}, cancelToken: token);     // throws DioException of type cancel
+```
+
+```text title="Dart twin log"
+defaults of a bare Dio(): connect=null receive=null sendTimeout=null
+404 threw DioException type=DioExceptionType.badResponse data={error: not_found, message: no such item}
+validateStatus all: status=404 data={error: not_found, message: no such item}
+slow 3000 ms with receiveTimeout 1 s: type=DioExceptionType.receiveTimeout (after about 1 s)
+connect refused: type=DioExceptionType.connectionError
+cancelled: type=DioExceptionType.cancel isCancel=true message=user left
+stopped waiting after 300 ms (result=null); the request is still in flight on the server
+auth: status=200 refreshes=1
+3 parallel after expiry: statuses=[200, 200, 200] refreshes=3 server refreshes=4 (no single flight by default)
+```
+
+لم يُبلغ `dart analyze` على التوأم عن أي مشكلة. والسطر الأخير تشغيل من اثنين: في التشغيل الآخر انتهى استدعاء متواز بـ 401 غير معالَج لأن تجديدًا لاحقًا استبدل الـ token الخاص به، فعامل الأرقام كسباق لا كثابت. وليس في التوأم ما يقابل الـ cache أو الـ `Authenticator` أو الـ dispatcher في OkHttp: يسرد README الخاص بـ Dio (على pub.dev) الـ interceptors والإلغاء والمهل ضمن مزاياه، أما الـ cache والتجديد فكود أو حزم منفصلة. ولم أشغّل حزمة `retrofit` لـ Dart ولا `dio_cache_interceptor`. <Verify />
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the pieces of one client, condensed"
+val client = OkHttpClient.Builder()
+    .connectTimeout(10, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+    .cache(Cache(File(cacheDir, "http"), 10L * 1024 * 1024))
+    .addInterceptor(AuthInterceptor(tokens))                                  // application interceptor: runs once per call
+    .authenticator(RefreshAuth(tokens, singleFlight = true, guard = true))    // after a 401
+    .addInterceptor(HttpLoggingInterceptor { Log.i("Net", it) }.apply { level = Level.BASIC; redactHeader("Authorization") })
+    .build()
+val api = Retrofit.Builder().baseUrl(BASE).client(client)
+    .addConverterFactory(GsonConverterFactory.create()).build().create(Api::class.java)
+// in a ViewModel: viewModelScope.launch { try { state = Ok(api.items()) } catch (e: HttpException) { ... } catch (e: IOException) { ... } }
+```
+
+كل جزء من هذه الأجزاء عمل في المختبر ضمن الكود الأطول أعلاه. والكتلة ملخص مكثّف لتلك القطع لا ملفًا واحدًا بُني؛ وخصوصًا أن تركيبة `Cache` مع `Authenticator` مع interceptor التسجيل لم تُشغَّل معًا. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc, built and run as a command-line tool on macOS against the same local server; also type-checked in Swift 6 mode)"
+let (d, r) = try await URLSession.shared.data(from: url)                 // a 404 does not throw
+let status = (r as! HTTPURLResponse).statusCode
+let short = URLSessionConfiguration.ephemeral; short.timeoutIntervalForRequest = 1
+_ = try await URLSession(configuration: short).data(from: slowURL)         // URLError code -1001 timedOut
+let task = Task { try await URLSession(configuration: .ephemeral).data(from: slowURL) }
+task.cancel()                                                              // URLError code -999 cancelled
+```
+
+```text title="Swift twin log (macOS host, not an iPhone)"
+defaults: timeoutIntervalForRequest=60.0 timeoutIntervalForResource=604800.0 urlCache=true
+404: no throw, status=404 body={"error": "not_found", "message": "no such item"}
+slow with 1 s request timeout: URLError code=-1001 timedOut=true
+connect refused: URLError code=-1004 cannotConnectToHost=true
+cancelled task: URLError code=-999 cancelled=true
+```
+
+وصفحات Apple (قُرئت كبيانات DocC) توافق: مهلة الطلب هي "كم تنتظر بيانات إضافية" وتُعاد عند وصول بيانات جديدة، ومهلة المورد 7 أيام افتراضيًا، وإلغاء المهمة يُبلغ خطأ في نطاق `URLError` برمز `cancelled`. استعمل التوأم `localhost` عبر `http`، وهو ما كان App Transport Security (ATS) سيعامله بشكل مختلف داخل تطبيق؛ والجدول أعلاه يقول ما يفعله ATS ولم أختبره داخل تطبيق. وليست هناك قائمة interceptors: الخطّاف هو صنف فرعي من `URLProtocol` أو delegate، ولم أشغّله. <Verify />
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="gotcha" title="الـ 404 استثناء أو قيمة بحسب نوع الإرجاع">
+الدالة `suspend fun missing(): Item` ترمي `HttpException` للـ 404؛ و`suspend fun missingResponse(): Response<Item>` تعود طبيعيًا و`isSuccessful` خاطئة. وDio يرمي افتراضيًا و`validateStatus` يقلب ذلك؛ و`URLSession` لا يرمي أبدًا لحالة. اختر أسلوبًا واحدًا لطبقة الـ repository كلها وحوّله في مكان واحد، ثم اكتب اختبارًا لكل نوع فشل.
+</Callout>
+
+<Callout type="pitfall" title="الـ client الافتراضي بلا حدّ على الاستدعاء كله، ومهلة القراءة لا تحدّ بثًّا بطيئًا">
+`OkHttpClient()` العاري ينتظر حتى 10 ثوانٍ في كل خطوة لكن `callTimeout` فيه 0. في المختبر مرّ رد يتقاطر خلال 3.7 ثانية من مهلة قراءة مدتها ثانية؛ ووحدها `callTimeout` قطعته. اضبط مهلة استدعاء لكل ما ينتظره المستخدم، وأبقِ أطول منها للتنزيلات.
+</Callout>
+
+<Callout type="gotcha" title="النص الصريح يفشل قبل الشبكة، باستثناء لا يذكر الخادم">
+جاء `UnknownServiceException: CLEARTEXT communication to 10.0.2.2 not permitted by network security policy` في 321 ms ولم يرَ الخادم طلبًا. فضّل HTTPS؛ وإن اضطررت إلى `http://` في الـ debug فاسمح بمضيف واحد في network security config خاص بالـ debug، لا للتطبيق كله.
+</Callout>
+
+<Callout type="pitfall" title="الـ Authenticator بلا قفل يجدّد مرة لكل استدعاء فاشل، وبلا guard قد يدور في حلقة">
+ثلاثة استدعاءات متوازية منتهية الصلاحية سبّبت ثلاثة تجديدات وخطأ 401 للمستخدم؛ ونقطة تجيب 401 دائمًا سبّبت 21 تجديدًا قبل أن يوقفها حدّ OkHttp نفسه. شارِك تجديدًا واحدًا (قفل وفحص للـ token الذي فشل)، واستسلم حين يُظهر `priorResponse` محاولة سابقة، وأبقِ استدعاء التجديد خارج الـ client الموثَّق كي لا يطلق نفسه.
+</Callout>
+
+<Callout type="legacy" title="شروح قديمة: Retrofit 2 بـ Call في كل مكان، وRxJava adapters، وsquare.github.io، وOkHttp 3 أو 4">
+كثير من الشروح تعرض `Call<T>` مع `enqueue` وcallbacks، أو RxJava adapters أو `LiveData`، وروابط إلى `square.github.io` التي تعطي 404 الآن. دوال `suspend` مدعومة منذ Retrofit 2.6.0. وخطوات OkHttp من 4 إلى 5 وRetrofit من 2 إلى 3 مسرودة في سجلاتها؛ اقرأها قبل أن تنسخ سطر Gradle. وOkHttp 5.5.x تحتاج `compileSdk` 37، وهذا ما لا تذكره الشروح القديمة. <Verify />
+</Callout>
+
+<Callout type="tip" title="شارِك client واحدًا">
+ابنِ `OkHttpClient` واحدًا للتطبيق (الـ container من C21) واشتق منه نسخًا لكل استدعاء بـ `newBuilder()`: النسخ تشارك الـ connection pool والـ dispatcher. وclientان منفصلان يعنيان poolين ومجموعتي حدود.
+</Callout>
+
+<Callout type="verify" title="ما لم يُتحقق منه في هذا الدرس">
+TLS وتثبيت الشهادات ومديرو الثقة المخصصون وسلوك HTTP/2 (استعمل المختبر HTTP/1.1 نصًا صريحًا إلى خادم محلي)؛ وسقوف أجسام الطلب والرد في OkHttp؛ وWebSockets وserver-sent events؛ وتنزيل حقيقي بـ `@Streaming`؛ والرفع multipart والتقدّم؛ ومحوّلات Retrofit غير Gson (kotlinx.serialization في C23)؛ وقواعد R8 وProGuard؛ و`HttpLoggingInterceptor` بمستوى `BODY`؛ و`retryOnConnectionFailure` في OkHttp على اتصال مقطوع حقيقي؛ وDNS وEncrypted Client Hello؛ والسلوك على إصدارات Android دون 17؛ وحزمتا `retrofit` و`dio_cache_interceptor` في Dart؛ وسلوك `URLSession` أو SwiftUI داخل تطبيق على جهاز.
+</Callout>
+
+<RepoSnapshot keys={['network_client_usage', 'agp']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. اقرأ `lib/core/network/dio_client.dart` و`lib/core/network/network_service.dart` و`lib/core/errors/network_exceptions.dart`، ثم عُدّ العادات: `git grep -n 'NetworkService.instance' lib | wc -l` و`git grep -n 'timeout:' lib` و`git grep -n 'CancelToken' lib`. وللتوأم أنشئ مشروع Dart مؤقتًا خارج المستودع (`dart create` ثم `dart pub add dio`)، وشغّل خادمًا محليًا صغيرًا (بأي لغة)، وضع أسطر تبويب Dart في `bin/`.
+
+**Android**: استخدم مشروعًا مؤقتًا (ليس مستودع lnastaqim أبدًا) وemulator.
+
+1. أنشئ تطبيق `Activity` عاديًا على سلسلة C20 (AGP 9.2 أو أحدث و`compileSdk` 37). أضف Retrofit و`converter-gson` وOkHttp BOM و`logging-interceptor` وإذن `INTERNET`. تحقّق من كل إصدار على Maven Central ومن أن عمره 14 يومًا على الأقل.
+2. شغّل خادمًا محليًا على المضيف (يكفي سكربت قصير: `/items` و`/missing` بجسم خطأ JSON و`/slow?ms=` و`/flaky`). استخدم `http://10.0.2.2:PORT/` في التطبيق. أرسل `adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es scn <name>` واقرأ `adb -s emulator-5554 logcat -s NetLab:I`. استعمل `-s emulator-5554` في كل أمر adb كي لا يُمسّ هاتف حقيقي أبدًا.
+3. أعد إنتاج خطأ النص الصريح، ثم أضف `network_security_config.xml` يسمح بـ `10.0.2.2` فقط وشغّل الاستدعاء نفسه.
+4. أضف application interceptor وnetwork interceptor يطبعان ترويسات الطلب، واستدعِ URL يعيد التوجيه وآخر يستطيع الـ cache أن يجيب عنه.
+5. اجعل الخادم بطيئًا ثم جرّب `readTimeout` و`callTimeout`؛ واجعله يقطّر الرد ثم انظر أي مهلة تعمل.
+6. اكتب interface الـ `Api` بـ `suspend fun items()` و`suspend fun missing()` وصيغة `Response`؛ واطبع `Thread.currentThread().name` داخل network interceptor وداخل الـ coroutine.
+7. أضف Authenticator. اجعل الخادم يُبطل الـ token وأطلق ثلاثة استدعاءات معًا وعدّ التجديدات على الخادم؛ ثم أضف القفل والـ guard.
+8. اكتب ثلاثة اختبارات JVM بـ `mockwebserver3` (نجاح و404 بجسم وإعادة محاولة) وشغّلها بـ Gradle.
+9. حين تنتهي أوقف الخادم، وأزل التطبيق (`adb -s emulator-5554 uninstall <pkg>`)، وتحقق من `pm list packages` أنه غير موجود، وأطفئ الـ emulator وتحقق من أنه لا توجد عملية `qemu`.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم Swift وقل أي سطر يقابل `Response<T>.isSuccessful`، وأي إعداد يقابل مهلة القراءة في OkHttp، وماذا تضيف لتجعل الـ 404 خطأً.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="أي مهلة تعمل؟">
+لكل حالة قل أي مهلة في OkHttp (الاتصال أو القراءة أو الكتابة أو الاستدعاء أو لا شيء) تعمل وصنف الاستثناء: (أ) الخادم لا يقبل الاتصال أبدًا؛ (ب) الخادم يقبل ثم لا يرسل شيئًا 30 ثانية؛ (ج) الخادم يرسل بايتًا كل ثانيتين مدة دقيقة؛ (د) مثل (ج) لكن الـ client ضبط `callTimeout(10 s)`؛ (هـ) لا أحد يستمع على المنفذ. ثم قارن أجوبتك بسجلات القسم 3.
+
+<Criteria>
+- أعطيت جوابًا للحالات الخمس وسمّيت صنف الاستثناء لكل منها.
+- قلت إن (ج) لا تُطلق شيئًا تحت مهلة قراءة مدتها 10 ثوانٍ، وذكرت رقم المختبر سببًا.
+- قلت ما الفرق حين يكون الاستثناء `InterruptedIOException` وحين يكون `SocketTimeoutException`.
+- قلت أي حالة تفشل فورًا ولماذا ليست مهلة.
+</Criteria>
+
+<Hint>مهلة القراءة تُعاد عند وصول بايت؛ اسأل ماذا تقيس مهلة الاستدعاء.</Hint>
+
+<Solution>
+(أ) مهلة الاتصال، `SocketTimeoutException`؛ (ب) مهلة القراءة، `SocketTimeoutException: timeout` بعد 10 ثوانٍ مع الـ client الافتراضي؛ (ج) لا شيء يعمل: كل فجوة أقل من مهلة القراءة، فيستمر الاستدعاء دقيقة ما لم تُضبط `callTimeout` (انتهى تقطير المختبر في 3.7 ثانية تحت مهلة قراءة مدتها ثانية)؛ (د) مهلة الاستدعاء، `InterruptedIOException: timeout` عند نحو 10 ثوانٍ؛ (هـ) لا شيء: الاتصال يُرفض فورًا، `ConnectException`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="اصنع الـ 404 نفسه بثلاث طرق">
+في تطبيقك المؤقت استدعِ نقطة تعيد 404 بجسم خطأ JSON بثلاثة أساليب: دالة `suspend` تعيد الجسم، وأخرى تعيد `Response`، و`Call` مع `enqueue`. لكل منها اطبع الخيط وما يتلقاه المستدعي وكيف تقرأ جسم الخطأ. ثم افعل الـ 404 نفسه في توأم Dart (`validateStatus` مفعّلًا ومعطّلًا) وفي توأم Swift.
+
+<Criteria>
+- نتائج Android الثلاث تختلف كما في القسم 4 (استثناء وقيمة وcallback على الخيط الرئيسي) وطبعت الخيط لكل منها.
+- حلّلت جسم الخطأ إلى صنفك الخاص وقلت متى يمكن قراءته (مرة واحدة).
+- كتبت مقابلات Dio و`URLSession` بأسماء الأنواع الدقيقة.
+- أزلت حزمة المختبر وأطفأت الـ emulator.
+</Criteria>
+
+<Hint>`HttpException` يحمل الـ `Response`؛ و`errorBody()` تيار تقرؤه مرة واحدة.</Hint>
+
+<Solution>
+من مختبر هذا الدرس: `HttpException code=404` وجسم يُقرأ من `e.response()?.errorBody()`؛ و`Response` بـ `isSuccessful=false` و`body=null` و`errorBody()` مقروء؛ والـ callback على `thread=main`. في Dio: `DioException` من نوع `badResponse` (أو `Response` عادي حين يقبل `validateStatus` الحالة)؛ وفي `URLSession`: لا خطأ و`HTTPURLResponse.statusCode == 404`. اكتب أرقامك أنت لا هذه.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل عميل Dio إلى OkHttp على الورق">
+اقرأ `lib/core/network/dio_client.dart` و`lib/core/network/network_service.dart` و`lib/core/errors/network_exceptions.dart` (للقراءة فقط). اكتب على الورق: أسطر بناء `OkHttpClient` التي تعيد إنتاج خيارات Dio (المهل وإعادات التوجيه والترويسات)؛ وأي أسطر من استدعاءات `NetworkService` الخمسة والعشرين تصير دوال Retrofit وأيها (التنزيلات) يحتاج `@Streaming`؛ والدالة الواحدة التي تحوّل `Throwable` إلى حالات `NetworkExceptions` في التطبيق، مع ذكر كل نوع Dio والاستثناء في Android الذي يحلّ محله؛ وما تضعه في interceptor وما تضعه في `Authenticator` لو أضاف الـ backend token غدًا؛ وأين يعيش الـ client وواجهة Retrofit في الـ container من C21؛ واختباري MockWebServer. لا تكتب العميل كله، وعلّم كل ما لم تشغّله.
+
+<Criteria>
+- حوّلت كل `DioExceptionType` في ملف Dart إلى استثناء أو حالة في Android، وسمّيت النوع الذي ليس له مقابل مباشر.
+- قلت أي مهلة تحل محل `receiveTimeout` ولماذا ليست الساعة نفسها لـ `callTimeout`.
+- اخترت application أو network interceptor للتسجيل ولترويسة التوثيق ولإعادة المحاولة، بسبب من المختبر.
+- قلت كيف يُشارَك تجديد واحد بين الاستدعاءات المتوازية.
+- قلت ما لم تتحقق منه (التنزيلات وTLS وبث الصوت).
+</Criteria>
+
+<Hint>اكتب أنواع استثناءات Dio في عمود واكتب بجانب كل منها استثناء OkHttp من القسمين 3 و4؛ واترك فراغًا حيث لا تملك مقابلًا.</Hint>
+
+<Solution>
+لا يوجد جواب واحد. مخطط سليم: `connectionTimeout` و`connectionError` يصيران `SocketTimeoutException` (اتصال) و`ConnectException` أو `UnknownHostException`؛ و`receiveTimeout` يصير مهلة القراءة (`SocketTimeoutException`) وللسقف الكلي تحتاج `callTimeout`؛ و`sendTimeout` مهلة الكتابة؛ و`cancel` يصير coroutine ملغاة؛ و`badResponse` يصير `HttpException` بحسب الرمز؛ و`badCertificate` يصير صنفًا فرعيًا من `SSLException` ولم أشغّله. والتسجيل وترويسة التوثيق application interceptors؛ والتجديد `Authenticator` بقفل وguard؛ والتنزيلات `@Streaming` وclient أطول مبني بـ `newBuilder()`.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في المختبر، أي interceptor رأى ترويسة Accept-Encoding التي تضيفها OkHttp؟"
+	options={['الـ application interceptor', 'الـ network interceptor', 'كلاهما', 'لا أحد: أضافها الخادم']}
+	answer={1}
+	explain="سجّل الـ application interceptor الترويسات headers=[] وسجّل الـ network interceptor الترويسات [Accept-Encoding, Connection, Host, User-Agent]."
+/>
+<Question
+	id="q2"
+	prompt="أجاب cache في OkHttp عن GET مكرر لرد max-age=60. أي جملة صحيحة؟"
+	options={['عمل الـ application والـ network interceptor كلاهما', 'عمل الـ application interceptor فقط وعدّ الخادم طلبًا واحدًا إجمالًا', 'لم يعمل أي منهما', 'عدّ الخادم طلبين']}
+	answer={1}
+	explain="كان في السجل سطر APP ولا سطر NET للاستدعاء المخزّن، وبقي items_hits في الخادم عند 1."
+/>
+<Question
+	id="q3"
+	prompt="يصل رد على خمس قطع تفصل بينها 700 ms، 3.7 ثانية إجمالًا. ماذا يفعل client بمهلة قراءة ثانية واحدة وبلا call timeout؟"
+	options={['يفشل بـ SocketTimeoutException بعد ثانية', 'يكتمل: كل فجوة أقصر من مهلة القراءة', 'يفشل بـ ConnectException', 'يعيد المحاولة ثلاث مرات']}
+	answer={1}
+	explain="انتهى استدعاء المختبر بـ code=200 في 3740 ms. وإضافة callTimeout(2 s) جعلته يفشل بـ InterruptedIOException عند 2089 ms."
+/>
+<Question
+	id="q4"
+	prompt="ماذا تفعل دالة suspend في Retrofit تعيد الجسم عند 404؟"
+	options={['تعيد null', 'ترمي HttpException وبداخلها الرد', 'تعيد جسم الخطأ محلَّلًا بالـ converter', 'تعيد المحاولة مرة']}
+	answer={1}
+	explain="طبع المختبر HttpException code=404 مع errorBody قابل للقراءة من الاستثناء؛ أما الاستدعاء نفسه حين يعيد Response فلم يرمِ."
+/>
+<Question
+	id="q5"
+	prompt="لماذا لم يرمِ استدعاء دالة suspend في Retrofit من الخيط الرئيسي NetworkOnMainThreadException؟"
+	options={['تنقل Retrofit إلى coroutine جديدة على Dispatchers.IO', 'تضع Retrofit الاستدعاء في الطابور فيعمل الطلب على خيط OkHttp وتكتفي الـ coroutine بالتعليق', 'يعطّل الـ emulator الفحص', 'Gson يؤدي العمل']}
+	answer={1}
+	explain="يُظهر السجل الـ coroutine على main قبل الاستدعاء وبعده، والـ network interceptor على خيط اسمه OkHttp. أما execute() المحجِب على main فرمى NetworkOnMainThreadException."
+/>
+<Question
+	id="q6"
+	prompt="ثلاثة استدعاءات متوازية تلقت كلها 401 بعد انتهاء الـ token. ماذا يفعل Authenticator بلا قفل؟"
+	options={['يجدّد مرة ويشارك الـ token', 'يجدّد ثلاث مرات، وقد يُبطل تجديد لاحق token استدعاء سابق', 'يستسلم فورًا', 'يحجب الخيط الرئيسي']}
+	answer={1}
+	explain="كان في تشغيل naive على الخادم refreshes=3 وانتهى استدعاء بـ 401؛ ومع القفل refreshes=1 ونجحت الثلاثة."
+/>
+<Question
+	id="q7"
+	prompt="أي جملة عن الـ dispatcher صحيحة؟"
+	options={['maxRequestsPerHost يحدّ استدعاءات execute() أيضًا', 'يحدّ استدعاءات enqueue() فقط؛ وثمانية استدعاءات execute() على ثمانية خيوط بلغت ذروة 8 على الخادم', 'يحدّ الـ cache', 'هو 5 لكل مضيف ولا يتغير']}
+	answer={1}
+	explain="مع ضبط maxRequestsPerHost على 2 بلغت ثمانية استدعاءات enqueue ذروة 2 لكن ثمانية استدعاءات execute ظلت عند 8."
+/>
+<Question
+	id="q8"
+	prompt="فشل أول طلب إلى http://10.0.2.2 في 321 ms بـ UnknownServiceException. ما الإصلاح الأقل ضررًا؟"
+	options={['usesCleartextTraffic للتطبيق كله في كل البناءات', 'network security config يسمح بالنص الصريح لذلك المضيف وحده (للـ debug فقط)، أو HTTPS', 'التحويل إلى Dio', 'مهلة اتصال أطول']}
+	answer={1}
+	explain="فشلت نسخة strict قبل فتح أي socket؛ ونسخة open بـ domain-config لـ 10.0.2.2 أعادت code=200."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [OkHttp (lysine.dev)](https://lysine.dev/okhttp/)
+- [OkHttp interceptors](https://lysine.dev/okhttp/features/interceptors/)
+- [OkHttp calls](https://lysine.dev/okhttp/features/calls/)
+- [OkHttp connections](https://lysine.dev/okhttp/features/connections/)
+- [OkHttp caching](https://lysine.dev/okhttp/features/caching/)
+- [OkHttp HTTPS](https://lysine.dev/okhttp/features/https/)
+- [OkHttp recipes](https://lysine.dev/okhttp/recipes/)
+- [OkHttp change log](https://lysine.dev/okhttp/changelogs/changelog/)
+- [OkHttpClient (API)](https://lysine.dev/okhttp/5.x/okhttp/okhttp3/-ok-http-client/)
+- [Authenticator (API)](https://lysine.dev/okhttp/5.x/okhttp/okhttp3/-authenticator/)
+- [HttpLoggingInterceptor (API)](https://lysine.dev/okhttp/5.x/logging-interceptor/okhttp3.logging/-http-logging-interceptor/)
+- [MockWebServer (API)](https://lysine.dev/okhttp/5.x/mockwebserver3/mockwebserver3/-mock-web-server/)
+- [Retrofit (lysine.dev)](https://lysine.dev/retrofit/)
+- [Retrofit declarations](https://lysine.dev/retrofit/declarations/)
+- [Retrofit change log (GitHub)](https://github.com/lysine-dev/retrofit/blob/trunk/CHANGELOG.md)
+- [Network security configuration (Android)](https://developer.android.com/privacy-and-security/security-config)
+- [Connect to the network (Android)](https://developer.android.com/develop/connectivity/network-ops/connecting)
+- [dio (pub.dev)](https://pub.dev/packages/dio)
+- [CancelToken (pub.dev)](https://pub.dev/documentation/dio/latest/dio/CancelToken-class.html)
+- [DioException (pub.dev)](https://pub.dev/documentation/dio/latest/dio/DioException-class.html)
+- [retrofit (pub.dev)](https://pub.dev/packages/retrofit)
+- [URLSession (Apple)](https://developer.apple.com/documentation/foundation/urlsession)
+- [timeoutIntervalForRequest (Apple)](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/timeoutintervalforrequest)
+- [timeoutIntervalForResource (Apple)](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/timeoutintervalforresource)
+- [URLSessionTask.cancel() (Apple)](https://developer.apple.com/documentation/foundation/urlsessiontask/cancel())
+
+## يغذّي
+
+<FeedsInto>
+في **M6**، أول استدعاء شبكة حقيقي، يكون في التطبيق `OkHttpClient` واحد يُبنى في مكان واحد بمهل اخترتها (الاتصال والقراءة ومهلة استدعاء)، وinterface واحد من Retrofit تُحوَّل أخطاؤه مرة واحدة من `HttpException` و`IOException`، و`Authenticator` بقفل وguard إن وُجد token يومًا، وcache ضبطته عن قصد، وسجل يخفي الترويسات ومطفأ في بناء الإصدار. وفي **M8** تعيد بثوث الصوت استخدام المحرّك نفسه، فتبقى قائمة النص الصريح المسموح قائمة نطاقات صريحة واحدة. ودع الدرس C23 يعرض العميل نفسه بـ Ktor وkotlinx.serialization.
+</FeedsInto>

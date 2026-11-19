@@ -1,0 +1,608 @@
+---
+title: "Navigation in Compose"
+description: "How Navigation Compose keeps a back stack of destinations, how typed routes, launchSingleTop, popUpTo, saveState and restoreState change it, what a bottom bar must do to keep a tab alive, how a ViewModel is scoped to an entry or a nested graph, how a result and a deep link travel, and what a predictive back swipe does to the stack, shown with logs from a real lab (including a build that Android Gradle plugin 8 refused) next to a Dart Navigator twin and a SwiftUI twin."
+kind: lesson
+goal: "Read and draw the back stack that a sequence of navigate, popBackStack, launchSingleTop and popUpTo calls produces; declare typed routes and read their arguments in a composable and in a ViewModel; build a bottom bar that keeps each tab's state; scope a ViewModel to a nested graph; pass a result back safely; wire a deep link and know why launchMode matters; and map the named routes, untyped arguments and PageView tabs of lnastaqim onto all of it."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/coroutines-on-android]
+status: stable
+appliesTo:
+  flutter: "Flutter 3.44.9 with Dart 3.12.2 (the Dart twin ran in a scratch project outside the repo; the repo was only read)"
+  android: "navigation-compose 2.10.2, which resolved Compose 1.11.2, lifecycle 2.11.0 and activity-compose 1.13.0; built with Gradle 9.7.1, Android Gradle plugin 9.2.1 (with android.builtInKotlin and android.newDsl set to false), Kotlin plugin 2.3.20, JDK 21 and compileSdk 37; the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one file type-checked against the iOS 17 simulator SDK in Swift 5 and Swift 6 modes, not run, and no SwiftUI view was shown on a device"
+verified_on: 2026-11-18
+concepts: [navigation-stack, type-safe-route, back-stack-state-saving, bottom-tabs, nested-nav-graph, back-stack-entry-scope, navigation-result, nav-deep-link, predictive-back, navigation-3]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import backTabsShot from '../../../../assets/lessons/nav-bottom-tabs.png';
+import predictiveShot from '../../../../assets/lessons/nav-predictive-back-mid.png';
+
+## In one sentence
+
+Navigation is a stack of screens that you push onto and pop from, and in Navigation Compose the stack belongs to a `NavController`, is drawn by a `NavHost`, and holds one entry per visit to a destination, so the same screen can be on it twice; in Flutter you pushed a named `Route` onto a `Navigator` and passed an untyped `Object?`, here you declare the destinations first, give each a typed route (a class), and navigate to an instance of it.
+
+## Why it exists, and a short history
+
+A screen is not enough for an app: the user must be able to go forward, go back, switch sections, open a link that lands deep inside, and come back after the system killed the process. The Android navigation page names the pieces: a host that shows the current destination (`NavHost` in Compose), a graph of destinations (`NavGraph`), a controller that moves between them (`NavController`), and a route that identifies a destination and the data it needs. It also says that the Compose version is the one to use when the app is entirely Compose, and that apps moving from Views to Compose should keep the Fragment version until the last fragment is gone.
+
+Routes used to be strings. The type-safe APIs (a `@Serializable` class or object is the route) arrived in Navigation 2.8.0, according to the Android page. A newer library, Navigation 3, models the back stack as a list that your code owns; the release page lists it as stable from 1.2.0 on 2026-09-23. This lesson builds and runs Navigation 2 (`navigation-compose` 2.10.2) and only reads about Navigation 3.
+
+Flutter went through a similar change in the other direction. The Flutter navigation page says the `Navigator` with named routes is fine for simple apps, but it recommends a routing package such as `go_router` (or `Navigator` with `MaterialPageRoute`) for most apps, because the deep link behaviour of a named route cannot be customised: a new link pushes a new route wherever the user is. On iOS the stack is `NavigationStack`, available from iOS 16 according to Apple's page.
+
+I will not give the history of the Navigation library before 2.8.0: the pages I opened do not date it, and I do not invent dates.
+
+## Step by step
+
+Terms first (the Arabic lesson text glosses each on first use):
+- **NavHost**: the composable that shows the current destination and animates between destinations.
+- **NavController**: the object that holds the back stack and has `navigate`, `popBackStack` and `handleDeepLink`.
+- **NavGraph**: the list of destinations (and nested graphs) that you declare inside the `NavHost`.
+- **Route**: what identifies a destination and carries its arguments. Here: a `@Serializable` object or data class.
+- **Back stack**: the destinations the user has visited and can go back to.
+- **NavBackStackEntry**: one visit to a destination. It has its own `Lifecycle`, its own `SavedStateHandle` and its own ViewModel store.
+
+### 1. The lab
+
+The lab is a scratch Android project (never your repo): one `MainActivity` with a `NavHost` of a few destinations, and an intent extra that picks a script of navigation calls (`--es exp stack`, `bottom`, `vm`, `args`, `result`, `back`). After each call the lab prints the back stack. The first line of every printed stack is `[null]`: it is the root graph's own entry, whose route is null; the brackets mark a graph. Every line starts with the milliseconds since the process started. The emulator is slow, so a screen change takes more than a second; read the order, not the times.
+
+The first build failed, and the failure is a finding. With the toolchain of the earlier lessons (Android Gradle plugin 8.13.2, `compileSdk` 36), Gradle stopped at `checkDebugAarMetadata`:
+
+```text title="Gradle, first attempt (trimmed)"
+Dependency 'androidx.navigation:navigation-compose-android:2.10.2' requires libraries and applications that
+depend on it to compile against version 37 or later of the Android APIs.
+Dependency 'androidx.navigation:navigation-compose-android:2.10.2' requires Android Gradle plugin 9.1.0 or higher.
+```
+
+The same errors named `lifecycle-viewmodel-compose` and `lifecycle-runtime-compose` 2.11.0, which `navigation-compose` pulled in. The release notes agree in spirit: an alpha of 2.10.0 raised Compose's `compileSdk` to API 37 and says that this needs AGP 9.2.0 or newer when using Compose. I moved the lab to AGP 9.2.1, Gradle 9.7.1 and `compileSdk` 37, and kept the Kotlin plugin 2.3.20 with two opt-outs (`android.builtInKotlin=false` and `android.newDsl=false`); the build printed deprecation warnings about both and then succeeded. The resolved libraries were also newer than the lab asked for: the Compose BOM `2025.12.01` points at Compose 1.10.0, and the build used 1.11.2. Do not copy the version numbers of an old tutorial: read the AAR metadata error, it is precise. lnastaqim's own `android/` folder uses AGP 8.13.2 (see the snapshot below), so a Compose screen with this Navigation version would first need the AGP upgrade of the earlier lesson. <Verify />
+
+### 2. A route is a type
+
+```kotlin title="Lab: three routes, one graph (built and run on an Android 17 emulator)"
+@Serializable object Home
+@Serializable object ListScreen
+@Serializable data class Detail(val id: Int, val tag: String? = null)
+
+NavHost(navController, startDestination = Home) {
+    composable<Home> { /* ... */ }
+    composable<ListScreen> { /* ... */ }
+    composable<Detail> { entry ->
+        val route: Detail = entry.toRoute()          // rebuilds Detail(id, tag) from the entry
+        Text("Detail id=${route.id} tag=${route.tag}")
+    }
+}
+navController.navigate(Detail(id = 7, tag = "x"))
+```
+
+The Android page's rules: use an `object` for a route without arguments, a `class` or `data class` for a route with them, and make it serializable with the Kotlin serialization plugin. The route class holds the argument names and types, so there is no `NavArgument` to write. A ViewModel can read the same route from its `SavedStateHandle` with `savedStateHandle.toRoute<Detail>()`; the lab did that in `DetailVm` and logged `DetailVm ... from SavedStateHandle.toRoute: id=7 tag=x`.
+
+The old way still works, and the lab ran it: `composable("legacy/{id}", arguments = listOf(navArgument("id") { type = NavType.IntType }))` and `navigate("legacy/5")` showed the screen with `id=5`. Its failure mode is the point: a route that does not exist, or one whose argument does not parse, throws at the call, at run time:
+
+```text title="Log: string routes fail at run time"
++19544 STEP navigate(legacy/abc)
++19553 THREW IllegalArgumentException: Navigation destination that matches route legacy/abc cannot be found in the navigation graph ComposeNavGraph(0x0) startDestination={Destination(0xdebced06) route=dev.example.navlab.Home}
++20556 STEP navigate(detial/7) typo
++20558 THREW IllegalArgumentException: Navigation destination that matches route detial/7 cannot be found in the navigation graph ...
+```
+
+With a typed route a typo in the class name or in an argument name does not compile. The route string of a typed destination is the class's qualified name (`currentDestination.route` printed `dev.example.navlab.Home`). One more fact from the same log: `navigate(Detail(7))` needs the argument types to match at compile time, but I did not test what the compiler says about a wrong type; that part is from the docs. <Verify />
+
+### 3. The back stack, call by call
+
+The `stack` script made these calls on a stack that started as `Home`, and printed the stack after each:
+
+| Call | Stack printed after it |
+|---|---|
+| `navigate(ListScreen)` | `[null] > Home > ListScreen` |
+| `navigate(Detail(7))` | `[null] > Home > ListScreen > Detail` |
+| `navigate(Detail(7))` again | `[null] > Home > ListScreen > Detail > Detail` |
+| `popBackStack()` | `[null] > Home > ListScreen > Detail` |
+| `navigate(Detail(7)) { launchSingleTop = true }` | the same stack, no new entry |
+| `navigate(Detail(8)) { launchSingleTop = true }` | the same stack, still one `Detail` |
+| `navigate(Home) { popUpTo<Home>() }` | `[null] > Home > Home` |
+| `navigate(Home) { popUpTo<Home> { inclusive = true } }` | `[null] > Home > Home` |
+
+Read three things in it. First, `navigate` always pushes: calling it twice for the same destination made two entries, and the lab printed two different ViewModels for them (`625c993` and `6e18a54`); popping the second one cleared its ViewModel a second later (`DetailVm 6e18a54 cleared`). Second, `launchSingleTop` is the cure: with it, a navigate to the destination that is already on top added nothing and the first entry's ViewModel stayed. Third, `popUpTo` removes entries on the way: the non-inclusive call removed `ListScreen` and `Detail` and left the old `Home`, and then pushed a new one. The inclusive call removed only the nearest `Home` (the top one) and pushed a new `Home`, so the older `Home` stayed and the stack kept two. To clear to the very bottom you name something at the bottom, such as the start destination's id (the Android page's examples pop to a destination by its route or id, and the lab did not try the graph's own id). <Verify />
+
+The last pop is a trap that the Android page names. On a stack that holds only `Home`, `popBackStack()` returned `false`, `currentDestination` became `null`, and the stack was empty; the docs say the user then sees a blank screen and that you should `finish()` the Activity:
+
+```text title="Log: popBackStack on the last destination (the popstart script)"
++6603 before: [null] > Home
++6607 popBackStack returned false
++7412 currentDestination = null; stack:
+```
+
+The Back key does not hit this, because the Activity's back handling lets the Activity finish when the stack is down to the start destination (the tab test below shows `finishing=true`). It is `popBackStack()` that you call from your own code that needs the check.
+
+### 4. launchSingleTop with a different argument: the screen changes, the ViewModel does not
+
+In the `Detail(8)` call above, the entry was reused. The composable's `toRoute()` printed `id=8`, but the ViewModel of that entry was the same instance as before and its `SavedStateHandle.toRoute()` still printed 7:
+
+```text title="Log: second run of the stack script, with a live read added"
++10006 Detail composable toRoute: id=7 tag=null; ... vm=e04e7bd vm.route(at init)=7 vm.live()=7
++11005 Detail composable toRoute: id=8 tag=null; ... vm=e04e7bd vm.route(at init)=7 vm.live()=7
+```
+
+`vm.live()` read `savedStateHandle.toRoute<Detail>()` again at that moment and still got 7. So a ViewModel that reads its argument from the `SavedStateHandle` (the pattern of the Android page) sees the first argument only; with `launchSingleTop` and a changing argument, either read the argument in the composable and pass it down, or do not use `launchSingleTop` for that destination. This is what the lab observed on this version, not something I found in the docs. <Verify />
+
+### 5. A bottom bar: three ways to switch tabs
+
+The standard bar pattern is a `NavigationBar` whose onClick calls `navigate(tab)` with options. The lab compared three versions of those options. Each tab shows a `rememberSaveable` counter and a ViewModel counter; the script bumps the counters (5 on A, 2 on B, 3 on C), then goes back to A, B, C and A.
+
+```kotlin title="Lab: the three option sets"
+fun goTab(nav: NavHostController, dest: Any, mode: String) {
+    nav.navigate(dest) {
+        when (mode) {
+            "full" -> {                                    // the pattern of the Android back stack page
+                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            "nosave" -> {                                  // pop to the start, but save nothing
+                popUpTo(nav.graph.findStartDestination().id)
+                launchSingleTop = true
+            }
+            else -> {}                                     // plain navigate(tab)
+        }
+    }
+}
+```
+
+<figure>
+	<img src={backTabsShot.src} width={backTabsShot.width} height={backTabsShot.height} alt="A phone screen with the text TabC n=3 count=3 and a bottom navigation bar with three items, A, B and C, where C is selected." loading="lazy" />
+	<figcaption>The lab's bar on the API 37 emulator, with Tab C selected (the "full" mode, after the script and two taps).</figcaption>
+</figure>
+
+| Mode | The stack grows? | Coming back to A (start) | Coming back to B or C |
+|---|---|---|---|
+| `full` | never more than two entries: `TabA > TabB`, `TabA > TabC`, `TabA` | `n=5 count=5`, same ViewModel | `n=2` and `n=3`, the same ViewModels; nothing was cleared |
+| `nosave` | never more than two entries | `n=5 count=5`, same ViewModel (it is the start, it was never popped) | `n=0`, a new ViewModel each time (`TabB (70dd83f) cleared` when C was opened) |
+| plain `navigate` | yes: `TabA > TabB > TabC > TabA > TabB > TabC > TabA` | `n=0`, a new entry and a new ViewModel (`82ac6ae`) | `n=0`, new each time |
+
+So `saveState` and `restoreState` are what keep a tab alive, and `popUpTo(start)` alone keeps only the start tab (because it is never popped). `launchSingleTop` keeps the tab you are already on from stacking on itself.
+
+What the Back key did in `full` mode: from `TabA > TabC`, Back removed `TabC` (its ViewModel was cleared) and showed `TabA` with `n=5`; the second Back finished the Activity (`onDestroy changing=false finishing=true`), and only then were the ViewModels of `TabA` and of the saved `TabB` cleared. A saved tab's ViewModel lives until the Activity ends, not until the tab is hidden.
+
+### 6. Nested graphs, and a ViewModel for a whole flow
+
+```kotlin title="Lab: a nested graph and two kinds of ViewModel scope"
+navigation<Wizard>(startDestination = Step1) {
+    composable<Step1> { entry -> Step("Step1", nav, entry) }
+    composable<Step2> { entry -> Step("Step2", nav, entry) }
+    composable<Step3> { entry -> Step("Step3", nav, entry) }
+}
+
+@Composable fun Step(name: String, nav: NavHostController, entry: NavBackStackEntry) {
+    val own: ProbeVm = viewModel()                                     // scoped to this step's entry
+    val parent = remember(entry) { nav.getBackStackEntry<Wizard>() }   // the graph's entry
+    val shared: ProbeVm = viewModel(parent)                            // scoped to the whole graph
+}
+```
+
+```text title="Log: the vm script (trimmed)"
++12604 Step1 own=326f4d6 shared=9b3a357
++14305 Step2 own=e9005cd shared=9b3a357
++15393 Step3 own=9aa5b45 shared=9b3a357
++18093 STACK [null] > Home                                        (after popBackStack<Wizard>(inclusive = true))
++18757 Step1 own=9fbbae1 shared=e255006                           (the graph entered again: new instances)
++21000 ProbeVm 326f4d6 (Step1 own) cleared ... ProbeVm 9b3a357 (Wizard shared) cleared ...
+```
+
+The graph is on the stack as its own entry (`[Wizard]`, between `Home` and `Step1`). Each step's plain `viewModel()` was a different instance; the graph-scoped one was the same instance in all three steps and a new one when the graph was entered again. The docs say a ViewModel lives until its owner disappears: for an entry, when it is removed from the back stack; for a graph, when the graph's entry is. The clears in this log came 2 to 4 seconds after the pops, because the emulator was busy with a Gradle build; read the order and the fact, not the delay. The Android nested-graphs page also says destinations outside a nested graph should navigate to the graph itself, not to a destination inside it. <Verify />
+
+### 7. Arguments and the back stack survive process death
+
+The `args` script went `Home > ListScreen > Detail(7, "x")` and bumped a `rememberSaveable` counter four times. Then Home, `am kill` and a return from recents:
+
+```text title="Log: after the process was killed in the background (restored=true)"
++6663 Activity cef7aca onCreate exp=args restored=true data=null
++8902 DetailVm 2298285 from SavedStateHandle.toRoute: id=7 tag=x
++10029 Detail composable toRoute: id=7 tag=x; n=4; vm=2298285 vm.route(at init)=7 vm.live()=7
++10988 STACK [null] > Home > ListScreen > Detail (activity cef7aca)
+```
+
+The whole stack came back, the route arguments came back (so `toRoute()` works after a restore), the counter came back (4), and the ViewModel was a new instance that read its arguments from the restored `SavedStateHandle`. This is the C8 and C18 lesson applied to navigation: the stack and the arguments are saved state; a ViewModel is not.
+
+### 8. A result from another screen
+
+The Flutter way is `final r = await Navigator.push<String>(...)` and `Navigator.pop('blue')`. Navigation Compose has no return value; the Android page's pattern is that the destination writes into the previous entry's `SavedStateHandle` and pops, and the caller observes its own handle. The lab did exactly that, with `getStateFlow("picked", "none")` on Home:
+
+```text title="Log: the result script, and the version that resets the key"
++8223 Home sees picked=blue                         (Pick wrote "blue" and popped)
++10578 Home sees picked=blue                        (a second Pick popped with NO result: the old value is still there)
+(remove<String>("picked") on Home's handle: no new line; the screen kept showing picked=blue)
+--- result2: Home calls set("picked", "none") instead of remove
++6759 Home sees picked=none
+```
+
+Three facts. The value stays after you read it: a second visit that returns nothing leaves the old value on the screen, so a result is state, not an event (C18's "event as state" problem again). `remove(key)` did not reset the collector that was already attached (a screenshot confirmed the screen still said `picked=blue`); setting the key back to its initial value did. And the value survived both a dark-mode switch (Activity recreated, `Home sees picked=blue`) and process death (`restored=true`, `Home sees picked=blue`). The Dart twin shows the Flutter side: `pop('blue')` completed the Future with `blue`, a plain `pop()` completed it with `null`, and nothing remembers either. <Verify />
+
+### 9. A deep link
+
+A deep link needs two things in a programmatic graph: the destination declares it in code, and you add the matching `intent-filter` to the manifest by hand, because the library cannot generate it from code (the Android page says so):
+
+```kotlin title="Lab: the destination side"
+composable<Detail>(
+    deepLinks = listOf(navDeepLink<Detail>(basePath = "navlab://lab/detail")),   // /{id} and ?tag={tag} are appended
+) { entry -> /* ... */ }
+```
+
+```xml title="Lab: the manifest side"
+<intent-filter>
+    <action android:name="android.intent.action.VIEW" />
+    <category android:name="android.intent.category.DEFAULT" />
+    <category android:name="android.intent.category.BROWSABLE" />
+    <data android:scheme="navlab" android:host="lab" />
+</intent-filter>
+```
+
+Then the commands (`adb -s emulator-5554 shell am start -W -a android.intent.action.VIEW -d "<link>" <pkg>/.MainActivity`) and what the log showed:
+
+| Situation | What happened |
+|---|---|
+| cold start, `navlab://lab/detail/42?tag=hi` | the Activity was created, then created again; the last stack was `Home > Detail` with `id=42 tag=hi` |
+| cold start, `navlab://lab/detail/5` | `Home > Detail`, `tag=null` (the optional argument is optional) |
+| cold start, `navlab://lab/nothing/1` | the stack was only `Home`; the link was ignored |
+| cold start, `navlab://lab/detail/abc` (an Int is declared) | only `Home`; ignored |
+| running, `launchMode="singleTop"`, then a new link | only `onNewIntent` was logged; nothing navigated |
+| the same, plus `navController.handleDeepLink(intent)` in `onNewIntent` | it returned `true`, the Activity was recreated, the stack became `Home > Detail`; the `ListScreen` that was open was gone |
+| running, `launchMode="standard"` (a second Activity class in the lab) | Navigation handled the link by itself: the stack became `Home > Detail` |
+
+The fifth row is the one that bites. The Android page says exactly this: use the default `standard` launch mode with Navigation, which calls `handleDeepLink()` for you; with an alternative such as `singleTop` the Activity is reused and you must call `handleDeepLink()` from `onNewIntent()` yourself. The shape of the result matches the page's account of an implicit deep link started with `FLAG_ACTIVITY_NEW_TASK`: the task's back stack is cleared and replaced by the destination, and each nesting level's start destination is added under it, so Back goes up as if the user had entered from the front door. I did not print the intent's flags, so I cannot say which flags `am start` sets; the last stack is the observation. The "created twice" part is also an observation: the first Activity finished when Navigation rebuilt the task. The ignore rule matches the release notes of 2.10.0, which say that `handleDeepLink` was changed so that only recognised deep links are handled and all others are ignored; the lab ran 2.10.2 only, so I did not test an older version. <Verify />
+
+Not run in the lab: explicit deep links (a `PendingIntent` made with `TaskStackBuilder`, for a notification or a widget), and App Links with a verified `https` domain; both are in the Android deep-link page. <Verify />
+
+### 10. The Back swipe is part of the stack
+
+The lab's manifest sets `android:enableOnBackInvokedCallback="true"` (as lnastaqim's does), and the `NavHost` has the default animations plus a `popExitTransition`. The Android page says predictive back in Navigation Compose needs 2.8.0 or newer, that the NavHost cross-fades by default, and that `popEnterTransition` and `popExitTransition` customise it. The `back` script printed the lifecycle state of every stack entry every 120 ms, and an `input swipe` from the very left edge took 5 seconds:
+
+```text title="Log: the stack, sampled, during one slow edge swipe (repeated lines collapsed)"
+126x  Home:CREATED > ListScreen:CREATED > Detail:RESUMED     visible=Detail
+ 28x  Home:CREATED > ListScreen:STARTED > Detail:STARTED     visible=Detail
+  3x  Home:CREATED > ListScreen:STARTED                      visible=Detail, ListScreen
+ 54x  Home:CREATED > ListScreen:RESUMED                      visible=ListScreen
+```
+
+<figure>
+	<img src={predictiveShot.src} width={predictiveShot.width} height={predictiveShot.height} alt="A phone screen where the word List and the line Detail id=7 tag=back n=0 are drawn on top of each other near the top, with the system's round back arrow at the left edge." loading="lazy" />
+	<figcaption>A frame taken in the middle of the swipe: the list and the detail screen are blended, and the system's back arrow is at the edge. The finger was still down.</figcaption>
+</figure>
+
+While the finger was down, the detail entry had already left `RESUMED` (both entries were `STARTED`) although it was still on the stack. Only when the swipe was committed did the entry leave the stack and the list become `RESUMED`. The practical meaning: your screen can stop being RESUMED, and your `LifecycleEventObserver` or `collectAsStateWithLifecycle` can see that pause, without the screen being popped, and if the user cancels the swipe it goes back to `RESUMED`. I did not run a cancelled swipe, so that last part is from the design of the feature, not from the log. The Back key (`KEYCODE_BACK`) popped at once, with no gesture. The defaults by Android version (animations on from Android 15, a developer option on 13 and 14, per the Android page) were not tested, and I did not run `PredictiveBackHandler`. <Verify />
+
+### 11. Navigation 3, from the docs only
+
+Navigation 3 changes the model: the back stack is a list of keys (usually serializable data classes) that your code owns, `NavDisplay` draws it, and an entry provider turns each key into content. In the guide's own example, `backStack.add(ProductDetail(...))` navigates and `backStack.removeLastOrNull()` goes back. The release page lists 1.2.0 as stable (2026-09-23), with 1.2.1 on 2026-11-04 and 1.2.2 on 2026-11-18, and a 1.3.0 alpha on the same page; the 1.2.0 notes add a result API and a deep link API. The migration guide says to use `compileSdk` 36 or later, to have type-safe routes first, and to replace `NavController` and `NavHost` with your own state and `NavDisplay` in one atomic change. I did not build any of it; the lab above is Navigation 2. Treat the choice between the two as open until you have read the current docs for your own project. <Verify />
+
+### 12. Mapping lnastaqim's habits
+
+- One `onGenerateRoute` with a switch of 36 `case` branches (40 name constants) becomes a graph of 36 `composable<...>` calls with typed routes, and the string constants disappear.
+- Arguments as an untyped `settings.arguments` with an `is int` check at the read (the repo does this for the calendar and khatma screens) become data class fields; the Dart twin shows what the untyped version allows: a `String` where an `int` was expected, with nothing complaining until the check.
+- `Navigator.pushNamed` (39 lines in 20 files) and `Navigator.pop` (51 lines) become `navigate` and `popBackStack`; there is no `popUntil` in the repo, so no `popUpTo` is needed yet; `pushNamedAndRemoveUntil` (1 line) is the `popUpTo { inclusive }` case, with the nearest-match behaviour of section 3.
+- The bottom bar is a `PageView` with `jumpToPage`, not a stack. The Dart twin: a `PageView` that jumps from page 0 to page 2 disposed page 0 and rebuilt it with its counter reset, and kept it only with `AutomaticKeepAliveClientMixin`, which does not appear in `lib/`. (The repo's own pages were not run.) The Android version is the `saveState` and `restoreState` bar of section 5.
+- A global `navigatorKey` (29 lines in 6 files, used from notification and listener code) has no direct twin: a `NavController` belongs to the composition, so code outside it sends an intent or a state change that the UI turns into a `navigate`.
+- Deep links today go manifest, then `MainActivity.kt`, then a `MethodChannel` and an `EventChannel`, then `DeepLinkCubit`, then `MoshafDeepLink.parse`, which accepts only `/moshaf` with a page from 1 to 604 and ignores everything else. That is the same "ignore what you do not recognise" rule that Navigation applied in the lab. `MainActivity` is `singleTop`, which is the launch mode the Android page advises against for Navigation; its `onNewIntent` forwards the URL to Dart with a `MethodChannel` call (`navigateTo`), which is the hand-written step that a `singleTop` Activity needs, so the advice does not apply to the Flutter app as it stands.
+- `PopScope` (5 places) is the Flutter side of back interception; `android:enableOnBackInvokedCallback="true"` is already set in the manifest.
+
+## See it
+
+<Mermaid
+	caption="The back stack of section 3, call by call. navigate always pushes; launchSingleTop reuses the top entry; popUpTo pops the entries above the match."
+	chart={`flowchart LR
+    S0["Home"] -->|"navigate ListScreen"| S1["Home, List"]
+    S1 -->|"navigate Detail 7"| S2["Home, List, Detail"]
+    S2 -->|"navigate Detail 7 again"| S3["Home, List, Detail, Detail"]
+    S3 -->|"popBackStack"| S2
+    S2 -->|"launchSingleTop Detail 7 or 8"| S2
+    S2 -->|"navigate Home, popUpTo Home"| S4["Home, Home"]
+    S4 -->|"popBackStack on the last entry"| S5["empty, blank screen"]`}
+/>
+
+<Mermaid
+	caption="What each tab option does. A tab keeps its state only when its entries are saved on the way out and restored on the way in."
+	chart={`flowchart TB
+    T["User taps a tab"] --> N["navigate(tab)"]
+    N --> P{"popUpTo start with saveState"}
+    P -->|"yes"| SV["entries of the old tab are popped, their state and ViewModels are saved"]
+    P -->|"no, or popUpTo without saveState"| LOST["entries are popped, state and ViewModels are cleared"]
+    N --> L{"launchSingleTop"}
+    L -->|"yes"| NC["no second copy of the tab you are on"]
+    N --> R{"restoreState"}
+    R -->|"yes"| RS["the saved entries of the new tab come back: same ViewModel, same counters"]
+    R -->|"no"| NEW["a new entry: new ViewModel, counters at 0"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['navigation-stack', 'type-safe-route', 'back-stack-state-saving', 'bottom-tabs', 'nested-nav-graph', 'back-stack-entry-scope', 'navigation-result', 'nav-deep-link', 'predictive-back', 'navigation-3']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Dart twin (flutter test in a scratch project outside the repo, Flutter 3.44.9): the same questions"
+nav.pushNamed('/detail', arguments: 7);
+nav.pushNamed('/detail', arguments: 7);          // no launchSingleTop: two routes
+nav.popUntil(ModalRoute.withName('/'));          // the nearest thing to popUpTo
+final f = nav.pushNamed<String>('/pick');
+nav.pop('blue');                                 // the result is a return value
+PopScope(canPop: false, onPopInvokedWithResult: (didPop, r) { /* back was attempted */ }, child: page);
+PageView(controller: c, children: [Counter('tab0'), Counter('tab1'), Counter('tab2')]);  // tabs
+```
+
+```text title="Dart twin log"
+pushNamed(/detail) twice: stack=[/, /detail, /detail]  (no launchSingleTop)
+popUntil("/"): stack=[/]
+arguments as String where the code expects int: "not an int" (no compile error, the cast is yours)
+result with pop("blue"): blue
+result with pop(): null  (null: nothing remembers the last result, unlike a SavedStateHandle key)
+pushNamedAndRemoveUntil(all): stack=[/detail]
+maybePop on the only route: false  stack=[/detail]
+PopScope onPopInvokedWithResult didPop=false
+keepAlive=false: jump 0 -> 2 -> 0:  tab0 dispose (n=2) ... back on tab0 shows: tab0 0
+keepAlive=true:  jump 0 -> 2 -> 0:  back on tab0 shows: tab0 2
+```
+
+The Navigator behaves like Navigation's plain `navigate`: it pushes whatever you ask, duplicates included, and the way out of a pile is `popUntil` or `pushNamedAndRemoveUntil`. The arguments are `Object?`; a result is a `Future` that completes once. A `PageView` used as tabs throws a page away when you jump past it, which is the plain-`navigate` row of the tab table, unless the page asks to be kept alive. `flutter analyze` on the twin reported no issues. (The repo's own screens were not run.)
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="Lab (built and run on an Android 17 emulator): the whole lesson in one block"
+@Serializable object Home
+@Serializable data class Detail(val id: Int, val tag: String? = null)
+@Serializable object TabA ; @Serializable object TabB
+
+NavHost(nav, startDestination = TabA) {
+    composable<TabA> { /* rememberSaveable counter + viewModel() */ }
+    composable<Detail>(deepLinks = listOf(navDeepLink<Detail>(basePath = "navlab://lab/detail"))) { e ->
+        val r: Detail = e.toRoute()
+    }
+}
+// a tab: keep state on the way out, reuse the top entry, restore state on the way in
+nav.navigate(TabB) {
+    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+// a result: write to the previous entry's handle, then pop
+nav.previousBackStackEntry?.savedStateHandle?.set("picked", "blue"); nav.popBackStack()
+// singleTop activities: Navigation will not do this for you
+override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); navController.handleDeepLink(intent) }
+```
+
+Each line of this block ran in the lab as part of the longer code above. The block is a condensed summary of those pieces, not one built file. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="Swift twin (swiftc -typecheck against the iOS 17 simulator SDK, Swift 5 and Swift 6 modes; not run)"
+enum Route: Hashable { case list; case detail(id: Int, tag: String?) }
+
+struct HomeTab: View {
+    @StateObject private var router = Router()          // path: [Route], an array you own
+    var body: some View {
+        NavigationStack(path: $router.path) {            // one stack per tab: each tab keeps its history
+            Button("Detail 7") { router.path.append(.detail(id: 7, tag: nil)) }
+                .navigationDestination(for: Route.self) { route in /* switch route { ... } */ }
+        }
+        .onOpenURL { router.open($0) }                   // the deep link handler
+    }
+}
+// Router.open ignores a URL it does not recognise and sets path = [.list, .detail(...)]: a synthetic stack
+```
+
+The file compiled in both Swift modes; nothing ran on a simulator or a device, so none of the behaviour above is observed. SwiftUI's `NavigationStack(path:)` is the closest idea to Navigation 3: a path array that you own and a destination view per value. The Apple pages I opened (as DocC data) describe `NavigationStack` as a view that shows a root view and lets you present more views over it (iOS 16.0), `NavigationPath` as a type-erased list of the data behind a stack, and `onOpenURL` as the handler for a URL the app receives (iOS 14.0). <Verify />
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="pitfall" title="navigate always pushes, and popUpTo stops at the nearest match">
+Two calls to `navigate(Detail(7))` made two entries and two ViewModels. `launchSingleTop` stops the copy. `popUpTo<Home> { inclusive = true }` removed only the top `Home` and left the older one under the new one. Draw the stack before you choose the options, as in section 3, and print it in a lab until you trust it.
+</Callout>
+
+<Callout type="gotcha" title="launchSingleTop with a new argument keeps the old ViewModel's argument">
+The composable saw `id=8`; the ViewModel of the reused entry still read 7 from its `SavedStateHandle`. If an argument can change while the destination is on top, read it in the composable, or do not use `launchSingleTop` there. <Verify />
+</Callout>
+
+<Callout type="gotcha" title="A tab keeps its state only with saveState and restoreState">
+`popUpTo(start)` plus `launchSingleTop` kept the start tab and lost the others: B and C started from 0 with a new ViewModel on every visit. The Flutter habit of "the tab is just a page in a `PageView`" has a similar cliff (the page is disposed on a jump), and the cure there is a keep-alive mixin, not an option on `navigate`.
+</Callout>
+
+<Callout type="gotcha" title="remove(key) did not reset the screen that was already collecting">
+Home kept showing `picked=blue` after `savedStateHandle.remove("picked")`; `set("picked", "none")` reset it. A result also stays after it has been read. Decide how the next visit starts: with the initial value, with a consumed flag, or with a one-time event (C18). <Verify />
+</Callout>
+
+<Callout type="pitfall" title="singleTop and deep links: the link arrives and nothing happens">
+With `launchMode="singleTop"` a link sent to the running app reached `onNewIntent` and navigated nowhere until `handleDeepLink(intent)` was called by hand. The Android page recommends the default launch mode with Navigation. lnastaqim's `MainActivity` is `singleTop` because it hosts Flutter and handles links itself over a channel; do not copy that setting into a Navigation Compose app.
+</Callout>
+
+<Callout type="legacy" title="Old tutorials: strings, Safe Args, a Navigation that builds on AGP 8">
+String routes and `navArgument` still work (the lab ran `legacy/5`), and the XML graph with Safe Args still exists for Fragments; the docs say to keep the Fragment version while you migrate Views to Compose. A newer `navigation-compose` can demand a newer AGP and `compileSdk` (the first build here failed on exactly that), so read the version page and the AAR metadata error before you copy numbers.
+</Callout>
+
+<Callout type="verify" title="Not verified in this lesson">
+Navigation 3 in every detail (only the docs were read; nothing was built); explicit deep links with `TaskStackBuilder`; App Links with a verified `https` domain; the compiler error for a wrong argument type in `navigate(Detail(...))`; `popUpTo` with the graph's own id; behaviour on the Android versions below 17 (the lab ran API 37 only), including predictive back defaults on 13 to 15; a cancelled back swipe; `PredictiveBackHandler`; `rememberViewModelStoreOwner`; dialog destinations and conditional (login) navigation; shared element transitions; `navigation-compose` 2.9.x and older, and whether they need the new AGP; Hilt's `hiltViewModel` with Navigation (C21); that the Fragment Navigation component is unchanged; SwiftUI behaviour of any kind (type-checked only); and the Flutter behaviour of go_router (only its pub.dev page was opened; the repo does not use it). <Verify />
+</Callout>
+
+<RepoSnapshot keys={['navigation_usage', 'agp']} />
+
+## Run it yourself
+
+**Flutter**: look, don't build in the repo. Count the habits yourself: `grep -rn 'Navigator.of(' lib | wc -l`, then `pushNamed(`, `Navigator.pop(`, `settings.arguments`, `PopScope`, `navigatorKey` and `AutomaticKeepAliveClientMixin`; read the `switch` in `lib/config/routing/app_routingconfig/app_router_configuration.dart`. For the twin, in a scratch project outside the repo, run `flutter create`, put the test of the Dart tab in `test/` and run `flutter test`.
+
+**Android**: use a scratch project (never the lnastaqim repo) and an emulator.
+
+1. Add `androidx.navigation:navigation-compose`, the Compose BOM, `activity-compose` and the Kotlin serialization plugin to a Compose app module. Read the build error if Gradle refuses the toolchain: it names the `compileSdk` and AGP version it wants.
+2. Declare three typed routes and a `NavHost`. Print the back stack after every call with `navController.currentBackStack` (print each entry's `destination.route`), and an `adb -s emulator-5554 logcat -d -s <tag>:I` per run. Use `-s emulator-5554` on every adb command so that a real phone is never touched.
+3. Reproduce section 3 (`navigate` twice, `popBackStack`, `launchSingleTop`, `popUpTo`) and section 5 (the three tab modes with a `rememberSaveable` counter and a ViewModel counter in each tab).
+4. Process death: press Home (`input keyevent KEYCODE_HOME`), run `am kill <pkg>`, then `am start -n <pkg>/.MainActivity --activity-reorder-to-front`, and read the log for `restored=true`.
+5. Deep link: add the `intent-filter` and `navDeepLink`, then run `am start -W -a android.intent.action.VIEW -d "<scheme>://<host>/detail/42" <pkg>/.MainActivity` cold and with the app running, with `launchMode` `standard` and `singleTop`.
+6. Back swipe: set `android:enableOnBackInvokedCallback="true"`, print the entries' `lifecycle.currentState` in a loop, and run `input swipe 1 1200 600 1200 5000` from the left edge, taking one `screencap` in the middle.
+7. Restore every device setting you changed (the lab changed `hide_error_dialogs` for one run and the night mode for another: delete the first and set the second back), uninstall the package, check that `pm list packages <pkg>` is empty, shut the emulator down and check that no `qemu` process remains.
+
+**iOS**: create nothing. Read the Swift twin and note which line is the equivalent of `navigate` (`router.path.append`), which is the equivalent of `navDeepLink` (`onOpenURL` plus `Router.open`), and what a tab does with its own `NavigationStack`.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Draw the stack">
+Start with the stack `Home`. Draw it after each call: `navigate(List)`, `navigate(Detail(7))`, `navigate(Detail(7))`, `popBackStack()`, `navigate(Detail(7)) { launchSingleTop = true }`, `navigate(Home) { popUpTo<Home> { inclusive = true } }`. Then say which of these calls would give a different result in Flutter with `pushNamed`, `pop` and `pushNamedAndRemoveUntil`.
+
+<Criteria>
+- Your drawings match the table of section 3 (including the nearest-match behaviour of the inclusive `popUpTo`).
+- You said that the second `navigate(Detail(7))` creates a second entry and a second ViewModel.
+- You named the Flutter call that corresponds to each Android call, or said there is none.
+- You said that you drew from the lab and the docs, and did not run your own code.
+</Criteria>
+
+<Hint>Write the stack as a list and apply each call to it: push, pop to a match, or do nothing.</Hint>
+
+<Solution>
+`Home`, then `Home, List`, then `Home, List, Detail`, then `Home, List, Detail, Detail`, then `Home, List, Detail`, then (singleTop) the same. For the last call, the nearest `Home` from the top is the bottom entry, which is the only one, so the inclusive `popUpTo` removes everything and a new `Home` is pushed: the stack is a single `Home`. (In the lab the stack held two `Home` entries at that point, and only the top one went.) In Flutter the same sequence with `pushNamed` gives two `/detail` routes at step 4, `launchSingleTop` has no direct flag, and `pushNamedAndRemoveUntil('/home', (r) => false)` clears everything.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Reproduce the three tab modes and the singleTop deep link">
+In your scratch project, reproduce on an emulator: (1) a three-tab bar with a `rememberSaveable` counter and a ViewModel counter in each tab, switched with all three options, with `popUpTo` only, and with no options, printing the counters and the ViewModel identity when each tab is shown again; (2) a deep link to a typed route with the app running, once with `launchMode` `singleTop` and once with `standard`, and once more with `handleDeepLink` called from `onNewIntent`. Record the Android version and restore anything you changed.
+
+<Criteria>
+- Your log shows the counters and the ViewModel identity coming back only in the all-options version (except for the start tab).
+- Your log shows the back stack growing in the no-options version.
+- Your log shows that the link does nothing with `singleTop` and no manual call, and navigates with either of the other two.
+- You uninstalled the lab package, restored any setting you changed, shut the emulator down and checked that no `qemu` process remains.
+</Criteria>
+
+<Hint>Put the elapsed time, the destination name and the ViewModel's identity hash in every log line, so the order is a fact, not a guess.</Hint>
+
+<Solution>
+Expected, from this lesson's run on API 37: with all three options TabB showed `n=2` with the same ViewModel and TabC `n=3`; with `popUpTo` only, B and C showed `n=0` with a new ViewModel while the start tab showed `n=5`; with no options the stack grew to seven entries. For the link: with `singleTop` only `onNewIntent` appeared and nothing navigated; with `handleDeepLink` in `onNewIntent` it returned `true` and the stack became `Home > Detail`; with `standard` the same, with no manual call. Your numbers will differ; the order will not.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="Port lnastaqim's routing to a graph on paper">
+Read `app_router_configuration.dart`, `layout.dart`, `deep_link_cubit.dart` and the manifest (read only). Write, on paper: which of the 36 named routes become top-level destinations and which belong in a nested graph (the khatma setup and schedule screens are a candidate); what the route class for the calendar and for the khatma setup screen looks like, given that they read an untyped `arguments`; how the four bottom items become `NavigationBar` items and which three options each item's `navigate` needs; how the `qr://muslim.lnastaqim/moshaf?page=&verse=` link becomes a `navDeepLink` and what happens to the invalid ones; and which `launchMode` you would pick for the activity and why. Do not write the whole graph.
+
+<Criteria>
+- You split the routes into top-level and nested, and gave a reason for at least one nested graph.
+- You wrote a typed route (a `data class` with the argument's real type) for each screen that reads `arguments`.
+- You said which options each tab needs and what is lost without them.
+- You said how an invalid deep link is handled (the lab ignored unknown paths and wrong argument types) and noted what the Flutter code does today.
+- You said what you did not verify.
+</Criteria>
+
+<Hint>List the 36 routes in three columns: tab, flow of several screens, single screen. Then give each column a place in the graph.</Hint>
+
+<Solution>
+There is no single answer. A sound sketch: the four tabs become top-level `composable<...>` destinations with the `saveState` bar of section 5; the khatma setup and schedule screens become a `navigation<Khatma>` graph with a graph-scoped ViewModel; the calendar and khatma-setup routes become `data class CalendarRoute(val tap: ...)` and `data class KhatmaSetup(val days: Int? = null)`; the link becomes `navDeepLink<Moshaf>(basePath = "qr://muslim.lnastaqim/moshaf")` with `page` and `verse` as `Int` fields and the range check done in the destination; the launch mode is `standard`, as the Android page advises. Mark anything you did not run.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="In the lab, what did calling navigate(Detail(7)) twice produce?"
+	options={['One entry, because the route is the same', 'Two entries on the stack and two different ViewModels', 'An IllegalArgumentException', 'Two entries but one shared ViewModel']}
+	answer={1}
+	explain="The stack printed Detail > Detail, and the logs showed two DetailVm instances. launchSingleTop is the option that avoids the copy."
+/>
+<Question
+	id="q2"
+	prompt="A string route that does not exist (legacy/abc where an Int was declared) fails how?"
+	options={['The compiler rejects it', 'navigate throws IllegalArgumentException at run time', 'It navigates to the start destination', 'It is ignored silently']}
+	answer={1}
+	explain="The log showed THREW IllegalArgumentException: Navigation destination that matches route legacy/abc cannot be found. A typed route moves that error to compile time."
+/>
+<Question
+	id="q3"
+	prompt="Which tab options kept both the rememberSaveable counter and the ViewModel of a tab that is not the start tab?"
+	options={['launchSingleTop alone', 'popUpTo(start) alone', 'popUpTo(start) with saveState, launchSingleTop and restoreState', 'None: a hidden tab always loses its state']}
+	answer={2}
+	explain="With all three options B came back with n=2 and the same ViewModel. With popUpTo only, B restarted at 0 with a new ViewModel; the start tab kept its state because it was never popped."
+/>
+<Question
+	id="q4"
+	prompt="How did a ViewModel scoped to the nested graph's entry differ from the default viewModel() in each step?"
+	options={['No difference', 'The graph-scoped one was one instance for all steps and was cleared when the graph was popped; the default one was a new instance per step', 'The default one was shared, the graph one was not', 'The graph-scoped one survived process death']}
+	answer={1}
+	explain="The log showed three different own= ids and one shared= id for Step1 to Step3, and a new shared id when the graph was entered again."
+/>
+<Question
+	id="q5"
+	prompt="After a process death, what came back for a Detail screen opened with Detail(7, x)?"
+	options={['Nothing, the app started at Home', 'The back stack, the route arguments and the rememberSaveable counter, with a new ViewModel instance', 'The ViewModel instance with its fields', 'Only the route arguments']}
+	answer={1}
+	explain="The restored log showed Home > ListScreen > Detail, id=7 tag=x, n=4 and a new vm id."
+/>
+<Question
+	id="q6"
+	prompt="Home reads a result with getStateFlow. What did remove(key) on its handle do to the screen?"
+	options={['Reset it to the initial value', 'Nothing visible: the screen kept showing the old value; set(key, initial) reset it', 'Crashed with IllegalStateException', 'Cleared the whole back stack']}
+	answer={1}
+	explain="After remove the screenshot still said picked=blue and no new log line appeared; set(picked, none) logged Home sees picked=none."
+/>
+<Question
+	id="q7"
+	prompt="The app is running with launchMode singleTop and a deep link arrives. What must you do for Navigation to open the destination?"
+	options={['Nothing, Navigation always handles it', 'Call navController.handleDeepLink(intent) in onNewIntent, or use the default standard launch mode', 'Use android:exported=false', 'Restart the process']}
+	answer={1}
+	explain="The lab logged only onNewIntent with singleTop; with the manual call it returned true, and with standard Navigation handled it. The Android page says the same."
+/>
+<Question
+	id="q8"
+	prompt="During a slow back swipe in the lab, what was the lifecycle state of the entry that was about to be popped?"
+	options={['RESUMED the whole time', 'STARTED while the finger was down, although it was still on the stack', 'DESTROYED at the first touch', 'CREATED']}
+	answer={1}
+	explain="The sampler printed Detail:STARTED and ListScreen:STARTED (both visible) for the length of the swipe; the pop and ListScreen:RESUMED came after the swipe was committed."
+/>
+</Quiz>
+
+## Further reading
+
+- [Navigation (Android)](https://developer.android.com/guide/navigation)
+- [Type safety in Kotlin DSL and Navigation Compose (Android)](https://developer.android.com/guide/navigation/design/type-safety)
+- [Nested navigation graphs (Android)](https://developer.android.com/guide/navigation/design/nested-graphs)
+- [The back stack (Android)](https://developer.android.com/guide/navigation/backstack)
+- [Create deep links (Android)](https://developer.android.com/guide/navigation/design/deep-link)
+- [Navigate programmatically, with results (Android)](https://developer.android.com/guide/navigation/use-graph/programmatic)
+- [Predictive back in Compose: set up (Android)](https://developer.android.com/develop/ui/compose/system/predictive-back-setup)
+- [Add support for the predictive back gesture (Android)](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture)
+- [ViewModel overview (Android)](https://developer.android.com/topic/libraries/architecture/viewmodel)
+- [Navigation bar (Android Compose)](https://developer.android.com/develop/ui/compose/components/navigation-bar)
+- [Navigation 3 (Android)](https://developer.android.com/guide/navigation/navigation-3)
+- [Navigation 3 basics (Android)](https://developer.android.com/guide/navigation/navigation-3/basics)
+- [Migrate from Navigation 2 to Navigation 3 (Android)](https://developer.android.com/guide/navigation/navigation-3/migration-guide)
+- [Navigation release notes (Android)](https://developer.android.com/jetpack/androidx/releases/navigation)
+- [Navigation 3 release notes (Android)](https://developer.android.com/jetpack/androidx/releases/navigation3)
+- [Navigation and routing (Flutter)](https://docs.flutter.dev/ui/navigation)
+- [Set up deep linking (Flutter)](https://docs.flutter.dev/ui/navigation/deep-linking)
+- [Return data from a screen (Flutter)](https://docs.flutter.dev/cookbook/navigation/returning-data)
+- [Add the predictive back gesture (Flutter)](https://docs.flutter.dev/platform-integration/android/predictive-back)
+- [Navigator (Flutter API)](https://api.flutter.dev/flutter/widgets/Navigator-class.html)
+- [PopScope (Flutter API)](https://api.flutter.dev/flutter/widgets/PopScope-class.html)
+- [go_router (pub.dev)](https://pub.dev/packages/go_router)
+- [NavigationStack (Apple)](https://developer.apple.com/documentation/swiftui/navigationstack)
+- [NavigationPath (Apple)](https://developer.apple.com/documentation/swiftui/navigationpath)
+- [onOpenURL(perform:) (Apple)](https://developer.apple.com/documentation/swiftui/view/onopenurl(perform:))
+
+## Feeds into
+
+<FeedsInto>
+In **M1**, the skeleton milestone, the screen graph is declared once with typed routes, the bottom bar uses `popUpTo` with `saveState`, `launchSingleTop` and `restoreState`, every flow of several screens that shares state gets a nested graph and a ViewModel scoped to it, results come back through the previous entry's `SavedStateHandle` with a reset you chose, and the manifest's deep link filter has a matching `navDeepLink` and the default launch mode. Let lesson C21 show where those ViewModels get their dependencies, and C22 and C23 where their data comes from.
+</FeedsInto>

@@ -1,0 +1,420 @@
+---
+title: "Android Studio والـ SDK والمحاكي"
+description: "ما هو Android Studio وما مجلد الـ SDK وما الـ SDK Manager وما الـ AVD والمحاكي وأداة adb، وكيف تتصل ببعضها وكيف يخفيها Flutter خلف flutter doctor، مع محاكٍ مؤقت يُنشأ ويُشغَّل ويُحذف من سطر الأوامر وبمخرجات حقيقية."
+kind: lesson
+goal: "تسمّي القطع الخمس لسلسلة أدوات Android وما تفعله كل واحدة، وتقرأ مجلد الـ SDK وقائمة sdkmanager، وتنشئ AVD وتشغّله وتحذفه من سطر الأوامر، وتشرح كيف يجد مشروع Flutter الـ SDK، وتقابل كل قطعة بمقابلها في Flutter وXcode."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/history-of-android]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the lab read flutter doctor, flutter emulators and flutter devices from Flutter 3.44.9)"
+  android: "SDK command-line tools 23.0.0, emulator 37.2.12, platform-tools 37.0.1; the lab booted a system image of API 37 on an Intel Mac; Android Studio itself was not run"
+  ios: "Xcode 26.3 with the iOS 26.3 simulator runtime (listed read-only)"
+verified_on: 2026-11-13
+concepts: [android-sdk, avd, api-level]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## In one sentence
+
+بناء تطبيق Android يشبه إدارة ورشة: Android Studio هو المكتب الذي تعمل عليه، والـ SDK هو الخزانة التي فيها القطع والأدوات، والـ AVD مخطّط هاتف تجريبي، والـ emulator (المحاكي) هو منضدة الاختبار التي يعمل عليها هذا المخطّط، وadb هو الكابل الذي تكلّم به كل ما على المنضدة.
+
+## Why it exists, and a short history
+
+في Flutter نادرًا ما ترى هذه القطع. تكتب `flutter run` فيجد Flutter الـ SDK ويبني ويختار جهازًا ويثبّت التطبيق. هذه الراحة تقوم فوق سلسلة أدوات موجودة منذ أول SDK: روى لك الدرس [C1](/ar/android/history-of-android/) كيف حلّ Android Studio محل Eclipse، أُعلن عنه عام 2013 وصدر 1.0 في ديسمبر 2014 بوصفه "the official Integrated Development Environment (IDE) from the Android team". ولا يزال دليل Android يصفه بأنه "the official Integrated Development Environment (IDE) for Android app development" مبنيًّا على "the powerful code editor and developer tools from IntelliJ IDEA" (صفحة Meet Android Studio، فُتحت في 2026-11-13).
+
+حقيقتان شكّلتا ما سترى. الأولى أن الـ SDK لم يكن يومًا تنزيلًا واحدًا: يقول الدليل "The Android SDK is composed of multiple packages that are required for app development" (صفحة Android SDK tools)، فكل مستوى API وكل أداة بناء وكل system image حزمة تثبّتها وحدها. والثانية أن الوصول إلى هاتف حقيقي مكلف: فالـ emulator "simulates Android devices on your computer so that you can test your application on a variety of devices and Android API levels without needing to have each physical device" (صفحة Run apps on the Android Emulator).
+
+وتغيّر شيء مؤخرًا لن تقوله لك الدروس القديمة. تقول صفحة `sdkmanager` الآن "The sdkmanager tool is deprecated. Instead, use the Android CLI android sdk command"، والأداة المثبّتة تطبع التحذير نفسه في كل تشغيل (ظاهر أدناه). هذا ما تقوله الوثائق في 2026-11-13؛ أما الأداة البديلة فلم تُشغَّل في هذا الدرس. <Verify />
+
+## Step by step
+
+### 1. The five pieces
+
+| القطعة | ما هي | أين توجد |
+|---|---|---|
+| Android Studio | الـ IDE: المحرر وتكامل Gradle ونافذتا SDK Manager وDevice Manager والـ debugger | تطبيق مستقل |
+| الـ SDK | مجلد حزم | مثلًا `~/Library/Android/sdk` على Mac |
+| الـ AVD | إعداد محفوظ لجهاز افتراضي: "a configuration that defines the characteristics of an Android phone, tablet, Wear OS, Android TV, or Automotive OS device that you want to simulate" | ملفات في مجلد الـ AVD |
+| الـ emulator | البرنامج الذي يشغّل الـ AVD | حزمة `emulator/` في الـ SDK |
+| adb | الأداة التي تكلّم محاكيًا يعمل أو هاتفًا موصولًا | حزمة `platform-tools/` في الـ SDK |
+
+Android Studio ليس هو الـ SDK. تستطيع حذف الـ IDE وإبقاء الـ SDK، وأجهزة الـ CI تفعل ذلك تمامًا: تقول صفحة `sdkmanager` إنك إن استعملت Android Studio فلا حاجة للأداة لأن الـ IDE يدير الحزم عنك. في هذا الدرس لم يُشغَّل Android Studio نفسه لأنه برنامج رسومي؛ وما يُقال عن نوافذه مصدره صفحات التوثيق المذكورة فقط، وهو موسوم بأنه توثيقي فقط. <Verify />
+
+### 2. The SDK is a folder of packages
+
+محتوى المجلد على هذا الجهاز:
+
+```text title="ls ~/Library/Android/sdk (run on this machine)"
+build-tools  cmake  cmdline-tools  emulator  extras  licenses
+ndk  platform-tools  platforms  sources  system-images
+```
+
+كل اسم عائلة حزم. وطلبت التجربة من `sdkmanager` المثبّت القائمة الكاملة (المخرجات مختصرة هنا إلى سطر لكل عائلة، بإصدارات الحزم كما طُبعت):
+
+```text title="sdkmanager --list_installed (run on this machine, trimmed)"
+WARNING: The SDK Manager CLI tool (sdkmanager) is deprecated. Android CLI will be used instead.
+(the list continues; lines of other packages omitted here)
+  build-tools/36.0.0            36.0.0     Android SDK Build-Tools 36
+  cmdline-tools/latest          23.0.0     Android SDK Command-line Tools (latest)
+  emulator                      37.2.12    Android Emulator
+  ndk/28.2.13676358             28.2.13676358   NDK (Side by side) 28.2.13676358
+  platform-tools                37.0.1     Android SDK Platform-Tools
+  platforms/android-36          2.0.0      Android SDK Platform 36
+  platforms/android-37.0        2.0.0      Android SDK Platform 37.0
+  system-images/android-37.0/google_apis_playstore/x86_64   6.0.0   Google Play Intel x86_64 Atom System Image
+```
+
+وفي القائمة نفسها ثلاثة إصدارات من build-tools (34.0.0 و35.0.0 و36.0.0) وثلاثة NDK وتسع منصات (من API 31 إلى 37.0) ومصادر خمس منها وصورة نظام واحدة. وما تفعله كل عائلة، بكلمات التوثيق أو بما رأته التجربة:
+
+- **platforms**: مجلد لكل مستوى API، فيه `android.jar` الذي يُترجَم كودك عليه. وقد قرأت تجربة C1 ملفات `source.properties` فيها.
+- **build-tools**: "required for building Android apps. It's installed in the &lt;sdk&gt;/build-tools/ directory."
+- **platform-tools**: "tools that interface with the Android platform, primarily adb and fastboot."
+- **cmdline-tools**: موطن `sdkmanager` و`avdmanager` (وجدتهما التجربة في `cmdline-tools/latest/bin`).
+- **emulator** و**system-images**: البرنامج، ونظام Android الذي يقلع عليه. وصورة النظام حزمة أيضًا ومرتبطة بمستوى API وبمعمارية المعالج (هنا `x86_64`).
+- **ndk** و**cmake**: لكود C وC++. يطلب المشروع NDK بعينه عبر Flutter (انظر الـ snapshot أدناه)، وهذا الإصدار موجود بين المثبّتة.
+
+يُظهر ناتج `sdkmanager` السطر `emulator 37.2.12 -> 37.2.13`: يوجد تحديث ولم تثبّته التجربة. لم يتغيّر شيء في الـ SDK.
+
+### 3. An AVD is a recipe, a system image is the ingredient
+
+يجمع الـ AVD اختيارين: **تعريف الجهاز** (حجم الشاشة والكثافة والذاكرة) و**صورة النظام** (أي Android وأي معمارية). عرضت التجربة الاثنين بـ `avdmanager` (96 تعريف جهاز، منها `pixel_6` و`medium_phone` و`medium_tablet`؛ وطبع `avdmanager list target` كتلة لكل منصة مثبّتة)، ثم أنشأت AVD مؤقتًا اسمه `lab_c2` في مجلد scratch:
+
+```text title="avdmanager create avd -n lab_c2 -k 'system-images;android-37.0;google_apis_playstore;x86_64' -d pixel_6"
+Auto-selecting single ABI x86_64
+```
+
+```text title="avdmanager list avd (path shortened)"
+Available Android Virtual Devices:
+    Name: lab_c2
+  Device: pixel_6 (Google)
+    Path: <scratch>/avdhome/lab_c2.avd
+  Target: Google Play (Google Inc.)
+          Based on: Android 17.0 ("CinnamonBun") Tag/ABI: google_apis_playstore/x86_64
+  Sdcard: 512 MB
+```
+
+الـ AVD مجرد مجلد فيه `config.ini`. وهذه أسطر قُرئت منه:
+
+```text title="lab_c2.avd/config.ini (selected keys)"
+hw.device.name=pixel_6
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.ramSize=2G
+abi.type=x86_64
+image.sysdir.1=system-images/android-37.0/google_apis_playstore/x86_64/
+tag.id=google_apis_playstore
+```
+
+انظر إلى مفاتيح الشاشة: 1080 في 2400 بكسل بكثافة 420. أعطاك الدرس A26 الحساب: هذا عرض 411.43 dp. فالـ AVD هو المكان الذي يأخذ منه "الهاتف" هذه الأرقام. وقيمة `tag.id` وهي `google_apis_playstore` تعني أن الصورة تشمل Google APIs وتطبيق Play Store؛ قرأ الدرس هذا الاسم من الملف ولم يبحث عن تعريفه في الوثائق. <Verify />
+
+### 4. Boot it and talk to it with adb
+
+يأخذ الـ emulator اسم الـ AVD. شغّلته التجربة بلا نافذة وبلا صوت وبلا snapshot محفوظ، على المنفذ 5584 كي لا يُزعَج شيء آخر:
+
+```bash title="emulator command (run on this machine)"
+emulator -avd lab_c2 -port 5584 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
+```
+
+الصيغة `emulator -avd avd_name [options]` هي الواردة في صفحة سطر الأوامر. أما الخيارات فاختارتها التجربة لتعمل بلا شاشة (اختيار التجربة نفسها؛ لم يقرأ الدرس معنى كل خيار من الصفحة). <Verify />
+
+الإقلاع بطيء. قال سجل التشغيل الأول نفسه `Boot completed in 317213 ms` (نحو 5 دقائق و17 ثانية)، بينما السكربت، وكان قد انتظر 300 ثانية فقط، ظلّ يرى النسخة `offline`. وأبلغ تشغيل ثانٍ عن `sys.boot_completed` بعد نحو 260 ثانية. كان هذا Mac بمعالج Intel ومتوسط الحِمل قرابة 18 وبلا snapshot، فإقلاع أول من عدة دقائق مشاهدة هنا وليس رقمًا عامًّا.
+
+وهي `offline` كان adb يعرضها لكنه يرفض الأوامر (`adb: device offline`). وبعد الإقلاع:
+
+```text title="adb (run against the scratch emulator)"
+$ adb devices
+List of devices attached
+emulator-5584	device
+
+ro.build.version.release = 17
+ro.build.version.sdk = 37
+ro.product.cpu.abi = x86_64
+ro.build.characteristics = emulator
+
+$ adb shell wm size
+Physical size: 1080x2400
+$ adb shell wm density
+Physical density: 420
+$ adb shell pm list packages | wc -l
+     264
+```
+
+الأرقام تطابق `config.ini`: الـ AVD هو الوصفة، والنظام الذي يعمل هو ما أنتجته. وAndroid 17 هو مستوى API رقم 37، الزوج نفسه الذي عرضه جدول C1.
+
+أما adb نفسه فهو "a client-server program that includes three components": **client** على جهازك، و**daemon** (`adbd`) على الجهاز المستهدف، و**server** على جهازك يدير الاتصال بينهما. ولهذا يستطيع `adb devices` أن يطبع `offline`: الـ server يعرف أن الجهاز موجود، والـ daemon لا يردّ بعد.
+
+وأخيرًا أغلقته التجربة بـ `adb emu kill` وحذفت ملفات الـ AVD وتحققت أنه لا توجد عملية `qemu` أو `netsimd`، وأن `adb devices` فارغ، وأن مجلد scratch فارغ.
+
+### 5. How Flutter and your repo find the SDK
+
+يقرأ `flutter doctor -v` مجلد الـ SDK نفسه. وعلى هذا الجهاز قال قسم Android:
+
+```text title="flutter doctor -v (Android toolchain section, paths shortened)"
+[!] Android toolchain - develop for Android devices (Android SDK version 36.0.0)
+    • Android SDK at ~/Library/Android/sdk
+    • Emulator version 37.2.12.0 (build_id 16428233) (CL:N/A)
+    • Platform android-37.0, build-tools 36.0.0
+    • Java binary at: .../temurin-21.jdk/Contents/Home/bin/java
+      This JDK is specified in your Flutter configuration.
+    ✗ Android license status unknown.
+      Run `flutter doctor --android-licenses` to accept the SDK licenses.
+```
+
+اقرأه قائمةَ تحقّق للقطع الخمس: وُجد الـ SDK، ووُجد الـ emulator، ووُجدت منصة وأدوات بناء، ووُجد JDK. أما علامة `✗` فواقعة تخصّ هذا الجهاز وليست موضوع الدرس: لم يُتأكَّد من التراخيص. تطلب صفحة إعداد Flutter أن تشغّل `flutter doctor --android-licenses` وأن تتحقق من الإعداد بـ `flutter emulators` و`flutter devices`. وقد شغّلتهما التجربة:
+
+```text title="flutter emulators && flutter devices (scratch folder, outside the repo)"
+2 available emulators:
+Id                    • Name                  • Manufacturer • Platform
+apple_ios_simulator   • iOS Simulator         • Apple        • ios
+Medium_Phone_API_37.0 • Medium Phone API 37.0 • Generic      • android
+
+Found 2 connected devices:
+  macOS (desktop) • macos  • darwin-x64     • macOS 15.8.1 24H32 darwin-x64
+  Chrome (web)    • chrome • web-javascript • Google Chrome 157.0.8103.51
+```
+
+قائمتان مختلفتان. يعرض `flutter emulators` الـ AVD والـ simulators التي **يمكن** تشغيلها (وجد الـ AVD الافتراضي الخاص بالجهاز لا الـ AVD المؤقت الذي كان قد حُذف). ويعرض `flutter devices` ما هو **يعمل أو موصول** الآن، وهنا غاب محاكي Android والهاتف معًا، فلم يعرض Flutter إلا macOS وChrome.
+
+وكيف يجد المشروع الـ SDK؟ بملف صغير آخر. في المستودع يقرأ `settings.gradle.kts` المفتاح `flutter.sdk` من `android/local.properties` ويتوقف برسالة "flutter.sdk not set in local.properties" إن غاب؛ والملف غير متتبَّع في git وفيه خمسة مفاتيح (الأسماء فقط):
+
+<RepoSnapshot keys={['android_sdk_setup', 'ndk', 'compile_sdk']} />
+
+إيجاد `flutter doctor` للـ SDK وإيجاد Gradle له آليتان مختلفتان. يعرض الدرس ما طبعته كل منهما أو قرأته، لكنه لم يتتبّع كيف تكتشف أداة Flutter الـ SDK أصلًا، فلا تفترض أن السطر `sdk.dir` هو المصدر الوحيد. <Verify />
+
+## See it
+
+<Mermaid
+	caption="The Android toolchain on disk. Studio and the command-line tools both manage the same SDK folder; an AVD combines a device definition with a system image; the emulator runs the AVD and adb talks to whatever is running."
+	chart={`flowchart TD
+    STU[Android Studio: IDE, SDK Manager window, Device Manager window] --> SDK
+    CLI[cmdline-tools: sdkmanager, avdmanager] --> SDK
+    subgraph SDK[SDK folder]
+      PL[platforms: android.jar per API level]
+      BT[build-tools]
+      PT[platform-tools: adb]
+      EM[emulator]
+      SI[system-images]
+    end
+    DEF[device definition: screen, density, RAM] --> AVD[AVD: config.ini and disk files]
+    SI --> AVD
+    AVD --> EM
+    EM --> RUN[running virtual device: adbd inside]
+    PT --> SRV[adb server on your Mac]
+    SRV --> RUN
+    FL[flutter run / doctor / emulators / devices] --> SRV
+    FL --> SDK`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['android-sdk', 'avd', 'api-level']} />
+
+كل ما يُطبع أدناه شُغّل على هذا الجهاز. لم يكن أي هاتف حقيقي موصولًا ولم يُلمس أي هاتف.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```bash title="Flutter's view of the toolchain (run from a scratch folder, outside the repo)"
+flutter doctor -v      # checks the SDK, emulator, JDK, licenses, Xcode
+flutter emulators      # AVDs and simulators that can be started
+flutter devices        # what is running or plugged in right now
+flutter emulators --launch Medium_Phone_API_37.0   # starts one (not run in the lab)
+```
+
+يغلّف Flutter الأدوات الأخرى. وتصف صفحة المرجع أوامر العرض الثلاثة بسطر لكل منها: "Show information about the installed tooling" و"List, launch and create emulators" و"List all connected devices". وثمن الغلاف أن مشكلة في الـ SDK تظهر سطرًا في `flutter doctor`، ولا تلتقي بـ `sdkmanager` و`avdmanager` إلا حينها.
+
+</TabItem>
+<TabItem label="Android">
+
+```bash title="The underlying tools (what the lab ran, with the real SDK read-only)"
+sdkmanager --sdk_root="$ANDROID_HOME" --list_installed
+avdmanager list device -c
+avdmanager create avd -n lab_c2 -k "system-images;android-37.0;google_apis_playstore;x86_64" -d pixel_6
+emulator -avd lab_c2 -no-window -no-audio -no-snapshot
+adb devices
+adb emu kill
+avdmanager delete avd -n lab_c2        # the lab deleted the folder directly
+```
+
+يوجد `sdkmanager` و`avdmanager` في `cmdline-tools/latest/bin` على هذا الجهاز. ويفعل Android Studio الشيء نفسه عبر نافذتين (SDK Manager وDevice Manager)؛ وهذه المقارنة مصدرها التوثيق لأن الـ IDE لم يُشغَّل. والبديل الموثَّق لأمر العرض هو `android sdk list`؛ ولم يُشغَّل. <Verify />
+
+</TabItem>
+<TabItem label="iOS">
+
+```bash title="Xcode's counterpart (read-only listing, run on this machine)"
+$ xcodebuild -version
+Xcode 26.3
+$ xcrun simctl list runtimes
+iOS 26.3 (26.3.1 - 23D8133) - com.apple.CoreSimulator.SimRuntime.iOS-26-3
+$ xcrun simctl list devicetypes      # first lines
+iPhone 17 Pro (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+iPhone 17 Pro Max (com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max)
+iPhone Air (com.apple.CoreSimulator.SimDeviceType.iPhone-Air)
+```
+
+الشكل واحد: الـ **runtime** هو صورة النظام، والـ **device type** هو تعريف الجهاز، والجهاز في الـ simulator يجمع الاثنين. والفروق: يأتي Xcode تطبيقًا واحدًا فلا مجلد SDK تجمّعه، ويشغّل الـ simulator كودًا أصليًّا بمعمارية الـ Mac نفسها لا نظامًا محاكًى. والنقطة الثانية معلومة عامة عن simulator من Apple لم يتحقق منها الدرس بصفحة. <Verify /> أما الدرس D2 (مخطط) فيغطي Xcode والـ simulators بالتفصيل.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="An emulator that is 'offline' may just be slow">
+طبع `adb devices` الحالة `offline` طوال الثواني الـ 300 في التشغيل الأول للتجربة، وقال سجل الـ emulator إنه أنهى الإقلاع عند الثانية 317. إن كتبت سكربت انتظار فانتظر حتى تصير قيمة `sys.boot_completed` تساوي `1`، وأعطه دقائق لا ثوانيَ قبل أن تحكم بأن شيئًا معطوب. وُجدت الـ snapshots (وقد عطّلتها التجربة) لتسريع الإقلاعات اللاحقة؛ ولم يقِس هذا الدرس ذلك.
+</Callout>
+
+<Callout type="pitfall" title="Old tutorials tell you to run sdkmanager">
+تصف صفحة `sdkmanager` الأداة بأنها مهجورة (deprecated) لصالح `android sdk`، والأداة المثبّتة تقول ذلك في تحذير عند كل تشغيل. ومع ذلك ظلّ الأمر يعمل في 2026-11-13 واستعمله الدرس. تعامل معه على أنه "يعمل وله بديل موثَّق"، وأعد قراءة الصفحة قبل أن تضعه في سكربت CI. <Verify />
+</Callout>
+
+<Callout type="tip" title="Keep a lab's emulator out of your real AVD folder">
+ضبطت التجربة `ANDROID_AVD_HOME` و`ANDROID_USER_HOME` و`TMPDIR` على مجلد scratch قبل استدعاء `avdmanager`. والدليل على نجاح ذلك هو التشغيل نفسه: طبع `avdmanager list avd` مسار scratch، وبقي مجلد الـ AVD الحقيقي بعدها فيه الـ AVD الخاص بالجهاز فقط. لم تُفتح صفحة توثيق لهذه المتغيرات. <Verify />
+</Callout>
+
+<Callout type="gotcha" title="local.properties is yours, not the project's">
+لأن `local.properties` غير متتبَّع، فالنسخة الجديدة من المستودع لا تحتويه، ويتوقف Gradle عند `flutter.sdk not set in local.properties` إلى أن يكتبه `flutter` أو Studio. هذا الملف هو سبب أن عبارة "يعمل على جهازي" جملة حقيقية في مشاريع Android.
+</Callout>
+
+## Run it yourself
+
+**Flutter**: من أي مجلد خارج المستودع شغّل `flutter doctor -v` و`flutter emulators` و`flutter devices`. اقرأ كل سطر في قسم Android toolchain وسمِّ أيّ القطع الخمس يخصّ.
+
+**Android**: اعثر على مجلد الـ SDK (المسار في `flutter doctor -v` أو `ANDROID_HOME`). شغّل `sdkmanager --sdk_root=<your sdk> --list_installed` و`avdmanager list device -c`. ولإنشاء AVD مؤقت دون المساس بأجهزتك الحقيقية، صدِّر أولًا `ANDROID_AVD_HOME` و`ANDROID_USER_HOME` إلى مجلد فارغ، ثم أنشئ الـ AVD من صورة نظام مثبّتة، وشغّله بـ `-no-window -no-snapshot` وبمنفذ غير 5554، وانتظر حتى يطبع `adb -s emulator-<port> shell getprop sys.boot_completed` القيمة `1`، ثم شغّل `adb -s emulator-<port> emu kill`. بعدها افحص `ps aux | grep -E 'qemu|netsimd'` و`adb devices`، واحذف مجلد الـ AVD. لا تستعمل هذه الخطوات أبدًا على هاتف تستخدمه.
+
+**iOS**: `xcodebuild -version` و`xcrun simctl list runtimes` و`xcrun simctl list devicetypes` (للقراءة فقط). لا تشغّل simulator في هذا الدرس.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Name the piece">
+لكل سطر من الأسطر التالية قل إلى أي قطعة من القطع الخمس ينتمي: (a) `platforms/android-36`، (b) `lab_c2.avd/config.ini`، (c) `emulator-5584 device`، (d) `cmdline-tools/latest/bin/avdmanager`.
+
+<Criteria>
+- ربطت (a) بالـ SDK (حزمة منصة)، و(b) بـ AVD، و(c) بـ adb يكلّم جهازًا يعمل، و(d) بأدوات سطر الأوامر في الـ SDK.
+- قلت أيّ الأربعة ليس جزءًا من مجلد الـ SDK.
+</Criteria>
+
+<Hint>أحد الأربعة مجلد إعداد تنشئه أنت بنفسك، في مكان لا يملكه الـ SDK.</Hint>
+
+<Solution>
+(a) حزمة من الـ SDK، هي `android.jar` لمستوى API واحد. (b) AVD، يُحفظ في مجلد الـ AVD لا في الـ SDK. (c) ما يطبعه `adb devices` لمحاكٍ أو هاتف يعمل. (d) أداة داخل حزمة أدوات سطر الأوامر في الـ SDK. والـ AVD (b) هو الذي يعيش خارج مجلد الـ SDK.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Your own toolchain report">
+على جهازك اعرض حزم الـ SDK المثبّتة بـ `sdkmanager --list_installed`، واعرض الـ AVD المتاحة بـ `avdmanager list avd`، وشغّل `flutter doctor -v`. اكتب تقريرًا بنصف صفحة فيه سطر لكل قطعة (Studio وSDK وAVD وemulator وadb) تذكر فيه الإصدار أو المسار الذي وجدته، ودوِّن كل فرق بين ما يبلّغ عنه `flutter doctor` وما تعرضه `sdkmanager`.
+
+<Criteria>
+- كل سطر في تقريرك مصدره مخرجات شغّلتها أنت، لا هذا الدرس.
+- سمّيت إصداري المنصة وأدوات البناء اللذين طبعهما `flutter doctor` ووجدتهما في قائمة `sdkmanager`.
+- قلت هل تراخيصك مقبولة وكيف عرفت.
+- لم تثبّت أو تحدّث أو تحذف أي حزمة لكتابة التقرير.
+</Criteria>
+
+<Hint>يطبع `flutter doctor -v` "Platform android-N, build-tools X". ابحث عن النصّين في مخرجات `sdkmanager`.</Hint>
+
+<Solution>
+على هذا الجهاز طبع doctor المنصة android-37.0 وأدوات البناء 36.0.0، وكلاهما في قائمة `sdkmanager`؛ وقال عنوان doctor "Android SDK version 36.0.0" وهو يطابق إصدار أدوات البناء لا المنصة (قراءتنا للأرقام، لم نتحقق منها في مصدر Flutter)، فالتقرير الدقيق ينبّه إلى أن في هذا السطر رقمًا يسهل أخذه على أنه المنصة. وأُبلغ عن التراخيص هنا بأنها غير معروفة. سيختلف تقريرك؛ المهم أن كل سطر فيه يمكن تتبعه إلى أمر.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A boot-wait script that cannot hang">
+اكتب سكربت shell ينشئ AVD مؤقتًا في `ANDROID_AVD_HOME` من نوع scratch، ويشغّله بلا نافذة، وينتظر `sys.boot_completed`، ويطبع مستوى الـ API، ثم يُغلق كل شيء دائمًا، حتى لو ضغطت Ctrl+C أو لم يكتمل الإقلاع.
+
+<Criteria>
+- يستعمل السكربت `trap` فيُقتل الـ emulator وتُحذف ملفات الـ AVD في كل مسار خروج.
+- لحلقة الانتظار حدّ أقصى من الثواني وتُبلغ عن فشل إذا تجاوزته.
+- بعد التشغيل يكون ناتج `ps aux | grep -E 'qemu|netsimd'` و`adb devices` فارغًا ولا AVD في مجلد scratch.
+- استعملت منفذًا غير 5554.
+</Criteria>
+
+<Hint>ضع التنظيف في دالة وسجّلها بـ `trap cleanup EXIT`. واستعمل `adb -s emulator-<port> shell getprop sys.boot_completed` داخل حلقة `for` مع `sleep`.</Hint>
+
+<Solution>
+اتّبع سكربت التجربة هذا الشكل: ضبط المتغيرات الثلاثة، وتعريف `cleanup()` الذي ينفّذ `adb -s emulator-<port> emu kill` ثم ينتظر بضع ثوانٍ ويحذف `lab_c2.avd` و`lab_c2.ini` ويطبع عدد العمليات والأجهزة؛ وتسجيله بـ `trap cleanup EXIT`؛ وتشغيل `emulator ... &`؛ وحلقة تفحص `sys.boot_completed` حتى N مرة؛ ثم الاستعلام. وقد فشل التشغيل الأول بحدّ 300 ثانية في رؤية الإقلاع (أنهى الـ emulator عند 317 ثانية)، فالسكربت الجيد يستعمل حدًّا لا يقل عن 600 ثانية على جهاز بطيء ويطبع رسالة واضحة إن نفد الوقت.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="أيّ مما يلي ليس جزءًا من مجلد Android SDK؟"
+	options={['platform-tools (adb)', 'build-tools', 'The AVD folder with config.ini files', 'cmdline-tools (sdkmanager, avdmanager)']}
+	answer={2}
+	explain="يضم الـ SDK حزمًا: platforms وbuild-tools وplatform-tools وcmdline-tools وemulator وsystem images وغيرها. أما الـ AVD فإعداد تنشئه أنت ويُحفظ في مجلد AVD خاص به."
+/>
+<Question
+	id="q2"
+	prompt="ما الذي يجمعه الـ AVD؟"
+	options={['A device definition and a system image', 'An APK and a keystore', 'A Gradle file and a manifest', 'An adb server and a daemon']}
+	answer={0}
+	explain="أنشأت التجربة lab_c2 من تعريف الجهاز pixel_6 ومن صورة النظام android-37.0 google_apis_playstore x86_64."
+/>
+<Question
+	id="q3"
+	prompt="يعرض adb devices محاكيًا بالحالة offline. ما القراءة الأرجح بحسب ما رأته التجربة؟"
+	options={['The AVD is broken and must be deleted', 'The adb server knows the device but the daemon is not answering yet, for example while it boots', 'The SDK licenses are not accepted', 'The emulator needs a physical phone attached']}
+	answer={1}
+	explain="أظهر التشغيل الأول offline طوال 300 ثانية بينما كان المحاكي ما زال يقلع، وقال سجله إن الإقلاع اكتمل عند 317 ثانية. offline حالة وليست حكمًا."
+/>
+<Question
+	id="q4"
+	prompt="ماذا يعرض flutter emulators مقارنةً بـ flutter devices؟"
+	options={['The same list, in a different format', 'Emulators and simulators that can be started, versus devices that are running or connected now', 'Only iOS simulators versus only Android phones', 'Packages in the SDK versus packages in pubspec.yaml']}
+	answer={1}
+	explain="يعرض flutter emulators المحاكيات ويشغّلها وينشئها، ويعرض flutter devices الأجهزة الموصولة. في التجربة عرض الأول AVD لـ Android وsimulator لـ iOS بينما لم يعرض الثاني إلا macOS وChrome."
+/>
+<Question
+	id="q5"
+	prompt="بحسب صفحة توثيق sdkmanager في 2026-11-13، ما وضع sdkmanager؟"
+	options={['It is the only way to install SDK packages', 'It is deprecated, with the Android CLI android sdk command as the replacement', 'It only works inside Android Studio', 'It was removed in the newest command-line tools']}
+	answer={1}
+	explain="تقول الصفحة إن الأداة مهجورة (deprecated) وتطلب استعمال أمر Android CLI المسمّى android sdk بدلًا منها. ومع ذلك عملت الأداة المثبّتة في التجربة وطبعت التحذير نفسه."
+/>
+<Question
+	id="q6"
+	prompt="لماذا لا يوجد android/local.properties في مستودع lnastaqim؟"
+	options={['Because it contains the app source code', 'Because it holds machine-specific paths and the repo ignores it, so each clone creates its own', 'Because Gradle does not read it', 'Because Flutter forbids committing it']}
+	answer={1}
+	explain="يتجاهل android/.gitignore الملف /local.properties، ويقرأ settings.gradle.kts منه المفتاح flutter.sdk. القيم مسارات جهاز واحد، فيُنشأ الملف لكل جهاز."
+/>
+</Quiz>
+
+## Further reading
+
+- [Meet Android Studio (Android)](https://developer.android.com/studio/intro)
+- [Android SDK tools (Android)](https://developer.android.com/tools)
+- [sdkmanager (Android)](https://developer.android.com/tools/sdkmanager)
+- [Android CLI overview (Android)](https://developer.android.com/tools/agents/android-cli)
+- [Create and manage virtual devices (Android)](https://developer.android.com/studio/run/managing-avds)
+- [Run apps on the Android Emulator (Android)](https://developer.android.com/studio/run/emulator)
+- [Start the emulator from the command line (Android)](https://developer.android.com/studio/run/emulator-commandline)
+- [Android Debug Bridge (Android)](https://developer.android.com/tools/adb)
+- [SDK Platform-Tools release notes (Android)](https://developer.android.com/tools/releases/platform-tools)
+- [SDK Build-Tools release notes (Android)](https://developer.android.com/tools/releases/build-tools)
+- [Set up Android development (Flutter)](https://docs.flutter.dev/platform-integration/android/setup)
+- [Flutter CLI reference (Flutter)](https://docs.flutter.dev/reference/flutter-cli)
+
+## Feeds into
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل، أول ما تفعله هو أن تجعل المشروع الأصلي يُبنى ويعمل على جهاز افتراضي. كل ما في هذا الدرس هو تلك الساعة الأولى: SDK بالمنصة الصحيحة، وصورة نظام لـ AVD تناسب `minSdk` والمستوى المستهدف، ومحاكٍ أقلع ويراه adb، وعادة أن تقرأ فحوص مثل `flutter doctor` على أنها خمس قطع منفصلة لا لغزًا واحدًا.
+</FeedsInto>

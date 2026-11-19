@@ -1,0 +1,450 @@
+---
+title: "Resources, locales, RTL, fonts, dark mode"
+description: "How an Android app picks one string, one plural form, one set of digits, one layout direction and one dark or light value from folders in res/, with a real lab on an emulator (resource lookup, six Arabic plural forms, per-app language, supportsRtl on and off, night resources) next to Flutter's locale resolution, ARB and ThemeMode."
+kind: lesson
+goal: "Predict which res/ folder wins for a given locale, write Arabic plurals and positional arguments, switch an app's language without touching the system language, explain what android:supportsRtl changes, and map lnastaqim's Dart-side l10n, fonts and ThemeMode to Android resources."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-animation]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twin was analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20, JDK 21, compileSdk 36, minSdk 24 (BCP 47 folder names: API 24; per-app language: API 33; fonts in XML: API 26; autoMirrored: API 19); the lab ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes (not run); a Foundation script ran on macOS"
+verified_on: 2026-11-18
+concepts: [localized-strings, resource-resolution, resource-qualifiers, plural-forms, per-app-locale, layout-direction, auto-mirrored-drawable, numbering-system, font-resource, bundled-assets, dark-mode]
+feedsInto: [M1, M11]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import arLightShot from '../../../../assets/lessons/android-locale-ar-light.png';
+import arNightShot from '../../../../assets/lessons/android-locale-ar-night.png';
+import rtlOffShot from '../../../../assets/lessons/android-locale-rtl-off.png';
+
+## In one sentence
+
+In Android you do not write `if (arabic) ... else ...`: you put every variant of a value in a folder whose name says when it applies (`values-ar`, `values-night`, `values-ldrtl`), you ask for the value by name, and the system, which already knows the language, the direction and the night flag of this device right now, picks the folder for you.
+
+## Why it exists, and a short history
+
+Flutter reads language and appearance in Dart: you give `MaterialApp` a `locale`, a list of `supportedLocales` and a `ThemeMode`, and your own code looks the text up in generated classes. Android is older and does it one level lower, in the build and in the system. Every value that depends on the device (a string, a colour, an image, a layout, a font) lives under `res/` in a folder named after its condition. The build compiles them into one table of resources, and at run time the system matches the table against the device's current configuration.
+
+That is why this lesson is short on code and long on folder names. Chapter C5 showed the qualifier mechanism in general. Here it is applied to the five things a Flutter developer keeps in Dart: language, plurals and digits, direction, fonts and dark mode.
+
+Three dates matter, and each comes from the Android documentation: BCP 47 language tags in folder names (`b+ar+SA`) arrived with Android 7.0 (API 24); per-app language settings arrived with Android 13 (API 33); fonts as XML resources arrived with Android 8.0 (API 26).
+
+## Step by step
+
+Terms first:
+- **Qualifier**: a suffix on a resource folder that says when it applies, such as `-ar`, `-rEG` (a region, with the letter `r` in front), `-night` or `-ldrtl` (layout direction right-to-left).
+- **Default resources**: the folder without any qualifier, such as `res/values/`.
+- **Configuration**: what the system knows about the device right now: the locale list, the night flag, the layout direction, the font scale, the screen size.
+- **Plural category**: the grammatical form a count needs (`zero`, `one`, `two`, `few`, `many`, `other`).
+- **Per-app locale**: a language chosen for one app, which can differ from the system language.
+
+### 1. One value, many folders, and the system picks
+
+You ask for a value by type and name: `R.string.greeting` in code or `@string/greeting` in XML. The id is the same whichever folder wins. The lookup, as the Android documentation describes it, works like this: throw away every folder that contradicts the device (a `-fr` folder on an English device), then look at the qualifiers in a fixed order of precedence, keep only the folders that have the first qualifier any of them has, and repeat until one folder remains. The documentation adds that the precedence of a qualifier matters more than how many qualifiers match, and that the default folder is required: without it the app crashes when no folder matches.
+
+The system does this for each resource separately. In the lab below one run took the greeting from `values-ar-rEG` and the `dir_name` string of the same run from `values-ar`, because Egypt's folder only overrides the greeting. So a region folder holds only the strings that differ.
+
+Flutter does something different at this step. `Localizations` resolves your device locale against `supportedLocales` and, when nothing matches, hands you the first supported locale. Android hands you the unqualified `values/` folder. If your supported list in Flutter starts with `ar` and the user's phone is French, Flutter shows Arabic; the Android default is whatever you put in `values/`.
+
+### 2. Locale folder names
+
+`values-ar` is a language, `values-ar-rEG` a language and a region (the `r` is a required prefix, and the codes are not case-sensitive). From API 24 you can also write a BCP 47 tag: `values-b+ar+SA`. The lab shows what the build does with that: `aapt2 dump resources` listed the string of `values-b+ar+SA` under the configuration `ar-rSA`, so for a simple language-plus-region tag the two spellings are the same folder, and `aapt2 dump badging` listed `ar`, `ar-EG` and `ar-SA` as the locales of that build. The longer form is for script and variant subtags such as `b+sr+Latn+RS`.
+
+### 3. Strings and positional arguments
+
+A string is looked up by name and may hold `%1$s` and `%2$d`. The numbers say which argument goes where, so a translation can reorder them. The lab's English text is `%1$s costs %2$d riyals` and the Arabic one puts the number first (`%2$d ريالًا ثمن %1$s`); the same call `getString(R.string.price_line, "tea", 25)` printed `tea costs 25 riyals` in English and `25 ريالًا ثمن tea` in Arabic. In Flutter the same idea is an ARB placeholder: `{count}` or `{item}`, with the order decided inside each language's own message.
+
+An attribute you will see in the lab file, `translatable="false"`, marks a string such as an API path as not for translators. That attribute was used in the lab but the pages opened for this lesson do not describe it <Verify note="the translatable attribute is used in the lab but no page opened for this lesson explains it" />.
+
+### 4. Plurals
+
+`<plurals>` holds one `<item>` per quantity, and `resources.getQuantityString(R.plurals.books, n, n)` (the count goes in twice: once to choose the item, once to fill `%d`) picks the right one. The documentation lists the full set Android supports: `zero`, `one`, `two`, `few`, `many`, `other`, says the rules can be very complex, and says a `zero` item is ignored in English. The lab printed all of it:
+
+```text
+ar:  0 -> لا كتب      1 -> كتاب واحد     2 -> كتابان
+     3 -> 3 كتب       10 -> 10 كتب       11 -> 11 كتابًا    25 -> 25 كتابًا   99 -> 99 كتابًا
+     100 -> 100 كتاب  101 -> 101 كتاب    102 -> 102 كتاب    103 -> 103 كتب    111 -> 111 كتابًا
+en:  0 -> 0 books  (the zero item was in the file and was ignored)   1 -> 1 book   2 -> 2 books
+```
+
+Notice 103 is `few` again and 111 is `many` again: the category depends on the last two digits, which is why `if (n == 1)` cannot work. (A18 explained the CLDR rule; here you see the platform apply it.)
+
+### 5. The language of one app
+
+The system language is not the only choice. On Android 13 and later `LocaleManager.setApplicationLocales(...)` sets a language for your app only, and the system settings can list your languages if the manifest points to a `locale_config.xml` through `android:localeConfig`. The reference page adds three facts: your locales go in front of the system locales, passing an empty list resets, and the change is a configuration change, so the Activity is recreated unless you handle locale changes yourself (that is chapter C8's recreation again).
+
+The lab did exactly that and logged the configuration after each call. With the app locale `ar` the configuration locale list was `ar,en-US` and `Locale.getDefault()` was `ar`. With `ar-EG` it was `ar-EG,en-US`. Both calls recreated the Activity inside the same process (same pid in both `onCreate` lines).
+
+Two observations the documentation does not state, both seen once on API 37, so treat them as observations <Verify note="observed on API 37 only; no page opened states the reordering rule" />:
+- When the app had no resources for the chosen language, the configuration kept the system language first: for `fr` (no `values-fr`) it read `en-US,fr`, and for `fa` before `values-fa` existed it read `en-US,fa` with a left-to-right layout. After adding a `values-fa` folder the same call gave `fa,en-US` and a right-to-left layout.
+- Android stored `fr` and `fa` as the app locale although neither was in the lab's `locale_config.xml`. Whether the system's Settings screen would offer them was not run.
+
+Below API 33, AndroidX offers `AppCompatDelegate.setApplicationLocales` for the same job. It needs the androidx libraries, which the offline lab could not resolve, so it is docs-only here.
+
+### 6. Digits are decided by the locale, not the language
+
+`NumberFormat.getInstance(locale)` and `String.format(locale, "%d", n)` choose the digits from the locale. The lab formatted `1234567.5` with several locales:
+
+```text
+en           1,234,567.5       ar           1,234,567.5
+ar-EG        ١٬٢٣٤٬٥٦٧٫٥       ar-SA        ١٬٢٣٤٬٥٦٧٫٥
+ar-AE        1,234,567.5       fa           ۱٬۲۳۴٬۵۶۷٫۵
+ar-u-nu-latn 1,234,567.5       en-u-nu-arab ١٬٢٣٤٬٥٦٧٫٥
+```
+
+So `ar` printed Western digits and `ar-EG` printed Arabic-Indic digits on this device, and the `-u-nu-` extension forces either. The same lines on macOS (Foundation's `NumberFormatter`) gave the same split for `ar`, `ar_EG`, `ar_SA`, `ar_AE` and `fa`. The data comes from the platform's locale tables, so a different Android version could differ <Verify note="only API 37 was run" />. The consequence for a developer: pass the locale to the formatter, never replace characters by hand. The Android `getString(..., 25)` also follows the locale: `٢٥` under `ar-EG`, `25` under `ar`.
+
+### 7. Direction, and the manifest switch
+
+Writing `start` and `end` instead of `left` and `right` is the first half (A18 covered it). The second half on Android Views is the manifest: `android:supportsRtl` is documented with a default of `false`, and with it off the RTL APIs "are ignored". The lab built the same app twice, once with `supportsRtl="true"` and once with `false`, and ran both with the app locale `ar` on a 411 dp wide screen:
+
+| What was measured | `supportsRtl="true"` | `supportsRtl="false"` |
+|---|---|---|
+| `Configuration.layoutDirection` | RTL | RTL |
+| the root view's `layoutDirection` | RTL | LTR |
+| box with `layout_gravity="start"` | x = 299 to 395 dp (right side) | x = 16 to 112 dp (left side) |
+| box with `layout_gravity="left"` | x = 16 to 112 dp | x = 16 to 112 dp |
+| `paddingStart="40dp"` view | left 0, right 40 | left 40, right 0 |
+
+So the locale being Arabic is not enough: with the switch off, `start` meant `left`. The Arabic text itself was still shaped right to left and aligned right (see the third screenshot) because text direction follows the characters, not the layout.
+
+Two more mirroring tools. The `-ldrtl` qualifier selects resources for any right-to-left layout, and the documentation says a language folder beats an `-ldrtl` folder, which beats the default. The lab confirmed it: for `fa`, a string present only in `values-ldrtl` and `values/` came from `values-ldrtl`, and for `ar`, where `values-ar` also had it, `values-ar` won. And `android:autoMirrored="true"` on a vector drawable makes the system flip it in an RTL layout; the docs say to use it only for simple drawables.
+
+### 8. Fonts
+
+Fonts are resources too. Since API 26 you put the font file in `res/font/` and get `R.font.name`, and an XML `<font-family>` groups the weights and styles of one family so the system picks the right file. A downloadable font asks a provider (Google Play services, version 11 or higher for Google's provider) at run time instead of shipping the file. In Compose you wrap it: `FontFamily(Font(R.font.name, FontWeight.Normal))`. In Flutter it is the `fonts:` list in `pubspec.yaml`. The lab had no font file, so this section is documentation only <Verify note="docs-only: the lab shipped no font file" />.
+
+### 9. Dark mode as resources
+
+For Views the night flag is a qualifier: `values-night/colors.xml` overrides `values/colors.xml` when night is on. In the lab, turning night mode on with `cmd uimode night yes` recreated the Activity, and the same names then resolved to different values: `mode_name` changed from `light resources (values/)` to `night resources (values-night/)` and `card_bg` from `#fffff6d6` to `#ff10141f`. Compose reads the same flag through `isSystemInDarkTheme()` (C15), and the Activity recreation is chapter C8's. Flutter's `ThemeMode.system` follows the same system flag through `MediaQuery`.
+
+## See it
+
+<figure>
+	<img src={arLightShot.src} width={arLightShot.width} height={arLightShot.height} alt="A phone screen with a dark title bar reading an Arabic title at the right, an Arabic greeting at the right, a green box labelled start at the right edge, a red box labelled left at the left edge, two grey text rows aligned to the right, and two triangles: a red one pointing right and a green one pointing left." loading="lazy" />
+	<figcaption>The lab with the app locale `ar` and `supportsRtl="true"`: `start` is on the right, `left` is still on the left, the green autoMirrored arrow points left and the red fixed arrow points right.</figcaption>
+</figure>
+
+<figure>
+	<img src={arNightShot.src} width={arNightShot.width} height={arNightShot.height} alt="The same screen on a near-black background with light text; the label reads night resources." loading="lazy" />
+	<figcaption>Night mode on, nothing else changed: the same names resolved from `values-night/`.</figcaption>
+</figure>
+
+<figure>
+	<img src={rtlOffShot.src} width={rtlOffShot.width} height={rtlOffShot.height} alt="The same screen built with supportsRtl false: the title bar title at the left, the green start box at the left under the red left box, both text rows at the left, and both triangles pointing right with the green one first." loading="lazy" />
+	<figcaption>The same app and the same Arabic locale with `supportsRtl="false"`: the Arabic greeting is still right-aligned (text follows its characters), but every box and arrow sits as in left-to-right.</figcaption>
+</figure>
+
+<Mermaid
+	caption="How one string is chosen. The system keeps the folders that fit the device, drops the ones that contradict it, and narrows by qualifier precedence; values/ is the last resort. Each resource goes through this on its own."
+	chart={`flowchart TB
+    CFG["Device configuration: locale list, night, layout direction"] --> DROP["Drop folders that contradict it"]
+    DROP --> Q1{"Any folder with a language qualifier?"}
+    Q1 -->|yes| KEEP1["Keep only those; then the region, then ldrtl, then night, then the rest"]
+    Q1 -->|no| NEXT["Next qualifier in the precedence table"]
+    KEEP1 --> ONE{"One folder left?"}
+    NEXT --> ONE
+    ONE -->|yes| WIN["Use its value"]
+    ONE -->|no| Q1
+    DROP --> DEF["Nothing fits: values/ (required)"]`}
+/>
+
+## Flutter vs Android vs iOS
+
+<ConceptTable ids={['localized-strings', 'resource-resolution', 'plural-forms', 'per-app-locale', 'numbering-system', 'layout-direction', 'auto-mirrored-drawable', 'font-resource', 'dark-mode']} />
+
+The Dart twin ran in `flutter test` in a scratch project (Flutter 3.44.9). It resolves device locales against `supportedLocales = [ar, en]` and shows `ThemeMode.system` following the platform brightness.
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="l10n_lab_test.dart (flutter test, scratch project with flutter_localizations)"
+test('locale resolution (basicLocaleListResolution)', () {
+  const supported = [Locale('ar'), Locale('en')];
+  for (final device in [
+    [const Locale('ar', 'SA')], [const Locale('en', 'GB')],
+    [const Locale('fr')], [const Locale('fr'), const Locale('en')],
+  ]) {
+    final r = basicLocaleListResolution(device, supported);
+    print('device ${device.map((l) => l.toLanguageTag()).join(', ')} -> ${r.toLanguageTag()}');
+  }
+});
+```
+
+```text title="Output (flutter test)"
+device ar-SA -> ar
+device ar-EG -> ar
+device en-GB -> en
+device fr -> ar
+device fa -> ar
+device fr, en -> en
+themeMode=ThemeMode.system platform=Brightness.light -> theme brightness=Brightness.light direction=TextDirection.rtl
+themeMode=ThemeMode.system platform=Brightness.dark -> theme brightness=Brightness.dark direction=TextDirection.rtl
+themeMode=ThemeMode.light platform=Brightness.dark -> theme brightness=Brightness.light direction=TextDirection.rtl
+```
+
+A French phone gets `ar` because it is first in `supportedLocales`; a phone with French first and English second gets `en`. The theme rows needed `pumpAndSettle()`: right after the platform brightness changed, `MaterialApp`'s theme was still animating and printed `light`.
+
+```yaml title="pubspec.yaml (fonts, the Flutter way)"
+flutter:
+  fonts:
+    - family: Naskh
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic-VariableFont_wght.ttf
+```
+
+</TabItem>
+<TabItem label="Android">
+
+```xml title="res/values/strings.xml, values-ar/strings.xml (excerpt of the lab)"
+<!-- values/ -->
+<string name="greeting">Hello (default)</string>
+<string name="price_line">%1$s costs %2$d riyals</string>
+<plurals name="books">
+    <item quantity="one">%d book</item>
+    <item quantity="other">%d books</item>
+</plurals>
+
+<!-- values-ar/ -->
+<string name="greeting">مرحبًا (ar)</string>
+<string name="price_line">%2$d ريالًا ثمن %1$s</string>
+<plurals name="books">
+    <item quantity="zero">لا كتب</item>
+    <item quantity="one">كتاب واحد</item>
+    <item quantity="two">كتابان</item>
+    <item quantity="few">%d كتب</item>
+    <item quantity="many">%d كتابًا</item>
+    <item quantity="other">%d كتاب</item>
+</plurals>
+
+<!-- values-ar-rEG/ and values-b+ar+SA/ hold only: <string name="greeting">... -->
+```
+
+```kotlin title="MainActivity.kt (excerpt: per-app language and lookups; framework only)"
+// API 33+: this app only, in front of the system languages. Recreates the Activity.
+val lm = getSystemService(LocaleManager::class.java)
+lm.applicationLocales = LocaleList.forLanguageTags("ar-SA")   // LocaleList.getEmptyLocaleList() resets
+
+getString(R.string.price_line, "tea", 25)
+resources.getQuantityString(R.plurals.books, n, n)            // the count goes in twice
+NumberFormat.getInstance(Locale.forLanguageTag("ar-EG")).format(1234567.5)
+```
+
+```xml title="AndroidManifest.xml (the two switches the lab flipped)"
+<application
+    android:supportsRtl="true"
+    android:localeConfig="@xml/locale_config"> <!-- res/xml/locale_config.xml: <locale android:name="ar" /> ... -->
+```
+
+Compose reads the same resources with `stringResource(R.string.price_line, "tea", 25)` and `pluralStringResource(R.plurals.books, n, n)` (the count is passed twice, as the Compose resources page says). That snippet was not compiled here: the offline cache could not resolve the Compose libraries for this lab.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="LocaleLab.swift (SwiftUI; typechecked in Swift 5 and 6 modes, not run)"
+struct LocaleLab: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hello")                         // a literal: looked up as a LocalizedStringKey
+            Text(verbatim: "Hello")               // never looked up
+            Label("Next", systemImage: "chevron.right")
+                .flipsForRightToLeftLayoutDirection(true)
+        }
+        .padding(.leading, 16)                    // leading, not left
+    }
+}
+```
+
+```text title="Output (macOS Foundation script, swiftc chars.swift)"
+ar: right-to-left   fa: right-to-left   he: right-to-left   en: left-to-right   fr: left-to-right
+ar -> 1,234,567.5    ar_EG -> ١٬٢٣٤٬٥٦٧٫٥    ar_SA -> ١٬٢٣٤٬٥٦٧٫٥
+ar_AE -> 1,234,567.5  fa -> ۱٬۲۳۴٬۵۶۷٫۵      ar@numbers=latn -> 1,234,567.5
+```
+
+SwiftUI reads language, direction and appearance from the environment. Apple's pages for the language setting and string catalogs were not opened for this lesson, so how iOS picks a language, and per-app language in iOS Settings, are stated from the earlier A18 lesson only <Verify note="Apple's language-selection pages were not opened for C17" />.
+
+</TabItem>
+</Tabs>
+
+## Flutter-dev gotchas
+
+<Callout type="gotcha" title="Your fallback language is the unqualified folder">
+Flutter falls back to the first entry of `supportedLocales`. Android falls back to `res/values/`. If `values/` holds English and your users are Arabic, a missing Arabic string shows English, not the first language you listed. Keep `values/` complete: the documentation says the app crashes when no default resource exists.
+</Callout>
+
+<Callout type="gotcha" title="Arabic in values/ and in values-ar/ at once">
+Because the lookup is per resource, you can keep Arabic in `values/` and add `values-en/` later, which is the right shape for an Arabic-first app. lnastaqim's native folders hold the same Arabic `app_name` in both (see the snapshot), so it already works either way.
+</Callout>
+
+<Callout type="pitfall" title="supportsRtl is off by default, and the start attributes silently become left">
+The lab proved it: with the switch off, the Arabic locale gave an RTL configuration but an LTR layout, and `start` meant `left`. The lnastaqim manifest does not set the switch (see the snapshot). Flutter draws its own widgets, so most of the UI mirrors anyway through `Directionality`; what the missing switch changes for native pieces (system dialogs, a native splash or a native widget) was not tested <Verify note="effect on lnastaqim's native parts was not tested" />.
+</Callout>
+
+<Callout type="pitfall" title="Do not convert digits by hand">
+lnastaqim converts digits with a hand-written extension, 80 call lines in 35 files, and uses `NumberFormat` nowhere. The lab shows why a locale-aware formatter is safer: the digits depend on the region (`ar` Western, `ar-EG` Arabic-Indic), and a character-replacement function decides for everyone. It also hard-codes choices the user cannot change, such as always showing Arabic-Indic digits.
+</Callout>
+
+<Callout type="tip" title="Test a language without changing the phone">
+`adb shell cmd locale set-app-locales <package> --locales ar-EG` changed the app locale in the lab and `cmd locale get-app-locales <package>` printed it back; calling the first with no `--locales` cleared it. That shell command worked on API 37 but no page opened for this lesson documents it <Verify note="cmd locale is not on a page opened for this lesson" />. For a quick look inside Android Studio, a Compose preview takes `@Preview(locale = "ar")`, which the localization page names.
+</Callout>
+
+<Callout type="verify" title="What was not run">
+No font file was shipped, so Section 8 is documentation. `android:localeConfig` was in the manifest, but the system Settings screen that reads it was not opened (the emulator ran headless). `generateLocaleConfig` (the build can write the file from your resource folders) was not tried. `BidiFormatter.unicodeWrap` (for an embedded phone number or English name inside an Arabic sentence) was only read about. AndroidX's `AppCompatDelegate` path and Compose's `stringResource` were not compiled.
+</Callout>
+
+What does lnastaqim do?
+
+<RepoSnapshot keys={['locale_resources_usage', 'localization_setup']} />
+
+## Run it yourself
+
+**Android** (a scratch project outside the lnastaqim repo):
+1. Create `res/values/strings.xml`, `res/values-ar/strings.xml`, `res/values-ar-rEG/strings.xml` with only `greeting`, and a plural with the six Arabic items.
+2. Log `resources.getQuantityString(R.plurals.books, n, n)` for n in 0, 1, 2, 3, 11, 100, 103, 111.
+3. On an emulator, set the app language: `adb shell cmd locale set-app-locales <package> --locales ar-EG`, start the app, read the log, then clear it with `adb shell cmd locale set-app-locales <package>`.
+4. Add `android:supportsRtl="true"`, put a view with `layout_gravity="start"` and one with `left` in a `FrameLayout`, and compare their x positions in Arabic with the switch on and off.
+5. Add `res/values-night/colors.xml`, run `adb shell cmd uimode night yes`, then `adb shell cmd uimode night no` to restore.
+6. Check the build output with `aapt2 dump resources app-debug.apk` and find your region folders.
+
+**Flutter**: in a scratch project with `flutter_localizations`, run the widget test above with `flutter test`.
+
+**iOS**: type-check `LocaleLab.swift` with `swiftc -typecheck -parse-as-library -swift-version 6` against the iPhone simulator SDK.
+
+## Tasks
+
+<Task id="warmup-1" tier="warmup" title="Which folder wins?">
+An APK has `values/`, `values-ar/`, `values-ar-rEG/` and `values-ldrtl/`. The string `greeting` is in `values/`, `values-ar/` and `values-ar-rEG/`. The string `dir_name` is in `values/`, `values-ar/` and `values-ldrtl/`. The user's locale is `ar-EG`. Name the folder that supplies each string, and then the folder for each string if the user's locale is `ar-AE`.
+
+<Criteria>
+- Four answers (two strings, two locales).
+- One sentence on why the two strings of the same locale can come from different folders.
+</Criteria>
+<Hint>The lookup runs once per resource, and a language folder beats `-ldrtl`.</Hint>
+<Solution>
+For `ar-EG`: `greeting` comes from `values-ar-rEG` and `dir_name` from `values-ar`. For `ar-AE`: both come from `values-ar`, because no folder matches the region AE. The lab produced exactly these results (`ar-EG` took the greeting from `values-ar-rEG` and `dir_name` from `values-ar`; `ar-AE` took both from `values-ar`). They differ because the system resolves each resource separately and the region folder only defines `greeting`.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="Port one ARB message">
+Port this ARB message to Android: `"readLine": "{count, plural, =0{no pages} =1{one page} other{{count} pages}}"` and a second message with two named placeholders `{name}` and `{n}`. Write `values/strings.xml` and `values-ar/strings.xml` (all six plural items in Arabic, and the second message with its arguments reordered for Arabic) and the Kotlin line that reads each.
+
+<Criteria>
+- A `<plurals>` block in both files, with all six Arabic categories.
+- Positional arguments `%1$s` and `%2$d` and an Arabic version with the order changed.
+- `getQuantityString` with the count passed twice.
+- One sentence on why the English `zero` item would be ignored.
+</Criteria>
+<Hint>ARB names its placeholders; Android numbers them from 1, and the count of a plural appears both as the third argument and inside the text.</Hint>
+<Solution>
+`<plurals name="read_line">` with `one` and `other` in `values/` (an English `zero` item is ignored, as the string-resource page says and the lab printed `0 books`), and six items in `values-ar/`. `<string name="progress">%1$s: %2$d</string>` and an Arabic `%2$d :%1$s` or any order the translator needs. In Kotlin: `resources.getQuantityString(R.plurals.read_line, n, n)` and `getString(R.string.progress, name, n)`. Check yourself against the lab's printed table for 0, 1, 2, 3, 11 and 100.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="A native localization plan for lnastaqim">
+Using the snapshot above (read-only), write a one-page plan for localizing a native Android version of lnastaqim: which strings move to `res/values-ar/` and which stay Arabic in `values/`, whether to set `android:supportsRtl`, whether to publish `locale_config.xml` and which languages, how digits and plurals would be produced without the `toArabic` extension, and which fonts become `res/font` files or stay downloadable (the Mushaf registers its per-page fonts at run time). Say what you could not decide from the repo.
+
+<Criteria>
+- A decision and a reason for each of the five items.
+- One place where the repo cannot answer (for example whether non-Arabic users exist).
+- The `Locale('ar')` fixed in `MaterialApp`, and what that means for a per-app language screen.
+</Criteria>
+<Hint>The repo fixes the locale in Dart and has 52 Arabic getters; count what a native app would need that Flutter never had to declare.</Hint>
+<Solution>
+A good plan keeps Arabic as the default (`values/`) because every user is served Arabic today, and adds `values-en/` only when English is offered. It sets `supportsRtl="true"` from day one (it costs nothing, and without it `start` becomes `left`). It publishes a `locale_config.xml` only for languages that have complete resources. Digits come from `NumberFormat` with an explicit locale or the `-u-nu-` extension, so the user's region decides, with a setting if the product wants to force one style. Plurals use all six Arabic categories. Bundled fonts become `res/font` entries with a font-family XML; the per-page Mushaf fonts stay as run-time files, the equivalent of the `runtime-fonts` concept. The repo cannot say whether the product wants English users, so that is an open product decision, not a technical one.
+</Solution>
+</Task>
+
+## Quiz
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="The lab's app locale was ar-EG. Which folder supplied the string that only values-ar-rEG defines?"
+	options={['values-ar-rEG', 'values-ar', 'values/', 'values-ldrtl']}
+	answer={0}
+	explain="The region folder wins for the strings it defines. The string dir_name, which that folder does not define, came from values-ar in the same run."
+/>
+<Question
+	id="q2"
+	prompt="What does Android do when no folder matches the device locale?"
+	options={['Uses the first language in the manifest', 'Uses the unqualified res/values/ folder; without it the app crashes', 'Shows the resource id', 'Asks the user to pick a language']}
+	answer={1}
+	explain="The providing-resources page says default resources are required and that the app crashes if none exist."
+/>
+<Question
+	id="q3"
+	prompt="Which Arabic plural category did the lab print for the counts 11 and 103?"
+	options={['many for 11 and few for 103', 'few for both', 'other for both', 'many for both']}
+	answer={0}
+	explain="The category depends on the last two digits: 11 is many, 103 is few again, 100 to 102 are other."
+/>
+<Question
+	id="q4"
+	prompt={'With android:supportsRtl set to false and the app locale ar, where did a view with layout_gravity="start" sit?'}
+	options={['At the right edge', 'At the left edge, like left', 'It crashed', 'Centered']}
+	answer={1}
+	explain="The configuration was still RTL but the root view stayed LTR, so start resolved to the left (x = 16 to 112 dp in the lab)."
+/>
+<Question
+	id="q5"
+	prompt="What does setApplicationLocales do to the running Activity?"
+	options={['Nothing until the next launch', 'Recreates it unless the app handles locale changes itself', 'Kills the process', 'Changes the system language']}
+	answer={1}
+	explain="The LocaleManager reference calls it a configuration change; the lab logged a second onCreate with the same pid."
+/>
+<Question
+	id="q6"
+	prompt="Which statement about digits does the lab support?"
+	options={['Every Arabic locale prints Arabic-Indic digits', 'ar printed Western digits and ar-EG printed Arabic-Indic digits', 'Digits never depend on the locale', 'Only Flutter can print Arabic-Indic digits']}
+	answer={1}
+	explain="NumberFormat gave 1,234,567.5 for ar and ar-AE, and ١٬٢٣٤٬٥٦٧٫٥ for ar-EG and ar-SA."
+/>
+<Question
+	id="q7"
+	prompt="If a French phone runs a Flutter app with supportedLocales [ar, en], which locale does Flutter pick?"
+	options={['en', 'fr', 'ar, the first supported locale', 'It throws']}
+	answer={2}
+	explain="The widget test printed device fr -> ar. Android would use the unqualified values/ folder instead."
+/>
+</Quiz>
+
+## Further reading
+
+- [Provide resources: qualifiers and how Android finds the best match (Android)](https://developer.android.com/guide/topics/resources/providing-resources)
+- [String resources and plurals (Android)](https://developer.android.com/guide/topics/resources/string-resource)
+- [Per-app language preferences (Android)](https://developer.android.com/guide/topics/resources/app-languages)
+- [LocaleManager reference (Android)](https://developer.android.com/reference/android/app/LocaleManager)
+- [Support different languages and cultures, including layout mirroring (Android)](https://developer.android.com/training/basics/supporting-devices/languages)
+- [The application element, supportsRtl (Android)](https://developer.android.com/guide/topics/manifest/application-element)
+- [Fonts in XML (Android)](https://developer.android.com/develop/ui/views/text-and-emoji/fonts-in-xml)
+- [Downloadable fonts (Android)](https://developer.android.com/develop/ui/views/text-and-emoji/downloadable-fonts)
+- [Dark theme (Android)](https://developer.android.com/develop/ui/views/theming/darktheme)
+- [NumberFormat (Android reference)](https://developer.android.com/reference/java/text/NumberFormat)
+- [Internationalizing Flutter apps (Flutter)](https://docs.flutter.dev/ui/internationalization)
+- [Use a custom font (Flutter)](https://docs.flutter.dev/cookbook/design/fonts)
+
+## Feeds into
+
+<FeedsInto>
+In **M1** the Android shell starts with `values/` as the default, `supportsRtl` on and every string in a resource file. In **M11** the release checklist adds plurals in all six Arabic categories, digits through a locale-aware formatter, and a look at the app in Arabic and in night mode.
+</FeedsInto>

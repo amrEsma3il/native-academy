@@ -1,0 +1,666 @@
+---
+title: "التأثيرات الجانبية"
+description: "لماذا يجب ألا يقوم الـ composable بأي عمل داخل جسمه، وما الأدوات التي يقدّمها Compose بدل ذلك (LaunchedEffect وDisposableEffect وSideEffect وrememberCoroutineScope وrememberUpdatedState وproduceState وsnapshotFlow)، مع سجلّات من تجربة حقيقية على محاكٍ بجانب توأم Flutter (initState وdidUpdateWidget وdispose) شُغّل في widget tests وتوأم SwiftUI."
+kind: lesson
+goal: "تحدّد لأي عمل (بدء، إعادة بدء، تنظيف، نشر، تفاعل مع حدث) أي واجهة effect في Compose تناسبه، وتختار مفاتيحها (keys)، وتعرف متى يُلغى، وتتجنب الأخطاء الكلاسيكية (عمل في الجسم، onDispose مفقود، key خاطئ)، وتنقل عادات lnastaqim في initState وdispose وaddPostFrameCallback وBlocListener إلى مقابلاتها."
+level: intermediate
+timeMinutes: 30
+prerequisites: [android/compose-lists-pagers]
+status: stable
+appliesTo:
+  flutter: "3.29+ (the Dart twins were analyzed and run in widget tests with Flutter 3.44.9 in a scratch project; the repo was only read)"
+  android: "Gradle 8.14.6, Android Gradle plugin 8.13.2, Kotlin plugin 2.3.20 with the Compose compiler plugin of the same version, JDK 21, compileSdk 36, Compose BOM 2025.12.01 (Compose UI and runtime 1.10.0, Material 3 1.4.0); the lab APK ran on an Android 17 (API 37) emulator only"
+  ios: "Swift 6.2.4: one SwiftUI file type-checked against the iPhone simulator SDK in Swift 5 and 6 modes; not run"
+verified_on: 2026-11-18
+concepts: [effect-on-enter, cleanup-on-leave, one-shot-effects, updated-state-capture, event-coroutine-scope, produce-state, post-composition-effect]
+feedsInto: [M1]
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+import Callout from '../../../../components/Callout.astro';
+import ConceptTable from '../../../../components/ConceptTable.astro';
+import RepoSnapshot from '../../../../components/RepoSnapshot.astro';
+import Mermaid from '../../../../components/Mermaid.astro';
+import Task from '../../../../components/Task.astro';
+import Criteria from '../../../../components/Criteria.astro';
+import Hint from '../../../../components/Hint.astro';
+import Solution from '../../../../components/Solution.astro';
+import Quiz from '../../../../components/Quiz.astro';
+import Question from '../../../../components/Question.astro';
+import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+
+## في جملة واحدة
+
+الـ composable دالة قد يشغّلها Compose مرات كثيرة وفي أي لحظة، وقد يرميها، ولذلك فكل ما يجب أن يحدث مرة واحدة أو بعد جاهزية الشاشة أو مع تنظيف لاحق يمرّ عبر مجموعة صغيرة من الأبواب اسمها effects؛ أما في Flutter فالعمل نفسه موزّع على `initState` و`didUpdateWidget` و`dispose`، وهي موجودة لأن كائن الـ `State` له حياة، والدالة ليس لها حياة.
+
+## لماذا وُجد، وتاريخ مختصر
+
+رأيت في C9 أن الـ composable يُخرج الواجهة ولا يعيدها، ورأيت في C10 أن Compose هو من يقرر متى يشغّله من جديد. اجمع الحقيقتين تخرج قاعدة: جسم الـ composable يجب ألا يفعل شيئًا يراه العالم الخارجي. فلو بدأ طلبًا أو سجّل listener أو كتب في قاعدة بيانات، سيكرر ذلك في كل إعادة تركيب، ولا أحد يستطيع أن يخبرك كم مرة ستكون. وتقول وثائق Android ذلك صراحة: يجب أن تكون الـ composables خالية من التأثيرات الجانبية، وحين تحتاج واحدًا فاستعمل واجهة effect ليعمل بطريقة يمكن توقعها.
+
+حلّ Flutter القلق نفسه بشكل مختلف. الـ `StatefulWidget` له كائن `State` فيه لحظات مسمّاة: `initState` (تُستدعى مرة واحدة حين يدخل الكائن الشجرة)، و`didUpdateWidget` (تُستدعى حين يمرّر الأب إعدادًا جديدًا)، و`dispose` (تُستدعى حين يغادر الكائن الشجرة نهائيًا). أما `build` فيُطلب منه ما يُطلب من جسم الـ composable: قد يعمل كثيرًا ويجب أن يبقى نظيفًا. في Compose لا يوجد كائن له حياة، فالحياة تُربط بموضع الاستدعاء: يبدأ الـ effect حين يدخل استدعاؤه الـ Composition، وقد يعيد البدء حين تتغيّر مفاتيحه، وينتهي حين يغادر الاستدعاء. لذلك يتحوّل سؤال Flutter "أين أضع هذا في دورة الحياة؟" إلى سؤال Compose "أي effect وبأي مفاتيح؟".
+
+صدر Compose 1.0 في يوليو 2021 بهذا النموذج (انظر C9). هذا الدرس عن اختيار الأبواب الصحيحة، وكل ادعاء عمّا يعمل ومتى مصدره سجلّات تجربة حقيقية لا الرسم.
+
+## خطوة بخطوة
+
+المصطلحات أولًا (يشرح النص العربي كلًّا منها عند أول استعمال):
+- **التأثير الجانبي (side effect)**: أي تغيير يخرج من الدالة: بدء عمل، تسجيل listener، الكتابة في شيء لا يراقبه Compose.
+- **الـ effect**: دالة composable لا تُخرج واجهة، وتشغّل كتلتها حين يكتمل التركيب (تعريف الوثائق).
+- **المفتاح (key)**: قيمة تمررها للـ effect؛ حين تتغيّر يُلغى الـ effect الجاري ويبدأ واحد جديد.
+- **نطاق الـ coroutines (coroutine scope)**: مالك الـ coroutines؛ حين يُلغى النطاق يُلغى كل ما أُطلق فيه.
+- **الـ Composition**: شجرة استدعاءات الـ composables التي يحتفظ بها Compose في الذاكرة (C9).
+
+في التجربة (مشروع scratch مبني مثل مشروع C9، ولا علاقة له بمستودعك) تجربة لكل خطوة، وكل effect يسجّل تحت وسم واحد.
+
+### 1. لماذا ليس في الجسم: سجلّ حقيقي
+
+يفعل `BodyLab` الشيء المغري: يطلق coroutine مباشرة من الجسم، بجانب `SideEffect` وسطر سجلّ.
+
+```kotlin title="Lab (built and run on an Android 17 emulator): work in the body, on purpose"
+@Composable fun BodyLab() {
+    var n by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    Log.i(T, "BodyLab body n=$n")
+    scope.launch { Log.i(T, "launched from the body, n=$n") }   // wrong place on purpose
+    SideEffect { Log.i(T, "SideEffect n=$n") }
+    Button(onClick = { n++ }) { Text("BUMP") }
+    Text("n=$n")
+}
+```
+
+```text title="Log after start and three taps (timestamps removed)"
+BodyLab body n=0
+SideEffect n=0
+launched from the body, n=0
+TAP_BUMP1
+BodyLab body n=1
+SideEffect n=1
+launched from the body, n=1
+TAP_BUMP2
+BodyLab body n=2
+SideEffect n=2
+launched from the body, n=2
+TAP_BUMP3
+BodyLab body n=3
+SideEffect n=3
+launched from the body, n=3
+```
+
+أربع عمليات تركيب، أربعة إطلاقات. لم يشتكِ Compose: لا خطأ ولا تحذير في السجلّ. وهنا الخطر الحقيقي: الكود يعمل، ثم تبدأ بعدّ طلبات الشبكة. العمل الحقيقي في الجسم سيُنفَّذ مرة لكل إعادة تركيب، وقد رأيت في C10 أنك لا تستطيع توقع عددها من قراءة الكود. التوأم في Flutter هو الخطأ نفسه داخل `build`: طلب يبدأ في `build` يُنفَّذ عند كل إعادة بناء. (سطر `SideEffect` جاء بعد سطر الجسم مباشرة، مرة لكل تركيب؛ أما الـ coroutine المُطلقة فسجّلت بعد لحظة لأنها تُجدوَل ولا تُنفَّذ في مكانها. وتعود الخطوة 6 إلى `SideEffect`.)
+
+### 2. `LaunchedEffect` ومفاتيحه
+
+الدالة `LaunchedEffect(key) { ... }` هي الباب لـ "ابدأ عملًا حين يدخل هذا الاستدعاء الـ Composition". تصف الوثائق ثلاث قواعد: الكتلة تعمل كـ coroutine، وتُلغى إن غادر الاستدعاء الـ Composition، وإن تغيّرت المفاتيح تُلغى الـ coroutine القديمة وتبدأ جديدة. في التجربة يحتوي `KeyChild` على effect بمفتاح `id` وآخر بمفتاح `Unit` (ثابت لا يتغيّر):
+
+```kotlin title="Lab: two effects in one composable"
+@Composable fun KeyChild(id: Int) {
+    Text("child id=$id")
+    LaunchedEffect(id) {
+        Log.i(T, "effect(id) start id=$id")
+        try { delay(600_000) } finally { Log.i(T, "effect(id) end id=$id") }
+    }
+    // wrong key: Unit never restarts, so it keeps the id of the composition it started in
+    LaunchedEffect(Unit) {
+        Log.i(T, "effect(Unit) start, captured id=$id")
+        try { delay(600_000) } finally { Log.i(T, "effect(Unit) end, captured id=$id") }
+    }
+}
+```
+
+في الشاشة زر `NEXT` يزيد `id`، وزر `TOGGLE` يزيل الـ child ثم يعيده. هذا سجلّ حقيقي لضغطتين على NEXT ثم إخفاء ثم إظهار (دون الأوقات):
+
+```text title="Log from the emulator"
+effect(id) start id=1
+effect(Unit) start, captured id=1
+TAP_NEXT1
+effect(id) end id=1
+effect(id) start id=2
+TAP_NEXT2
+effect(id) end id=2
+effect(id) start id=3
+TAP_HIDE
+effect(Unit) end, captured id=1
+effect(id) end id=3
+TAP_SHOW
+effect(id) start id=3
+effect(Unit) start, captured id=3
+```
+
+اقرأه مرتين. انتهى الـ effect الخاص بـ `id` وبدأ من جديد عند كل تغيير، فطابق دائمًا ما على الشاشة. أما الـ effect ذو `Unit` فلم يُعد البدء ما دام الـ child موجودًا: وحين انتهى في آخر القصة كان ما زال يحمل `id=1` مع أن الشاشة عرضت 3. هذا ليس خطأ في Compose؛ هذا ما يعد به المفتاح الثابت ("هذا الـ effect يعيش بعمر موضع الاستدعاء"). والخطأ في كودك أنت إذا كان المفروض أن يتبع `id`. قاعدة الوثائق العملية: كل قيمة تستعملها الكتلة، متغيّرة كانت أو ثابتة، يجب أن تكون مفتاحًا، إلا إذا لففتها عمدًا ليرى الـ effect آخر قيمة (الخطوة 4).
+
+حقيقتان أخريان من التشغيل نفسه. الأولى: حين غادر الـ child الـ Composition انتهى الـ effect كلاهما: الإلغاء تلقائي، وتنفّذت كتلة `finally`. الثانية: إعادة إنشاء الـ Activity من C8 تُعدّ "مغادرة" أيضًا: بعد `cmd uimode night yes` يظهر السجلّ:
+
+```text title="Log: dark mode switched on while the effects run"
+TAP_NIGHT_YES
+Activity onDestroy changing=true
+Activity onCreate saved=true
+effect(Unit) end, captured id=1
+effect(id) end id=1
+effect(id) start id=1
+effect(Unit) start, captured id=1
+```
+
+انتبه للترتيب: سُجّل `onCreate` الخاص بالـ Activity الجديدة قبل أسطر `end` للـ effects القديمة (فالـ Composition القديمة تُتلف بعد لحظة). لا تكتب كودًا يعتمد على هذا الترتيب.
+
+يجعل توأم Flutter المقارنة ملموسة. `initState` هي بداية `LaunchedEffect(Unit)`، و`dispose` نهايته، وإعادة البدء عند تغيّر المفتاح شيء تكتبه أنت بنفسك في `didUpdateWidget`: قارن `old.id` مع `widget.id`. هذا سجلّ widget test بلغة Dart (Flutter 3.44.9):
+
+```text title="Dart twin, widget test: pumpWidget with id 1, 2, 3, then a different widget"
+effect(id) start id=1
+effect(Unit) start, captured id=1
+effect(id) end id=1
+effect(id) start id=2
+effect(id) end id=2
+effect(id) start id=3
+effect(id) end id=3
+effect(Unit) end, captured id=1
+```
+
+الشكل نفسه، والقيمة القديمة نفسها في جزء "ابدأ مرة واحدة". الفرق في من يكتب المقارنة: في Flutter أنت، وفي Compose المفتاح.
+
+### 3. `DisposableEffect` والتسريب الذي يثبت لماذا وُجد `onDispose`
+
+بعض الـ effects ليست coroutines بل تسجيلات: أضف listener، ثم أزله لاحقًا. الدالة `DisposableEffect(key) { ...; onDispose { ... } }` هي الباب لذلك، وتقول الوثائق إن `onDispose` يجب أن تكون آخر عبارة في الكتلة (وإن بيئة التطوير تُظهر خطأ وقت البناء إن غابت؛ لم أجرّب ذلك). تسجّل التجربة `LifecycleEventObserver` حقيقيًا على دورة حياة الـ Activity، مرة مع `onDispose` سليمة ومرة بدونها:
+
+```kotlin title="Lab: a real lifecycle observer, with and without removal"
+DisposableEffect(activity) {
+    val me = ++serial
+    val observer = LifecycleEventObserver { _, e -> Log.i(T, "observer#$me got $e") }
+    registry.addObserver(observer)
+    Log.i(T, "observer#$me added, registry observers=${registry.observerCount}")
+    onDispose {
+        val before = registry.observerCount
+        if (!leak) registry.removeObserver(observer)   // the leak run skips this line
+        Log.i(T, "onDispose #$me leak=$leak, registry observers before=$before after=${registry.observerCount}")
+    }
+}
+```
+
+الـ `registry` هو `LifecycleRegistry` الخاص بالـ Activity، و`observerCount` عدّاده العام للـ observers. أربع ضغطات (إخفاء وإظهار وإخفاء وإظهار) ثم زر Home، أولًا مع الإزالة:
+
+```text title="Log, removal in onDispose (timestamps and the three start events removed)"
+observer#1 added, registry observers=7
+TAP_HIDE1
+onDispose #1 leak=false, registry observers before=8 after=7
+TAP_SHOW1
+observer#2 added, registry observers=8
+TAP_HIDE2
+onDispose #2 leak=false, registry observers before=8 after=7
+TAP_SHOW2
+observer#3 added, registry observers=8
+TAP_HOME
+observer#3 got ON_PAUSE
+observer#3 got ON_STOP
+```
+
+ثم التشغيل نفسه مع تخطّي الإزالة (السجلّ الحقيقي):
+
+```text title="Log, removal skipped (leak=true)"
+observer#1 added, registry observers=7
+TAP_HIDE1
+onDispose #1 leak=true, registry observers before=8 after=8
+TAP_SHOW1
+observer#2 added, registry observers=9
+TAP_HIDE2
+onDispose #2 leak=true, registry observers before=9 after=9
+TAP_SHOW2
+observer#3 added, registry observers=10
+TAP_HOME
+observer#3 got ON_PAUSE
+observer#2 got ON_PAUSE
+observer#1 got ON_PAUSE
+observer#3 got ON_STOP
+observer#2 got ON_STOP
+observer#1 got ON_STOP
+```
+
+هذا هو التسريب مرصودًا: العدّاد يرتفع 7 ثم 9 ثم 10، وحين توقفت الـ Activity استمر المراقبان #1 و#2، وهما يخصّان composables اختفت، في استقبال الحدث وتنفيذ كودهما. ومع الإزالة أُخبر المراقب الحيّ #3 وحده. (الأرقام المطلقة تشمل مراقبين سجّلهم كود آخر على الـ Activity نفسها: كان ستة منهم موجودين قبل مراقبنا. ولم تبحث التجربة لماذا قرأ العدّاد 8 لا 7 عند أول إخفاء، فاقرأ الفروق لا المجاميع.) هذه قصة تسريب دورة الحياة من A10، بالاسم الذي يعطيه Compose للحل.
+
+وإعادة الإنشاء حالة أخرى تعد بها الوثائق: تعمل `onDispose` حين تُعاد الـ Activity، وتحصل الـ Activity الجديدة على registry جديد وobserver جديد.
+
+```text title="Log: dark mode switched on, removal in place"
+observer#1 added, registry observers=7
+TAP_NIGHT_YES
+onDispose #1 leak=false, registry observers before=7 after=6
+Activity onDestroy changing=true
+Activity onCreate saved=true
+observer#2 added, registry observers=7
+```
+
+في Flutter هذا هو `dispose` مع `removeObserver` (لـ `WidgetsBindingObserver`) أو `subscription.cancel()`. ويُظهر widget test بلغة Dart التسريب مع stream من نوع broadcast: مع `cancel()` في `dispose` صارت `hasListener` تساوي `false` بعد مغادرة الـ widget؛ وبدونها بقيت `true` وما زال الـ widget المزال يستقبل الحدث التالي (`listener got 2`). استعملت التجربة دورة حياة حقيقية، واستعمل التوأم Dart الـ stream.
+
+قبل أن تكتب observer بنفسك، اعلم أن المكتبة تقدّم أدوات جاهزة لهذه الحالة بالذات: `LifecycleEventEffect` و`LifecycleStartEffect` و`LifecycleResumeEffect` و`collectAsStateWithLifecycle` مذكورة في مرجع الحزمة `androidx.lifecycle.compose`. قرأت الأسماء هناك لكني لم أُترجمها ولم أشغّلها، فاعدّ سلوكها من الوثائق فقط. <Verify />
+
+### 4. `rememberUpdatedState`: آخر قيمة دون إعادة بدء
+
+افترض أن effect يجب أن يعمل مرة واحدة (شاشة افتتاحية تنتظر 5 ثوانٍ) لكنه يجب أن يستدعي أحدث `onTimeout` مرّره الأب. المفتاح سيعيد المؤقت مع كل lambda جديدة، والمفتاح الثابت سيستدعي أول lambda إلى الأبد. جواب الوثائق هو `rememberUpdatedState`: يعيد `State` يحمل دائمًا آخر قيمة، فيقرؤه الـ effect حين يحتاج.
+
+تقارن التجربة ثلاثة effects بدأت معًا، مع عدّاد `n` يمكن للشاشة زيادته:
+
+```kotlin title="Lab: three ways to wait and then call onTimeout"
+@Composable fun Landing(onTimeout: () -> Unit) {
+    val current by rememberUpdatedState(onTimeout)
+    LaunchedEffect(Unit)      { delay(5000); onTimeout() }   // captures the first lambda
+    LaunchedEffect(Unit)      { delay(5000); current() }     // always the latest
+    LaunchedEffect(onTimeout) { delay(5000); onTimeout() }   // restarts when the lambda changes
+}
+// in the parent
+var n by remember { mutableIntStateOf(0) }
+Landing(onTimeout = { Log.i(T, "onTimeout runs, its n=$n") })
+```
+
+ضغطت BUMP ثلاث مرات خلال الثواني الخمس. ولم يكن السجلّ كما توحي صورة الوثائق:
+
+```text title="Log from the emulator (the count n read 2 at the end, see below)"
+keyed effect start #1
+TAP_BUMPx3
+stale effect (captures onTimeout):
+onTimeout runs, its n=2
+updated effect (rememberUpdatedState):
+onTimeout runs, its n=2
+keyed effect fired #1
+onTimeout runs, its n=2
+```
+
+رأى الثلاثة أحدث `n`، ولم يُعد الـ effect ذو المفتاح البدء (يوجد `#1` فقط). والسبب في Kotlin لا في Compose: `var n by remember { ... }` هو property delegate، فالـ lambda لا تلتقط الرقم بل تلتقط كائن الـ `State` وتقرأ `n` عند تشغيلها. فكل تشغيل للـ lambda يرى القيمة الحيّة، وبما أن الـ lambda التقطت الـ `State` نفسه عدّها Compose الـ lambda نفسها فلم يعد تركيب `Landing` ولم يغيّر مفتاحه. (قرأ `n` القيمة 2 بعد ثلاثة أوامر ضغط؛ ضاعت ضغطة على الأرجح لأن المحاكي كان مشغولًا، ولم أقرأ نص الشاشة لأتأكد.)
+
+فمتى تلزم `rememberUpdatedState` إذن؟ حين تلتقط الـ lambda قيمة عادية، مثل `val copy = n` في الأب، لأن كل إعادة تركيب تصنع حينها lambda مختلفة، وما التقطه الـ effect يصير قديمًا. لم أستطع إعادة بناء التجربة لهذه الحالة (اضطررت إلى حذف cache الـ Gradle الخاص بالتجربة لتحرير مساحة القرص من أجل المحاكي، انظر ملاحظة غير المتحقَّق منه)، فنتيجة Compose لها من الوثائق فقط. <Verify /> أما التوأم في Dart فيُظهر العالمين بدقة، وقد شُغّل:
+
+```text title="Dart twin: a Timer started in initState; the closure reads a variable"
+stale (captured at initState) n=2
+latest (read from widget) n=2
+```
+
+```text title="Dart twin: the same, but the closure holds a copied value (copy = n at build time)"
+stale (captured at initState) copy=0
+latest (read from widget) copy=2
+```
+
+تلتقط closures في Dart المتغيّرات، مثل الـ delegate في Kotlin: الأول يُظهر `n=2` في الاثنتين. ومع قيمة منسوخة تكون الملتقطة في `initState` قديمة (`copy=0`) والتي تقرأ `widget.onTimeout` وقت الاستدعاء حديثة (`copy=2`). هذا الشكل الثاني هو ما وُجدت `rememberUpdatedState` لأجله، و`widget.onTimeout` هي نسخة Flutter المدمجة منها.
+
+### 5. `rememberCoroutineScope`: عمل يبدأ من حدث
+
+الدالة `LaunchedEffect` هي composable، فلا تُستدعى داخل `onClick`. وللعمل الذي يبدأه حدث (زر حفظ، snackbar) تعطي الوثائق `rememberCoroutineScope()`: نطاق مربوط بالموضع في الـ Composition الذي استدعيتها فيه، ويُلغى حين يغادر ذلك الموضع. يبدأ `SaveChild` في التجربة "حفظًا" مدته 3 ثوانٍ من زر:
+
+```kotlin title="Lab: a save that takes 3 seconds"
+val scope = rememberCoroutineScope()
+Button(onClick = {
+    scope.launch {
+        try { Log.i(T, "save started"); delay(3000); status = "saved"; Log.i(T, "save finished") }
+        catch (e: CancellationException) { Log.i(T, "save cancelled: ${e.message}"); throw e }
+    }
+}) { Text("SAVE") }
+```
+
+ضغط SAVE والانتظار:
+
+```text title="Log: save, then wait"
+save started
+save finished
+```
+
+(السطران فصلت بينهما ثلاث ثوانٍ.) وضغط SAVE ثم، بعد لحظة، الزر الذي يزيل الـ composable:
+
+```text title="Log: save, then the composable leaves 0.5 s later"
+TAP_SAVE_then_TOGGLE_at_once
+save started
+save cancelled: rememberCoroutineScope left the composition
+```
+
+أُلغي العمل برسالة من Compose تقول لماذا. لا يوجد في Flutter ما يشبه ذلك: الـ handler من نوع `async` يواصل العمل بعد غياب الـ widget، ولهذا يفحص المستودع `mounted` بعد كل `await` (35 سطرًا، انظر snapshot أدناه). وتذكّر أن تعيد رمي `CancellationException`: تفعل التجربة ذلك (`throw e`) لأن ابتلاعها يكسر عقد الإلغاء في الـ coroutines. لم أجرّب ما يحدث إن ابتلعتها. <Verify />
+
+### 6. `SideEffect`: بعد كل إعادة تركيب ناجحة
+
+الدالة `SideEffect { ... }` تعمل بعد كل إعادة تركيب ناجحة، ولا شيء غير ذلك: لا coroutine ولا تنظيف. استعمال الوثائق لها هو نشر حالة Compose إلى كائن لا يديره Compose (مكتبة analytics تريد أن تعرف نوع المستخدم). وسبب وجودها ضمان: قد يُهجَر التركيب في منتصفه، فالعمل المباشر في الجسم قد يحدث لجولة لم تتم قط، بينما ينتظر `SideEffect` النجاح. في سجلّ الخطوة 1 جاء سطر `SideEffect` بعد سطر الجسم مباشرة، مرة لكل تركيب. لم أشغّل تركيبًا مهجورًا، فهذا الضمان من الوثائق. <Verify />
+
+أقرب قريب في Flutter هو `WidgetsBinding.instance.addPostFrameCallback` الذي يشغّل callback مرة واحدة بعد الإطار الحالي. ويُظهر التوأم في Dart الترتيب والفرق:
+
+```text title="Dart twin: build and a post-frame callback registered in build"
+build n=0
+postFrame n=0
+build n=1
+postFrame n=1
+```
+
+التطابق تقريبي: الـ post-frame callback لمرة واحدة (تسجّله من جديد في كل build لتحصل على "كل مرة")، أما `SideEffect` فيعمل بعد كل إعادة تركيب من تلقاء نفسه. اذكر ذلك حين تنقل الكود.
+
+### 7. `produceState` و`snapshotFlow`: عبور الحدّ في الاتجاهين
+
+جسران. الدالة `produceState(initial, keys) { value = ... }` تحوّل شيئًا خارج Compose (flow أو callback أو استدعاء suspend) إلى `State` تقرؤه الـ composables؛ وتبدأ الـ coroutine المنتجة حين تدخل الـ Composition وتُلغى حين تغادرها. أما `snapshotFlow { ... }` فتذهب في الاتجاه المعاكس: تحوّل قراءات حالة Compose إلى `Flow` بارد يُصدر حين تتغير القيمة ويرشّح التكرار، مثل `distinctUntilChanged`. استعملها C10 مع `derivedStateOf`؛ وهي هنا effect. التجربة:
+
+```kotlin title="Lab: a ticking producer and a flow of n / 10"
+LaunchedEffect(Unit) { snapshotFlow { n / 10 }.collect { Log.i(T, "snapshotFlow bucket=$it (n=$n)") } }
+if (show) {
+    val ticks by produceState(0) {
+        try { while (true) { delay(500); value += 1 } } finally { Log.i(T, "producer ended at value=$value") }
+    }
+    Text("ticks=$ticks")
+}
+```
+
+الزر `BUMP5` يضيف 5 إلى `n`؛ و`TOGGLE` يزيل فرع `if (show)`. ثلاث ضغطات BUMP5 ثم TOGGLE:
+
+```text title="Log (the reader's own ticks=... lines, one every 0.5 s, left out)"
+snapshotFlow bucket=0 (n=0)
+TAP_BUMP5
+TAP_BUMP5
+snapshotFlow bucket=1 (n=10)
+TAP_BUMP5
+TAP_TOGGLE_hide
+producer ended at value=16
+```
+
+يظهر هنا ثلاثة أشياء. دقّ المنتج كل نصف ثانية دون أي كود في الواجهة يبدؤه. وأصدر `snapshotFlow` مرتين فقط لثلاث ضغطات: عند البداية (`bucket=0`) وحين تغيّر `n / 10` فعلًا (وصل n إلى 10)؛ أما الضغطات التي أبقت الـ bucket كما هو (5 و15) فلم تُصدر شيئًا. وانتهى المنتج، مع كتلة `finally`، لحظة غادر الفرع الـ Composition. وتضيف الوثائق أن `produceState` تدمج القيم (تعيين القيمة نفسها لا يُحدث إعادة تركيب)، وأنك تستعمل `awaitDispose` مع المصادر غير الـ suspend لإزالة الاشتراك؛ لم أجرّب أيًّا منهما. <Verify />
+
+القراءة المقابلة في Flutter: `produceState` هي `StreamBuilder` أو `FutureBuilder` على شكل دالة؛ أما `snapshotFlow` فلا توأم لها في Flutter، إذ لا يوجد فيه تتبّع للحالة القابلة للمراقبة لتجسير منه (C10).
+
+### 8. الأحداث لمرة واحدة، و`BlocListener`، ولماذا في المستودع `effectRevision`
+
+معظم الشاشات تحتاج "افعل هذا مرة لأن شيئًا حدث": إظهار toast أو تنقّل. في Flutter هذا هو `BlocListener` (مع `listenWhen`)، وتمثّله lnastaqim بعدّاد `effectRevision` في الحالة: شاشة الراديو لا تستمع إلا حين يتغيّر العدّاد. وفي Compose الشكل الشائع هو `LaunchedEffect` يجمع flow من الأحداث (`Channel` أو `SharedFlow`) من الـ `ViewModel`، وهذا موضوع الدرس C18. المهم هنا هو التقابل والفخ: إن خزّنت الحدث كقيمة في الحالة وعرضته من `LaunchedEffect(state.message)` فإن إعادة الإنشاء تعيد القيمة نفسها ويُعرض الحدث مرة ثانية، وهي المشكلة التي يحلها عدّاد `effectRevision` في Flutter. لم أشغّل هذه الحالة؛ فهي من الوثائق وقراءة المستودع. <Verify />
+
+### 9. نقل عادات lnastaqim
+
+- يصير `initState` هو `LaunchedEffect(...)` للعمل، أو `remember { ... }` عاديًا لبناء كائن مرة واحدة.
+- يصير `didUpdateWidget` الذي يقارن القديم بالجديد قائمة مفاتيح الـ effect.
+- يصير `dispose` مع `subscription.cancel()` أو `removeObserver` هو `DisposableEffect` مع `onDispose`؛ وفي المستودع `removeObserver` واحدة مقابل كل `addObserver` (5 و5)، وهذا الازدواج هو العادة التي يجب أن تبقى.
+- يصير `addPostFrameCallback` هو `SideEffect` (كل إعادة تركيب) أو `LaunchedEffect` ينتظر ما يحتاجه.
+- يصير `BlocListener` مع `listenWhen` هو `LaunchedEffect` يجمع الأحداث، أو effect بمفتاح، مع الحذر الخاص بالأحداث لمرة واحدة في الخطوة 8.
+- يصير handler من نوع `async` يفحص `mounted` هو `rememberCoroutineScope().launch { }` الذي يُلغى عنك.
+- يصير `Timer.periodic` هو `LaunchedEffect` بحلقة `while (true) { delay(...) }` تنتهي مع الـ composable.
+
+## شاهده
+
+<Mermaid
+	caption="حياة استدعاء effect واحد كما أظهرتها سجلّات الخطوات 2 و3 و5. يدخل الاستدعاء الـ Composition ويعمل؛ والمفتاح المتغيّر يلغيه ويبدأ تشغيلًا جديدًا؛ والمغادرة (إزالة الـ child أو إعادة إنشاء الـ Activity) تلغيه، ومع DisposableEffect تعمل onDispose."
+	chart={`flowchart LR
+    ENTER[Call enters the Composition] --> RUN[Block runs]
+    RUN --> KEY{Key changed?}
+    KEY -->|yes| CANCEL1[Old run cancelled or disposed]
+    CANCEL1 --> RUN
+    KEY -->|no| WAIT[Runs on, or finishes]
+    WAIT --> LEAVE[Call leaves the Composition]
+    RUN --> LEAVE
+    LEAVE --> CANCEL2[Cancelled, finally and onDispose run]`}
+/>
+
+<Mermaid
+	caption="أي باب لأي عمل. ابدأ بما يجب أن يحدث لا باسم الواجهة."
+	chart={`flowchart TB
+    Q[What must happen?] --> A[Start suspend work when this UI appears]
+    Q --> B[Add a listener and remove it later]
+    Q --> C[Start work from a button]
+    Q --> D[Tell non-Compose code after a recomposition]
+    Q --> E[Turn outside data into State]
+    Q --> F[Turn Compose State into a Flow]
+    A --> A1[LaunchedEffect with keys]
+    B --> B1[DisposableEffect with onDispose]
+    C --> C1[rememberCoroutineScope]
+    D --> D1[SideEffect]
+    E --> E1[produceState]
+    F --> F1[snapshotFlow]`}
+/>
+
+## Flutter مقابل Android مقابل iOS
+
+<ConceptTable ids={['effect-on-enter', 'cleanup-on-leave', 'updated-state-capture', 'event-coroutine-scope', 'produce-state', 'post-composition-effect', 'one-shot-effects']} />
+
+<Tabs syncKey="platform">
+<TabItem label="Flutter">
+
+```dart title="Scratch Flutter project (flutter analyze: no issues; run in widget tests): the lab's key, cleanup and timer cases"
+class _KeyChildState extends State<KeyChild> {
+  late final int capturedAtStart;
+  @override
+  void initState() {
+    super.initState();
+    capturedAtStart = widget.id;             // like LaunchedEffect(Unit): copied once
+    log.add('effect(id) start id=${widget.id}');
+  }
+
+  @override
+  void didUpdateWidget(KeyChild old) {       // like the key list of LaunchedEffect(id)
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) {
+      log.add('effect(id) end id=${old.id}');
+      log.add('effect(id) start id=${widget.id}');
+    }
+  }
+
+  @override
+  void dispose() {                           // like finally / onDispose
+    log.add('effect(id) end id=${widget.id}');
+    super.dispose();
+  }
+}
+// cleanup: sub = stream.listen(...);  in dispose: sub?.cancel();
+// latest callback: read widget.onTimeout when the timer fires, do not copy it in initState
+```
+
+كائن الـ `State` هو مكان الحياة، فتكتب أنت قاعدة إعادة البدء (`didUpdateWidget`) والتنظيف (`dispose`) بنفسك. وبعد كل `await` افحص `mounted`؛ لا شيء يُلغي عملك غير المتزامن عنك.
+
+</TabItem>
+<TabItem label="Android">
+
+```kotlin title="The lab (built and run on an Android 17 emulator): one line per door"
+LaunchedEffect(id) { try { work(id) } finally { cleanup(id) } }      // restarts when id changes
+DisposableEffect(activity) { add(); onDispose { remove() } }          // listener with cleanup
+val scope = rememberCoroutineScope()                                  // for onClick
+Button(onClick = { scope.launch { save() } }) { Text("SAVE") }
+SideEffect { publish(n) }                                             // after every successful recomposition
+val ticks by produceState(0) { while (true) { delay(500); value += 1 } }
+LaunchedEffect(Unit) { snapshotFlow { n / 10 }.collect { log(it) } }
+val current by rememberUpdatedState(onTimeout)                        // latest lambda, no restart
+```
+
+المفاتيح تقرر إعادة البدء، وموضع الاستدعاء يقرر العمر، والإلغاء تلقائي: لا فحوص `mounted`. وأي شيء هو مجرد دالة في الحالة مكانه الجسم لا الـ effect.
+
+</TabItem>
+<TabItem label="iOS">
+
+```swift title="SwiftUI twin (swiftc -typecheck, Swift 5 and 6 modes, iPhone simulator SDK; not run)"
+struct KeyChild: View {
+    let id: Int
+    var body: some View {
+        Text("child id=\(id)")
+            .task(id: id) {                       // restarts when id changes, cancelled on disappear
+                print("effect start id=\(id)")
+                do { try await Task.sleep(for: .seconds(600)) }
+                catch { print("effect end id=\(id) (cancelled)") }
+            }
+    }
+}
+
+struct ObserverChild: View {
+    @State private var token: NSObjectProtocol?
+    var body: some View {
+        Text("observing")
+            .onAppear {
+                token = NotificationCenter.default.addObserver(
+                    forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in print("background") }
+            }
+            .onDisappear {
+                if let token { NotificationCenter.default.removeObserver(token) }
+                token = nil
+            }
+    }
+}
+```
+
+`.task(id:)` هو باب SwiftUI المقابل لـ `LaunchedEffect`: تقول صفحة Apple إنه يُلغي المهمة ويعيد بدءها حين تتغيّر القيمة، وإنه قد يلغيها بعد اختفاء الـ view. و`.onAppear` و`.onDisappear` مقابل تقريبي لـ `DisposableEffect`. لم يُشغَّل شيء من هذا.
+
+</TabItem>
+</Tabs>
+
+## مزالق مطوّر Flutter
+
+<Callout type="pitfall" title="بدء العمل في الجسم">
+أطلقت التجربة coroutine من الجسم فعملت مرة لكل تركيب (أربعة إطلاقات لأربعة تراكيب) دون أي خطأ. ضع عمل البداية في `LaunchedEffect`، واجعل الجسم لوصف الشاشة فقط. وطلب داخل `build` في Flutter هو الخطأ نفسه، والعَرَض نفسه: تعدّ الاستدعاءات فيفاجئك الرقم.
+</Callout>
+
+<Callout type="gotcha" title="المفتاح الثابت يعني: لا تعد البدء أبدًا">
+انتهى `LaunchedEffect(Unit)` وهو يحمل `captured id=1` بينما عرضت الشاشة 3. استعمل `Unit` أو `true` فقط حين يجب أن يعيش الـ effect بعمر موضع الاستدعاء فعلًا، واستعمل `rememberUpdatedState` للقيم التي يجب أن يقرأها حديثة. تصف الوثائق المفتاح `true` بأنه مريب مثل `while(true)`: مسموح، لكن توقف وتأكد أنه ما تريده.
+</Callout>
+
+<Callout type="pitfall" title="listener بلا onDispose">
+مع تخطّي الإزالة ارتفع عدّاد المراقبين 7 ثم 9 ثم 10، وظلت مراقبات composables اختفت منذ زمن تعمل حين توقفت الـ Activity. كل `add` داخل effect يحتاج `remove` في `onDispose`، كما أن لكل `addObserver` في المستودع `removeObserver`. هذا تسريب الذاكرة والعمل من A10 في ثوب Compose.
+</Callout>
+
+<Callout type="gotcha" title="الـ State delegate يخفي القِدَم، والقيمة المنسوخة تُظهره">
+في التجربة قرأت الـ lambda الرقم `n` عبر delegate من نوع `by` فلم تكن قديمة قط. وفي Dart تصرّفت closure فوق متغيّر بالطريقة نفسها، بينما صارت closure فوق قيمة منسوخة (`copy = n`) قديمة بمجرد أن أعاد الأب البناء (`copy=0` مقابل `copy=2`). قبل أن تضيف `rememberUpdatedState` تحقق مما التقطته lambda فعلًا. ونتيجة Compose لحالة القيمة المنسوخة من الوثائق فقط.
+</Callout>
+
+<Callout type="tip" title="لا تستعمل effect لما يستطيع الجسم حسابه">
+إن كانت القيمة دالة في الحالة فاحسبها في الجسم (أو بـ `derivedStateOf`، C10). الـ effects لما يخرج من الـ Composition: عمل وتسجيلات ونشر. وتحذّر الوثائق من أن الـ effects يسهل الإفراط فيها، وأن العمل داخلها يجب أن يتعلق بالواجهة ويُبقي تدفق البيانات في اتجاه واحد.
+</Callout>
+
+<Callout type="verify" title="غير المتحقَّق منه في هذا الدرس">
+خطأ البناء لغياب `onDispose` في آخر الكتلة؛ وأدوات دورة الحياة الجاهزة (`LifecycleEventEffect` و`LifecycleStartEffect` و`LifecycleResumeEffect` و`collectAsStateWithLifecycle`: قرأت أسماءها في مرجع الحزمة ولم أترجمها)؛ وضمان التركيب المهجور خلف `SideEffect`؛ ودمج القيم في `produceState` و`awaitDispose`؛ وما يحدث إن ابتلعت `CancellationException`؛ و`rememberUpdatedState` مع lambda التقطت قيمة منسوخة (لم تُعد التجربة لها)؛ والحدث لمرة واحدة مع إعادة الإنشاء (الخطوة 8)؛ ولماذا قرأ عدّاد المراقبين واحدًا أكثر من المتوقع عند أول إخفاء؛ وسلوك SwiftUI (فُحصت أنواعه فقط)؛ وسلوك Compose أو Flutter في إصدارات غير المذكورة في `appliesTo`. <Verify />
+</Callout>
+
+<RepoSnapshot keys={['side_effect_cleanup_usage', 'state_management_usage']} />
+
+## شغّله بنفسك
+
+**Flutter**: انظر ولا تبنِ داخل المستودع. اقرأ الأعداد بنفسك: `grep -rn 'void dispose()' lib | wc -l`، ثم `addObserver(` مقابل `removeObserver(` و`StreamSubscription` و`addPostFrameCallback` و`BlocListener` و`effectRevision`. وللتوائم، في مجلد scratch خارج المستودع نفّذ `flutter create --empty --platforms=android c14flutter`، وضع widgets تبويب Flutter في `lib/effects.dart` مع قائمة `log` عامة (لا تسمّ الـ widget `Listener` لأن Flutter يستعمل هذا الاسم)، وwidget test يعرض `KeyChild(id: 1)` ثم 2 ثم 3 ثم widget آخر ويطبع السجلّ؛ ولحالة التنظيف استعمل `StreamController` من نوع broadcast واطبع `hasListener` بعد مغادرة الـ widget، مع `cancel()` في `dispose` وبدونه.
+
+**Android**: استعمل مشروع scratch من C9 (لا مستودع lnastaqim أبدًا) ومحاكيًا.
+
+1. أضف composables التجربة إلى `MainActivity` تختار واحدًا عبر extra في الـ intent (`adb -s emulator-5554 shell am start -n <pkg>/.MainActivity --es exp key`، ثم `--ez leak true` لتشغيل التسريب). ابنِ بـ `gradle :app:assembleDebug`.
+2. دوّن قيمة الوضع الداكن الأصلية (`adb -s emulator-5554 shell cmd uimode night`). ثبّت بـ `adb -s emulator-5554 install -r`، ونفّذ `logcat -c`، وشغّل تجربة واحدة، واضغط أزرارها (اعثر على الإحداثيات بـ `uiautomator dump` ثم `input tap x y`) واقرأ `logcat -d -s EffLab:I`.
+3. قد يكون المحاكي بطيئًا: قد تستغرق الضغطة ثواني حتى تظهر. انتظر سطر السجلّ المتوقع (حلقة تبحث في السجلّ) بدل النوم، وللخطوات الحساسة للوقت (حفظ مدته 3 ثوانٍ) أرسل الضغطتين من أمر `adb shell` واحد.
+4. لحالة إعادة الإنشاء نفّذ `cmd uimode night yes` واقرأ السجلّ ثم أعد القيمة التي دوّنتها.
+5. أزل حزمة التجربة، وتأكد أن `adb -s emulator-5554 shell pm list packages <pkg>` فارغ، وأغلق المحاكي وتأكد أن لا عملية `qemu` باقية. استعمل `-s emulator-5554` في كل أمر كي لا يُمسّ هاتف حقيقي أبدًا.
+
+**iOS**: لا تنشئ شيئًا. اقرأ توأم SwiftUI ولاحظ أي modifier يقابل أي باب في Compose، وأيها بلا مقابل دقيق.
+
+## المهام
+
+<Task id="warmup-1" tier="warmup" title="اختر الباب">
+لكل حاجة، سمِّ واجهة Compose ومفاتيحها (إن وُجدت): (أ) تحميل ملف مستخدم حين تظهر الشاشة ومرة أخرى حين يتغيّر `userId`؛ (ب) تسجيل `BroadcastReceiver` ما دامت الشاشة ظاهرة؛ (ج) حفظ مسودة حين يضغط المستخدم زرًا؛ (د) إخبار مكتبة analytics بالثيم الحالي بعد كل إعادة تركيب.
+
+<Criteria>
+- (أ) `LaunchedEffect(userId)` والتحميل هو الكتلة.
+- (ب) `DisposableEffect` بمفتاح السياق أو مالك دورة الحياة، وإلغاء التسجيل في `onDispose`.
+- (ج) `rememberCoroutineScope()` وإطلاق داخل `onClick`.
+- (د) `SideEffect`، مع جملة تقول لماذا ليس في الجسم.
+- ذكرت ما لم تشغّله (هذه قراءة للتجربة لا تشغيل لكودك).
+</Criteria>
+
+<Hint>اسأل أولًا: هل يبدأ من ظهور الواجهة، أم من حدث، أم من إعادة تركيب؟</Hint>
+
+<Solution>
+(أ) `LaunchedEffect(userId) { load(userId) }`: يعيد البدء حين يتغيّر `userId` ويُلغى حين تغادر الشاشة. (ب) `DisposableEffect(context) { context.registerReceiver(...); onDispose { context.unregisterReceiver(...) } }`. (ج) `val scope = rememberCoroutineScope()` و`onClick = { scope.launch { saveDraft() } }`. (د) `SideEffect { analytics.setTheme(theme) }`، لأن الجسم قد يعمل لجولة تُهجَر، بينما يعمل `SideEffect` بعد جولة ناجحة.
+</Solution>
+</Task>
+
+<Task id="core-1" tier="core" title="أعد إنتاج التسريب والـ key">
+في مشروع scratch، أعد إنتاج نتيجتين من هذا الدرس على محاكٍ: (1) `DisposableEffect` يضيف lifecycle observer دون إزالته، والمراقبين الذين ما زالوا يستقبلون الأحداث بعد مغادرة composables الخاصة بهم؛ (2) `LaunchedEffect(Unit)` يحتفظ بقيمة قديمة بينما يتبع `LaunchedEffect(id)` التغيير. دوّن إصدار Android وأعد كل ما غيّرته.
+
+<Criteria>
+- دوّنت الوضع الداكن وقياس الخط قبل التجربة وتحققت منهما بعدها.
+- يُظهر سجلّك العدّاد يرتفع مع الإخفاء والإظهار، وعدة مراقبين يستقبلون ON_STOP بعد Home.
+- مع وجود الإزالة يُظهر سجلّك المراقب الحيّ وحده يستقبل ON_STOP.
+- يُظهر سجلّك أن الـ effect ذا مفتاح Unit انتهى بأول id بينما تبع الآخر التغيير.
+- أزلت حزمة التجربة وأغلقت المحاكي وتأكدت أن لا عملية `qemu` باقية.
+</Criteria>
+
+<Hint>إن بدت ضغطة ضائعة فانتظر أول سطر تركيب في السجلّ، واقرأ السجلّ لا الشاشة.</Hint>
+
+<Solution>
+المتوقع، من تشغيل هذا الدرس على API 37: مع تخطّي الإزالة استقبل المراقبون #1 إلى #3 كلهم ON_PAUSE وON_STOP بعد Home؛ ومعها استقبل #3 وحده. وانتهى effect الـ Unit بـ `captured id=1` بينما بدأ effect الـ id بالقيم `id=1` و`2` و`3`. قد يسجّل إصدار مختلف من Compose أو Android نتيجة مختلفة؛ اذكر أيّها استعملت.
+</Solution>
+</Task>
+
+<Task id="challenge-1" tier="challenge" title="انقل كود دورة الحياة في شاشة من lnastaqim">
+اختر شاشة في مستودع Flutter فيها `initState` و`dispose` وإما `BlocListener` أو `addPostFrameCallback` (اقرأها فقط؛ تسجّل شاشة الختمة lifecycle observer وتزيله). اكتب على ورقة: لكل شيء تبدؤه، أي باب في Compose يحلّ محله وبأي مفاتيح؛ ولكل شيء تنظّفه، أين يذهب التنظيف؛ وما القيم التي تقرؤها الـ effects وهل تحتاج واحدة منها `rememberUpdatedState`؛ وهل يمكن أن يُعاد حدث لمرة واحدة بعد إعادة الإنشاء. لا تكتب الشاشة كاملة.
+
+<Criteria>
+- ربطت كل سطر `initState` وكل سطر `dispose` ببابٍ، أو قلت لماذا يختفي (مثل controller يصير `remember`).
+- ذكرت مفاتيح كل effect وبرّرت أي مفتاح ثابت.
+- سمّيت قيمة تحتاج معاملة "آخر قيمة" (أو قلت إنه لا شيء يحتاجها) والآلية المستعملة.
+- قلت كيف يُسلَّم الحدث لمرة واحدة وما الذي يمنع إعادته.
+- قلت ما لم تتحقق منه.
+</Criteria>
+
+<Hint>اكتب عمودين قبل أن تسمّي أي واجهة: ما تبدؤه الشاشة، وما يجب أن تتراجع عنه.</Hint>
+
+<Solution>
+لا يوجد جواب وحيد. رسم سليم لشاشة تراقب دورة حياة التطبيق: يصير الـ observer هو `LifecycleEventEffect` أو `DisposableEffect(lifecycleOwner)` تزيله `onDispose`؛ ويصير الاستدعاء بعد الإطار `LaunchedEffect` أو `SideEffect`؛ ويصير اشتراك الـ stream هو `produceState` أو `collectAsStateWithLifecycle` في عصر الـ ViewModel (C18 وC19)؛ ويصير toast من `BlocListener` flow أحداث يُجمع لا حقلًا في الحالة، أو تحمل الحالة عدّادًا ويكون الـ effect بمفتاحه. وضع علامة على كل ما لم تشغّله.
+</Solution>
+</Task>
+
+## اختبار
+
+<Quiz>
+<Question
+	id="q1"
+	prompt="في التجربة، كم مرة عملت coroutine أُطلقت من جسم composable؟"
+	options={['مرة واحدة عند فتح الشاشة', 'مرة لكل تركيب، دون خطأ أو تحذير', 'لا مرة، فـ Compose يمنعها', 'فقط عند إعادة إنشاء الـ Activity']}
+	answer={1}
+	explain="أربعة تراكيب سجّلت أربعة إطلاقات، ولم يشتكِ Compose من شيء."
+/>
+<Question
+	id="q2"
+	prompt="يوجد LaunchedEffect بمفتاح id وآخر بمفتاح Unit في composable واحد. بعد تغيّر id مرتين، أيهما أعاد البدء؟"
+	options={['كلاهما', 'الذي بمفتاح id فقط', 'الذي بمفتاح Unit فقط', 'لا أحد منهما']}
+	answer={1}
+	explain="انتهى effect الـ id وبدأ من جديد عند كل تغيير؛ وبقي effect الـ Unit يعمل بأول id حتى غادر الاستدعاء."
+/>
+<Question
+	id="q3"
+	prompt="ماذا فعل عدّاد المراقبين حين لم تكن في DisposableEffect إزالة داخل onDispose؟"
+	options={['بقي كما هو', 'ارتفع مع كل إظهار، وما زال المراقبون القدامى يستقبلون الأحداث', 'نزل إلى الصفر', 'فشل البناء']}
+	answer={1}
+	explain="ارتفع العدّاد، وسجّل مراقبو composables المزالة ON_STOP حين توقفت الـ Activity."
+/>
+<Question
+	id="q4"
+	prompt="لماذا لا يمكن استدعاء LaunchedEffect داخل onClick، وماذا تستعمل هناك؟"
+	options={['بطيء؛ استعمل Thread', 'هو composable؛ استعمل rememberCoroutineScope وlaunch', 'يحتاج مفتاحًا؛ استعمل remember', 'مهجور؛ استعمل SideEffect']}
+	answer={1}
+	explain="الـ effects دوال composable. والنطاق من rememberCoroutineScope مربوط بموضع الاستدعاء ويُلغى حين يغادر."
+/>
+<Question
+	id="q5"
+	prompt="في التجربة، لماذا لم تكن الـ lambda التي قرأت n عبر delegate من نوع by قديمة؟"
+	options={['Compose يعيد كتابة الـ lambdas', 'التقطت كائن الـ State وقرأت القيمة وقت تشغيلها', 'خزّنها المحاكي مؤقتًا', 'كانت rememberUpdatedState مخبّأة داخل LaunchedEffect']}
+	answer={1}
+	explain="الـ property delegate يجعل الـ lambda تحمل الـ State، فيرى كل استدعاء القيمة الحيّة. أما القيمة العادية المنسوخة فكانت ستصير قديمة."
+/>
+<Question
+	id="q6"
+	prompt="أي ميزة في Flutter هي الأقرب إلى SideEffect؟"
+	options={['setState', 'WidgetsBinding.addPostFrameCallback، مع أنه يعمل مرة واحدة لكل تسجيل', 'dispose', 'InheritedWidget']}
+	answer={1}
+	explain="كلاهما يعمل بعد عمل الجولة؛ SideEffect بعد كل إعادة تركيب ناجحة، والـ post-frame callback مرة بعد الإطار."
+/>
+<Question
+	id="q7"
+	prompt="يشغّل المستخدم الوضع الداكن بينما يعمل LaunchedEffect. ماذا يحدث له؟"
+	options={['لا شيء، يواصل العمل في الـ Activity الجديدة', 'يُلغى مع الـ Composition القديمة ويبدأ واحد جديد في الـ Activity الجديدة', 'ينهار التطبيق', 'يعمل مرتين بالتوازي إلى الأبد']}
+	answer={1}
+	explain="أظهر السجلّ انتهاء الـ effects القديمة وبدء جديدة بعد إعادة إنشاء الـ Activity."
+/>
+</Quiz>
+
+## قراءات إضافية
+
+- [Side-effects in Compose (Android)](https://developer.android.com/develop/ui/compose/side-effects)
+- [Lifecycle of composables (Android)](https://developer.android.com/develop/ui/compose/lifecycle)
+- [State and Jetpack Compose (Android)](https://developer.android.com/develop/ui/compose/state)
+- [androidx.lifecycle.compose package reference (Android)](https://developer.android.com/reference/kotlin/androidx/lifecycle/compose/package-summary)
+- [androidx.compose.runtime package reference (Android)](https://developer.android.com/reference/kotlin/androidx/compose/runtime/package-summary)
+- [initState (Flutter)](https://api.flutter.dev/flutter/widgets/State/initState.html)
+- [didUpdateWidget (Flutter)](https://api.flutter.dev/flutter/widgets/State/didUpdateWidget.html)
+- [dispose (Flutter)](https://api.flutter.dev/flutter/widgets/State/dispose.html)
+- [mounted (Flutter)](https://api.flutter.dev/flutter/widgets/State/mounted.html)
+- [addPostFrameCallback (Flutter)](https://api.flutter.dev/flutter/widgets/WidgetsBinding/addPostFrameCallback.html)
+- [task(id:name:priority:file:line:_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/task(id:name:priority:file:line:_:))
+- [onDisappear(perform:) (Apple)](https://developer.apple.com/documentation/swiftui/view/ondisappear(perform:))
+- [onChange(of:initial:_:) (Apple)](https://developer.apple.com/documentation/swiftui/view/onchange(of:initial:_:))
+
+## يغذّي
+
+<FeedsInto>
+في **M1**، مرحلة الهيكل الأولى، ستستعمل كل شاشة تحمّل بيانات أو تستمع إلى دورة حياة التطبيق أو تعرض رسالة لمرة واحدة هذه الأبواب. اجعل الجسم وصفًا نقيًا للحالة، وأعطِ كل effect المفاتيح التي يعتمد عليها فعلًا، واقرن كل تسجيل بـ `onDispose` الخاص به، وابدأ عمل الأحداث من coroutine scope يلغيه Compose عنك، ودع الدرسين C18 وC19 ينقلان التحميل وتدفقات الأحداث إلى `ViewModel` فوق هذه القواعد.
+</FeedsInto>
