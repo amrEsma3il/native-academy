@@ -1,6 +1,6 @@
 # Part B fact-check 2 (B9-B16), 2026-11-12
 
-Read-only. Tooling: kotlinc 2.3.20 (JRE 21), coroutines 1.11.0, Dart 3.12.2, Swift 6.2.4 (-swift-version 5 and 6). Scratch: /private/tmp/claude-501/-Users-amresmail-work-lnastaqim/a64c53f6-b929-4627-a753-f646e2306190/scratchpad/factcheck2/
+Read-only. Tooling: kotlinc 2.3.20 (JRE 21), coroutines 1.11.0, Dart 3.12.2, Swift 6.2.4 (-swift-version 5 and 6). Scratch: <tmp>/a64c53f6-b929-4627-a753-f646e2306190/scratchpad/factcheck2/
 
 Method: every code block and every captured output of all 8 lessons was extracted and compiled/run; outputs diffed against the lesson (all byte-identical, except benign ordering/timing noted). Quotes checked against fetched official pages (Swift book DocC JSON, developer.apple.com DocC JSON, kotlinlang.org, dart.dev, api.dart.dev, swift-evolution raw). All 53 distinct Further-reading links return HTTP 200 (api.dart.dev/stable/... redirect to api.dart.dev/... first). Rows group related claims; counts are of rows.
 

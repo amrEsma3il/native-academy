@@ -4,7 +4,7 @@
 
 | Item | Result |
 |---|---|
-| kotlinc (full path) | `/Users/amresmail/tools/kotlinc/bin/kotlinc` (`~/tools/kotlinc/bin/kotlinc`, extracted from `~/tools/kotlin-compiler.zip`; `build.txt`: 2.3.20-release-208) |
+| kotlinc (full path) | `~/tools/kotlinc/bin/kotlinc` (`~/tools/kotlinc/bin/kotlinc`, extracted from `~/tools/kotlin-compiler.zip`; `build.txt`: 2.3.20-release-208) |
 | `kotlinc -version` | `info: kotlinc-jvm 2.3.20 (JRE 21.0.12.1+1-LTS)` |
 | `java -version` | `openjdk version "21.0.12.1" 2026-08-18 LTS`, Temurin-21.0.12.1+1; `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home` |
 | Kotlin Gradle plugin in the app | `org.jetbrains.kotlin.android` version `2.3.20` (`android/settings.gradle.kts:26`). **kotlinc 2.3.20 = KGP 2.3.20: same version.** The app's JVM target is 17 (repo snapshot `jvm_target`), the lab JDK is 21: lab programs run on 21, so anything JVM-17-specific must be called out. |

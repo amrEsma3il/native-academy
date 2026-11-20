@@ -46,9 +46,9 @@ Method: one fork per lesson, one at a time (D-040); all labs on the headless `Me
 
 Gate: `npm run check` passed first time: astro check 0 errors, build, 9 content checks, Playwright 675 passed, 96 skipped (screenshots), 0 failed. No bidi characters in src/content; the phone serial is in no file.
 
-Git: Baseline 19 (session start of batch 4) = HEAD `bd0bed1` on `feature/smart-khatmas`, `git status --porcelain` empty. At the gate: HEAD `53fe292` ("Merge pull request #83 from amrEsma3il/v2") on `v3`, status empty. HEAD moved through your own merges (PR #82 and #83); `git diff --name-only bd0bed1 53fe292` is empty, so no file changed and every repo fact recorded at `bd0bed1` still holds. Nothing outside `_study/native-academy/` was written by this work, and no Flutter or Gradle command ran in the repo.
+Git: Baseline 19 (session start of batch 4) = HEAD `bd0bed1` on `feature/smart-khatmas`, `git status --porcelain` empty. At the gate: HEAD `53fe292` ("Merge pull request #83 from <owner>/v2") on `v3`, status empty. HEAD moved through your own merges (PR #82 and #83); `git diff --name-only bd0bed1 53fe292` is empty, so no file changed and every repo fact recorded at `bd0bed1` still holds. Nothing outside `_study/native-academy/` was written by this work, and no Flutter or Gradle command ran in the repo.
 
-Disk: the system volume dropped to 2.1 GB free during C14 and C15 (the forks deleted only their own scratch data, including the C5 and C9 scratch Gradle homes, so Compose labs re-downloaded about 950 MB each time) and you freed space (15 GB); 13 GB free now. A 4.5 GB stale emulator overlay (`emulator-x9RNCN.qcow2`) and four small ones from this session's labs, left in `/private/tmp/android-amresmail` with no emulator running, were deleted by me at the gate; the crash-report folder there is not mine and stays.
+Disk: the system volume dropped to 2.1 GB free during C14 and C15 (the forks deleted only their own scratch data, including the C5 and C9 scratch Gradle homes, so Compose labs re-downloaded about 950 MB each time) and you freed space (15 GB); 13 GB free now. A 4.5 GB stale emulator overlay (`emulator-x9RNCN.qcow2`) and four small ones from this session's labs, left in `<tmp>/android-user` with no emulator running, were deleted by me at the gate; the crash-report folder there is not mine and stays.
 
 Devices: no physical device attached; no qemu process; `~/.android/avd` holds only `Medium_Phone`; each fork uninstalled its lab package and restored night mode, locale and `hide_error_dialogs`, read back. No lab Gradle daemon remains (builds used `--no-daemon`).
 
@@ -151,7 +151,7 @@ Toolchain at session start: no physical device attached (`adb devices` empty); A
 
 ### Previous baseline (HEAD 0518505, used for the batch 1 gate)
 
-**Baseline 1**, retaken 2026-11-07 before Part A with `git status --porcelain` in `/Users/amresmail/work/lnastaqim`, HEAD `0518505` on `fixes/batch-1` ("fix(audio): the media notification acts on the current owner only"):
+**Baseline 1**, retaken 2026-11-07 before Part A with `git status --porcelain` in `~/work/lnastaqim`, HEAD `0518505` on `fixes/batch-1` ("fix(audio): the media notification acts on the current owner only"):
 
 ```
  M ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
@@ -168,7 +168,7 @@ Every gate report from now on compares against this list and this HEAD. The 2026
 
 ### Old baseline (history, 2026-11-03)
 
-Taken 2026-11-03 with `git status --porcelain` in `/Users/amresmail/work/lnastaqim`, HEAD `418f026` on `improve/calendar-rework`, after the Flutter 3.44.9 upgrade and before writing Phase 1:
+Taken 2026-11-03 with `git status --porcelain` in `~/work/lnastaqim`, HEAD `418f026` on `improve/calendar-rework`, after the Flutter 3.44.9 upgrade and before writing Phase 1:
 
 ```
  M ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
@@ -246,7 +246,7 @@ Method: three forks wrote B1+B2, B3+B4 and B5+B6 in parallel under isolation rul
 
 Gate: `npm run check` passed after one retry (D-037): astro check, build, 9 content checks, Playwright 315 passed, 56 skipped (screenshots only), 0 failed. The first run had 10 search failures caused by an incomplete Pagefind index (three zero-byte files) written while the machine load average was above 200 from other processes; a rebuild produced a complete index and the whole Playwright suite then passed.
 
-Git: Baseline 6 (retaken at this gate with `git status --porcelain` plus HEAD): HEAD `ecddddb` ("Merge pull request #76 from amrEsma3il/fixes/batch-1") on branch `v2`; the working tree is clean (empty `git status --porcelain`). Versus Baseline 5 (HEAD 98470c9, six modified files and `docs/fixes_plan.md` untracked): HEAD moved through your own commits and merge (including 5c136bb, 2adbf1c) and the previously uncommitted files are now committed or gone. These differences are your work on the app, not mine. Nothing outside `_study/native-academy/` was written by this work (the forks wrote only inside it and the scratchpad); `git status` is empty, so nothing in the repo is modified.
+Git: Baseline 6 (retaken at this gate with `git status --porcelain` plus HEAD): HEAD `ecddddb` ("Merge pull request #76 from <owner>/fixes/batch-1") on branch `v2`; the working tree is clean (empty `git status --porcelain`). Versus Baseline 5 (HEAD 98470c9, six modified files and `docs/fixes_plan.md` untracked): HEAD moved through your own commits and merge (including 5c136bb, 2adbf1c) and the previously uncommitted files are now committed or gone. These differences are your work on the app, not mine. Nothing outside `_study/native-academy/` was written by this work (the forks wrote only inside it and the scratchpad); `git status` is empty, so nothing in the repo is modified.
 
 Known gaps for the Part B close-out list: Swift `if` expression version unlooked-up (verify badge in B2); "Swift replaced Objective-C" dropped as unsourced (verify callout in B1); Dart primary constructors need Dart 3.13 and were not run (B4, verify callout); B3 Android API calls, B4 `ThemeState` Kotlin/Swift and `AdhanPlayer.swift` Swift 6 mode were not compiled. Proposed concept ids `null-safety`, `value-class`, `singleton` and repo-snapshot keys for state modelling and ports were NOT added (B3 uses `concepts: []`); add them if you want RepoSnapshot cards there.
 
@@ -367,7 +367,7 @@ Open items:
 ## Resume from zero
 
 ```sh
-cd /Users/amresmail/work/lnastaqim/_study/native-academy
+cd ~/work/lnastaqim/_study/native-academy
 npm ci                      # or: npm install --before=2026-10-20T23:59:59Z (keeps the D-002 rule)
 npm run dev                 # http://localhost:4321/ar/  (widget-lab draft: /en/widget-lab/)
 npm run check               # astro check + build + content checks + Playwright
@@ -383,7 +383,7 @@ Playwright uses the installed full Chromium (`npx playwright install chromium` i
 Never run `flutter pub get`, build or clean in the repo.
 
 ```sh
-cd /Users/amresmail/work/lnastaqim
+cd ~/work/lnastaqim
 git status --porcelain; git log --oneline -3
 flutter --version
 grep -E "^(  )?(flutter|sdk):" pubspec.yaml

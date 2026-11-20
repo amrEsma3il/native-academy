@@ -261,3 +261,8 @@ Owner asked for responsive and adaptive design as its own topic, separate from A
 - Symptom: `search en: "first frame"` failed once in a full run (728 passed, 1 failed) and passed in four reruns of the same file. Pagefind renders result cards one at a time, so a single read after a fixed 400 ms wait can miss the startup lesson on a loaded machine.
 - Fix: the required-hit assertion in `tests/search.spec.ts` uses `expect.poll` for up to 10 s. The expectation (the startup lesson is among the results) is unchanged; no content or ranking was changed.
 
+
+### D-047 GitHub Pages deployment under /native-academy/ (2026-11-19)
+- Published the folder as its own repo (`<owner>/native-academy`, branch `main`) and deploy with `.github/workflows/pages.yml` (Node 24, `npm ci`, build with `SITE=https://amresma3il.github.io`, `BASE=/native-academy/`, `npm run check:content`, then `actions/deploy-pages`). The Pages source must be set to "GitHub Actions" in the repository settings (a one-time click).
+- The `links` check failed with 30 root-relative links at that base: 24 Markdown links in lessons (`/en/...`) and the hero buttons on the two home pages. Fix: `src/plugins/rehype-base-links.mjs` prefixes the base on lesson links, and `src/route-middleware.ts` does the same for hero action links. Both do nothing when `BASE` is `/`, so local builds are unchanged. After the fix all 9 checks pass at both bases.
+- Personal paths removed from tracked files: `/Users/<user>/` became `~/`, scratch paths became `<tmp>/...`, the owner handle in app-repo PR titles became `<owner>/`. `.dart_tool/` was untracked. Earlier commits still contain the old text in git history.

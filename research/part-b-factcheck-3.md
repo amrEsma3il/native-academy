@@ -1,7 +1,7 @@
 # Part B fact-check 3 (B17-B23)
 
 Scope: swift-extensions-closures (B17), swift-collections (B18), swift-error-handling (B19), swift-async-await-basics (B20), swift-property-wrappers-macros (B21), reading-java (B22), reading-objective-c (B23).
-Toolchain used: Swift 6.2.4 (-swift-version 5 and 6), javac 21.0.12.1, Apple clang 17 (-fobjc-arc), Dart 3.12.2, kotlinc 2.3.20 (+ coroutines 1.11.0 jar). Scratch: /private/tmp/claude-501/-Users-amresmail-work-lnastaqim/a64c53f6-b929-4627-a753-f646e2306190/scratchpad/factcheck3/
+Toolchain used: Swift 6.2.4 (-swift-version 5 and 6), javac 21.0.12.1, Apple clang 17 (-fobjc-arc), Dart 3.12.2, kotlinc 2.3.20 (+ coroutines 1.11.0 jar). Scratch: <tmp>/a64c53f6-b929-4627-a753-f646e2306190/scratchpad/factcheck3/
 Method notes: the Bash sandbox has no DNS, so all web checks used WebFetch (page text or DocC JSON). "Loads" for a link means WebFetch reached the page without an HTTP error; the raw status code is not visible through WebFetch. docs.swift.org and some developer.apple.com HTML URLs are JS shells (title "Documentation" or title only); the matching DocC JSON was read for content. openjdk.org returned 403 to WebFetch (bot block, not a dead link).
 
 ## Summary of findings (WRONG / OUTDATED only)

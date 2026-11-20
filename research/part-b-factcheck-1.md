@@ -1,6 +1,6 @@
 # Part B fact-check 1 (B1-B8)
 
-Date of check: 2026-11-12. Scratch: /private/tmp/claude-501/-Users-amresmail-work-lnastaqim/a64c53f6-b929-4627-a753-f646e2306190/scratchpad/factcheck1/
+Date of check: 2026-11-12. Scratch: <tmp>/a64c53f6-b929-4627-a753-f646e2306190/scratchpad/factcheck1/
 Toolchain used: Dart 3.12.2, kotlinc 2.3.20 (JRE 21), Swift 6.2.4 (-swift-version 5 and 6). Nothing in the repo was edited.
 
 Lessons: history-kotlin-and-swift (B1), kotlin-first-steps (B2), kotlin-null-safety (B3), kotlin-classes-data-objects (B4), kotlin-enums-sealed (B5), kotlin-generics-interfaces (B6), kotlin-extensions-lambdas (B7), kotlin-collections (B8).

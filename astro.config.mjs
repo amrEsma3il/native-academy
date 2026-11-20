@@ -4,6 +4,7 @@ import starlight from '@astrojs/starlight';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import rehypeLtrCode from './src/plugins/rehype-ltr-code.mjs';
+import rehypeBaseLinks from './src/plugins/rehype-base-links.mjs';
 
 // Deploy-ready: SITE and BASE come from the environment (see DEPLOY.md).
 const site = process.env.SITE || 'http://localhost:4321';
@@ -28,10 +29,11 @@ export default defineConfig({
 	base,
 	trailingSlash: 'always',
 	markdown: {
-		rehypePlugins: [rehypeLtrCode],
+		rehypePlugins: [rehypeLtrCode, [rehypeBaseLinks, { base }]],
 	},
 	integrations: [
 		starlight({
+			routeMiddleware: './src/route-middleware.ts',
 			title: { en: 'Native Academy', ar: 'أكاديمية Native' },
 			description: 'From Flutter to native Android and iOS, fundamentals first.',
 			defaultLocale: 'ar',
