@@ -12,7 +12,7 @@ Only `done` lessons exist under `src/content/docs/{ar,en}/`. Level, time and pre
 | A1 | `history-of-mobile-os` | A short history of mobile operating systems | قصة أنظمة تشغيل الموبايل باختصار | beginner | 25 | – | done |
 | A2 | `how-a-phone-runs-your-app` | How a phone runs your app: kernel, runtime, sandbox | كيف يشغّل الهاتف تطبيقك: النواة والـ runtime والـ sandbox | beginner | 30 | `fundamentals/history-of-mobile-os` | done |
 | A3 | `processes-and-threads` | Processes, threads and the main thread | العمليات والخيوط والـ main thread | beginner | 30 | `fundamentals/how-a-phone-runs-your-app` | done |
-| A4 | `anr-and-watchdog` | Why apps freeze: ANR and the watchdog | لماذا يتجمّد التطبيق: ANR والـ watchdog | beginner | 30 | `fundamentals/processes-and-threads` | done |
+| A4 | `anr-and-watchdog` | Why apps freeze: ANR and the watchdog | لماذا يتجمّد التطبيق: ANR والـ watchdog | beginner | 60 | `fundamentals/processes-and-threads` | done |
 | A5 | `app-startup-first-frame` | How Android, iOS and Flutter apps start and show the first screen | كيف تبدأ تطبيقات Android وiOS وFlutter وتعرض أول شاشة | beginner | 30 | – | done |
 | A6 | `app-lifecycle-process-death` | App lifecycle and process death | دورة حياة التطبيق وموت العملية | beginner | 30 | `fundamentals/app-startup-first-frame` | done |
 | A7 | `rendering-pipeline` | The rendering pipeline: vsync, measure/layout/draw, 60/120Hz | خط الرسم: vsync والقياس والتخطيط والرسم | beginner | 30 | `fundamentals/app-lifecycle-process-death` | done |

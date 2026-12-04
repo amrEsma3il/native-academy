@@ -33,7 +33,7 @@ parts:
         title_en: "Why apps freeze: ANR and the watchdog"
         title_ar: "لماذا يتجمّد التطبيق: ANR والـ watchdog"
         level: beginner
-        timeMinutes: 30
+        timeMinutes: 60
         prerequisites: [fundamentals/processes-and-threads]
         status: done
       - slug: app-startup-first-frame

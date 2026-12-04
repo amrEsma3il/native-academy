@@ -1,17 +1,17 @@
 ---
 title: "لماذا يتجمّد التطبيق: ANR والـ watchdog"
-description: "ماذا يفعل النظام حين يبقى الخيط الرئيسي محجوبًا: نافذة Application Not Responding في Android، وإنهاء الـ watchdog في iOS، والأدوات التي تكشفهما، وما يرثه تطبيق Flutter."
+description: "ماذا يفعل النظام حين يبقى الخيط الرئيسي محجوبًا: مؤقّتات ANR في Android للمس والبث والخدمات والمهام، والـ watchdog في iOS، وجولة عملية في الأدوات التي تُظهر الـ jank والـ hang والـ ANR وإنهاء الـ watchdog في Flutter وAndroid وiOS."
 kind: lesson
-goal: "أن تميّز بين الإطار الساقط والـ hang والـ ANR وإنهاء الـ watchdog، وأن تسمّي الأسباب الشائعة، وأن تستعمل أدوات المنصات لتجد الخيط الرئيسي المحجوب قبل أن يجده المستخدمون."
+goal: "أن تميّز بين الإطار الساقط والـ hang والـ ANR وإنهاء الـ watchdog، وأن تشرح أي مؤقّت في Android يسري على اللمس والبث والخدمات والمهام، وأن تستعمل أدوات المطوّرين في كل منصة لتراقب الخيط الرئيسي المحجوب وتجده قبل أن يجده المستخدمون."
 level: beginner
-timeMinutes: 30
+timeMinutes: 60
 prerequisites: [fundamentals/processes-and-threads]
 status: stable
 appliesTo:
   flutter: "3.29+"
-  android: "API 21+ (ApplicationExitInfo: API 30+)"
+  android: "API 21+ (ApplicationExitInfo: API 30+; Janky frames track: API 31+)"
   ios: "15+ (Instruments hang detection: iOS 16+)"
-verified_on: 2026-11-07
+verified_on: 2026-12-03
 concepts: [app-not-responding, freeze-detection, main-thread]
 feedsInto: [M1, M11]
 ---
@@ -29,25 +29,29 @@ import Solution from '../../../../components/Solution.astro';
 import Quiz from '../../../../components/Quiz.astro';
 import Question from '../../../../components/Question.astro';
 import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import anrDialogShot from '../../../../assets/lessons/anr-dialog-api37.png';
 
 ## في جملة واحدة
 
-تخيّل حَكَمًا يراقب النادل الوحيد: طبق متأخر مزعج (إطار ساقط)، وتوقف طويل يلاحظه الزبائن (hang)، وإن لم يجب النادل مدة كافية أوقف الحكم الخدمة وعرض على الزبائن إشعارًا (ANR في Android) أو أرسل النادل إلى بيته (الـ watchdog في iOS).
+تخيّل حَكَمًا يراقب النادل الوحيد: طبق متأخر مزعج (إطار ساقط)، وتوقف طويل يلاحظه الزبائن (hang)، وإن لم يجب النادل مدة كافية أوقف الحكم الخدمة وعرض على الزبائن إشعارًا (ANR في Android) أو أرسل النادل إلى بيته (الـ watchdog في iOS). والحكم لا يعطي كل طلب المهلة نفسها: زبون يلوّح بيده ينتظر 5 ثوانٍ، وشحنة عند الباب الخلفي تنتظر أطول.
 
 ## لماذا يوجد هذا كله؟ ولمحة من التاريخ
 
 رأيت في الدرس السابق أن خيطًا واحدًا يعالج كل لمسة وكل إطار. وإن انشغل هذا الخيط فالتطبيق ليس بطيئًا فقط: النظام لا يستطيع أن يفرّق بين تطبيق مشغول وتطبيق ميت. لذلك أضافت المنصتان قاعدة تحمي المستخدم من التطبيق العالق.
 
-- **Android** يطلق **ANR** (Application Not Responding) حين يُحجب خيط الواجهة مدة طويلة. وإن كان التطبيق في الواجهة يعرض النظام نافذة تتيح للمستخدم إغلاقه قسرًا.
-- **iOS** يشغّل **watchdog**: يراقب أزمنة الإطلاق واستجابة التطبيق، وينهي التطبيقات التي لا تستجيب. ويحمل تقرير الانهيار حينها رمز الإنهاء `0x8badf00d` (يُنطق "ate bad food").
+- **Android** يطلق **ANR** (Application Not Responding، أي "التطبيق لا يستجيب") حين يُحجب خيط الواجهة مدة طويلة. وإن كان التطبيق في الواجهة يعرض النظام نافذة يختار فيها المستخدم إغلاق التطبيق أو الانتظار.
+- **iOS** يشغّل **watchdog** (كلب حراسة): يراقب أزمنة الإطلاق واستجابة التطبيق، وينهي التطبيقات التي لا تستجيب. ويحمل تقرير الانهيار حينها رمز الإنهاء `0x8badf00d` (يُنطق "ate bad food").
 - **Flutter** ليس له قاعدة خاصة. ولأن كود Dart للواجهة يعمل على خيط المنصة الأصلي منذ Flutter 3.29، فإن حجب الـ isolate الرئيسي في Dart هو حجب للخيط الرئيسي، وتنطبق قواعد ANR والـ watchdog الخاصة بالتطبيق المضيف.
+
+والمنصتان تجمعان هذه الأحداث من هواتف المستخدمين أيضًا: Google Play vitals يتابع **معدّل الـ ANR الذي يلاحظه المستخدم** (user-perceived ANR rate)، وXcode Organizer يعرض **معدّل الـ hang** وتقارير انهيار الـ watchdog. فالتجمّد الذي لم تره على مكتبك يظهر لك في لوحة المتجر.
 
 ## خطوة بخطوة
 
-أولًا، خمسة مصطلحات:
-- **Dropped frame (إطار ساقط، jank، hitch)**: إطار لم يكن جاهزًا عند تحديث الشاشة. يراه المستخدم تقطّعًا.
-- **Hang**: تأخّر ملحوظ في الاستجابة للمسة. تسمّيه Apple hang حين يصير التأخر ملحوظًا.
-- **ANR**: خطأ "Application Not Responding" في Android، مع نافذة.
+أولًا، الكلمات التي يستعملها هذا الدرس:
+- **Dropped frame (إطار ساقط، jank، hitch)**: إطار لم يكن جاهزًا عند تحديث الشاشة. يراه المستخدم تقطّعًا. يسمّيه Android jank وتسمّيه Apple hitch.
+- **Hang (تعليق)**: تأخّر ملحوظ في الاستجابة للمسة. تسمّيه Apple hang حين يصير التأخر ملحوظًا.
+- **ANR**: خطأ "Application Not Responding" في Android، مع نافذة إن كان التطبيق في الواجهة.
 - **Watchdog**: مراقب في نظام iOS ينهي التطبيق الذي لا يستجيب.
 - **Termination reason (سبب الإنهاء)**: الحقل في تقرير انهيار iOS الذي يقول لماذا أنهى النظام التطبيق.
 
@@ -57,42 +61,155 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 | مدة انشغال الخيط الرئيسي | ما يحدث |
 |---|---|
-| أكثر من نحو 16 ms عند 60 Hz | يسقط إطار. تقول وثائق Android إن الإطارات يجب أن تُرسم في أقل من 16 ms لتحقيق 60 fps، وتسمّي الإطارات التي تستغرق أكثر من 700 ms إطارات "متجمدة" (frozen). |
-| أكثر من نحو 100 ms | في iOS، تقول Apple إن التأخر في تفاعل منفصل إذا زاد على 100 ms يبدأ في أن يكون ملحوظًا ويسبب hang. |
+| أكثر من نحو 16 ms عند 60 Hz | يسقط إطار. تقول صفحة الرسم البطيء في Android إن الإطارات يجب أن تُرسم في أقل من 16 ms لتحقيق 60 fps، والإطار الذي يستغرق بين 16 ms و700 ms إطار **بطيء** (slow). |
+| أكثر من 100 ms | في iOS، تقول Apple إن التأخر الأقل من 100 ms في تفاعل منفصل نادرًا ما يُلاحَظ، وفوقه تكفي بضع مئات من الملّي ثانية ليشعر الناس أن التطبيق لا يستجيب. |
 | أكثر من 250 ms | في iOS، معظم أدوات Apple للمطورين تبدأ في الإبلاغ عن الـ hang. |
-| 5 ثوانٍ دون معالجة حدث إدخال | في Android يُطلَق ANR. |
+| بين 700 ms و5 ثوانٍ | في Android، إطار **متجمّد** (frozen). |
+| 5 ثوانٍ دون معالجة حدث إدخال | في Android، ANR إدخال. |
 | زمن لا توثّقه Apple | في iOS، قد ينهي الـ watchdog التطبيق. |
 
-### 2. متى يطلق Android الـ ANR
+### 2. من يشغّل كودًا على خيطك الرئيسي؟
 
-يُطلَق ANR حين يحدث أحد هذه:
-- **انتهاء مهلة توزيع الإدخال (Input dispatching timed out)**: لم يستجب التطبيق لضغطة مفتاح أو لمسة خلال 5 ثوانٍ.
-- **تنفيذ خدمة (Executing service)**: خدمة لا تُنهي `Service.onCreate` و`Service.onStartCommand` / `Service.onBind` خلال بضع ثوانٍ.
-- **عدم استدعاء `startForeground`**: يبدأ التطبيق خدمة في المقدمة بـ `Context.startForegroundService` ولا تستدعي الخدمة `startForeground` خلال 5 ثوانٍ.
-- **بث نية (Broadcast of intent)**: `BroadcastReceiver` لم ينهِ عمله خلال مدة محددة. وإن كان للتطبيق Activity في المقدمة فالمدة 10 ثوانٍ.
-- **تعاملات JobScheduler**: `JobService` لا يعود من `onStartJob` أو `onStopJob` خلال بضع ثوانٍ.
+الـ ANR لا يخص اللمس وحده. Android يشغّل كودك من عدة أبواب، وكلها تعمل افتراضيًا على **الخيط الرئيسي** (main thread). صورة مبسّطة لكل باب:
 
-القاعدة الأولى وحدها تتعلق باللمس. والباقي يتعلق بمكوّنات يشغّلها النظام لك، ولهذا قد يحدث ANR لتطبيق شاشته مغلقة.
+- **Input event (حدث إدخال)**: شيء يفعله المستخدم بالشاشة أو بزر: نقرة، سحبة، زر الرجوع. مثال: يضغط المستخدم "تشغيل". يضع النظام الحدث في طابور وينتظر خيطك الرئيسي ليأخذه.
+- **Component (مكوّن)**: صنف تعلنه في الـ manifest حتى يستطيع النظام تشغيله دون أن يفتح المستخدم شاشتك. درس [المكوّنات والـ Intents](/ar/android/app-components-intents/) يشرح الأنواع الأربعة بالتفصيل؛ وهنا تكفيك فكرة كل نوع.
+- **BroadcastReceiver (مستقبِل البث)**: مستمع لإعلانات عامة من النظام. مثال: "انتهى تشغيل الهاتف"، "تغيّرت المنطقة الزمنية"، "نُزعت السماعات". يستدعي النظام دالته `onReceive()` على الخيط الرئيسي، حتى لو لم يكن تطبيقك يعمل: يشغّل العملية أولًا ثم يستدعيك.
+- **Service (خدمة)**: كود يعمل بلا شاشة. مثال: تطبيق مواقيت صلاة يواصل تشغيل الأذان بعد أن يغادر المستخدم الشاشة. وتحذّر صفحة الخدمات في Android من أن الخدمة تعمل افتراضيًا في الخيط الرئيسي لعمليتها؛ فهي **لا** تنشئ خيطًا خاصًا بها.
+- **Foreground service (خدمة في المقدّمة)**: خدمة يعرف بها المستخدم لأنها تعرض إشعارًا، مثل تشغيل الموسيقى. تبدأها بـ `Context.startForegroundService()`، وعلى الخدمة بعدها أن تستدعي `startForeground()` لتعرض ذلك الإشعار.
+- **JobService (خدمة مهمة مجدولة)**: عمل يشغّله `JobScheduler` لاحقًا حين تتحقق شروط (مثل "على Wi-Fi وفي أثناء الشحن"). الدالتان `onStartJob()` و`onStopJob()` تعملان على الخيط الرئيسي.
+- **ContentProvider (مزوّد محتوى)**: باب يتيح لتطبيقات أخرى أن تستعلم عن بياناتك. والاستعلام البطيء قد يجعل التطبيق السائل يبلّغ أن تطبيقك لا يستجيب.
 
-### 3. متى يستعمل iOS الـ watchdog
+### 3. متى يطلق Android الـ ANR: مؤقّت لكل باب
 
-تقول صفحة Apple إن الـ watchdog يراقب أزمنة الإطلاق والاستجابة وينهي التطبيقات التي لا تستجيب، وإن رمز الإنهاء هو `0x8badf00d`. وهي **لا** توثّق عددًا من الثواني. وفي تقرير الانهيار، ظهور `scene-create` في وصف الإنهاء يعني أن التطبيق لم يرسم أول إطار لواجهته خلال زمن الساعة المسموح به، وظهور `scene-update` يعني أنه لم يحدّث واجهته بسرعة كافية لأن الخيط الرئيسي كان مشغولًا جدًا.
+لكل باب مؤقّته (timer). الأرقام أدناه هي القيم الافتراضية على أجهزة AOSP وPixel من صفحة "Diagnose and fix ANRs" في Android، والصفحة تقول إنها **قد تختلف بحسب الشركة المصنّعة**. والعمود الأخير يعرض ما قاسه مختبرنا على محاكي API 37.
 
-### 4. المشتبه بهم المعتادون
+| الباب | يبدأ المؤقّت حين | الحد الافتراضي | مختبرنا (محاكي API 37) |
+|---|---|---|---|
+| حدث إدخال (لمس، مفتاح) | يُرسَل الحدث إلى نافذتك | **5 ثوانٍ** | ANR بعد "Waited 5015ms for MotionEvent"، وظهرت النافذة |
+| لا نافذة مركّزة (مفاتيح بلا نافذة هدف) | ينتظر الحدث نافذة | **5 ثوانٍ** | لم يُشغَّل |
+| BroadcastReceiver، ونية (intent) تحمل `FLAG_RECEIVER_FOREGROUND` | يوزّع النظام البث | **10 ثوانٍ** (Android 13 وما قبله)، و**10–20 ثانية** (Android 14 وما بعده، بحسب جوع العملية للمعالج) | ANR عند 10.0 ثانية، وظهرت النافذة |
+| BroadcastReceiver، ونية بلا هذا العلَم | الشيء نفسه | **60 ثانية** (Android 13 وما قبله)، و**60–120 ثانية** (Android 14 وما بعده) | ANR عند 60.0 ثانية، **بلا نافذة**، وقُتلت العملية بصمت |
+| `onCreate` / `onStartCommand` / `onBind` في Service | يطلب النظام تشغيل الخدمة | **20 ثانية** لخدمة في المقدّمة، و**200 ثانية** لخدمة في الخلفية | خدمة في المقدّمة: "waited 20037ms"، وظهرت النافذة |
+| لم تُستدعَ `startForeground()` بعد `startForegroundService()` | تبدأ الخدمة | **5 ثوانٍ** (صفحة ANR في Android) | لا ANR عند 5 ثوانٍ: انهار التطبيق بـ `ForegroundServiceDidNotStartInTimeException` حين توقفت الخدمة، أو بعد 30 ثانية <Verify note="المختبر خالف الـ 5 ثوانٍ الموثّقة؛ تحقّق على جهاز حقيقي" /> |
+| `onStartJob` / `onStopJob` في JobService | تبدأ المهمة أو تتوقف | "بضع ثوانٍ" (صامت للتطبيقات التي تستهدف Android 13 وما قبله، ومُبلَّغ عنه من Android 14) | لم يُشغَّل |
+| استعلام ContentProvider من تطبيق آخر | يبدأ الاستعلام | يحدّده السائل بـ `ContentProviderClient.setDetectNotResponding` | لم يُشغَّل |
+
+ثلاث تفاصيل تفاجئ المبتدئين:
+- **مؤقّتا البث والخدمة يشملان البدء البارد (cold start) لتطبيقك.** إن لم تكن العملية تعمل، يشغّلها النظام أولًا، ويُحتسب زمن `Application.onCreate` من مهلة المستقبِل أو الخدمة.
+- **كلمة "Foreground" لها معنيان.** في البث هي علَم (flag) على النية (`FLAG_RECEIVER_FOREGROUND`، أي البت `0x10000000` في قيمة `flg=` داخل عنوان الـ ANR)، وليست كون تطبيقك ظاهرًا على الشاشة. وفي الخدمات هي نوع الخدمة.
+- **الـ ANR في الخلفية صامت.** حين لا تكون أي Activity من تطبيقك في الواجهة، يقتل النظام العملية عادة دون نافذة. فعّل **Developer options → Show all ANRs** لترى نافذة لهذه الحالات أيضًا.
+
+### 4. لماذا تختلف المؤقّتات؟
+
+الحدود تتبع سرعة ملاحظة الإنسان. اللمسة إنسان ينتظر الآن، فخمس ثوانٍ مدة طويلة جدًا. والبث مثل "تغيّرت المنطقة الزمنية" لا ينتظره إنسان، فيستطيع النظام أن يصبر، لكنه لا ينتظر إلى الأبد، لأن تطبيقات أخرى كثيرًا ما تنتظر استلام البث نفسه. والخدمة في الخلفية لها أطول حد لأنها لا تفتح شاشة. والقاعدة العملية واحدة لكل باب: **المؤقّت يقيس كم تمسك بالخيط الرئيسي، لا كم يستغرق عملك.** سلّم العمل الطويل لخيط آخر وارجع بسرعة.
+
+### 5. الاستعمال الصحيح للخيط الرئيسي في كل باب
+
+| الباب | ما يبقى على الخيط الرئيسي | ما تسلّمه لغيره |
+|---|---|---|
+| الإدخال | قراءة الحدث وتحديث الحالة | القرص والشبكة والتحليل: coroutines على `Dispatchers.IO` / `Default` |
+| BroadcastReceiver | قراءة النية | العمل القصير (بضع ثوانٍ على الأكثر): `goAsync()` ثم خيط خلفي ثم `PendingResult.finish()`؛ والعمل الأطول: **WorkManager** |
+| Service | بدء العمل، واستدعاء `startForeground()` أولًا | العمل نفسه على coroutine أو `HandlerThread`؛ وللعمل القابل للتأجيل استعمل WorkManager بدل الخدمة |
+| JobService | العودة من `onStartJob()` | عمل المهمة على خيط آخر، ثم `jobFinished()` |
+
+تحذيران من صفحات Android:
+- `goAsync()` تنقل العمل عن الخيط الرئيسي، لكن **المؤقّت نفسه يستمر** حتى تستدعي `PendingResult.finish()`. وصفحة البث تطلب أن تنتهي "بسرعة كبيرة (أقل من 10 ثوانٍ)". هي تمنع حجب الواجهة، ولا تشتري وقتًا إضافيًا.
+- المستقبِل الذي تسجّله في الكود بـ `registerReceiver(receiver, filter, permission, handler)` يعمل على خيط ذلك الـ `Handler`، فلا تحجب `onReceive()` الواجهة.
+
+### 6. متى يستعمل iOS الـ watchdog
+
+تقول صفحة Apple إن الـ watchdog يراقب أزمنة الإطلاق والاستجابة وينهي التطبيقات التي لا تستجيب، وإن رمز الإنهاء هو `0x8badf00d`. وهي **لا** توثّق عددًا من الثواني. تعلّم قراءة التقرير:
+
+- ظهور `scene-create` في وصف الإنهاء: لم يرسم التطبيق **أول إطار** خلال زمن الساعة (wall clock) المسموح. هذه مشكلة إطلاق.
+- ظهور `scene-update`: لم **يحدّث** التطبيق واجهته بسرعة كافية لأن الخيط الرئيسي كان مشغولًا جدًا. وهذا يحدث بعد الإطلاق.
+- تقرير المثال عند Apple يقول "exhausted real (wall clock) time allowance of 19.97 seconds". هذا مثال واحد، وليس قاعدة.
+- `Elapsed application CPU time`: الرقم **الكبير** يعني أن تطبيقك كان يعمل بجد (على أي خيط)، والرقم **الصغير** يعني أنه كان ينتظر في الغالب، كأن ينتظر الشبكة.
+- الـ backtrace (سلسلة النداءات) للخيط الرئيسي **قد لا يُظهر المذنب**: مثال Apple مهمة استهلكت 4 من 5 ثوانٍ وانتهت قبل أن يتدخل الـ watchdog، فلم تعد على المكدّس.
+- الشبكة المتزامنة قد تختبئ خلف واجهات تبدو بريئة: مثال Apple هو `init(contentsOf:)` مع رابط `https`، وتذكر `XMLParser` و`NSData` كأصناف تتصرف مُهيِّئاتها التي تأخذ رابطًا بالطريقة نفسها.
+
+ولا تقول صفحات Apple هل يتصرف الـ watchdog بالطريقة نفسها في الـ Simulator أو والمنقّح (debugger) متصل <Verify note="غير موثّق عند Apple؛ اختبر نسخة release على جهاز" />. اختبر الإطلاق على جهاز حقيقي بنسخة غير متصلة بـ Xcode.
+
+### 7. المشتبه بهم المعتادون
 
 المنصتان تصفان أنواع الأسباب نفسها:
 - **I/O** بطيء على الخيط الرئيسي: القرص (قراءة قاعدة بيانات أو تفضيلات) أو الشبكة. وتذكر Apple الشبكة المتزامنة.
 - **حساب طويل** على الخيط الرئيسي، مثل معالجة ملف JSON كبير.
 - **نداء متزامن إلى عملية أخرى** يتأخر في العودة (نداءات binder في Android).
-- الخيط الرئيسي **ينتظر قفلًا** يحمله خيط بطيء، أو **deadlock**.
+- الخيط الرئيسي **ينتظر قفلًا** يحمله خيط بطيء، أو **deadlock** (جمود متبادل).
+- **بدء بطيء للتطبيق** حين يوقظ النظام عمليتك لبث أو خدمة: عمل البدء يُحتسب من مؤقّت ذلك الباب.
 - وتضيف Apple تشغيل ترحيل خفيف (lightweight migration) لمخزن كبير بشكل متزامن.
 
-### 5. كيف تجدها
+### 8. أمثلة محلولة: صف لكل حالة
 
-| | Flutter | Android | iOS |
-|---|---|---|---|
-| أثناء التطوير | شغّل في **وضع profile** على جهاز حقيقي؛ عرض Performance في DevTools يُظهر jank الواجهة | **StrictMode** يسجّل أي استعمال عرَضي للقرص أو الشبكة على الخيط الرئيسي | Instruments (قوالب Time Profiler وCPU Profiler وHitches تتضمن أداة Hangs)؛ و**Settings → Developer → Hang Detection** على الجهاز |
-| بعد أن يحدث | تقارير المضيف | ملفات التتبع في `/data/anr/` (تُسحب بـ adb بصلاحية root)، و`adb bugreport`، و**ApplicationExitInfo** (API 30+) | حقل Termination Reason في تقرير الانهيار؛ و**Xcode Organizer** |
+| الحالة | كيف تسبّبها | ماذا يرى المستخدم | أين تظهر | الإصلاح |
+|---|---|---|---|---|
+| إطارات ساقطة (jank، hitch) | عمل مدته 50 ms داخل كل إطار | تقطّع أثناء التمرير أو الحركة | Flutter: أعمدة حمراء في مخطط الإطارات؛ Android: الجزء الأحمر في مسار **Janky frames**، وسطر "Janky frames" في `dumpsys gfxinfo`؛ iOS: **Animation Hitches**، ومعدّل الـ hitch في Organizer | انقل العمل خارج الإطار: isolate أو coroutine أو `Task.detached` |
+| إطار متجمّد (Android) | حجب واحد بين 700 ms و5 ثوانٍ | تتوقف الشاشة ثم تقفز | الإطارات المتجمّدة في Play vitals؛ ومسار Janky frames نفسه | كما سبق |
+| Hang (iOS) | عمل مدته 300 ms في معالج نقرة | تستجيب النقرة متأخرة | أداة **Hangs**، و**Hang Detection** على الجهاز، ومعدّل الـ hang في Organizer، وMetricKit | كما سبق؛ واعرف هل الخيط الرئيسي مشغول (Time Profiler) أم محجوب (Thread State Trace) |
+| ANR إدخال | `Thread.sleep(10_000)` في معالج نقرة، ثم انقر مرة أخرى | نافذة "AnrLab isn't responding" | في Logcat `Input dispatching timed out … Waited 5015ms for MotionEvent`؛ و`ApplicationExitInfo` بالسبب `REASON_ANR` (6) | لا تحجب الخيط الرئيسي أبدًا؛ وStrictMode في debug |
+| ANR بث، والعلَم موجود | `onReceive()` تنام 30 ثانية؛ أرسله بـ `--receiver-foreground` | نافذة إن كانت أي Activity في الواجهة | في Logcat `Broadcast of Intent { flg=0x10400010 … }` (البت `0x10000000` موجود) | `goAsync()` ثم `finish()` بسرعة؛ وWorkManager |
+| ANR بث، بلا العلَم | الشيء نفسه بلا العلَم، والتطبيق في الخلفية | لا شيء؛ يموت التطبيق فقط | في Logcat `bg anr`؛ وPlay vitals؛ وShow all ANRs يجعله ظاهرًا | كما سبق |
+| ANR خدمة | `onStartCommand()` تنام 30 ثانية في خدمة في المقدّمة | نافذة | في Logcat `Timeout executing service` و`waited 20037ms` | العمل على خيط آخر؛ وWorkManager |
+| غياب `startForeground()` | `startForegroundService()` دون استدعاء `startForeground()` | انهيار | في Logcat `ForegroundServiceDidNotStartInTimeException` (في مختبرنا) | استدعِ `startForeground()` أولًا في `onStartCommand()` |
+| ANR مهمة | `onStartJob()` تحجب ثوانيَ | لا شيء للتطبيقات التي تستهدف Android 13 وما قبله | Play vitals و`ApplicationExitInfo` لما يستهدف Android 14 وما بعده | ارجع بسرعة، وأكمل على خيط آخر |
+| Watchdog `scene-create` | نداء شبكة متزامن قبل أول إطار | يُغلَق التطبيق أثناء الإطلاق | تقرير انهيار فيه `0x8badf00d` و`scene-create watchdog transgression` | ارسم أول إطار أولًا، وحمّل لاحقًا |
+| Watchdog `scene-update` | خيط رئيسي مشغول مدة طويلة بعد الإطلاق | تطبيق متجمّد ثم يختفي | تقرير انهيار فيه `0x8badf00d` و`scene-update` | اعثر على الخيط الرئيسي المشغول أو المحجوب في Instruments |
+
+### 9. راقبها في Flutter DevTools
+
+أدوات Flutter لا تقول الحقيقة إلا في **وضع profile** على **جهاز حقيقي**: وضع debug يضيف فحوصًا تبطئ كل شيء، وصفحة الأداء في Flutter تقول إن المحاكيات لا تعبّر عن الأداء الحقيقي.
+
+1. شغّل `flutter run --profile` على هاتف، ثم افتح DevTools من الرابط الذي يطبعه `flutter run`، أو من محرّرك.
+2. اضغط `P` في الطرفية نفسها لتعرض **performance overlay** (طبقة الأداء) على الهاتف: رسمان، خيط الـ raster في الأعلى وخيط الـ UI في الأسفل. كل رسم يعرض آخر 300 إطار، والعمود الأحمر إطار تجاوز ميزانيته.
+3. في DevTools افتح عرض **Performance**. يعرض **Flutter frames chart** (مخطط إطارات Flutter) زوجًا من الأعمدة لكل إطار: UI (عمل Dart) وraster (الرسم). الإطار الذي يتجاوز نحو 16 ms عند 60 Hz عليه طبقة **حمراء**، والإطارات التي فيها **shader compilation** (ترجمة الـ shaders) بالأحمر الداكن.
+4. انقر إطارًا أحمر. تبويب **Frame analysis** يعطي تلميحات عن العمل المكلف في ذلك الإطار. وتبويب **Timeline events** يعرض كل حدث في الإطار، ومنها أحداثك من `dart:developer` (الدالة `Timeline.timeSync` في المختبر أدناه تسمّي الحجب ذا الثماني ثوانٍ).
+5. لا تعرف أي widget بطيء؟ افتح **Enhance tracing** وفعّل **Track widget builds** أو **Track layouts** أو **Track paints**، وأعد الـ jank، واختر الإطار الجديد. هذه الخيارات تبطئ الإطارات، فأطفئها حين تقيس.
+6. ولسؤال "ماذا يفعل المعالج؟" افتح عرض **CPU profiler**: **Record**، ثم أعد المشكلة، ثم **Stop**، واقرأ **Bottom up** (أين يُصرف الوقت) أو **Flame chart**. وزر **Load all CPU samples** يجلب العيّنات دون تسجيل.
+7. ما لا تعرضه أدوات Flutter: الـ ANR والـ watchdog. هذان يخصان المضيف. في Android اقرأ Logcat (`ANR in …`)، وفي iOS اقرأ تقرير الانهيار.
+
+### 10. راقبها في Android Studio وadb
+
+**أثناء التطوير، في Android Studio:**
+1. **حلّل نسخة قريبة من نسخة الإصدار.** اختر نسخة release (**Build → Select Build Variant**)، ثم انقر **More actions → Profile 'app' with low overhead** (نسخة *profileable*: الأقرب لما يشغّله المستخدمون). واختر **Profile 'app' with complete data** بدلًا منها حين تحتاج نسخة *debuggable* (بيانات أكثر وكلفة أكبر). يبدأ التطبيق وتفتح لوحة **Profiler**؛ اختر عملية تطبيقك ومهمة (task)، ثم انقر **Start profiler task**.
+2. **ابدأ بالصورة الكبيرة:** شغّل مهمة **View Live Telemetry** وراقب المعالج والخيوط وأنت تستعمل التطبيق.
+3. **اعثر على الـ jank:** سجّل system trace (تتبّع للنظام) بمهمة تتبّع النظام (اسمها **Capture System Activities** في الإصدارات الحديثة <Verify note="اسم المهمة غير مؤكَّد: صفحة وثائقها تعيد الآن 404" />). على Android 12 (API 31) وما بعده افتح **Display → Janky frames**. لا تظهر إلا الإطارات المتقطّعة، و**الجزء الأحمر** في كل إطار هو الوقت الذي تجاوز موعده. انقر إطارًا واضغط **M** للتكبير، فيُبرَز عمل الخيط الرئيسي وRenderThread والـ GPU لذلك الإطار. فعّل **All Frames** لترى الإطارات الجيدة أيضًا، و**Lifecycle** للتفصيل.
+4. **اعثر على الكود البطيء:** مهمة **Find CPU Hotspots** تسجّل دوال Java/Kotlin؛ اقرأ الـ flame chart بحثًا عن الدالة التي تمسك الخيط الرئيسي.
+5. **تعمّق أكثر:** صدّر التتبّع وافتحه في **Perfetto UI** (`ui.perfetto.dev`). صفحة التشخيص في Android تقترح أن تنظر هناك إلى مسار **thread state** (حالة الخيط) للخيط الرئيسي: *Running* يعني مشغولًا، و*Runnable* يعني أنه أراد المعالج ولم يحصل عليه (مشكلة في الجهاز أو النظام)، و*Sleeping* أو المحجوب يعني أنه كان ينتظر.
+
+**على الهاتف، دون Android Studio:**
+1. **Developer options → Profile GPU Rendering → On screen as bars**: عمود لكل إطار، مرسوم مقابل معيار 16 ms لكل إطار؛ وكل لون مرحلة من مراحل الرسم، فالعمود الطويل يخبرك أيضًا أي مرحلة كانت بطيئة.
+2. **Developer options → Show all ANRs**: يعرض نافذة للـ ANR في الخلفية أيضًا. أطفئه بعد ذلك.
+3. `adb shell dumpsys gfxinfo <package>`: أعداد الإطارات والمئينات (percentiles)، ومنها سطر "Janky frames"؛ وأضف `framestats` لأزمنة كل إطار.
+
+**بعد أن يحدث الـ ANR:**
+1. **Logcat**: ابحث عن `ANR in`. سطر `Reason:` يقول أي باب انتهت مهلته.
+2. **ملف تتبّع الـ ANR**: صفحة Android تقول اسحب `/data/anr/anr_*` بصلاحية root (`adb root`). لكن صور الإنتاج ترفض root: أجاب محاكي مختبرنا (صورة Google Play) بـ "adbd cannot run as root in production builds"، وفشلت قراءة `/data/anr` بـ "Permission denied". ولجهاز حقيقي تقترح الصفحة نفسها تقرير أخطاء (bug report) بدلًا من ذلك: **Take bug report** في Developer options، أو `adb bugreport` (لم نشغّله في هذا المختبر). وفي مختبرنا نجح أيضًا `adb shell dumpsys dropbox --print data_app_anr` دون root: طبع العنوان ومكدّس الخيط الرئيسي حتى السطر في ملف المختبر نفسه (`MainActivity.kt:33`).
+3. **داخل تطبيقك** (API 30+): `ActivityManager.getHistoricalProcessExitReasons()` تعيد سجلات `ApplicationExitInfo`، ومع `REASON_ANR` تعيد `getTraceInputStream()` ملف التتبّع. تبويب Android أدناه يطبعها في التشغيل التالي.
+4. **من المستخدمين:** Google Play Console → Android vitals → ANRs، مع **معدّل الـ ANR الذي يلاحظه المستخدم**. ومكتبة JankStats (من Jetpack) تبلّغ عن الإطارات المتقطّعة ومعها حالة واجهتك.
+
+### 11. راقبها في Xcode وInstruments
+
+**أثناء التطوير:**
+1. **Thread Performance Checker** مفعّل افتراضيًا حين تضغط Run. يبلّغ في Issue navigator عن العمل غير الخاص بالواجهة على الخيط الرئيسي وعن انعكاس الأولويات (priority inversion). (مكانه **Product → Scheme → Edit Scheme → Run → Diagnostics**؛ أطفئه حين تحلّل الأداء حتى لا تظهر فحوصه في تتبّعاتك.)
+2. **Product → Profile** يفتح Instruments. اختر **Time Profiler** (أو CPU Profiler أو **Hitches**): هذه القوالب تتضمن أداة **Hangs** (Instruments 14 وما بعده، iOS 16+). سجّل، وأعد التجمّد، وأوقف. تظهر فترة الـ hang على مسار العملية، ودليل Apple يسمّي الطويلة منها **Severe Hang**. اخترها واقرأ أثقل مكدّس للخيط الرئيسي.
+3. **مشغول أم محجوب؟** إن ظهرت عيّنات معالج على الخيط الرئيسي أثناء الـ hang فهو **مشغول** (busy): Time Profiler يعرض الكود. وإن لم تظهر عيّنات تقريبًا فهو **محجوب** (blocked)، ينتظر قفلًا أو I/O أو خيطًا آخر: أضف أداة **Thread State Trace** لترى ماذا ينتظر.
+4. **الـ hitches:** استعمل قالب **Animation Hitches** ومرّر أو حرّك. وتقول Apple استعمل **جهازًا حقيقيًا** لقياسات واقعية.
+
+**على الجهاز، دون Mac:**
+1. **Settings → Developer → Hang Detection**: ينبّهك الهاتف حين يعلق تطبيق ويحفظ تقريرًا (ملف tailspin) تفتحه في Instruments. يعمل مع النسخ الموقّعة للتطوير ونسخ TestFlight.
+
+**من المستخدمين:**
+1. **Xcode Organizer → Hangs**: معدّل الـ hang بالثواني لكل ساعة استعمال، ولا يحسب إلا ما زاد على 250 ms، للمستخدم الوسيط (median) وللمئين 90. ويأخذ النظام عيّنة backtrace حين يبقى الخيط الرئيسي بلا استجابة ثانية أو أكثر، ويجمع Organizer هذه التقارير.
+2. **Xcode Organizer → Hitches**: معدّل الـ hitch بالملّي ثانية لكل ثانية حركة: حتى 10 ms/s جيد، وحتى 25 ms/s تحذير، وحتى 50 ms/s حرج، وفوق 50 ms/s يحتاج انتباهًا فوريًا.
+3. **Xcode Organizer → Crashes**: إنهاءات الـ watchdog، مع `0x8badf00d` و`scene-create` أو `scene-update`.
+4. **MetricKit** داخل تطبيقك: تقارير `MXHangDiagnostic` للـ hangs، و`MXAppResponsivenessMetric`. تبويب iOS أدناه يشترك فيها.
+
+### 12. ما الذي يحتاج جهازًا حقيقيًا
+
+- **Flutter:** أرقام الأداء في وضع profile على جهاز حقيقي فقط (صفحة Flutter).
+- **Android:** مسار Janky frames يحتاج Android 12 وما بعده؛ والتحليل يعمل على المحاكي، لكن أزمنة الإطارات على المحاكي ليست أزمنة الهاتف. في مختبرنا عرض محاكٍ يرسم برمجيًا كل الإطارات تقريبًا متقطّعة حتى والتطبيق ساكن، فلا ننقل تلك الأرقام.
+- **iOS:** توصي Apple بجهاز حقيقي للـ hitches، وHang Detection وOrganizer وMetricKit تأتي من الأجهزة بطبيعتها.
 
 ## شاهدها
 
@@ -103,9 +220,45 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
     B -- "> 16 ms at 60 Hz" --> C["Dropped frame (jank)"]
     B -- "> 100 ms (iOS)" --> D["Noticeable delay: a hang"]
     B -- "> 250 ms (iOS tools)" --> E["Apple tools report the hang"]
+    B -- "700 ms to 5 s (Android)" --> H["Frozen frame"]
     B -- "5 s with no input handled (Android)" --> F["ANR dialog"]
     B -- "time not documented (iOS)" --> G["Watchdog termination 0x8badf00d"]`}
 />
+
+<Mermaid
+	caption="أي مؤقّت يعمل في Android؟ يتوقف على الباب الذي شغّل كودك، لا على طول عملك. القيم الافتراضية لـ AOSP وPixel، وقد تغيّرها الشركات المصنّعة."
+	chart={`flowchart LR
+    S["Who started the code?"] --> I["Input event: tap, key"]
+    S --> BR["BroadcastReceiver.onReceive"]
+    S --> SV["Service.onCreate / onStartCommand"]
+    S --> FG["startForegroundService"]
+    S --> J["JobService.onStartJob"]
+    I --> I5["5 s"]
+    BR --> BF["flag FOREGROUND: 10 s, 10-20 s on Android 14+"]
+    BR --> BB["no flag: 60 s, 60-120 s on Android 14+"]
+    SV --> S20["foreground service: 20 s"]
+    SV --> S200["background service: 200 s"]
+    FG --> F5["must call startForeground: 5 s"]
+    J --> JF["a few seconds"]`}
+/>
+
+<Mermaid
+	caption="ANR بث بترتيب الزمن كما قاسه مختبرنا على محاكي API 37: يعمل المؤقّت من لحظة التوزيع حتى تعود onReceive (أو حتى تُستدعى PendingResult.finish بعد goAsync)."
+	chart={`sequenceDiagram
+    participant SYS as system_server
+    participant MAIN as App main thread
+    participant U as User
+    SYS->>MAIN: deliver broadcast (flg has FOREGROUND bit)
+    Note over SYS: timer starts (10 s)
+    MAIN->>MAIN: onReceive() sleeps 30 s
+    Note over SYS: 10.0 s later: ANR, stack dumped
+    SYS-->>U: ANR dialog (an activity of the app is in front)`}
+/>
+
+<figure>
+	<img src={anrDialogShot.src} width={anrDialogShot.width} height={anrDialogShot.height} alt="شاشة هاتف معتمة خلف نافذة بيضاء عنوانها AnrLab isn't responding، وفيها خياران: Close app وWait. وخلفها ثلاثة أزرار للمختبر: Block the main thread for 10 s، وJank: 50 ms of work in every frame for 3 s، وWrite a file on the main thread." loading="lazy" />
+	<figcaption>الـ ANR الحقيقي من مختبرنا على محاكي Android 17 (API 37). أبلغ Logcat عن الـ ANR بعد 5015 ms، وظهرت النافذة بعد عدة ثوانٍ، بعد أن فرّغ النظام المكدّسات.</figcaption>
+</figure>
 
 استعمل المنزلق لترى الأثر نفسه على الإطارات. لاحظ رسائل Android وiOS عند القيم الأطول:
 
@@ -115,12 +268,13 @@ import FeedsInto from '../../../../components/FeedsInto.astro';
 
 <ConceptTable ids={['app-not-responding', 'freeze-detection']} />
 
-المختبر نفسه على كل منصة: مؤشر دوّار، وزرّ يحجب الخيط الرئيسي 8 ثوانٍ، وزرّ ينتظر 8 ثوانٍ دون حجب. وفي Android أُضيف إعداد StrictMode وكتابة ملف على الخيط الرئيسي لترى مخالفة StrictMode في السجل.
+المختبر نفسه على كل منصة: مؤشر دوّار، وزرّ يحجب الخيط الرئيسي، وزرّ يسبّب jank أو تقرير hang، وزرّ ينتظر دون حجب. وفي Android يضيف المختبر StrictMode، ومستقبِلًا يحجب (وآخر يستعمل `goAsync()` بطريقة صحيحة)، ودالة تقرأ لماذا مات التطبيق آخر مرة.
 
 <Tabs syncKey="platform">
 <TabItem label="Flutter">
 
 ```dart title="lib/main.dart"
+import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -138,9 +292,21 @@ class _FreezeLabState extends State<FreezeLab> {
   String _status = 'idle';
 
   // Blocks the main isolate for 8 seconds: no taps, no animation.
+  // Timeline.timeSync names the block, so it shows in DevTools' Timeline events.
   void _block() {
-    sleep(const Duration(seconds: 8));
+    Timeline.timeSync('block 8 s', () => sleep(const Duration(seconds: 8)));
     setState(() => _status = 'woke up');
+  }
+
+  // Jank: 50 ms of work in each of the next 60 frames.
+  void _jank([int framesLeft = 60]) {
+    if (framesLeft == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final stopwatch = Stopwatch()..start();
+      while (stopwatch.elapsedMilliseconds < 50) {}
+      _jank(framesLeft - 1);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   // Waits 8 seconds without blocking: the spinner keeps turning.
@@ -158,6 +324,7 @@ class _FreezeLabState extends State<FreezeLab> {
         const CircularProgressIndicator(),
         Text(_status),
         ElevatedButton(onPressed: _block, child: const Text('Block with sleep()')),
+        ElevatedButton(onPressed: _jank, child: const Text('Jank for 60 frames')),
         ElevatedButton(onPressed: _wait, child: const Text('Wait with await')),
       ],
     );
@@ -218,6 +385,53 @@ fun FreezeLab() {
 }
 ```
 
+```kotlin title="Receivers.kt (declare both in the manifest)"
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+
+// Wrong: slow work inside onReceive, which runs on the main thread.
+class SlowReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val seconds = intent.getIntExtra("seconds", 30)
+        Log.i("AnrLab", "onReceive on ${Thread.currentThread().name}, sleeping $seconds s")
+        Thread.sleep(seconds * 1_000L)
+    }
+}
+
+// Better: goAsync moves the work off the main thread, but the same timer
+// keeps running until finish() is called.
+class AsyncReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val seconds = intent.getIntExtra("seconds", 3)
+        val pending = goAsync()
+        Thread {
+            Thread.sleep(seconds * 1_000L)
+            pending.finish()
+        }.start()
+    }
+}
+```
+
+```kotlin title="MainActivity.kt (inside the class, call from onCreate, API 30+)"
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.util.Log
+
+// Why did this app's process end last time?
+private fun logLastExits() {
+    val am = getSystemService(ActivityManager::class.java)
+    for (info in am.getHistoricalProcessExitReasons(null, 0, 5)) {
+        Log.i("AnrLab", "exit reason=${info.reason} anr=${info.reason == ApplicationExitInfo.REASON_ANR} desc=${info.description}")
+        if (info.reason == ApplicationExitInfo.REASON_ANR) {
+            val firstLines = info.traceInputStream?.bufferedReader()?.useLines { it.take(3).toList() }
+            Log.i("AnrLab", "anr trace head=$firstLines")
+        }
+    }
+}
+```
+
 </TabItem>
 <TabItem label="iOS">
 
@@ -248,6 +462,26 @@ struct FreezeLab: View {
 }
 ```
 
+```swift title="HangReporter.swift"
+import MetricKit
+
+// Receives hang reports that the system collected on this device (MetricKit).
+final class HangReporter: NSObject, MXMetricManagerSubscriber {
+    func start() {
+        MXMetricManager.shared.add(self)
+    }
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for payload in payloads {
+            for hang in payload.hangDiagnostics ?? [] {
+                // hangDuration is a Measurement<UnitDuration>.
+                print("hang:", hang.hangDuration)
+            }
+        }
+    }
+}
+```
+
 </TabItem>
 </Tabs>
 
@@ -266,7 +500,7 @@ struct FreezeLab: View {
 
 <RepoSnapshot keys={['android_system_entry_points']} />
 
-خدمة الصوت معلنة كخدمة مقدّمة لتشغيل الوسائط، والقاعدة التي تخص الخدمات المقدّمة هي "نادِ `startForeground` خلال 5 ثوانٍ". أما المستقبِلات فهي مستقبِلات بث: حدّ الـ 10 ثوانٍ ينطبق حين يكون للتطبيق Activity في المقدمة، والوثائق لا تعطي رقمًا لحالة الخلفية. هذا الكود يأتي من المكتبات فنادرًا ما تكتبه، لكن أي عمل بطيء تضيفه إلى كود يعمل داخلها يُحتسب ضمن تلك الحدود.
+خدمة الصوت معلنة كخدمة في المقدّمة لتشغيل الوسائط، فيخصها مؤقّتان: يجب استدعاء `startForeground()` بعد `startForegroundService()` بوقت قصير، ويجب أن تعود `onStartCommand()` خلال حد الخدمة في المقدّمة (20 ثانية افتراضيًا). أما المستقبِلات فهي مستقبِلات بث: 10 ثوانٍ (10–20 ثانية من Android 14) للنوايا التي تحمل علَم المقدّمة، و60 ثانية (60–120) بدونه، وقد يضطر النظام إلى بدء تطبيقك باردًا داخل هذه المدة. هذا الكود يأتي من المكتبات فنادرًا ما تكتبه، لكن العمل البطيء في بدء `Application` أو في نداء راجع (callback) من مكتبة يُحتسب ضمن تلك الحدود.
 </Callout>
 
 <Callout type="pitfall" title="البدء لحظة مراقَبة في iOS">
@@ -278,63 +512,145 @@ struct FreezeLab: View {
 </Callout>
 
 <Callout type="tip" title="استعمل StrictMode في نسخ debug فقط">
-StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ debug، واقرأ السجل، وأصلح ما تبلّغ عنه، ولا تشحنها مع `penaltyDeath` لأنه يُسقط التطبيق عند أي مخالفة.
+StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ debug، واقرأ السجل، وأصلح ما تبلّغ عنه، ولا تشحنها مع `penaltyDeath` لأنه يُسقط التطبيق عند أي مخالفة. وفي مختبرنا أنتجت كتابة ملف واحدة على الخيط الرئيسي سطرين في السجل بالوسم `StrictMode`: `DiskReadViolation` و`DiskWriteViolation`.
+</Callout>
+
+<Callout type="verify" title="أرقام إطارات المحاكي ليست أرقام الهاتف">
+على محاكي API 37 الذي يرسم برمجيًا في مختبرنا، أبلغ `dumpsys gfxinfo` أن كل الإطارات تقريبًا متقطّعة حتى والتطبيق ساكن. استعمل المحاكي لتتعلم الأدوات وتعيد إنتاج الـ ANR، وقِس أزمنة الإطارات على هاتف حقيقي.
 </Callout>
 
 ## شغّلها بنفسك
 
-**Flutter**، في أي مجلد **خارج** مستودع lnastaqim:
+كل مختبر أدناه يكسر الخيط الرئيسي عمدًا. استعمل جهاز اختبار أو محاكيًا، لا هاتفًا تعتمد عليه، وأرجع كل إعداد تغيّره.
+
+### مختبر Flutter
+
+في أي مجلد **خارج** مستودع lnastaqim:
 1. `flutter create freeze_lab && cd freeze_lab`
 2. ضع تبويب Flutter أعلاه مكان `lib/main.dart`، واحذف `test/widget_test.dart`.
-3. شغّل `flutter run` على جهاز أو محاكي Android. اضغط **Block with sleep()**، ثم المس الشاشة عدة مرات وهي محجوبة. وانتظر لترى كيف يتصرف النظام.
-4. ثم اضغط **Wait with await** ولاحظ أن المؤشر يواصل الدوران.
+3. `flutter run --profile` على هاتف حقيقي (على المحاكي استعمل `flutter run` وتجاهل الأزمنة). اضغط `P` لطبقة الأداء، ثم افتح DevTools من الرابط المطبوع.
+4. اضغط **Jank for 60 frames** وراقب الأعمدة الحمراء في الطبقة وفي عرض **Performance**. انقر إطارًا أحمر وافتح **Timeline events**.
+5. اضغط **Block with sleep()**، ثم المس الشاشة عدة مرات وهي محجوبة. في Android تسري قاعدة الإدخال الخاصة بالمضيف: انتظر نافذة "isn't responding". وفي DevTools ابحث عن الحدث `block 8 s`.
+6. اضغط **Wait with await** ولاحظ أن المؤشر يواصل الدوران.
 
-**Android**، في Android Studio:
+### مختبر Android
+
+في Android Studio:
 1. **New Project → Empty Activity** (Kotlin وCompose). سمّه `FreezeLab`.
-2. أضف كتلة StrictMode قبل `setContent { }` في `MainActivity`، وأضف `FreezeLab.kt`، وناد `FreezeLab()` داخل `setContent { }`.
+2. أضف كتلة StrictMode والدالة `logLastExits()` إلى `MainActivity`، وأضف `FreezeLab.kt` و`Receivers.kt`، وأعلن المستقبِلين في `AndroidManifest.xml` مع `android:exported="true"` (للمختبر فقط)، وناد `FreezeLab()` داخل `setContent { }`.
 3. شغّله. اضغط **Write a file on the main thread**، ثم ابحث في **Logcat** عن `StrictMode`.
-4. اضغط **Block the main thread for 8 s**، ثم المس الشاشة عدة مرات وهي محجوبة. وانتظر النافذة، ثم ابحث في Logcat عن `ANR`.
+4. اضغط **Block the main thread for 8 s**، ثم المس الشاشة عدة مرات وهي محجوبة. انتظر النافذة، واختر **Close app**، ثم ابحث في Logcat عن `ANR in`.
+5. شغّل التطبيق من جديد وابحث في Logcat عن `exit reason=6`: هذا هو `ApplicationExitInfo.REASON_ANR`.
+6. ANR بث والتطبيق على الشاشة (ضع اسم حزمتك مكان `com.example.freezelab`):
 
-**iOS**، في Xcode:
-1. **File → New → Project → iOS → App** (SwiftUI). سمّه `FreezeLab`. استعمل iOS 16 أو أحدث إن أردت كشف الـ hang في Instruments.
-2. أضف `FreezeLab.swift` واجعل `body` في `ContentView` يُرجع `FreezeLab()`.
-3. شغّله واضغط **Block the main thread for 8 s** وراقب توقف المؤشر.
-4. حلّله بـ **Product → Profile** وقالب **Time Profiler** الذي يتضمن أداة Hangs. أعد التجمّد وابحث عن الـ hang.
+```bash
+adb shell am broadcast -n com.example.freezelab/.SlowReceiver --receiver-foreground --ei seconds 30
+```
+
+7. اضغط Home وأرسله مرة أخرى بدون `--receiver-foreground` ومع `--ei seconds 75`. لا تظهر نافذة، ويُظهر Logcat الـ ANR بعد نحو 60 ثانية. الآن فعّل **Developer options → Show all ANRs** وكرّر مع `--receiver-foreground`: هذه المرة تظهر نافذة فوق الشاشة الرئيسية. ثم أطفئ الخيار.
+8. أرسل البث نفسه إلى `.AsyncReceiver` مع `--ei seconds 3`: لا ANR، لأن العمل يجري على خيط آخر ويستدعي `finish()` في الوقت.
+9. اقرأ آخر ANR دون root:
+
+```bash
+adb shell dumpsys dropbox --print data_app_anr
+```
+
+10. سجّل system trace وأنت تضغط زر الحجب، واعثر على الشريحة الطويلة في الخيط الرئيسي، وافتح التتبّع المُصدَّر في `ui.perfetto.dev`.
+11. احذف تطبيق المختبر حين تنتهي.
+
+### مختبر iOS
+
+في Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). سمّه `FreezeLab`. استعمل iOS 16 أو أحدث لكشف الـ hang في Instruments.
+2. أضف `FreezeLab.swift` و`HangReporter.swift`، واجعل `body` في `ContentView` يُرجع `FreezeLab()`، واستدعِ `HangReporter().start()` مرة واحدة عند الإطلاق (واحتفظ بمرجع قوي إليه).
+3. شغّله، واضغط **Block the main thread for 8 s**، وراقب توقف المؤشر. افتح Issue navigator: Thread Performance Checker لا يبلّغ إلا عن أنواع معيّنة من العمل على الخيط الرئيسي، فالقائمة الفارغة لا تعني "لا hang".
+4. **Product → Profile → Time Profiler**، سجّل، واضغط زر الحجب، وأوقف. اعثر على فترة الـ hang وعلى إطار `Thread.sleep`. ثم أضف **Thread State Trace** وقارن: الخيط الرئيسي **محجوب** (نائم)، وليس مشغولًا.
+5. على جهاز موقّع للتطوير فعّل **Settings → Developer → Hang Detection**، وكرّر التجمّد، وافتح التقرير الذي يحفظه. خطوات iOS هذه مأخوذة من وثائق Apple، ولم نشغّلها على جهاز لهذا الدرس <Verify note="جولة أدوات iOS من الوثائق فقط: لم يتوفر جهاز" />.
+
+### فيديوهات بتواريخها
+
+رُوجعت في 2026-12-03، الأحدث أولًا لكل منصة. وApple تنشر جلساتها على developer.apple.com، لا على YouTube.
+
+- **Android، رسمي:** "Introducing Android Performance Analyzer - The Next Evolution in Profiling for Android"، قناة Android Developers على YouTube، نُشر 2026-05-23، ومدته 6:19. يقدّم Android Performance Analyzer (APA) الذي يجمع تحليل المعالج والـ GPU والذاكرة والطاقة، ويضيف تحليلًا لتتبّعات Perfetto بمساعدة الذكاء الاصطناعي. ولم نجد فيديو رسميًا من Google في 2026 عن الـ ANR تحديدًا.
+- **Android، من المجتمع:** "Debugging Android ANRs at Scale: Lessons from Building a Mobile Profiler" (Maciej وMaël)، مؤتمر next app devCon 2026، نُشر 2026-11-05، ومدته 36:01. جمع تتبّعات الـ ANR من الإنتاج بـ `ProfilingManager` وPerfetto. يعرض YouTube العنوان مقطوعًا، والعنوان الكامل في الوصف.
+- **Flutter، رسمي:** "Intro to Dart and Flutter DevTools"، قناة Flutter على YouTube، نُشر 2026-03-25، ومدته 4:10. نظرة سريعة، وعرض Performance مذكور فقط.
+- **Flutter، من المجتمع:** "Flutter DevTools Performance View: Find & Fix UI Jank | DevTools Series Ep 2"، قناة Asyncapp، نُشر 2026-11-29، ومدته 21:41. مخطط الإطارات، وخيط UI مقابل raster، وFrame analysis، وTimeline events، ووضع profile.
+- **Flutter، من المجتمع:** "Exploring Flutter DevTools: Performance"، Mikhail Zotyev، نُشر 2026-11-20، ومدته 30:30. الإطارات البطيئة، وenhance tracing، وأحداث الـ timeline المخصّصة.
+- **iOS، رسمي:** "Profile, fix, and verify: Improve app responsiveness with Instruments"، جلسة WWDC26 رقم 268، نُشرت 2026-06-08، ومدتها 26:43. Time Profiler وSystem Trace وأداة Swift Concurrency على hang حقيقي، ثم التحقق بالمقارنة.
+- **iOS، رسمي، أقدم لكنه ما زال المرجع:** "Analyze hangs with Instruments"، WWDC23 (2023-06-08): الخيط المشغول مقابل المحجوب مع Thread State Trace؛ و"Track down hangs with Xcode and on-device detection"، WWDC22 (2022-06-09): Hang Detection على الجهاز وOrganizer.
 
 ## المهام
 
 <Task id="warmup-1" tier="warmup" title="اقرأ السُّلَّم">
-دون تشغيل شيء، سمِّ كل حالة بـ "إطار ساقط" أو "hang" أو "ANR" أو "مرشّحة لإنهاء الـ watchdog"، وقل قاعدة أي منصة استعملت:
+دون تشغيل شيء، سمِّ كل حالة بـ "إطار ساقط" أو "إطار متجمّد" أو "hang" أو "ANR" أو "مرشّحة لإنهاء الـ watchdog"، وقل قاعدة أي منصة استعملت:
 1. قائمة تتحرك وفيها توقف مدته 40 ms مرة كل ثانية.
 2. لمسة لم تُعالَج 6 ثوانٍ في Android.
 3. نقرة تستغرق 300 ms حتى تستجيب في iOS.
 4. تطبيق iOS لم يرسم أول إطار في الوقت المناسب، وتقرير الانهيار يقول `scene-create`.
+5. شاشة Android تتوقف ثانيتين بعد نقرة ثم تكمل.
 
 <Criteria>
-- أربع تسميات مع قاعدة المنصة لكل منها.
+- خمس تسميات مع قاعدة المنصة لكل منها.
 - لكل منها صفحة المصدر التي تعرّف القاعدة.
 </Criteria>
-<Hint>استعمل جدول السُّلَّم. وللحالة 4 اقرأ وصف `scene-create` في صفحة الـ watchdog.</Hint>
+<Hint>استعمل جدول السُّلَّم. وللحالة 4 اقرأ وصف `scene-create` في صفحة الـ watchdog، وللحالة 5 جدول صفحة الرسم البطيء في Android.</Hint>
 <Solution>
-1. إطارات ساقطة: 40 ms أكثر من إطار مدته 16 ms عند 60 Hz (Android render vitals، وأزمنة الإطارات عند Apple تقول الشيء نفسه).
+1. إطارات ساقطة: 40 ms أكثر من إطار مدته 16 ms عند 60 Hz (صفحة الرسم البطيء في Android، وأزمنة الإطارات عند Apple تقول الشيء نفسه).
 2. ANR: إدخال لم يُعالَج خلال 5 ثوانٍ (صفحة ANR في Android).
 3. hang في iOS: التأخر فوق 100 ms يصير ملحوظًا، وأدوات Apple تبلّغ من 250 ms (understanding hangs وimproving app responsiveness).
 4. إنهاء من الـ watchdog: `scene-create` تعني أن أول إطار لم يُرسم في الزمن المسموح (addressing watchdog terminations).
+5. إطار متجمّد: بين 700 ms و5 ثوانٍ (صفحة الرسم البطيء في Android). وليس ANR لأنه بقي تحت 5 ثوانٍ.
+</Solution>
+</Task>
+
+<Task id="warmup-2" tier="warmup" title="أي مؤقّت يعمل؟">
+لكل حالة، سمِّ باب Android وحده الافتراضي على Pixel:
+1. `onReceive()` لبث `BOOT_COMPLETED` تحلّل ملف JSON حجمه 2 MB.
+2. `onStartCommand()` في خدمة في المقدّمة تفتح قاعدة بيانات وتشغّل ترحيلًا.
+3. ينقر المستخدم "حفظ" ومعالج النقرة يكتب ملفًا كبيرًا.
+4. مستقبِل يعالج نية يُظهر عنوان الـ ANR لها `flg=0x10000010`.
+
+<Criteria>
+- الباب والحد لكل حالة، مع إصدار Android حين يهم.
+- للحالة 4: كيف قرأت العلَم.
+</Criteria>
+<Hint>ابحث عن البت 0x10000000 في قيمة flg، وتذكّر أن البدء البارد يُحتسب من مؤقّتي البث والخدمة.</Hint>
+<Solution>
+1. BroadcastReceiver. بث الإقلاع بث خلفي ما لم يحمل علَم المقدّمة، فالحد 60 ثانية (60–120 من Android 14)، والبدء البارد للتطبيق يُحتسب. ومع ذلك انقل التحليل إلى WorkManager.
+2. Service: 20 ثانية لخدمة في المقدّمة، والبدء البارد ضمنها. شغّل الترحيل على خيط آخر، واستدعِ `startForeground()` أولًا.
+3. الإدخال: 5 ثوانٍ. والكتابة الكبيرة على الخيط الرئيسي تطلق StrictMode أيضًا.
+4. `0x10000010` تحوي البت `0x10000000`، إذن `FLAG_RECEIVER_FOREGROUND` موجود: 10 ثوانٍ (10–20 من Android 14).
 </Solution>
 </Task>
 
 <Task id="core-1" tier="core" title="تسبّب في ANR ثم اعثر عليه">
-نفّذ خطوات Android في قسم **شغّلها بنفسك**. سجّل: نص النافذة، وسطر Logcat الذي يذكر الـ ANR، وسطر مخالفة StrictMode.
+نفّذ الخطوات 1–5 من مختبر Android في قسم **شغّلها بنفسك**. سجّل: نص النافذة، وسطر Logcat الذي يذكر الـ ANR، وسطر مخالفة StrictMode، وسطر `exit reason` بعد إعادة التشغيل.
 
 <Criteria>
 - لقطة شاشة أو نص نافذة الـ ANR.
-- سطر Logcat الذي يذكر الـ ANR، ومعه اسم الحزمة عندك.
-- سطر StrictMode واحد، مع نوع المخالفة التي يبلّغ عنها (كتابة على القرص).
+- سطر Logcat الذي يذكر الـ ANR، ومعه اسم حزمتك وسطر `Reason:`.
+- سطر StrictMode واحد، مع نوع المخالفة التي يبلّغ عنها.
+- سطر `ApplicationExitInfo` ومعنى السبب 6.
 - جملة واحدة عمّا تقول قاعدة الإدخال إنه يجب أن يكون في الانتظار حتى يُطلَق الـ ANR.
 </Criteria>
 <Hint>قاعدة الإدخال تقول "لم يستجب لحدث إدخال خلال 5 ثوانٍ". اسأل: ما الذي يجب أن يوجد لتكون هذه الجملة صحيحة؟</Hint>
 <Solution>
-قاعدة الإدخال تخص حدث إدخال لم يستجب له التطبيق خلال 5 ثوانٍ، فلا بد أن يوجد حدث في الانتظار. ولمس الشاشة أثناء الحجب ينشئ أحداثًا لا يستطيع الخيط المحجوب توزيعها. وستختلف النافذة وأسطر السجل بحسب الجهاز وإصدار Android، لذلك لا ننقلها هنا. أما سجل StrictMode فيُبلّغ عن الكتابة على القرص التي نفّذها الزر على الخيط الرئيسي.
+قاعدة الإدخال تخص حدث إدخال لم يستجب له التطبيق خلال 5 ثوانٍ، فلا بد أن يوجد حدث في الانتظار. ولمس الشاشة أثناء الحجب ينشئ أحداثًا لا يستطيع الخيط المحجوب توزيعها. على محاكي API 37 عندنا قال Logcat `Input dispatching timed out` مع "Waited 5015ms for MotionEvent"، وقالت النافذة "AnrLab isn't responding" مع **Close app** و**Wait**، وبعد إعادة التشغيل أبلغ `ApplicationExitInfo` عن السبب 6 (`REASON_ANR`) بالوصف "user request after error: Input dispatching timed out". وسجّل StrictMode `DiskReadViolation` و`DiskWriteViolation` لزر الملف. وقد يصوغ جهازك الأسطر بشكل مختلف.
+</Solution>
+</Task>
+
+<Task id="core-2" tier="core" title="مؤقّتات البث بالقياس">
+نفّذ الخطوات 6–9 من مختبر Android. لكل بث، دوّن وقت سطر `onReceive` ووقت سطر `ANR in`، وهل ظهرت نافذة.
+
+<Criteria>
+- ثلاثة قياسات: العلَم موجود والتطبيق في الواجهة؛ بلا علَم والتطبيق في الخلفية؛ العلَم موجود مع تفعيل Show all ANRs.
+- قيمة `flg=` من عنوان كل ANR، وهل البت `0x10000000` موجود.
+- نتيجة `AsyncReceiver` ولماذا لم تسبّب ANR.
+- سطر يؤكد أنك أطفأت Show all ANRs وحذفت التطبيق.
+</Criteria>
+<Hint>الفرق بين وقتي السطرين هو المؤقّت. ومن Android 14 قد تحصل العملية الجائعة للمعالج على ضعف الوقت.</Hint>
+<Solution>
+قاس محاكي API 37 عندنا 10.0 ثانية مع العلَم والتطبيق في الواجهة (ظهرت النافذة، و`flg=0x10400010`: البت موجود)، و60.0 ثانية بلا علَم في الخلفية (بلا نافذة، وقال Logcat `bg anr`، و`flg=0x400010`: البت غير موجود)، و10.0 ثانية مع العلَم بعد بدء بارد مع تفعيل Show all ANRs (نافذة فوق الشاشة الرئيسية). أما `AsyncReceiver` فعادت من `onReceive()` فورًا واستدعت `finish()` بعد 3 ثوانٍ، داخل المؤقّت بكثير، فلم يحدث ANR. ولو نامت 30 ثانية لسبّبت ANR أيضًا: `goAsync()` تنقل العمل، لا الموعد.
 </Solution>
 </Task>
 
@@ -361,6 +677,20 @@ StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ 
 </Solution>
 </Task>
 
+<Task id="challenge-2" tier="challenge" title="مشغول أم محجوب؟ أثبته بتتبّع">
+اختر منصة واحدة. اصنع نسختين من زر الحجب: واحدة **تحسب** 3 ثوانٍ (حلقة مشغولة)، وأخرى **تنتظر** 3 ثوانٍ (`sleep`). سجّل تتبّعًا لكل منهما بأداة المنصة، وأظهر الفرق.
+
+<Criteria>
+- تتبّعان أو لقطتا شاشة: Perfetto أو Android Studio (مسار حالة الخيط)، أو Instruments (Time Profiler مع Thread State Trace)، أو Flutter DevTools (CPU profiler مع Timeline events).
+- لكل منهما: حالة الخيط الرئيسي خلال الثواني الثلاث وكيف قرأتها.
+- جملة واحدة عن الإصلاح الذي يناسب كل حالة.
+</Criteria>
+<Hint>الخيط المشغول فيه عيّنات معالج أثناء التجمّد، والخيط المحجوب لا يكاد يكون فيه شيء. وفي Android يقول مسار حالة الخيط Running أو Sleeping.</Hint>
+<Solution>
+الحلقة المشغولة تُظهر الخيط الرئيسي **Running** (حالة الخيط في Android)، مليئًا بعيّنات المعالج (Time Profiler وCPU profiler في DevTools)، والدالة الساخنة هي حلقتك. أما `sleep` فتُظهر الخيط الرئيسي **Sleeping** أو محجوبًا بلا عيّنات تقريبًا؛ وفي iOS يُظهره Thread State Trace منتظرًا، بينما لا يُظهر Time Profiler وحده إلا القليل. والإصلاحان مختلفان: العمل المشغول ينتقل إلى خيط آخر أو isolate (أو يصير أرخص)، والعمل الحاجب يحتاج واجهة غير متزامنة حتى لا ينتظر الخيط الرئيسي أبدًا (انتظار `Future`، أو دالة suspend، أو `async`/`await`). وفي الحالتين رأى المستخدم الشاشة المتجمّدة نفسها، ولهذا فالتتبّع، لا العَرَض، هو ما يخبرك بالإصلاح.
+</Solution>
+</Task>
+
 ## الاختبار
 
 <Quiz>
@@ -383,7 +713,7 @@ StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ 
 	prompt="كم ثانية توثّق Apple لحدّ الإطلاق عند الـ watchdog؟"
 	options={['5', '20', '30', 'لا شيء: Apple لا توثّق رقمًا']}
 	answer={3}
-	explain="توثّق Apple أن الـ watchdog يراقب أزمنة الإطلاق والاستجابة وينهي التطبيقات التي لا تستجيب، لكنها لا تعطي عددًا من الثواني."
+	explain="توثّق Apple أن الـ watchdog يراقب أزمنة الإطلاق والاستجابة وينهي التطبيقات التي لا تستجيب، لكنها لا تعطي عددًا من الثواني. والـ 19.97 ثانية في تقرير مثالها مثال واحد، لا قاعدة."
 />
 <Question
 	id="q4"
@@ -401,10 +731,10 @@ StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ 
 />
 <Question
 	id="q6"
-	prompt="كم يجب أن ينتهي BroadcastReceiver في المقدمة في Android كي لا يحدث ANR؟"
-	options={['ثانية واحدة', '5 ثوانٍ', '10 ثوانٍ', 'لا حدّ له']}
-	answer={2}
-	explain="إن كان للتطبيق أي Activity في المقدمة فمهلة البث 10 ثوانٍ."
+	prompt="على Pixel بنظام Android 13، يستقبل BroadcastReceiver نية تحمل FLAG_RECEIVER_FOREGROUND. كم تستطيع onReceive() أن تستغرق قبل الـ ANR؟"
+	options={['5 ثوانٍ', '10 ثوانٍ', '60 ثانية', 'لا حدّ له']}
+	answer={1}
+	explain="مع علَم المقدّمة، الحد الافتراضي 10 ثوانٍ على Android 13 وما قبله (10 إلى 20 ثانية من Android 14). وبدون العلَم 60 ثانية (60 إلى 120 من Android 14)."
 />
 <Question
 	id="q7"
@@ -413,19 +743,51 @@ StrictMode أداة تطوير تسجّل المشاكل. فعّلها لنسخ 
 	answer={1}
 	explain="المهمة التي تُنشأ في سياق main actor ترثه. استعمل مهمة منفصلة (detached) أو دالة async غير مرتبطة بالـ main actor."
 />
+<Question
+	id="q8"
+	prompt="مستقبِل يستدعي goAsync() ويسلّم عمله لخيط خلفي. أي عبارة صحيحة؟"
+	options={['يتوقف مؤقّت الـ ANR حين تعود onReceive()', 'يستمر المؤقّت نفسه حتى تُستدعى PendingResult.finish()', 'لم يعد للمستقبِل حدّ زمني', 'تنقل goAsync() العمل إلى WorkManager']}
+	answer={1}
+	explain="في المستقبِلات التي تستدعي goAsync()، انتهاء المهلة يعني أن PendingResult.finish() لم تُستدعَ في الوقت. فـ goAsync() تحرّر الخيط الرئيسي ولا تمدّد الموعد."
+/>
 </Quiz>
 
 ## للاستزادة
 
-- [Application Not Responding (Android vitals)](https://developer.android.com/topic/performance/vitals/anr)
-- [Slow rendering (Android vitals)](https://developer.android.com/topic/performance/vitals/render)
+- [Diagnose and fix ANRs (Android)](https://developer.android.com/topic/performance/anrs/diagnose-and-fix-anrs)
+- [ANRs (Android)](https://developer.android.com/topic/performance/issues/anr)
+- [Keep your app responsive (Android)](https://developer.android.com/topic/performance/anrs/keep-your-app-responsive)
+- [Slow rendering (Android)](https://developer.android.com/topic/performance/issues/render)
+- [Broadcasts overview (Android)](https://developer.android.com/develop/background-work/background-tasks/broadcasts)
+- [Services overview (Android)](https://developer.android.com/develop/background-work/services)
+- [UI jank detection in the Android Studio Profiler](https://developer.android.com/studio/profile/jank-detection)
+- [Record a system trace (Android Studio)](https://developer.android.com/studio/profile/cpu-profiler)
+- [ApplicationExitInfo (Android API reference)](https://developer.android.com/reference/android/app/ApplicationExitInfo)
 - [StrictMode (Android API reference)](https://developer.android.com/reference/android/os/StrictMode)
+- [JankStats library (Android)](https://developer.android.com/topic/performance/jankstats)
+- [dumpsys (Android)](https://developer.android.com/tools/dumpsys)
+- [Android vitals (Google Play)](https://developer.android.com/google/play/vitals)
+- [Perfetto UI](https://ui.perfetto.dev)
 - [Addressing watchdog terminations (Apple)](https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations)
 - [Understanding hangs in your app (Apple)](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app)
 - [Improving app responsiveness (Apple)](https://developer.apple.com/documentation/xcode/improving-app-responsiveness)
+- [Getting started with hang analysis (Apple tutorial)](https://developer.apple.com/tutorials/instruments/getting-started-with-hang-analysis)
+- [Diagnosing performance issues early (Apple)](https://developer.apple.com/documentation/xcode/diagnosing-performance-issues-early)
+- [Analyzing responsiveness issues in your shipping app (Apple)](https://developer.apple.com/documentation/xcode/analyzing-responsiveness-issues-in-your-shipping-app)
+- [Understanding hitches in your app (Apple)](https://developer.apple.com/documentation/xcode/understanding-hitches-in-your-app)
+- [MXHangDiagnostic (Apple)](https://developer.apple.com/documentation/metrickit/mxhangdiagnostic)
+- [Profile, fix, and verify: Improve app responsiveness with Instruments (WWDC26)](https://developer.apple.com/videos/play/wwdc2026/268/)
+- [Analyze hangs with Instruments (WWDC23)](https://developer.apple.com/videos/play/wwdc2023/10248/)
+- [Track down hangs with Xcode and on-device detection (WWDC22)](https://developer.apple.com/videos/play/wwdc2022/10082/)
 - [Performance profiling and UI jank (Flutter)](https://docs.flutter.dev/perf/ui-performance)
 - [Flutter DevTools performance view](https://docs.flutter.dev/tools/devtools/performance)
-- [sleep function (dart:io)](https://api.dart.dev/stable/dart-io/sleep.html)
+- [Flutter DevTools CPU profiler](https://docs.flutter.dev/tools/devtools/cpu-profiler)
+- [sleep function (dart:io)](https://api.dart.dev/dart-io/sleep.html)
+- [Introducing Android Performance Analyzer (Android Developers, 2026)](https://www.youtube.com/watch?v=peplbYt0Ohg)
+- [Debugging Android ANRs at Scale (next app devCon 2026)](https://www.youtube.com/watch?v=Dm2WiAUpKMs)
+- [Intro to Dart and Flutter DevTools (Flutter, 2026)](https://www.youtube.com/watch?v=CIfLE0CShbg)
+- [Flutter DevTools Performance View: Find and Fix UI Jank (Asyncapp, 2026)](https://www.youtube.com/watch?v=mGjnvEcAZTs)
+- [Exploring Flutter DevTools: Performance (Mikhail Zotyev, 2026)](https://www.youtube.com/watch?v=xtBRVwk9uDA)
 - [Geolocator.requestPermission](https://pub.dev/documentation/geolocator/latest/geolocator/Geolocator/requestPermission.html)
 
 ## يغذّي

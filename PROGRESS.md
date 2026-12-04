@@ -1,6 +1,15 @@
 # Progress
 
-Last updated: 2026-11-19. State: **Part C batches 1 to 6 approved; session scope complete (C1 to C23, C12 counted). C24 onward and Part D not started. Next session: C24 to C46, then the independent fact-check and the screenshots project.** Final full `npm run check`: 729 passed, 96 skipped, 0 failed.
+Last updated: 2026-12-03. State: **A4 `fundamentals/anr-and-watchdog` deepened at the owner's request (entry below), not committed.** Part C C1 to C23 approved; C24 onward and Part D not started.
+
+## A4 deepening (ANR and the watchdog), 2026-12-03
+
+- Owner asked for hands-on DevTools walkthroughs per platform, a beginner explanation of input-event vs BroadcastReceiver/Service timers, an example per case, and recent videos. Rewritten en+ar, timeMinutes 30 to 60 (curriculum.yaml too), verified_on 2026-12-03, DECISIONS D-048, research/part-a-a4-deepening.md.
+- Real on the API 37 emulator: input ANR at 5015 ms (dialog, ApplicationExitInfo reason 6), foreground-flag broadcast ANR at 10.0 s, background broadcast at 60.0 s (silent, dialog with "Show all ANRs"), foreground service ANR at 20037 ms, StrictMode disk violations, ANR stack via `dumpsys dropbox`. Docs-only (verify badge): JobService, ContentProvider, 200 s background service, all Flutter and iOS tool walkthroughs. `startForeground()` did not ANR at 5 s on the emulator (crash with ForegroundServiceDidNotStartInTimeException instead); shown with a verify badge.
+- Videos (each opened; titles and channels re-checked by oEmbed, Apple pages 200): Android Developers 2026-05-23, nextapp devCon 2026-11-05, Flutter 2026-03-25, Asyncapp 2026-11-29, Mikhail Zotyev 2026-11-20, WWDC26 268, WWDC23 10248, WWDC22 10082. No official 2026 Google video about ANRs was found.
+- Side fix: concept `http-cache` pointed to `lib/features/7adis/data/service/dio.dart`, which the owner deleted in PR #87 (`0971cce4`); now `lib/core/network/dio_client.dart` (no cache interceptor, so the note still holds). Lesson A3 `how-a-phone-runs-your-app` still names the deleted file (not changed; follow-up).
+- Full `npm run check`: astro check 0 errors, build, 9 content checks, Playwright 728 passed, 96 skipped, 1 failed: the `search en probe: "TTID"` test timed out clicking the search button while the machine load average was about 170; `tests/search.spec.ts` then passed 21 of 21 twice. App repo at `9844ad4f` on `v3`, status empty; nothing written outside `_study/native-academy/`.
+- Open: `rendering-pipeline` and `concepts/ui.yaml` still cite the redirecting `vitals/render` URL; Android Studio's system-trace task name is unconfirmed (its doc page 404s).
 
 ## Part C batch 6 gate (C22 and C23), 2026-11-19: approved 2026-11-19
 

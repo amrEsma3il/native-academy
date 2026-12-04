@@ -167,7 +167,7 @@
   since: { ios: "URLCache and CachePolicy: iOS 2" }
   status: stable
   lessonSlug: fundamentals/caching-and-offline-first
-  repo: "lib/features/7adis/data/service/dio.dart"
+  repo: "lib/core/network/dio_client.dart"
   verified_on: 2026-11-13
   sources:
     - https://www.rfc-editor.org/rfc/rfc9111.html

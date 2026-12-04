@@ -53,17 +53,17 @@
   flutter: the platform (main) thread, merged with the UI thread since 3.29
   android: "main thread / Dispatchers.Main"
   ios: "main thread / @MainActor"
-  notes_en: The one thread that handles input and drawing. Block it and the app janks; block it long enough and Android shows an ANR. Since Flutter 3.29, Dart UI code runs on this thread too.
-  notes_ar: الخيط الوحيد الذي يعالج اللمس والرسم. إن أوقفته يتقطّع التطبيق، وإن طال توقّفه يُظهر Android رسالة ANR. ومنذ Flutter 3.29 يعمل كود الواجهة في Dart على هذا الخيط أيضًا.
+  notes_en: "The one thread that handles input and drawing. Block it and the app janks; block it long enough and Android raises an ANR (input: 5 s; broadcasts and services have their own, longer timers). Since Flutter 3.29, Dart UI code runs on this thread too."
+  notes_ar: "الخيط الوحيد الذي يعالج اللمس والرسم. إن أوقفته يتقطّع التطبيق، وإن طال توقّفه يطلق Android خطأ ANR (للمس 5 ثوانٍ، وللبث والخدمات مؤقّتات خاصة أطول). ومنذ Flutter 3.29 يعمل كود الواجهة في Dart على هذا الخيط أيضًا."
   status: stable
   lessonSlug: fundamentals/processes-and-threads
   since: { flutter: "thread merge: 3.29" }
-  verified_on: 2026-11-03
+  verified_on: 2026-12-03
   sources:
     - https://docs.flutter.dev/resources/architectural-overview
     - https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.coroutines/-dispatchers/-main.html
     - https://developer.apple.com/documentation/swift/mainactor
-    - https://developer.android.com/topic/performance/vitals/anr
+    - https://developer.android.com/topic/performance/issues/anr
 
 - id: event-loop
   area: concurrency
@@ -102,34 +102,36 @@
 - id: app-not-responding
   area: concurrency
   flutter: "no rule of its own: the host app's ANR / watchdog applies"
-  android: "ANR: input not handled within 5 s (broadcast 10 s in the foreground)"
+  android: "ANR: input 5 s; broadcast 10 s with the foreground flag, 60 s without; service 20 s (foreground) or 200 s (background)"
   ios: "watchdog termination, code 0x8badf00d (no documented time limit)"
-  notes_en: "What the system does when your main thread stays blocked. Android shows an Application Not Responding dialog to the user (for a foreground app) and offers to close the app. iOS terminates the app and records the watchdog code in the crash report. Apple documents no number of seconds for the watchdog."
-  notes_ar: "ما يفعله النظام حين يبقى الخيط الرئيسي محجوبًا. Android يعرض للمستخدم نافذة Application Not Responding (للتطبيق في الواجهة) ويتيح له إغلاق التطبيق. وiOS ينهي التطبيق ويسجّل رمز الـ watchdog في تقرير الانهيار. وApple لا توثّق عددًا محددًا من الثواني للـ watchdog."
-  since: { android: "dialog and 5 s input rule: documented in Android vitals" }
+  notes_en: "What the system does when your main thread stays blocked. On Android each entry point has its own timer (defaults for AOSP and Pixel; Android 14+ may double the broadcast limits for a CPU-starved process). A foreground app gets a dialog to close or wait; background ANRs are silent unless Show all ANRs is on. iOS terminates the app and records 0x8badf00d with scene-create (first frame) or scene-update. Apple documents no number of seconds."
+  notes_ar: "ما يفعله النظام حين يبقى الخيط الرئيسي محجوبًا. في Android لكل باب مؤقّته (القيم الافتراضية لـ AOSP وPixel، ومن Android 14 قد يتضاعف حد البث لعملية جائعة للمعالج). التطبيق في الواجهة يُعرض له نافذة للإغلاق أو الانتظار، والـ ANR في الخلفية صامت ما لم يُفعَّل Show all ANRs. وiOS ينهي التطبيق ويسجّل 0x8badf00d مع scene-create (أول إطار) أو scene-update. وApple لا توثّق عددًا من الثواني."
+  since: { android: "broadcast 10-20 s and 60-120 s ranges: Android 14" }
   status: stable
   lessonSlug: fundamentals/anr-and-watchdog
-  verified_on: 2026-11-07
+  verified_on: 2026-12-03
   sources:
-    - https://developer.android.com/topic/performance/vitals/anr
+    - https://developer.android.com/topic/performance/anrs/diagnose-and-fix-anrs
+    - https://developer.android.com/topic/performance/issues/anr
     - https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations
     - https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app
 
 - id: freeze-detection
   area: build
-  flutter: "profile mode on a real device + DevTools Performance view"
-  android: "StrictMode, ANR traces in /data/anr, ApplicationExitInfo (API 30+)"
-  ios: "on-device Hang Detection, Instruments (Hangs instrument), Xcode Organizer"
-  notes_en: "Tools that find main-thread problems before your users do. StrictMode logs accidental disk or network use on the main thread. Apple's tools start reporting a hang when the main run loop is unresponsive for more than 250 ms."
-  notes_ar: "أدوات تكشف مشاكل الخيط الرئيسي قبل أن يجدها المستخدمون. StrictMode يسجّل أي استعمال عرَضي للقرص أو الشبكة على الخيط الرئيسي. وأدوات Apple تبدأ بالإبلاغ عن hang حين تزيد مدة عدم استجابة الـ main run loop على 250 ms."
+  flutter: "profile mode on a real device: DevTools Performance view (frames chart, Timeline events), CPU profiler, performance overlay"
+  android: "StrictMode, Profiler system trace (Janky frames, API 31+), Perfetto, dumpsys gfxinfo, ApplicationExitInfo (API 30+), Play vitals"
+  ios: "Thread Performance Checker, Instruments (Hangs, Animation Hitches, Thread State Trace), on-device Hang Detection, Xcode Organizer, MetricKit"
+  notes_en: "Tools that find main-thread problems before your users do. StrictMode logs accidental disk or network use on the main thread. Apple's tools start reporting a hang when the main run loop is unresponsive for more than 250 ms. A trace tells a busy main thread (CPU samples) from a blocked one (waiting)."
+  notes_ar: "أدوات تكشف مشاكل الخيط الرئيسي قبل أن يجدها المستخدمون. StrictMode يسجّل أي استعمال عرَضي للقرص أو الشبكة على الخيط الرئيسي. وأدوات Apple تبدأ بالإبلاغ عن hang حين تزيد مدة عدم استجابة الـ main run loop على 250 ms. والتتبّع يفرّق بين خيط رئيسي مشغول (فيه عيّنات معالج) ومحجوب (ينتظر)."
   since: { android: "ApplicationExitInfo: API 30" }
   status: stable
   lessonSlug: fundamentals/anr-and-watchdog
-  verified_on: 2026-11-07
+  verified_on: 2026-12-03
   sources:
     - https://docs.flutter.dev/perf/ui-performance
     - https://docs.flutter.dev/tools/devtools/performance
-    - https://developer.android.com/topic/performance/vitals/anr
+    - https://developer.android.com/topic/performance/anrs/diagnose-and-fix-anrs
+    - https://developer.android.com/studio/profile/jank-detection
     - https://developer.android.com/reference/android/os/StrictMode
     - https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app
     - https://developer.apple.com/documentation/xcode/improving-app-responsiveness

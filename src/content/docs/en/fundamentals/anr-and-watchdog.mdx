@@ -1,17 +1,17 @@
 ---
 title: "Why apps freeze: ANR and the watchdog"
-description: "What the system does when your main thread stays blocked: Android's Application Not Responding dialog, iOS's watchdog termination, the tools that find them, and what a Flutter app inherits."
+description: "What the system does when your main thread stays blocked: Android's ANR timers for touches, broadcasts, services and jobs, iOS's watchdog, and a hands-on tour of the tools that show jank, hangs, ANRs and watchdog terminations on Flutter, Android and iOS."
 kind: lesson
-goal: "Tell a dropped frame, a hang, an ANR and a watchdog termination apart, name the common causes, and use the platform tools to find a blocked main thread before users do."
+goal: "Tell a dropped frame, a hang, an ANR and a watchdog termination apart, explain which Android timer applies to touches, broadcasts, services and jobs, and use the developer tools on each platform to watch and find a blocked main thread before users do."
 level: beginner
-timeMinutes: 30
+timeMinutes: 60
 prerequisites: [fundamentals/processes-and-threads]
 status: stable
 appliesTo:
   flutter: "3.29+"
-  android: "API 21+ (ApplicationExitInfo: API 30+)"
+  android: "API 21+ (ApplicationExitInfo: API 30+; Janky frames track: API 31+)"
   ios: "15+ (Instruments hang detection: iOS 16+)"
-verified_on: 2026-11-07
+verified_on: 2026-12-03
 concepts: [app-not-responding, freeze-detection, main-thread]
 feedsInto: [M1, M11]
 ---
@@ -29,25 +29,29 @@ import Solution from '../../../../components/Solution.astro';
 import Quiz from '../../../../components/Quiz.astro';
 import Question from '../../../../components/Question.astro';
 import FeedsInto from '../../../../components/FeedsInto.astro';
+import Verify from '../../../../components/Verify.astro';
+import anrDialogShot from '../../../../assets/lessons/anr-dialog-api37.png';
 
 ## In one sentence
 
-Think of a referee watching the one waiter: a late plate is annoying (a dropped frame), a long pause is noticed (a hang), and if the waiter does not answer for long enough, the referee stops the service and shows the customers a notice (an ANR on Android) or sends the waiter home (the watchdog on iOS).
+Think of a referee watching the one waiter: a late plate is annoying (a dropped frame), a long pause is noticed (a hang), and if the waiter does not answer for long enough, the referee stops the service and shows the customers a notice (an ANR on Android) or sends the waiter home (the watchdog on iOS). The referee also gives different waiting times for different jobs: a customer waving gets 5 seconds, a delivery at the back door gets longer.
 
 ## Why it exists, and a short history
 
 In the last lesson you saw that one thread handles every touch and every frame. If that thread is busy, the app is not just slow: the system cannot tell a busy app from a dead one. So both platforms added a rule that protects the user from a stuck app.
 
-- **Android** triggers an **ANR** (Application Not Responding) when the UI thread is blocked for too long. If the app is in the foreground, the system shows a dialog that lets the user force quit.
+- **Android** triggers an **ANR** (Application Not Responding) when the UI thread is blocked for too long. If the app is in the foreground, the system shows a dialog that lets the user close the app or wait.
 - **iOS** runs a **watchdog**: it monitors launch times and app responsiveness and terminates unresponsive apps. The crash report then carries the termination code `0x8badf00d` (pronounced "ate bad food").
 - **Flutter** has no rule of its own. Because Dart UI code runs on the native platform thread since Flutter 3.29, a blocked Dart `main` isolate is a blocked main thread, and the host app's ANR and watchdog rules apply.
 
+Both platforms also collect these events from users' phones: Google Play vitals tracks a **user-perceived ANR rate**, and Xcode Organizer shows a **hang rate** and watchdog crash reports. So a freeze you never saw on your desk still shows up in your store console.
+
 ## Step by step
 
-First, five terms:
-- **Dropped frame (jank, hitch)**: a frame that was not ready for the screen refresh. The user sees a stutter.
+First, the words this lesson uses:
+- **Dropped frame (jank, hitch)**: a frame that was not ready for the screen refresh. The user sees a stutter. Android calls it jank, Apple calls it a hitch.
 - **Hang**: a noticeable delay in reacting to a touch. Apple calls it a hang when the delay becomes noticeable.
-- **ANR**: Android's "Application Not Responding" error, with a dialog.
+- **ANR**: Android's "Application Not Responding" error, with a dialog when the app is in front.
 - **Watchdog**: an iOS system monitor that terminates an unresponsive app.
 - **Termination reason**: the field in an iOS crash report that says why the system ended the app.
 
@@ -57,42 +61,155 @@ The same blocked main thread produces different symptoms depending on how long i
 
 | How long the main thread is busy | What happens |
 |---|---|
-| over about 16 ms at 60 Hz | a frame is dropped. Android's vitals say frames should render in under 16 ms for 60 fps, and call frames that take longer than 700 ms "frozen". |
-| over about 100 ms | on iOS, Apple says a delay in a discrete interaction longer than 100 ms starts to become noticeable and causes a hang. |
+| over about 16 ms at 60 Hz | a frame is dropped. Android's render page says frames must render in under 16 ms for 60 fps; a frame between 16 ms and 700 ms is **slow**. |
+| over 100 ms | on iOS, Apple says a delay under 100 ms in a discrete interaction is rarely noticeable; above it, a few hundred milliseconds already feel unresponsive. |
 | over 250 ms | on iOS, most of Apple's developer tools start reporting a hang. |
-| 5 s without handling an input event | on Android, an ANR is triggered. |
+| between 700 ms and 5 s | on Android, a **frozen** frame. |
+| 5 s without handling an input event | on Android, an input ANR. |
 | a time Apple does not document | on iOS, the watchdog may terminate the app. |
 
-### 2. When Android raises an ANR
+### 2. Who starts work on your main thread
 
-An ANR is triggered when one of these happens:
-- **Input dispatching timed out**: the app has not responded to a key press or a touch within 5 seconds.
-- **Executing service**: a service does not finish `Service.onCreate` and `Service.onStartCommand` / `Service.onBind` within a few seconds.
-- **`startForeground` not called**: the app starts a foreground service with `Context.startForegroundService`, and the service does not call `startForeground` within 5 seconds.
-- **Broadcast of intent**: a `BroadcastReceiver` has not finished within a set time. If the app has an activity in the foreground, that time is 10 seconds.
-- **JobScheduler interactions**: a `JobService` does not return from `onStartJob` or `onStopJob` within a few seconds.
+An ANR is not only about touches. Android starts your code from several doors, and by default all of them run on the **main thread**. A beginner-friendly picture of each door:
 
-Only the first rule is about touches. The others are about components that the system starts for you, which is why an app can get an ANR with its screen closed.
+- **Input event**: something the user does to the screen or a key: a tap, a swipe, the back button. Example: the user taps "Play". The system queues the event and waits for your main thread to take it.
+- **Component**: a class you declare in the manifest so the system can start it without the user opening your screen. Lesson [Components and intents](/en/android/app-components-intents/) covers all four kinds in detail; here you only need what each one is.
+- **BroadcastReceiver**: a listener for system-wide announcements. Example: "the phone finished booting", "the time zone changed", "headphones were unplugged". The system calls its `onReceive()` method on the main thread, even if your app was not running: it starts your process first, then calls you.
+- **Service**: code that runs without a screen. Example: a prayer-times app keeps playing the adhan after the user leaves the screen. Android's services page warns that a service runs in the main thread of its process by default; it does **not** create its own thread.
+- **Foreground service**: a service the user knows about because it shows a notification, for example music playback. You start it with `Context.startForegroundService()`, and the service must then call `startForeground()` to show that notification.
+- **JobService**: work that `JobScheduler` runs later, when conditions fit (for example "on Wi-Fi and charging"). `onStartJob()` and `onStopJob()` run on the main thread.
+- **ContentProvider**: a door that lets other apps query your data. A slow query can make the caller report your app as not responding.
 
-### 3. When iOS uses the watchdog
+### 3. When Android raises an ANR: one timer per door
 
-Apple's page says the watchdog monitors launch times and responsiveness and terminates unresponsive apps, and that the termination code is `0x8badf00d`. It does **not** document a number of seconds. In the crash report, `scene-create` in the termination description means the app did not render the first frame of its UI within the allowed wall clock time, and `scene-update` means it did not update its UI fast enough because the main thread was too busy.
+Each door has its own timer. The numbers below are the defaults on AOSP and Pixel devices from Android's "Diagnose and fix ANRs" page; the page says they **can vary by device maker**. The last column shows what our lab measured on an API 37 emulator.
 
-### 4. The usual suspects
+| Door | Timer starts when | Default limit | Our lab (API 37 emulator) |
+|---|---|---|---|
+| Input event (touch, key) | the event is sent to your window | **5 s** | ANR after "Waited 5015ms for MotionEvent", dialog shown |
+| No focused window (keys with no target window) | the event waits for a window | **5 s** | not run |
+| BroadcastReceiver, intent with `FLAG_RECEIVER_FOREGROUND` | the system dispatches the broadcast | **10 s** (Android 13 and lower), **10–20 s** (Android 14+, depending on whether the process is CPU-starved) | ANR at 10.0 s, dialog shown |
+| BroadcastReceiver, intent without that flag | the same | **60 s** (Android 13 and lower), **60–120 s** (Android 14+) | ANR at 60.0 s, **no dialog**, process killed silently |
+| Service `onCreate` / `onStartCommand` / `onBind` | the system asks the service to run | **20 s** for a foreground service, **200 s** for a background service | foreground service: "waited 20037ms", dialog shown |
+| `startForeground()` not called after `startForegroundService()` | the service is started | **5 s** (Android's ANR page) | no ANR at 5 s: the app crashed with `ForegroundServiceDidNotStartInTimeException` when the service stopped, or after 30 s <Verify note="lab differed from the documented 5 s ANR; check on a real device" /> |
+| JobService `onStartJob` / `onStopJob` | the job starts or stops | "a few seconds" (silent for apps targeting Android 13 and lower, reported for Android 14+) | not run |
+| ContentProvider query from another app | the query starts | set by the caller with `ContentProviderClient.setDetectNotResponding` | not run |
+
+Three details that surprise beginners:
+- **The broadcast and service timers include your app's cold start.** If the process was not running, the system starts it first, and your `Application.onCreate` time counts against the receiver's or the service's limit.
+- **"Foreground" means two different things.** For broadcasts, it is a flag on the intent (`FLAG_RECEIVER_FOREGROUND`, bit `0x10000000` in the `flg=` value of the ANR subject), not whether your app is on screen. For services, it is the kind of service.
+- **Background ANRs are silent.** When no activity of your app is in the foreground, the system usually kills the process without a dialog. Turn on **Developer options → Show all ANRs** to see a dialog for those too.
+
+### 4. Why the timers differ
+
+The limits follow how quickly a person notices. A touch is a person waiting right now, so 5 seconds is already very long. A broadcast like "time zone changed" has no person waiting, so the system can be patient, but it still cannot wait forever, because other apps are often waiting to receive the same broadcast. A background service has the longest limit because it starts no screen. The rule of thumb is the same for every door: **the timer measures how long you keep the main thread, not how long your work takes.** Hand long work to another thread and return quickly.
+
+### 5. Using the main thread correctly in each door
+
+| Door | Keep on the main thread | Hand off |
+|---|---|---|
+| Input | reading the event, updating state | disk, network, parsing: coroutines on `Dispatchers.IO` / `Default` |
+| BroadcastReceiver | reading the intent | short work (a few seconds at most): `goAsync()`, a background thread, then `PendingResult.finish()`; longer work: **WorkManager** |
+| Service | starting the work, calling `startForeground()` first | the work itself, on a coroutine or a `HandlerThread`; for deferrable work, WorkManager instead of a service |
+| JobService | returning from `onStartJob()` | the job's work on another thread, then `jobFinished()` |
+
+Two warnings from Android's pages:
+- `goAsync()` moves the work off the main thread, but the **same timer keeps running** until you call `PendingResult.finish()`. The broadcasts page asks you to finish "very quickly (under 10 seconds)". It avoids blocking the UI, it does not buy more time.
+- A receiver registered in code with `registerReceiver(receiver, filter, permission, handler)` runs on the thread of that `Handler`, so its `onReceive()` does not block the UI.
+
+### 6. When iOS uses the watchdog
+
+Apple's page says the watchdog monitors launch times and responsiveness and terminates unresponsive apps, and that the termination code is `0x8badf00d`. It does **not** document a number of seconds. Learn to read the report:
+
+- `scene-create` in the termination description: the app did not draw its **first frame** within the allowed wall-clock time. This is a launch problem.
+- `scene-update`: the app did not **update** its UI fast enough because the main thread was too busy. This happens after launch.
+- Apple's example report says "exhausted real (wall clock) time allowance of 19.97 seconds". That is one example, not a rule.
+- `Elapsed application CPU time`: a **high** number means your app was working hard (on any thread); a **low** number means it was mostly waiting, for example on the network.
+- The main thread's backtrace **may not show the culprit**: Apple's example is a task that used 4 of 5 seconds and finished before the watchdog fired, so it is no longer on the stack.
+- Synchronous networking can hide behind harmless-looking APIs: Apple's example is `init(contentsOf:)` with an `https` URL, and it names `XMLParser` and `NSData` as classes whose URL initialisers behave the same way.
+
+Apple's pages do not say whether the watchdog acts the same way in the Simulator or while the debugger is attached <Verify note="not documented by Apple; test release builds on a device" />. Test launch on a real device with a build that is not attached to Xcode.
+
+### 7. The usual suspects
 
 Both platforms describe the same kinds of causes:
 - Slow **I/O** on the main thread: disk (a database or preferences read) or network. Apple lists synchronous networking.
 - A **long calculation** on the main thread, for example processing a large JSON file.
 - A **synchronous call to another process** that takes long to return (Android binder calls).
 - The main thread **waiting for a lock** held by a slow thread, or a **deadlock**.
+- **Slow app start** when the system wakes your process for a broadcast or a service: the start-up work counts against that door's timer.
 - Apple adds triggering a lightweight migration of a large store synchronously.
 
-### 5. How to find them
+### 8. Worked examples: one row per case
 
-| | Flutter | Android | iOS |
-|---|---|---|---|
-| While developing | run in **profile mode** on a real device; DevTools Performance view shows UI jank | **StrictMode** logs accidental disk or network use on the main thread | Instruments (the Time Profiler, CPU Profiler and Hitches templates include the Hangs instrument); **Settings → Developer → Hang Detection** on a device |
-| After it happened | the host's reports | traces in `/data/anr/` (pull with adb as root), `adb bugreport`, **ApplicationExitInfo** (API 30+) | the crash report's Termination Reason; **Xcode Organizer** |
+| Case | How to trigger it | What the user sees | Where it shows up | Fix |
+|---|---|---|---|---|
+| Dropped frames (jank, hitch) | 50 ms of work inside every frame | stutter while scrolling or animating | Flutter: red bars in the frames chart; Android: red part of the **Janky frames** track, `dumpsys gfxinfo` "Janky frames"; iOS: **Animation Hitches**, Organizer hitch rate | move the work off the frame: an isolate, a coroutine, `Task.detached` |
+| Frozen frame (Android) | one 700 ms to 5 s block | the screen stops, then jumps | Play vitals frozen frames; the same Janky frames track | as above |
+| Hang (iOS) | 300 ms of work in a tap handler | the tap reacts late | **Hangs** instrument, on-device **Hang Detection**, Organizer hang rate, MetricKit | as above; find whether the main thread is busy (Time Profiler) or blocked (Thread State Trace) |
+| Input ANR | `Thread.sleep(10_000)` in a click handler, then tap again | "AnrLab isn't responding" dialog | Logcat `Input dispatching timed out … Waited 5015ms for MotionEvent`; `ApplicationExitInfo` reason `REASON_ANR` (6) | never block the main thread; StrictMode in debug |
+| Broadcast ANR, flag set | `onReceive()` sleeps 30 s; send with `--receiver-foreground` | dialog if any activity is in front | Logcat `Broadcast of Intent { flg=0x10400010 … }` (the `0x10000000` bit is set) | `goAsync()` + `finish()` quickly; WorkManager |
+| Broadcast ANR, no flag | the same, without the flag, app in background | nothing; the app just dies | Logcat `bg anr`; Play vitals; Show all ANRs makes it visible | as above |
+| Service ANR | `onStartCommand()` sleeps 30 s in a foreground service | dialog | Logcat `Timeout executing service`, `waited 20037ms` | work on another thread; WorkManager |
+| `startForeground()` missing | `startForegroundService()` but no `startForeground()` call | a crash | Logcat `ForegroundServiceDidNotStartInTimeException` (in our lab) | call `startForeground()` first in `onStartCommand()` |
+| Job ANR | `onStartJob()` blocks for seconds | nothing for apps targeting Android 13 and lower | Play vitals and `ApplicationExitInfo` for Android 14+ targets | return quickly, finish on another thread |
+| Watchdog `scene-create` | synchronous network call before the first frame | the app closes during launch | crash report `0x8badf00d`, `scene-create watchdog transgression` | draw the first frame first, load later |
+| Watchdog `scene-update` | the main thread busy for a long time after launch | frozen app, then it disappears | crash report `0x8badf00d`, `scene-update` | find the busy or blocked main thread in Instruments |
+
+### 9. Watch it in Flutter DevTools
+
+Flutter's tools only show the truth in **profile mode** on a **real device**: debug mode adds checks that make everything slower, and Flutter's performance page says simulators and emulators are not indicative of real performance.
+
+1. Run `flutter run --profile` on a phone, then open DevTools from the link that `flutter run` prints, or from your IDE.
+2. Press `P` in the same terminal to show the **performance overlay** on the phone: two graphs, raster thread on top, UI thread below. Each graph shows the last 300 frames; a red bar is a frame that missed its budget.
+3. In DevTools, open the **Performance** view. The **Flutter frames chart** shows one pair of bars per frame: UI (Dart work) and raster (drawing). A frame over about 16 ms at 60 Hz has a **red** overlay; frames with **shader compilation** are dark red.
+4. Click a red frame. The **Frame analysis** tab gives hints about expensive work in that frame. The **Timeline events** tab shows every event in the frame, including your own events from `dart:developer` (`Timeline.timeSync` in the lab below names the 8-second block).
+5. Not sure which widget is slow? Open **Enhance tracing** and turn on **Track widget builds**, **Track layouts** or **Track paints**, reproduce the jank, and select the new frame. These options make frames slower, so turn them off when you measure.
+6. For "what is the CPU doing", open the **CPU profiler** view: **Record**, reproduce, **Stop**, then read **Bottom up** (where time is spent) or the **Flame chart**. **Load all CPU samples** pulls samples without recording.
+7. What Flutter's tools do **not** show: the ANR or the watchdog. Those belong to the host. On Android, read Logcat (`ANR in …`); on iOS, read the crash report.
+
+### 10. Watch it in Android Studio and adb
+
+**While developing, in Android Studio:**
+1. **Profile a release-like build.** Select the release build variant (**Build → Select Build Variant**), then click **More actions → Profile 'app' with low overhead** (a *profileable* build: closest to what users run). Choose **Profile 'app' with complete data** instead when you need a *debuggable* build (more data, more overhead). The app starts and the **Profiler** pane opens; pick your app's process and a task, then click **Start profiler task**.
+2. **Get the big picture first:** start the **View Live Telemetry** task and watch CPU and the threads while you use the app.
+3. **Find jank:** record a system trace with the system-trace task (named **Capture System Activities** in recent versions <Verify note="task name not confirmed: its docs page now returns 404" />). On Android 12 (API 31) and higher, open **Display → Janky frames**. Only janky frames are listed; the **red part** of each frame is the time past its deadline. Click a frame and press **M** to zoom; the main thread, RenderThread and GPU work for that frame are highlighted. Tick **All Frames** to see good frames too, and **Lifecycle** for the breakdown.
+4. **Find the slow code:** the **Find CPU Hotspots** task records Java/Kotlin methods; read the flame chart for the method that holds the main thread.
+5. **Go deeper:** export the trace and open it in **Perfetto UI** (`ui.perfetto.dev`). Android's diagnose page suggests checking the main thread's **thread state** track there: *Running* means busy, *Runnable* means it wanted the CPU but did not get it (a device or system problem), *Sleeping* or blocked means it waited.
+
+**On the phone, without Android Studio:**
+1. **Developer options → Profile GPU Rendering → On screen as bars**: one bar per frame, drawn against the 16 ms-per-frame benchmark; each colour is a stage of rendering, so a tall bar also tells you which stage was slow.
+2. **Developer options → Show all ANRs**: shows a dialog for background ANRs too. Turn it off afterwards.
+3. `adb shell dumpsys gfxinfo <package>`: frame counts and percentiles, including a "Janky frames" line; add `framestats` for per-frame timings.
+
+**After an ANR happened:**
+1. **Logcat**: search for `ANR in`. The `Reason:` line says which door timed out.
+2. **The ANR trace**: Android's page says to pull `/data/anr/anr_*` as root (`adb root`). Production images refuse root: our lab emulator (a Google Play image) answered "adbd cannot run as root in production builds", and reading `/data/anr` failed with "Permission denied". For a physical device, the same page suggests a bug report instead: **Take bug report** in Developer options, or `adb bugreport` (we did not run it in this lab). In our lab, `adb shell dumpsys dropbox --print data_app_anr` also worked without root: it printed the subject and the main thread's stack, down to the line in the lab's own file (`MainActivity.kt:33`).
+3. **In your app** (API 30+): `ActivityManager.getHistoricalProcessExitReasons()` returns `ApplicationExitInfo` records; for `REASON_ANR`, `getTraceInputStream()` returns the trace. The Android tab below logs them at the next start.
+4. **From users:** Google Play Console → Android vitals → ANRs, with the **user-perceived ANR rate**. JankStats (a Jetpack library) reports janky frames with your own UI state attached.
+
+### 11. Watch it in Xcode and Instruments
+
+**While developing:**
+1. **Thread Performance Checker** is on by default when you press Run. It reports non-UI work on the main thread and priority inversions in the Issue navigator. (It lives in **Product → Scheme → Edit Scheme → Run → Diagnostics**; turn it off while you profile, so its own checks are not in your traces.)
+2. **Product → Profile** opens Instruments. Pick **Time Profiler** (or CPU Profiler or **Hitches**): these templates include the **Hangs** instrument (Instruments 14 and later, iOS 16+). Record, reproduce the freeze, stop. A hang interval appears on the process track; Apple's tutorial labels a long one **Severe Hang**. Select it and read the main thread's heaviest stack.
+3. **Busy or blocked?** If the main thread shows CPU samples during the hang, it is **busy**: Time Profiler shows the code. If it shows almost no samples, it is **blocked** (waiting on a lock, I/O or another thread): add the **Thread State Trace** instrument to see what it waits for.
+4. **Hitches:** use the **Animation Hitches** template and scroll or animate. Apple says to use a **real device** for realistic hitch measurements.
+
+**On the device, without a Mac:**
+1. **Settings → Developer → Hang Detection**: the phone notifies you when an app hangs and saves a report (a tailspin file) that you can open in Instruments. It works for development-signed and TestFlight builds.
+
+**From users:**
+1. **Xcode Organizer → Hangs**: the hang rate in seconds of hang per hour of use, counting hangs over 250 ms, for the median user and the 90th percentile. The system samples a backtrace when the main thread is unresponsive for 1 s or more, and Organizer groups those reports.
+2. **Xcode Organizer → Hitches**: the hitch rate in milliseconds of hitch per second of animation: up to 10 ms/s is good, up to 25 ms/s a warning, up to 50 ms/s critical, over 50 ms/s needs immediate attention.
+3. **Xcode Organizer → Crashes**: watchdog terminations, with `0x8badf00d` and `scene-create` or `scene-update`.
+4. **MetricKit** in your own app: `MXHangDiagnostic` reports for hangs and `MXAppResponsivenessMetric`. The iOS tab below subscribes to them.
+
+### 12. What needs a real device
+
+- **Flutter:** performance numbers only in profile mode on a real device (Flutter's page).
+- **Android:** the Janky frames track needs Android 12+; profiling works on an emulator, but frame times on an emulator are not phone times. In our lab, a software-rendered emulator showed nearly every frame as janky even when idle, so we do not quote those numbers.
+- **iOS:** Apple recommends a real device for hitches; on-device Hang Detection, Organizer and MetricKit come from devices by definition.
 
 ## See it
 
@@ -103,9 +220,45 @@ Both platforms describe the same kinds of causes:
     B -- "> 16 ms at 60 Hz" --> C["Dropped frame (jank)"]
     B -- "> 100 ms (iOS)" --> D["Noticeable delay: a hang"]
     B -- "> 250 ms (iOS tools)" --> E["Apple tools report the hang"]
+    B -- "700 ms to 5 s (Android)" --> H["Frozen frame"]
     B -- "5 s with no input handled (Android)" --> F["ANR dialog"]
     B -- "time not documented (iOS)" --> G["Watchdog termination 0x8badf00d"]`}
 />
+
+<Mermaid
+	caption="Which Android timer is running? It depends on the door that started your code, not on how long your work is. Defaults for AOSP and Pixel; device makers may change them."
+	chart={`flowchart LR
+    S["Who started the code?"] --> I["Input event: tap, key"]
+    S --> BR["BroadcastReceiver.onReceive"]
+    S --> SV["Service.onCreate / onStartCommand"]
+    S --> FG["startForegroundService"]
+    S --> J["JobService.onStartJob"]
+    I --> I5["5 s"]
+    BR --> BF["flag FOREGROUND: 10 s, 10-20 s on Android 14+"]
+    BR --> BB["no flag: 60 s, 60-120 s on Android 14+"]
+    SV --> S20["foreground service: 20 s"]
+    SV --> S200["background service: 200 s"]
+    FG --> F5["must call startForeground: 5 s"]
+    J --> JF["a few seconds"]`}
+/>
+
+<Mermaid
+	caption="A broadcast ANR in time order, as our lab measured it on an API 37 emulator: the timer runs from dispatch until onReceive returns (or until PendingResult.finish is called after goAsync)."
+	chart={`sequenceDiagram
+    participant SYS as system_server
+    participant MAIN as App main thread
+    participant U as User
+    SYS->>MAIN: deliver broadcast (flg has FOREGROUND bit)
+    Note over SYS: timer starts (10 s)
+    MAIN->>MAIN: onReceive() sleeps 30 s
+    Note over SYS: 10.0 s later: ANR, stack dumped
+    SYS-->>U: ANR dialog (an activity of the app is in front)`}
+/>
+
+<figure>
+	<img src={anrDialogShot.src} width={anrDialogShot.width} height={anrDialogShot.height} alt="A phone screen dimmed behind a white dialog titled AnrLab isn't responding, with two choices: Close app and Wait. Behind it, three lab buttons: Block the main thread for 10 s, Jank: 50 ms of work in every frame for 3 s, and Write a file on the main thread." loading="lazy" />
+	<figcaption>The real input ANR from our lab on an Android 17 (API 37) emulator. Logcat had reported the ANR after 5015 ms; the dialog appeared several seconds later, after the system had dumped the stacks.</figcaption>
+</figure>
 
 Use the slider to see the same effect on frames. Notice the labels for Android and iOS at the longer settings:
 
@@ -115,12 +268,13 @@ Use the slider to see the same effect on frames. Notice the labels for Android a
 
 <ConceptTable ids={['app-not-responding', 'freeze-detection']} />
 
-The same lab on each platform: a spinner, a button that blocks the main thread for 8 seconds, and a button that waits 8 seconds without blocking. On Android, the StrictMode setup and a main-thread disk write are added so you can see a StrictMode violation in the log.
+The same lab on each platform: a spinner, a button that blocks the main thread, a button that causes jank or a hang report, and a button that waits without blocking. On Android, the lab adds StrictMode, a receiver that blocks (and one that uses `goAsync()` correctly), and a function that reads why the app died last time.
 
 <Tabs syncKey="platform">
 <TabItem label="Flutter">
 
 ```dart title="lib/main.dart"
+import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -138,9 +292,21 @@ class _FreezeLabState extends State<FreezeLab> {
   String _status = 'idle';
 
   // Blocks the main isolate for 8 seconds: no taps, no animation.
+  // Timeline.timeSync names the block, so it shows in DevTools' Timeline events.
   void _block() {
-    sleep(const Duration(seconds: 8));
+    Timeline.timeSync('block 8 s', () => sleep(const Duration(seconds: 8)));
     setState(() => _status = 'woke up');
+  }
+
+  // Jank: 50 ms of work in each of the next 60 frames.
+  void _jank([int framesLeft = 60]) {
+    if (framesLeft == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final stopwatch = Stopwatch()..start();
+      while (stopwatch.elapsedMilliseconds < 50) {}
+      _jank(framesLeft - 1);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   // Waits 8 seconds without blocking: the spinner keeps turning.
@@ -158,6 +324,7 @@ class _FreezeLabState extends State<FreezeLab> {
         const CircularProgressIndicator(),
         Text(_status),
         ElevatedButton(onPressed: _block, child: const Text('Block with sleep()')),
+        ElevatedButton(onPressed: _jank, child: const Text('Jank for 60 frames')),
         ElevatedButton(onPressed: _wait, child: const Text('Wait with await')),
       ],
     );
@@ -218,6 +385,53 @@ fun FreezeLab() {
 }
 ```
 
+```kotlin title="Receivers.kt (declare both in the manifest)"
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+
+// Wrong: slow work inside onReceive, which runs on the main thread.
+class SlowReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val seconds = intent.getIntExtra("seconds", 30)
+        Log.i("AnrLab", "onReceive on ${Thread.currentThread().name}, sleeping $seconds s")
+        Thread.sleep(seconds * 1_000L)
+    }
+}
+
+// Better: goAsync moves the work off the main thread, but the same timer
+// keeps running until finish() is called.
+class AsyncReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val seconds = intent.getIntExtra("seconds", 3)
+        val pending = goAsync()
+        Thread {
+            Thread.sleep(seconds * 1_000L)
+            pending.finish()
+        }.start()
+    }
+}
+```
+
+```kotlin title="MainActivity.kt (inside the class, call from onCreate, API 30+)"
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.util.Log
+
+// Why did this app's process end last time?
+private fun logLastExits() {
+    val am = getSystemService(ActivityManager::class.java)
+    for (info in am.getHistoricalProcessExitReasons(null, 0, 5)) {
+        Log.i("AnrLab", "exit reason=${info.reason} anr=${info.reason == ApplicationExitInfo.REASON_ANR} desc=${info.description}")
+        if (info.reason == ApplicationExitInfo.REASON_ANR) {
+            val firstLines = info.traceInputStream?.bufferedReader()?.useLines { it.take(3).toList() }
+            Log.i("AnrLab", "anr trace head=$firstLines")
+        }
+    }
+}
+```
+
 </TabItem>
 <TabItem label="iOS">
 
@@ -248,6 +462,26 @@ struct FreezeLab: View {
 }
 ```
 
+```swift title="HangReporter.swift"
+import MetricKit
+
+// Receives hang reports that the system collected on this device (MetricKit).
+final class HangReporter: NSObject, MXMetricManagerSubscriber {
+    func start() {
+        MXMetricManager.shared.add(self)
+    }
+
+    func didReceive(_ payloads: [MXDiagnosticPayload]) {
+        for payload in payloads {
+            for hang in payload.hangDiagnostics ?? [] {
+                // hangDuration is a Measurement<UnitDuration>.
+                print("hang:", hang.hangDuration)
+            }
+        }
+    }
+}
+```
+
 </TabItem>
 </Tabs>
 
@@ -266,7 +500,7 @@ Services, broadcast receivers and jobs have their own time limits. A Flutter plu
 
 <RepoSnapshot keys={['android_system_entry_points']} />
 
-The audio service is declared as a media-playback foreground service, and the "call `startForeground` within 5 seconds" rule is the one that concerns foreground services. The receivers are broadcast receivers: the 10-second limit applies when the app has an activity in the foreground, and the documentation gives no number for the background case. These come from plugins, so you rarely write that code, but any slow work you add to code that runs in them counts against those limits.
+The audio service is declared as a media-playback foreground service, so two timers concern it: `startForeground()` must be called soon after `startForegroundService()`, and `onStartCommand()` must return within the foreground-service limit (20 s by default). The receivers are broadcast receivers: 10 s (10–20 s on Android 14+) for intents with the foreground flag, 60 s (60–120 s) without it, and the system may have to cold-start your app inside that time. These come from plugins, so you rarely write that code, but slow work in your `Application` start-up or in a plugin callback counts against those limits.
 </Callout>
 
 <Callout type="pitfall" title="Startup is a watched moment on iOS">
@@ -278,63 +512,145 @@ The position wait is capped, but the permission dialog is not, so a user who lea
 </Callout>
 
 <Callout type="tip" title="Use StrictMode in debug builds only">
-StrictMode is a development tool that logs problems. Enable it for debug builds, read the log, fix what it reports, and do not ship it with `penaltyDeath`, which crashes the app on a violation.
+StrictMode is a development tool that logs problems. Enable it for debug builds, read the log, fix what it reports, and do not ship it with `penaltyDeath`, which crashes the app on a violation. In our lab, one file write on the main thread produced two log lines with the tag `StrictMode`: a `DiskReadViolation` and a `DiskWriteViolation`.
+</Callout>
+
+<Callout type="verify" title="Emulator frame numbers are not phone numbers">
+On our software-rendered API 37 emulator, `dumpsys gfxinfo` reported almost every frame as janky even with the app idle. Use the emulator to learn the tools and to reproduce ANRs; measure frame times on a real phone.
 </Callout>
 
 ## Run it yourself
 
-**Flutter**, in any folder **outside** your lnastaqim repo:
+Every lab below breaks the main thread on purpose. Use a test device or an emulator, not a phone you depend on, and undo every setting you change.
+
+### Flutter lab
+
+In any folder **outside** your lnastaqim repo:
 1. `flutter create freeze_lab && cd freeze_lab`
 2. Replace `lib/main.dart` with the Flutter tab above, and delete `test/widget_test.dart`.
-3. `flutter run` on an Android device or emulator. Tap **Block with sleep()**, then tap the screen a few times while it is blocked. Wait for the system to react.
-4. Then tap **Wait with await** and notice that the spinner keeps turning.
+3. `flutter run --profile` on a real phone (on an emulator, use `flutter run` and ignore the timings). Press `P` for the performance overlay, then open DevTools from the printed link.
+4. Tap **Jank for 60 frames** and watch the red bars in the overlay and in the **Performance** view. Click a red frame and open **Timeline events**.
+5. Tap **Block with sleep()**, then tap the screen a few times while it is blocked. On Android, the host's input rule applies: wait for the "isn't responding" dialog. In DevTools, find the `block 8 s` event.
+6. Tap **Wait with await** and notice that the spinner keeps turning.
 
-**Android**, in Android Studio:
+### Android lab
+
+In Android Studio:
 1. **New Project → Empty Activity** (Kotlin, Compose). Name it `FreezeLab`.
-2. Add the StrictMode block before `setContent { }` in `MainActivity`, add `FreezeLab.kt`, and call `FreezeLab()` inside `setContent { }`.
-3. Run it. Tap **Write a file on the main thread**, then in **Logcat** search for `StrictMode`.
-4. Tap **Block the main thread for 8 s**, and tap the screen a few more times while it is blocked. Wait for the dialog, then search Logcat for `ANR`.
+2. Add the StrictMode block and `logLastExits()` to `MainActivity`, add `FreezeLab.kt` and `Receivers.kt`, declare both receivers in `AndroidManifest.xml` with `android:exported="true"` (lab only), and call `FreezeLab()` inside `setContent { }`.
+3. Run it. Tap **Write a file on the main thread**, then search **Logcat** for `StrictMode`.
+4. Tap **Block the main thread for 8 s**, and tap the screen a few more times while it is blocked. Wait for the dialog, choose **Close app**, then search Logcat for `ANR in`.
+5. Start the app again and search Logcat for `exit reason=6`: that is `ApplicationExitInfo.REASON_ANR`.
+6. Broadcast ANR with the app on screen (replace `com.example.freezelab` with your package):
 
-**iOS**, in Xcode:
-1. **File → New → Project → iOS → App** (SwiftUI). Name it `FreezeLab`. Use iOS 16 or later if you want Instruments hang detection.
-2. Add `FreezeLab.swift` and make `ContentView`'s body return `FreezeLab()`.
-3. Run it, tap **Block the main thread for 8 s**, and watch the spinner stop.
-4. Profile it with **Product → Profile** and the **Time Profiler** template, which includes the Hangs instrument. Reproduce the freeze and look for the hang.
+```bash
+adb shell am broadcast -n com.example.freezelab/.SlowReceiver --receiver-foreground --ei seconds 30
+```
+
+7. Press Home and send it again without `--receiver-foreground` and with `--ei seconds 75`. No dialog appears; Logcat shows the ANR after about 60 s. Now turn on **Developer options → Show all ANRs** and repeat with `--receiver-foreground`: this time a dialog appears over the home screen. Turn the option off again.
+8. Send the same broadcast to `.AsyncReceiver` with `--ei seconds 3`: no ANR, because the work runs on another thread and calls `finish()` in time.
+9. Read the last ANR without root:
+
+```bash
+adb shell dumpsys dropbox --print data_app_anr
+```
+
+10. Record a system trace while you tap the block button, find the long main-thread slice, and open the exported trace in `ui.perfetto.dev`.
+11. Uninstall the lab app when you are done.
+
+### iOS lab
+
+In Xcode:
+1. **File → New → Project → iOS → App** (SwiftUI). Name it `FreezeLab`. Use iOS 16 or later for Instruments hang detection.
+2. Add `FreezeLab.swift` and `HangReporter.swift`; make `ContentView`'s body return `FreezeLab()`, and call `HangReporter().start()` once at launch (keep a strong reference to it).
+3. Run it, tap **Block the main thread for 8 s**, and watch the spinner stop. Open the Issue navigator: Thread Performance Checker reports only some kinds of main-thread work, so an empty list does not mean "no hang".
+4. **Product → Profile → Time Profiler**, record, tap the block button, stop. Find the hang interval and the `Thread.sleep` frame. Then add **Thread State Trace** and compare: the main thread is **blocked** (sleeping), not busy.
+5. On a development-signed device, turn on **Settings → Developer → Hang Detection**, repeat the freeze, and open the report it saves. These iOS steps follow Apple's documentation; we did not run them on a device for this lesson <Verify note="iOS tool walkthrough is docs-only: no device was available" />.
+
+### Videos, with their dates
+
+Checked on 2026-12-03, newest first per platform. Apple publishes its sessions on developer.apple.com, not on YouTube.
+
+- **Android, official:** "Introducing Android Performance Analyzer - The Next Evolution in Profiling for Android", Android Developers on YouTube, published 2026-05-23, 6:19. It introduces Android Performance Analyzer (APA), which brings CPU, GPU, memory and power profiling together and adds AI-assisted analysis of Perfetto traces. Google published no ANR-specific video in 2026 that we could find.
+- **Android, community:** "Debugging Android ANRs at Scale: Lessons from Building a Mobile Profiler" (Maciej, Maël), next app devCon 2026, published 2026-11-05, 36:01. Collecting ANR traces from production with `ProfilingManager` and Perfetto. YouTube shows the title cut short; the full title is in the description.
+- **Flutter, official:** "Intro to Dart and Flutter DevTools", Flutter on YouTube, published 2026-03-25, 4:10. A short overview; the Performance view is only mentioned.
+- **Flutter, community:** "Flutter DevTools Performance View: Find & Fix UI Jank | DevTools Series Ep 2", Asyncapp, published 2026-11-29, 21:41. Frames chart, UI vs raster thread, Frame analysis, Timeline events, profile mode.
+- **Flutter, community:** "Exploring Flutter DevTools: Performance", Mikhail Zotyev, published 2026-11-20, 30:30. Slow frames, enhance tracing, custom timeline events.
+- **iOS, official:** "Profile, fix, and verify: Improve app responsiveness with Instruments", WWDC26 session 268, published 2026-06-08, 26:43. Time Profiler, System Trace and the Swift Concurrency instrument applied to a hang, then verified with a comparison.
+- **iOS, official, older but still the reference:** "Analyze hangs with Instruments", WWDC23 (2023-06-08), busy versus blocked main thread with Thread State Trace; "Track down hangs with Xcode and on-device detection", WWDC22 (2022-06-09), on-device Hang Detection and Organizer.
 
 ## Tasks
 
 <Task id="warmup-1" tier="warmup" title="Read the ladder">
-Without running anything, label each situation as "dropped frame", "hang", "ANR" or "watchdog candidate", and say which platform's rule you used:
+Without running anything, label each situation as "dropped frame", "frozen frame", "hang", "ANR" or "watchdog candidate", and say which platform's rule you used:
 1. A list scrolls with a 40 ms stall once per second.
 2. A touch is not handled for 6 seconds on Android.
 3. A tap takes 300 ms to react on iOS.
 4. An iOS app does not render its first frame in time and the crash report says `scene-create`.
+5. An Android screen stops for 2 seconds after a tap, then continues.
 
 <Criteria>
-- Four labels with the platform rule for each.
+- Five labels with the platform rule for each.
 - For each, the source page that defines the rule.
 </Criteria>
-<Hint>Use the ladder table. For item 4, read the watchdog page's description of `scene-create`.</Hint>
+<Hint>Use the ladder table. For item 4, read the watchdog page's description of `scene-create`; for item 5, the Android render page's table.</Hint>
 <Solution>
-1. Dropped frames: 40 ms is more than a 16 ms frame at 60 Hz (Android render vitals; Apple's frame budgets say the same).
+1. Dropped frames: 40 ms is more than a 16 ms frame at 60 Hz (Android render page; Apple's frame budgets say the same).
 2. ANR: input not handled within 5 seconds (Android ANR page).
 3. A hang on iOS: delays over 100 ms are noticeable, and Apple's tools report from 250 ms (understanding hangs; improving app responsiveness).
 4. A watchdog termination: `scene-create` means the first frame was not rendered within the allowed time (addressing watchdog terminations).
+5. A frozen frame: between 700 ms and 5 s (Android render page). It is not an ANR because it stayed under 5 s.
+</Solution>
+</Task>
+
+<Task id="warmup-2" tier="warmup" title="Which timer is running?">
+For each situation, name the Android door and its default limit on a Pixel:
+1. `onReceive()` for `BOOT_COMPLETED` parses a 2 MB JSON file.
+2. A foreground service's `onStartCommand()` opens a database and runs a migration.
+3. The user taps "Save" and the click handler writes a large file.
+4. A receiver handles an intent whose ANR subject shows `flg=0x10000010`.
+
+<Criteria>
+- The door and the limit for each, with the Android version where it matters.
+- For item 4, how you read the flag.
+</Criteria>
+<Hint>Look for the 0x10000000 bit in the flg value. Remember that a cold start counts against the broadcast and service timers.</Hint>
+<Solution>
+1. BroadcastReceiver. Boot is a background broadcast unless the foreground flag is set, so the limit is 60 s (60–120 s on Android 14+), and the cold start of the app counts. Still, move the parsing to WorkManager.
+2. Service: 20 s for a foreground service, cold start included. Run the migration on another thread, and call `startForeground()` first.
+3. Input: 5 s. A large write on the main thread also triggers StrictMode.
+4. `0x10000010` contains the bit `0x10000000`, so `FLAG_RECEIVER_FOREGROUND` is set: 10 s (10–20 s on Android 14+).
 </Solution>
 </Task>
 
 <Task id="core-1" tier="core" title="Cause an ANR, then find it">
-Do the Android steps in **Run it yourself**. Record: the dialog text, the Logcat line that mentions `ANR`, and the StrictMode violation line.
+Do steps 1–5 of the Android lab in **Run it yourself**. Record: the dialog text, the Logcat line that mentions `ANR`, the StrictMode violation line, and the `exit reason` line after the restart.
 
 <Criteria>
 - A screenshot or the text of the ANR dialog.
-- The Logcat line that mentions the ANR, with your package name.
-- One StrictMode line, with the kind of violation it reports (disk write).
+- The Logcat line that mentions the ANR, with your package name and the `Reason:`.
+- One StrictMode line, with the kind of violation it reports.
+- The `ApplicationExitInfo` line and what reason 6 means.
 - One sentence on what the input rule says must be waiting for an ANR to be raised.
 </Criteria>
 <Hint>The input rule says "has not responded to an input event within 5 seconds". Ask what has to exist for that sentence to be true.</Hint>
 <Solution>
-The input rule is about an input event that the app has not responded to within 5 seconds, so there has to be an event waiting. Touching the screen during the block creates events that the blocked thread cannot dispatch. Your exact log lines and dialog depend on the device and Android version, so we do not quote them. The StrictMode log reports the disk write that the button performed on the main thread.
+The input rule is about an input event that the app has not responded to within 5 seconds, so there has to be an event waiting. Touching the screen during the block creates events that the blocked thread cannot dispatch. On our API 37 emulator, Logcat said `Input dispatching timed out` with "Waited 5015ms for MotionEvent", the dialog said "AnrLab isn't responding" with **Close app** and **Wait**, and after a restart `ApplicationExitInfo` reported reason 6 (`REASON_ANR`) with the description "user request after error: Input dispatching timed out". StrictMode logged a `DiskReadViolation` and a `DiskWriteViolation` for the file button. Your device may word the lines differently.
+</Solution>
+</Task>
+
+<Task id="core-2" tier="core" title="Broadcast timers, measured">
+Do steps 6–9 of the Android lab. For each broadcast, write down the time of the `onReceive` log line and the time of the `ANR in` line, and whether a dialog appeared.
+
+<Criteria>
+- Three measurements: flag set with the app in front; no flag with the app in background; flag set with Show all ANRs on.
+- The `flg=` value from each ANR subject, and whether the `0x10000000` bit is set.
+- The `AsyncReceiver` result and why it did not cause an ANR.
+- A line confirming that you turned Show all ANRs off and uninstalled the app.
+</Criteria>
+<Hint>The difference between the two log times is the timer. On Android 14+, a CPU-starved process may get up to twice the time.</Hint>
+<Solution>
+Our API 37 emulator measured 10.0 s with the flag and the app in front (dialog shown, `flg=0x10400010`: bit set), 60.0 s without the flag in the background (no dialog, Logcat said `bg anr`, `flg=0x400010`: bit not set), and 10.0 s with the flag after a cold start with Show all ANRs on (dialog over the home screen). `AsyncReceiver` returned from `onReceive()` at once and called `finish()` after 3 s, well inside the timer, so there was no ANR. If it had slept 30 s, it would still have caused an ANR: `goAsync()` moves the work, not the deadline.
 </Solution>
 </Task>
 
@@ -361,6 +677,20 @@ The only step with no time limit is the location permission request: `Geolocator
 </Solution>
 </Task>
 
+<Task id="challenge-2" tier="challenge" title="Busy or blocked? Prove it with a trace">
+Pick one platform. Make two versions of the block button: one that **computes** for 3 seconds (a busy loop) and one that **waits** for 3 seconds (`sleep`). Record a trace of each with the platform's tool and show the difference.
+
+<Criteria>
+- Two traces or screenshots: Perfetto or Android Studio (thread state track), Instruments (Time Profiler plus Thread State Trace), or Flutter DevTools (CPU profiler plus Timeline events).
+- For each, the state of the main thread during the 3 s and how you read it.
+- One sentence on which fix fits each case.
+</Criteria>
+<Hint>A busy thread has CPU samples during the freeze; a blocked thread has almost none. On Android, the thread state track says Running or Sleeping.</Hint>
+<Solution>
+The busy loop shows the main thread **Running** (Android thread state), full of CPU samples (Time Profiler, DevTools CPU profiler), and the hot function is your loop. The sleep shows the main thread **Sleeping** or blocked with almost no samples; on iOS, Thread State Trace shows it waiting, and Time Profiler alone would show little. The fixes differ: busy work moves to another thread or isolate (or gets cheaper); blocking work needs an asynchronous API, so the main thread never waits (await a `Future`, a suspending function, `async`/`await`). In both cases, the user saw the same frozen screen, which is why the trace, not the symptom, tells you the fix.
+</Solution>
+</Task>
+
 ## Quiz
 
 <Quiz>
@@ -383,7 +713,7 @@ The only step with no time limit is the location permission request: `Geolocator
 	prompt="How many seconds does Apple document for the watchdog launch limit?"
 	options={['5', '20', '30', 'None: Apple does not document a number']}
 	answer={3}
-	explain="Apple documents that the watchdog monitors launch times and responsiveness and terminates unresponsive apps, but gives no number of seconds."
+	explain="Apple documents that the watchdog monitors launch times and responsiveness and terminates unresponsive apps, but gives no number of seconds. The 19.97 s in its example report is one example, not a rule."
 />
 <Question
 	id="q4"
@@ -401,10 +731,10 @@ The only step with no time limit is the location permission request: `Geolocator
 />
 <Question
 	id="q6"
-	prompt="A foreground BroadcastReceiver on Android must finish within how long to avoid an ANR?"
-	options={['1 second', '5 seconds', '10 seconds', 'It has no limit']}
-	answer={2}
-	explain="If the app has any activity in the foreground, the broadcast timeout is 10 seconds."
+	prompt="On a Pixel with Android 13, a BroadcastReceiver gets an intent with FLAG_RECEIVER_FOREGROUND set. How long can onReceive() take before an ANR?"
+	options={['5 seconds', '10 seconds', '60 seconds', 'It has no limit']}
+	answer={1}
+	explain="With the foreground flag, the default is 10 seconds on Android 13 and lower (10 to 20 seconds on Android 14+). Without the flag it is 60 seconds (60 to 120 seconds on Android 14+)."
 />
 <Question
 	id="q7"
@@ -413,19 +743,51 @@ The only step with no time limit is the location permission request: `Geolocator
 	answer={1}
 	explain="A task created in a main-actor context inherits the actor. Use a detached task or an async function that is not tied to the main actor."
 />
+<Question
+	id="q8"
+	prompt="A receiver calls goAsync() and hands its work to a background thread. Which statement is true?"
+	options={['The ANR timer stops when onReceive() returns', 'The same timer keeps running until PendingResult.finish() is called', 'The receiver now has no time limit', 'goAsync() moves the work to WorkManager']}
+	answer={1}
+	explain="For receivers that call goAsync(), a timeout means PendingResult.finish() was not called in time. goAsync() frees the main thread; it does not extend the deadline."
+/>
 </Quiz>
 
 ## Further reading
 
-- [Application Not Responding (Android vitals)](https://developer.android.com/topic/performance/vitals/anr)
-- [Slow rendering (Android vitals)](https://developer.android.com/topic/performance/vitals/render)
+- [Diagnose and fix ANRs (Android)](https://developer.android.com/topic/performance/anrs/diagnose-and-fix-anrs)
+- [ANRs (Android)](https://developer.android.com/topic/performance/issues/anr)
+- [Keep your app responsive (Android)](https://developer.android.com/topic/performance/anrs/keep-your-app-responsive)
+- [Slow rendering (Android)](https://developer.android.com/topic/performance/issues/render)
+- [Broadcasts overview (Android)](https://developer.android.com/develop/background-work/background-tasks/broadcasts)
+- [Services overview (Android)](https://developer.android.com/develop/background-work/services)
+- [UI jank detection in the Android Studio Profiler](https://developer.android.com/studio/profile/jank-detection)
+- [Record a system trace (Android Studio)](https://developer.android.com/studio/profile/cpu-profiler)
+- [ApplicationExitInfo (Android API reference)](https://developer.android.com/reference/android/app/ApplicationExitInfo)
 - [StrictMode (Android API reference)](https://developer.android.com/reference/android/os/StrictMode)
+- [JankStats library (Android)](https://developer.android.com/topic/performance/jankstats)
+- [dumpsys (Android)](https://developer.android.com/tools/dumpsys)
+- [Android vitals (Google Play)](https://developer.android.com/google/play/vitals)
+- [Perfetto UI](https://ui.perfetto.dev)
 - [Addressing watchdog terminations (Apple)](https://developer.apple.com/documentation/xcode/addressing-watchdog-terminations)
 - [Understanding hangs in your app (Apple)](https://developer.apple.com/documentation/xcode/understanding-hangs-in-your-app)
 - [Improving app responsiveness (Apple)](https://developer.apple.com/documentation/xcode/improving-app-responsiveness)
+- [Getting started with hang analysis (Apple tutorial)](https://developer.apple.com/tutorials/instruments/getting-started-with-hang-analysis)
+- [Diagnosing performance issues early (Apple)](https://developer.apple.com/documentation/xcode/diagnosing-performance-issues-early)
+- [Analyzing responsiveness issues in your shipping app (Apple)](https://developer.apple.com/documentation/xcode/analyzing-responsiveness-issues-in-your-shipping-app)
+- [Understanding hitches in your app (Apple)](https://developer.apple.com/documentation/xcode/understanding-hitches-in-your-app)
+- [MXHangDiagnostic (Apple)](https://developer.apple.com/documentation/metrickit/mxhangdiagnostic)
+- [Profile, fix, and verify: Improve app responsiveness with Instruments (WWDC26)](https://developer.apple.com/videos/play/wwdc2026/268/)
+- [Analyze hangs with Instruments (WWDC23)](https://developer.apple.com/videos/play/wwdc2023/10248/)
+- [Track down hangs with Xcode and on-device detection (WWDC22)](https://developer.apple.com/videos/play/wwdc2022/10082/)
 - [Performance profiling and UI jank (Flutter)](https://docs.flutter.dev/perf/ui-performance)
 - [Flutter DevTools performance view](https://docs.flutter.dev/tools/devtools/performance)
-- [sleep function (dart:io)](https://api.dart.dev/stable/dart-io/sleep.html)
+- [Flutter DevTools CPU profiler](https://docs.flutter.dev/tools/devtools/cpu-profiler)
+- [sleep function (dart:io)](https://api.dart.dev/dart-io/sleep.html)
+- [Introducing Android Performance Analyzer (Android Developers, 2026)](https://www.youtube.com/watch?v=peplbYt0Ohg)
+- [Debugging Android ANRs at Scale (next app devCon 2026)](https://www.youtube.com/watch?v=Dm2WiAUpKMs)
+- [Intro to Dart and Flutter DevTools (Flutter, 2026)](https://www.youtube.com/watch?v=CIfLE0CShbg)
+- [Flutter DevTools Performance View: Find and Fix UI Jank (Asyncapp, 2026)](https://www.youtube.com/watch?v=mGjnvEcAZTs)
+- [Exploring Flutter DevTools: Performance (Mikhail Zotyev, 2026)](https://www.youtube.com/watch?v=xtBRVwk9uDA)
 - [Geolocator.requestPermission](https://pub.dev/documentation/geolocator/latest/geolocator/Geolocator/requestPermission.html)
 
 ## Feeds into
