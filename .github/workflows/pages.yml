@@ -29,8 +29,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: Check internal links against BASE
-        run: npm run check:content
+      # All content checks except `data`, which looks up files in the app repo
+      # (only present on the author's machine, two folders up).
+      - name: Check content and internal links against BASE
+        run: node scripts/check-all.mjs parity frontmatter content placeholders links rtl contentmap bidi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
